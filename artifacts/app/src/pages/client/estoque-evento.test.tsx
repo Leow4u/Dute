@@ -78,6 +78,8 @@ const estado = vi.hoisted(() => {
     pedidos: [] as string[],
     /** Os envios do pedido avulso (POST /api/client/requests), cada um preso até o teste dar a resposta. */
     envios: [] as Array<(resposta: Response) => void>,
+    /** O que a tela pediu ao Anunciador para dizer, na ordem (o dito e o que esperou a vez). */
+    anuncios: [] as string[],
   };
   estado.tentar = () => {
     estado.tentativas += 1;
@@ -101,6 +103,17 @@ vi.mock("@/hooks/use-toast", () => ({
 }));
 // O .env.local da máquina pode ligar ou desligar a liberação: o teste a fixa.
 vi.mock("@/lib/liberacao", async (original) => ({ ...(await original<typeof import("@/lib/liberacao")>()), EVENTOS_LIBERADO: true }));
+// O Anunciador de verdade, com o registro do que a tela pede para dizer: a confirmação que não pode ser dita se confere
+// sem esperar o intervalo dele.
+vi.mock("@/lib/carregando/anunciador", async (original) => {
+  const real = await original<typeof import("@/lib/carregando/anunciador")>();
+  const falar = real.useAnuncio();
+  const anunciar = (texto: string) => {
+    estado.anuncios.push(texto);
+    return falar(texto);
+  };
+  return { ...real, useAnuncio: () => anunciar };
+});
 vi.mock("@/lib/eventos/use-eventos", async () => {
   const { useSyncExternalStore } = await import("react");
   const assinar = (ouvinte: () => void) => {
@@ -294,6 +307,7 @@ beforeEach(() => {
   estado.eventosDoLegado = EVENTOS_DO_LEGADO;
   estado.pedidos = [];
   estado.envios = [];
+  estado.anuncios = [];
   window.localStorage.clear();
   vi.stubGlobal("ResizeObserver", class {
     observe() {}
@@ -527,6 +541,14 @@ const linhaDoDisponivel = (cartao: HTMLElement) =>
 const fato = (raiz: ParentNode, rotulo: string) => [...raiz.querySelectorAll("p")].find((item) => item.textContent === rotulo)?.nextElementSibling?.textContent;
 /** A quantidade do SKU numa gravação. */
 const quantidadeGravada = (gravacao: Gravacao | undefined, sku: string) => gravacao?.entrada.patch.itens?.find((item) => item.sku_code === sku)?.quantity;
+/** O rodapé do detalhe aberto da toalha e a confirmação dele ("1 peça no evento", "1 peça adicionada ao pedido"). */
+function oDetalheDaToalha() {
+  const rodape = () => dialogo(TOALHA.product_name)!.querySelector<HTMLElement>('[data-testid="detalhe-rodape"]')!;
+  const adicionado = () => rodape().querySelector('[data-testid="detalhe-adicionado"]')?.textContent;
+  return { rodape, adicionado };
+}
+/** As confirmações do detalhe que a tela pediu ao Anunciador, na ordem. */
+const confirmacoesAnunciadas = () => estado.anuncios.filter((texto) => /^[\d.]+ peças? (no evento|adicionadas? ao pedido)$/.test(texto));
 const aBuscaDaBarra = () => aBarra().querySelector<HTMLInputElement>('input[aria-label="Buscar por nome ou código"]')!;
 
 async function digitar(campo: HTMLInputElement | null | undefined, valor: string) {
@@ -1684,6 +1706,107 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     await tocar(botao("Ver itens do evento", rodape()));
     expect(dialogo(TOALHA.product_name)).toBeUndefined();
     expect(oPainelDaGaveta()).not.toBeNull();
+  });
+
+  it("a confirmação do detalhe é do modo em que a peça entrou: a do pedido não vira '1 peça no evento' quando o modo abre, nem volta quando ele fecha, e o Anunciador não a diz de novo", async () => {
+    estado.edicao = undefined;
+    await abrirOEstoque(hrefDoEstoqueDoEvento(EDICAO_99.id));
+    await tocar(botao(TOALHA.product_name, card(TOALHA.product_name)));
+    const { rodape, adicionado } = oDetalheDaToalha();
+    await tocar(botao("Adicionar ao pedido", rodape()));
+    expect(adicionado()).toBe("1 peça adicionada ao pedido");
+    // A edição chega com o detalhe aberto: o modo abre, e o que foi ao pedido não é dito como do evento.
+    estado.edicao = EDICAO_99;
+    emitir();
+    expect(aFaixa()).not.toBeNull();
+    expect(fato(dialogo(TOALHA.product_name)!, "No evento")).toBe("0");
+    expect(adicionado()).toBe("");
+    expect(botao("Ver itens do evento", rodape())).toBeUndefined();
+    // O modo fecha (a leitura falha): a confirmação do pedido não volta.
+    estado.erro = true;
+    estado.edicao = undefined;
+    emitir();
+    expect(aFaixa()).toBeNull();
+    expect(adicionado()).toBe("");
+    expect(botao("Ver pedido", rodape())).toBeUndefined();
+    expect(estado.gravacoes).toEqual([]);
+    expect(confirmacoesAnunciadas()).toEqual(["1 peça adicionada ao pedido"]);
+  });
+
+  it("a confirmação do evento não atravessa o modo que fecha: com a leitura que falha, '1 peça no evento' sai do detalhe sem virar a do pedido, nem no Anunciador", async () => {
+    await abrirNoEvento(EDICAO_99);
+    await tocar(botao(TOALHA.product_name, card(TOALHA.product_name)));
+    const { rodape, adicionado } = oDetalheDaToalha();
+    await tocar(botao("Adicionar ao evento", rodape()));
+    await responder();
+    expect(adicionado()).toBe("1 peça no evento");
+    estado.erro = true;
+    estado.edicao = undefined;
+    emitir();
+    expect(aFaixa()).toBeNull();
+    expect(dialogo(TOALHA.product_name)).toBeDefined();
+    expect(adicionado()).toBe("");
+    expect(botao("Ver pedido", rodape())).toBeUndefined();
+    expect(confirmacoesAnunciadas()).toEqual(["1 peça no evento"]);
+  });
+
+  it("a gravação do detalhe que responde com o modo fechado não confirma nada, nem quando a leitura volta e o modo abre de novo, nem no Anunciador", async () => {
+    await abrirNoEvento(EDICAO_99);
+    await tocar(botao(TOALHA.product_name, card(TOALHA.product_name)));
+    const { rodape, adicionado } = oDetalheDaToalha();
+    await tocar(botao("Adicionar ao evento", rodape()));
+    const vez = estado.gravacoes[0];
+    const gravada = gravadaNoServidor(vez.entrada);
+    // A leitura falha com a gravação a caminho, e o modo fecha; a pessoa digita 5 para o pedido, e o servidor responde.
+    estado.erro = true;
+    estado.edicao = undefined;
+    emitir();
+    expect(aFaixa()).toBeNull();
+    await digitar(contador(rodape()), "5");
+    await act(async () => vez.resolver({ id: gravada.id, edicao: gravada.edicao, created: false, edition: gravada }));
+    await espera(0);
+    expect(adicionado()).toBe("");
+    expect(contador(rodape())?.value).toBe("5");
+    // A leitura volta com a toalha gravada: o modo abre de novo, sem a confirmação de antes.
+    estado.erro = false;
+    estado.edicao = gravada;
+    emitir();
+    expect(aFaixa()).not.toBeNull();
+    expect(fato(dialogo(TOALHA.product_name)!, "No evento")).toBe("1");
+    expect(adicionado()).toBe("");
+    expect(confirmacoesAnunciadas()).toEqual([]);
+  });
+
+  it("a recusa por conflito que chega com o modo fechado não mexe no contador do pedido: o número digitado para o pedido fica", async () => {
+    await abrirNoEvento(EDICAO_99);
+    const toalha = () => card(TOALHA.product_name);
+    await tocar(botao("Adicionar ao evento", toalha()));
+    expect(estado.gravacoes).toHaveLength(1);
+    estado.erro = true;
+    estado.edicao = undefined;
+    emitir();
+    expect(aFaixa()).toBeNull();
+    // Fora do modo, o contador é o do pedido.
+    await digitar(contador(toalha()), "5");
+    await recusar(estado.gravacoes[0]);
+    expect(contador(toalha())?.value).toBe("5");
+  });
+
+  it("a gravação do detalhe que responde com outra edição aberta (o voltar do navegador) não confirma nada na outra, nem no Anunciador", async () => {
+    await abrirNoEvento(EDICAO_99);
+    await tocar(botao(TOALHA.product_name, card(TOALHA.product_name)));
+    const { rodape, adicionado } = oDetalheDaToalha();
+    await tocar(botao("Adicionar ao evento", rodape()));
+    const vez = estado.gravacoes[0];
+    const gravada = gravadaNoServidor(vez.entrada);
+    estado.edicao = OUTRA;
+    irPara(hrefDoEstoqueDoEvento(OUTRA.id));
+    expect(textosVisiveis(aFaixa()!.outerHTML)).toContain(OUTRA.event_name);
+    expect(fato(dialogo(TOALHA.product_name)!, "No evento")).toBe("40");
+    await act(async () => vez.resolver({ id: gravada.id, edicao: gravada.edicao, created: false, edition: gravada }));
+    await espera(0);
+    expect(adicionado()).toBe("");
+    expect(confirmacoesAnunciadas()).toEqual([]);
   });
 });
 

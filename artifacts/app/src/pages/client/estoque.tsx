@@ -254,10 +254,12 @@ export function ClienteEstoque() {
   );
   // O que o detalhe acabou de pôr no pedido: o painel fica aberto e confirma
   // (docs/mockups/PortalDetalheAdicionado.dc.html), para pedir outro tamanho
-  // sem reabrir. Vale só para o produto que está aberto.
+  // sem reabrir. Vale só para o produto que está aberto, e no destino de onde
+  // veio: a edição em que gravou (montando o evento) ou o pedido (null).
   const [adicionadoNoDetalhe, setAdicionadoNoDetalhe] = useState<{
     key: string;
     quantidade: number;
+    destino: string | null;
   } | null>(null);
   // Agrupar tamanhos é preferência de quem usa: fica salva neste navegador.
   const [groupVariants, setGroupVariantsState] = useState(() => {
@@ -412,11 +414,13 @@ export function ClienteEstoque() {
   // O modo que abre ou fecha com a tela aberta (a leitura que falha, o envio por outra aba): o filtro que o
   // select do outro lado não oferece volta a "Todos"; o modo que abre fecha o pedido avulso, e o que fecha leva
   // a gaveta e o diálogo. Os contadores dos cartões recomeçam: o número digitado para o pedido não vira o do
-  // evento, nem o do evento o do pedido. Na renderização, como o React pede para o estado que segue outro.
+  // evento, nem o do evento o do pedido. A confirmação do detalhe sai: é do toque, no modo de antes, e não volta a
+  // ser dita. Na renderização, como o React pede para o estado que segue outro.
   const [modoDaTela, setModoDaTela] = useState(modoEvento);
   if (modoDaTela !== modoEvento) {
     setModoDaTela(modoEvento);
     setDraftQuantities({});
+    setAdicionadoNoDetalhe(null);
     const semOpcao: readonly StockFilter[] = modoEvento ? ["baixo", "zerado"] : ["no_evento", "fora_do_evento"];
     if (semOpcao.includes(stockFilter)) {
       setStockFilter("todos");
@@ -771,7 +775,9 @@ export function ClienteEstoque() {
          * "Adicionar ao evento" e "Alterar no evento" (o cartão, a lista e o detalhe): a lista em vigor com a
          * quantidade do contador, pela gravação dos itens, com a espera no botão do produto. O SKU novo da edição
          * cheia recusa antes, com a frase do servidor, sem gravar. O rascunho sai quando grava e na recusa por
-         * conflito (a lista na tela já é a do servidor); nas outras recusas, fica para a nova tentativa.
+         * conflito (a lista na tela já é a do servidor); nas outras recusas, fica para a nova tentativa. A resposta
+         * que chega com a pessoa fora do Estoque, com o modo fechado ou com outra edição aberta não mexe no contador
+         * nem confirma: os dois modos, e duas edições, não se misturam.
          */
         function gravarNoEvento(product: StockProduct, aoGravar?: (quantidade: number) => void) {
           const quantidade = getDraftQuantity(product);
@@ -788,11 +794,12 @@ export function ClienteEstoque() {
           void acoesDosProdutos.executar(product.key, "evento", () =>
             gravacao.gravarAgora(itens).then(
               () => {
+                if (!naEdicaoAberta(idDaGravacao)) return;
                 tirarORascunho(product.key);
                 aoGravar?.(quantidade);
               },
               (erro: unknown) => {
-                if (ehConflitoDaEdicao(erro as ErroDaCallable)) tirarORascunho(product.key);
+                if (naEdicaoAberta(idDaGravacao) && ehConflitoDaEdicao(erro as ErroDaCallable)) tirarORascunho(product.key);
                 throw erro;
               },
             ),
@@ -1351,8 +1358,10 @@ export function ClienteEstoque() {
                   cart={cartDaTela}
                   evento={modoDoEvento}
                   draftQuantity={getDraftQuantity(selectedProduct)}
+                  // A confirmação só no destino dela: a do pedido fora do modo, a do evento no modo da mesma edição.
                   adicionado={
-                    adicionadoNoDetalhe?.key === selectedProduct.key
+                    adicionadoNoDetalhe?.key === selectedProduct.key &&
+                    adicionadoNoDetalhe.destino === (edicaoAberta?.id ?? null)
                       ? adicionadoNoDetalhe.quantidade
                       : null
                   }
@@ -1362,16 +1371,17 @@ export function ClienteEstoque() {
                     setAdicionadoNoDetalhe(null);
                   }}
                   onAdd={() => {
-                    if (modoEvento) {
-                      // A confirmação só entra quando a gravação dá certo.
+                    if (edicaoAberta) {
+                      // A confirmação só entra quando a gravação dá certo, na edição do toque.
                       const { key } = selectedProduct;
+                      const destino = edicaoAberta.id;
                       setAdicionadoNoDetalhe(null);
-                      gravarNoEvento(selectedProduct, (quantidade) => setAdicionadoNoDetalhe({ key, quantidade }));
+                      gravarNoEvento(selectedProduct, (quantidade) => setAdicionadoNoDetalhe({ key, quantidade, destino }));
                       return;
                     }
                     const quantidade = addDraftToCart(selectedProduct);
                     setAdicionadoNoDetalhe(
-                      quantidade > 0 ? { key: selectedProduct.key, quantidade } : null,
+                      quantidade > 0 ? { key: selectedProduct.key, quantidade, destino: null } : null,
                     );
                   }}
                   onSelectVariant={(product) => {
