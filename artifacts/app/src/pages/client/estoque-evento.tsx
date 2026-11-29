@@ -288,27 +288,42 @@ export function FaixaDoEvento({
 
 // ------------------------------------------------------------- o painel
 
-/** O X da gaveta: com a gravação segurando o painel, fica aria-disabled e o toque não fecha (o diálogo em ação, parte 13a). */
-function FecharOPainel({ onClose }: { onClose: () => void }) {
+/**
+ * O fechar da gaveta (o X, e o "Recolher" que volta à coluna): com a gravação
+ * segurando o painel, fica aria-disabled e o toque não fecha (o diálogo em
+ * ação, parte 13a).
+ */
+function useFecharTravado(onClose: () => void) {
   const dialogo = useDialogoEmAcao();
   const travado = Boolean(dialogo?.ocupado);
+  return {
+    "aria-disabled": travado || undefined,
+    className: cn(travado && CLASSE_DO_TRAVADO, dialogo?.esmaecido && CLASSE_DO_ESMAECIDO),
+    onClick: (evento: { preventDefault: () => void }) => {
+      if (travado || dialogo?.segura()) {
+        evento.preventDefault();
+        return;
+      }
+      onClose();
+    },
+  };
+}
+
+function FecharOPainel({ onClose }: { onClose: () => void }) {
+  const { className, ...fechar } = useFecharTravado(onClose);
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      aria-label="Fechar itens do evento"
-      aria-disabled={travado || undefined}
-      className={cn("h-9 w-9 text-muted-foreground max-md:h-11 max-md:w-11", travado && CLASSE_DO_TRAVADO, dialogo?.esmaecido && CLASSE_DO_ESMAECIDO)}
-      onClick={(evento) => {
-        if (travado || dialogo?.segura()) {
-          evento.preventDefault();
-          return;
-        }
-        onClose();
-      }}
-    >
+    <Button type="button" variant="ghost" size="icon" aria-label="Fechar itens do evento" className={cn("h-9 w-9 text-muted-foreground max-md:h-11 max-md:w-11", className)} {...fechar}>
       <X aria-hidden="true" />
+    </Button>
+  );
+}
+
+/** O "Recolher" da gaveta que a "Tela cheia" da coluna abriu: volta à coluna, fechando a gaveta como o X. */
+function RecolherParaAColuna({ onClose }: { onClose: () => void }) {
+  const fechar = useFecharTravado(onClose);
+  return (
+    <Button type="button" variant="ghost" size="sm" {...fechar}>
+      Recolher
     </Button>
   );
 }
@@ -385,6 +400,7 @@ export function PainelDoEvento({
   expanded,
   onToggleExpanded,
   onClose,
+  recolherFecha = false,
   onQuantidade,
   onTirar,
   onVerTodos,
@@ -402,6 +418,8 @@ export function PainelDoEvento({
   onToggleExpanded: () => void;
   /** Na gaveta, o X que a fecha. */
   onClose?: () => void;
+  /** Na gaveta que a "Tela cheia" da coluna abriu, "Recolher" volta à coluna: fecha a gaveta (`onClose`), com a trava do X. */
+  recolherFecha?: boolean;
   onQuantidade: (item: ItemLido, quantidade: number) => void;
   onTirar: (item: ItemLido) => void;
   onVerTodos: () => void;
@@ -439,9 +457,13 @@ export function PainelDoEvento({
           {falta ? <p className="mt-1 text-xs font-semibold text-warning-soft-foreground">{falta}</p> : null}
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <Button type="button" variant="ghost" size="sm" onClick={onToggleExpanded}>
-            {expanded ? "Recolher" : "Tela cheia"}
-          </Button>
+          {expanded && recolherFecha && onClose ? (
+            <RecolherParaAColuna onClose={onClose} />
+          ) : (
+            <Button type="button" variant="ghost" size="sm" onClick={onToggleExpanded}>
+              {expanded ? "Recolher" : "Tela cheia"}
+            </Button>
+          )}
           {onClose ? <FecharOPainel onClose={onClose} /> : null}
         </div>
       </div>

@@ -8,11 +8,15 @@ import { Router } from "wouter";
 import { Anunciador } from "@/lib/carregando/anunciador";
 import { browserCartStorage, cartStorageKey, readStoredCart } from "@/lib/client-cart";
 import type { ClientEvent } from "@/lib/client-events";
+import { periodoDaEdicao } from "@/lib/eventos/cronograma";
 import type { ProdutoDoEstoque } from "@/lib/eventos/itens";
-import { hrefDoEstoqueDoEvento } from "@/lib/eventos/navegacao";
+import { hrefDaEdicao, hrefDoEstoqueDoEvento } from "@/lib/eventos/navegacao";
 import type { EdicaoView, ItemDaEdicao, ItemView, PatchDaEdicao, ResultadoDoSalvar } from "@/lib/eventos/tipos";
 import type { FaltaDaLeitura } from "@/lib/operacao/leitura";
+import { violacoesDeAcessibilidade } from "@/test/acessibilidade";
+import { textosVisiveis } from "@/test/botoes";
 import { edicaoDaNecton } from "@/test/eventos-necton";
+import { textosDaTela, textosForaDaLista } from "@/test/textos";
 
 import type { ItensDoEventoDialogo } from "./evento-itens-dialogo";
 
@@ -403,6 +407,350 @@ async function comRelogioFalso(passos: () => Promise<void>) {
 
 /** Anda o relógio falso. */
 const avancar = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+// As peças do modo na tela. No jsdom o CSS não esconde nada: a coluna (só na
+// janela larga) e a gaveta (abaixo dela) se acham pela estrutura e pelos aria-*.
+
+const aFaixa = () => container.querySelector<HTMLElement>('[data-testid="faixa-do-evento"]');
+/** A coluna "Itens do evento" ao lado do catálogo; a da gaveta fica no portal, fora do container. */
+const aColuna = () => container.querySelector<HTMLElement>('aside[data-testid="painel-do-evento"]');
+const oCabecalho = () => container.querySelector<HTMLElement>("main header")!;
+const aBarra = () => container.querySelector<HTMLElement>('[data-testid="stock-toolbar"]')!;
+/** Os dois "Itens do evento" do cabeçalho: o da janela larga (leva à coluna) e o de baixo dela (abre a gaveta, com aria-expanded). */
+const botoesDoCabecalho = () => [...oCabecalho().querySelectorAll<HTMLButtonElement>('button[aria-label^="Abrir os itens do evento"]')];
+const botaoDaGaveta = () => botoesDoCabecalho().find((item) => item.hasAttribute("aria-expanded"))!;
+const botaoDaColuna = () => botoesDoCabecalho().find((item) => !item.hasAttribute("aria-expanded"))!;
+/** A gaveta "Itens do evento" (o SideDrawer) e o diálogo da lista inteira (o da parte 4, simulado). */
+const aGaveta = () => dialogo("Itens do evento");
+const oDialogoDosItens = () => dialogo(`Itens do evento · ${EDICAO.event_name}`);
+const oPainelDaGaveta = () => aGaveta()?.querySelector<HTMLElement>('[data-testid="painel-do-evento"]') ?? null;
+const oResultado = () => container.querySelector('[data-testid="stock-results-count"]')?.textContent;
+const oSaldoDaBarra = () => aBarra().querySelector<HTMLSelectElement>('select[aria-label="Filtrar por saldo"]')!;
+const aBarraDoCelular = () => [...container.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent?.startsWith("Evento ·"));
+const aFalhaDaEdicao = () => container.querySelector<HTMLElement>("[data-falha-na-secao]");
+const osCards = () => [...container.querySelectorAll<HTMLElement>('[data-testid="stock-card"]')];
+
+/** O valor e o texto de cada opção do select. */
+const opcoes = (select: HTMLSelectElement) => [...select.options].map((opcao) => [opcao.value, opcao.textContent]);
+const SALDO_FORA_DO_MODO = ["todos", "disponiveis", "baixo", "zerado"];
+
+/** O antes e o depois na ordem do documento. */
+const vemAntes = (antes: Node, depois: Node) => Boolean(antes.compareDocumentPosition(depois) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+/** O toque da pessoa: o foco vai ao controle (o click() do jsdom não o leva) e o clique acontece. */
+async function tocar(elemento: HTMLElement | null | undefined) {
+  if (!elemento) throw new Error("O controle não está na tela.");
+  elemento.focus();
+  await act(async () => elemento.click());
+}
+
+async function escolher(select: HTMLSelectElement, valor: string) {
+  await act(async () => {
+    select.value = valor;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
+/** A busca muda sem montar a tela de novo (o wouter ouve o pushState). */
+function irPara(caminho: string) {
+  act(() => window.history.pushState(null, "", caminho));
+}
+
+/** O caminho de agora, com a busca. */
+const aUrl = () => `${window.location.pathname}${window.location.search}`;
+
+/** O último item do evento, o mais recente: a primeira linha do painel ("Brinde Necton 096", 65 peças). */
+const ULTIMO = ENCHIMENTO[95];
+
+describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)", () => {
+  it("1. com ?evento= de um rascunho, a faixa diz o evento, as datas e o total, com 'Ver os 100 itens' e 'Voltar ao evento', antes da barra; o cabeçalho troca 'Ver pedido' por 'Itens do evento'; textos e axe", async () => {
+    await abrirNoEvento();
+    const faixa = aFaixa()!;
+    expect(faixa).not.toBeNull();
+    const textos = ["Montando o evento", EDICAO.event_name, `· ${periodoDaEdicao(EDICAO.cronograma)} ·`, "100 itens · 2.000 peças", "no evento", "Ver os 100 itens", "Voltar ao evento"];
+    expect(textosVisiveis(faixa.outerHTML)).toEqual(textos);
+    expect(textosForaDaLista(faixa.outerHTML, [...textos, "Gravando no evento…", "Conferir"])).toEqual([]);
+    expect(vemAntes(faixa, aBarra())).toBe(true);
+    expect(container.querySelector('[aria-label^="Abrir pedido"]')).toBeNull();
+    expect(botoesDoCabecalho().map((item) => item.getAttribute("aria-label"))).toEqual(["Abrir os itens do evento, 100 itens", "Abrir os itens do evento, 100 itens"]);
+    expect(botaoDaGaveta().getAttribute("aria-expanded")).toBe("false");
+    expect(textosDaTela(oCabecalho().outerHTML)).toEqual(["Estoque", "10.919 peças em 101 itens", "Itens do evento", "100"]);
+    expect(oCabecalho().querySelector("svg.lucide-calendar-days")?.getAttribute("aria-hidden")).toBe("true");
+    expect(await violacoesDeAcessibilidade(oCabecalho().outerHTML + faixa.outerHTML)).toEqual([]);
+    expect(estado.toasts).toEqual([]);
+  });
+
+  it("6. o saldo oferece Todos, Com saldo, No evento e Fora do evento, com as contagens, na barra e no painel do celular; 'No evento' deixa a polo e os 96 de enchimento, e 'Fora do evento', só a toalha", async () => {
+    await abrirNoEvento();
+    const noModo = [
+      ["todos", "Todos · 101"],
+      ["disponiveis", "Com saldo · 101"],
+      ["no_evento", "No evento · 100"],
+      ["fora_do_evento", "Fora do evento · 1"],
+    ];
+    expect(opcoes(oSaldoDaBarra())).toEqual(noModo);
+    expect(oResultado()).toBe("101 itens encontrados");
+    await escolher(oSaldoDaBarra(), "no_evento");
+    expect(oResultado()).toBe("100 itens no evento");
+    expect(card("Arpoador")).toBeDefined();
+    expect(card("Toalha")).toBeUndefined();
+    await escolher(oSaldoDaBarra(), "fora_do_evento");
+    expect(oResultado()).toBe("1 item fora do evento");
+    expect(osCards()).toHaveLength(1);
+    expect(osCards()[0].textContent).toContain(TOALHA.product_name);
+    // O painel de filtros do celular oferece as mesmas opções.
+    await tocar([...container.querySelectorAll<HTMLButtonElement>('button[aria-label^="Filtros"]')].find((item) => item.classList.contains("md:hidden")));
+    const doCelular = [...document.querySelectorAll<HTMLSelectElement>('[role="dialog"] select[aria-label="Filtrar por saldo"]')];
+    expect(doCelular).toHaveLength(1);
+    expect(opcoes(doCelular[0])).toEqual(noModo);
+    expect(doCelular[0].value).toBe("fora_do_evento");
+  });
+
+  it("10. a leitura que falha (a edição apagada ou de outro cliente: a regra nega) fica na região, sem toast e com o ?evento= na URL", async () => {
+    estado.edicao = undefined;
+    estado.erro = true;
+    estado.falta = "servidor";
+    await abrirOEstoque(hrefDoEstoqueDoEvento(EDICAO.id));
+    expect(aFalhaDaEdicao()?.textContent).toContain("Não foi possível carregar a edição.");
+    expect(estado.toasts).toEqual([]);
+    expect(new URLSearchParams(window.location.search).get("evento")).toBe(EDICAO.id);
+    expect(aFaixa()).toBeNull();
+  });
+
+  it("10. o ?evento= que não é de edição (o 'Usar no pedido' antigo, cev_) não é lido: toast 'Edição não encontrada', o Estoque sem o modo e nada pedido ao legado", async () => {
+    await abrirOEstoque(`/portal/estoque?evento=${MODELO_ANTIGO}`);
+    await ate(() => estado.toasts.length > 0);
+    expect(estado.toasts).toEqual([{ title: "Edição não encontrada", description: "Ela pode ter sido excluída. Veja a lista em Eventos.", variant: "destructive" }]);
+    await ate(() => aUrl() === "/portal/estoque");
+    expect([...estado.idsLidos]).toEqual([null]);
+    expect(pedidosA("/api/client/events")).toBe(0);
+    expect(aFaixa()).toBeNull();
+    expect(aColuna()).toBeNull();
+    expect(poloNoPedido()).toEqual([]);
+    expect(card("Arpoador")).toBeDefined();
+  });
+
+  it("10. a edição sem documento lido (null) também volta ao Estoque com 'Edição não encontrada'; a enviada vai à página dela com 'A edição já foi enviada'", async () => {
+    estado.edicao = null;
+    await abrirOEstoque(hrefDoEstoqueDoEvento(EDICAO.id));
+    await ate(() => estado.toasts.length > 0);
+    expect(estado.toasts).toEqual([{ title: "Edição não encontrada", description: "Ela pode ter sido excluída. Veja a lista em Eventos.", variant: "destructive" }]);
+    await ate(() => aUrl() === "/portal/estoque");
+    expect(aFaixa()).toBeNull();
+
+    estado.toasts = [];
+    estado.edicao = { ...EDICAO, status: "enviado" };
+    irPara(hrefDoEstoqueDoEvento(EDICAO.id));
+    await ate(() => estado.toasts.length > 0);
+    expect(estado.toasts).toEqual([{ title: "A edição já foi enviada", description: "Os itens não mudam depois do envio." }]);
+    await ate(() => aUrl() === hrefDaEdicao(EDICAO.id));
+    expect(aFaixa()).toBeNull();
+  });
+
+  it("11. lendo a edição (estado.edicao undefined), aos 300 ms, 'Abrindo o evento…' com a caixa, antes da barra, e o catálogo continua; aos 10 s, 'Tentar de novo' chama o tentar da leitura (relógio falso)", async () => {
+    estado.edicao = undefined;
+    await abrirOEstoque();
+    await comRelogioFalso(async () => {
+      irPara(hrefDoEstoqueDoEvento(EDICAO.id));
+      const regiao = () => container.querySelector<HTMLElement>("[data-carregando-na-regiao]");
+      expect(regiao()).not.toBeNull();
+      await avancar(299);
+      expect(regiao()!.textContent).toBe("");
+      await avancar(1);
+      expect(regiao()!.textContent).toContain("Abrindo o evento…");
+      expect(regiao()!.querySelector("[data-spinner]")?.getAttribute("aria-hidden")).toBe("true");
+      expect(vemAntes(regiao()!, aBarra())).toBe(true);
+      expect(card("Arpoador")).toBeDefined();
+      expect(aFaixa()).toBeNull();
+      await avancar(10_000);
+      const tentar = botao("Tentar de novo", regiao()!);
+      expect(tentar).toBeDefined();
+      await act(async () => tentar!.click());
+      expect(estado.tentativas).toBe(1);
+    });
+  });
+
+  it("12. no celular, a barra fixa diz 'Evento · 100 itens · 2.000 peças' e 'Ver ›' e abre o painel na gaveta", async () => {
+    await abrirNoEvento();
+    const barra = aBarraDoCelular()!;
+    expect(barra.className).toContain("md:hidden");
+    expect(textosDaTela(barra.outerHTML)).toEqual(["Evento · 100 itens · 2.000 peças", "Ver ›"]);
+    expect(container.textContent).not.toContain("Pedido ·");
+    await tocar(barra);
+    expect(oPainelDaGaveta()).not.toBeNull();
+    expect(aBarraDoCelular()).toBeUndefined();
+  });
+
+  it("13. a leitura que falha fica na região antes da barra com 'Não foi possível carregar a edição.' e 'Tentar de novo', que chama o tentar da leitura; nenhum toast, o ?evento= fica e o catálogo segue sem o modo; a nova tentativa que lê abre o modo; textos e axe", async () => {
+    estado.edicao = undefined;
+    estado.erro = true;
+    await abrirOEstoque(hrefDoEstoqueDoEvento(EDICAO.id));
+    const falha = aFalhaDaEdicao()!;
+    expect(textosDaTela(falha.outerHTML)).toEqual(["Não foi possível carregar a edição.", "Tentar de novo"]);
+    expect(vemAntes(falha, aBarra())).toBe(true);
+    expect(await violacoesDeAcessibilidade(falha.outerHTML)).toEqual([]);
+    expect(aFaixa()).toBeNull();
+    expect(aColuna()).toBeNull();
+    expect(opcoes(oSaldoDaBarra()).map(([valor]) => valor)).toEqual(SALDO_FORA_DO_MODO);
+    expect(container.querySelector('[aria-label^="Abrir pedido"]')).not.toBeNull();
+    await act(async () => botao("Tentar de novo", falha)!.click());
+    expect(estado.tentativas).toBe(1);
+    expect(estado.toasts).toEqual([]);
+    expect(new URLSearchParams(window.location.search).get("evento")).toBe(EDICAO.id);
+    // A nova tentativa lê a edição: a escuta a entrega, e o modo abre.
+    estado.erro = false;
+    estado.edicao = EDICAO;
+    emitir();
+    expect(aFalhaDaEdicao()).toBeNull();
+    expect(aFaixa()).not.toBeNull();
+    expect(aColuna()).not.toBeNull();
+  });
+
+  it("sem ?evento=, nenhum ramo do modo: nem 'Abrindo o evento…', nem a faixa, nem a coluna, e a leitura da edição não lê nada", async () => {
+    await abrirOEstoque();
+    expect(container.querySelector("[data-carregando-na-regiao]")).toBeNull();
+    await comRelogioFalso(async () => {
+      await avancar(10_000);
+      expect(container.textContent).not.toContain("Abrindo o evento…");
+    });
+    expect([...estado.idsLidos]).toEqual([null]);
+    expect(aFaixa()).toBeNull();
+    expect(aColuna()).toBeNull();
+    expect(aBarraDoCelular()).toBeUndefined();
+    expect(botoesDoCabecalho()).toEqual([]);
+    expect(estado.toasts).toEqual([]);
+  });
+
+  it("o modo que fecha com a tela aberta devolve o filtro a 'Todos' e fecha o diálogo e a gaveta; o que abre leva 'Abaixo do mínimo' a 'Todos'", async () => {
+    await abrirNoEvento();
+    await escolher(oSaldoDaBarra(), "no_evento");
+    expect(oResultado()).toBe("100 itens no evento");
+    await tocar(botao("Ver os 100 itens", aFaixa()!));
+    expect(oDialogoDosItens()).toBeDefined();
+    // A escuta que falha fecha o modo.
+    estado.erro = true;
+    estado.edicao = undefined;
+    emitir();
+    expect(aFaixa()).toBeNull();
+    expect(oDialogoDosItens()).toBeUndefined();
+    expect(oSaldoDaBarra().value).toBe("todos");
+    expect(opcoes(oSaldoDaBarra()).map(([valor]) => valor)).toEqual(SALDO_FORA_DO_MODO);
+    expect(oResultado()).toBe("101 itens encontrados");
+    // A escuta volta e o modo abre; a gaveta aberta fecha com o modo que fecha de novo.
+    estado.erro = false;
+    estado.edicao = EDICAO;
+    emitir();
+    await tocar(botaoDaGaveta());
+    expect(oPainelDaGaveta()).not.toBeNull();
+    estado.erro = true;
+    estado.edicao = undefined;
+    emitir();
+    expect(aGaveta()).toBeUndefined();
+
+    // Sem o modo, "Abaixo do mínimo"; o modo que abre o leva a "Todos", que o select do modo oferece.
+    estado.erro = false;
+    irPara("/portal/estoque");
+    await escolher(oSaldoDaBarra(), "baixo");
+    expect(oSaldoDaBarra().value).toBe("baixo");
+    estado.edicao = EDICAO;
+    irPara(hrefDoEstoqueDoEvento(EDICAO.id));
+    expect(aFaixa()).not.toBeNull();
+    expect(oSaldoDaBarra().value).toBe("todos");
+    expect(oResultado()).toBe("101 itens encontrados");
+  });
+
+  it("'Voltar ao evento' com a gravação pendente grava na hora e só então navega para a edição, sem replace", async () => {
+    await abrirNoEvento();
+    const nome = ULTIMO.product_name;
+    await tocar(aColuna()!.querySelector<HTMLElement>(`[aria-label="Aumentar quantidade de ${nome}"]`));
+    // O painel junta as mudanças de um segundo: nada gravado ainda.
+    expect(estado.gravacoes).toHaveLength(0);
+    const antes = window.history.length;
+    await tocar(botao("Voltar ao evento", aFaixa()!));
+    expect(estado.gravacoes).toHaveLength(1);
+    expect(estado.gravacoes[0].entrada.expected_edicao).toBe(3);
+    expect(estado.gravacoes[0].entrada.patch.itens?.find((item) => item.sku_code === ULTIMO.sku_code)?.quantity).toBe(66);
+    await ate(() => botao("Gravando no evento…", aFaixa()!));
+    expect(aUrl()).toBe(hrefDoEstoqueDoEvento(EDICAO.id));
+    await responder();
+    await ate(() => aUrl() === hrefDaEdicao(EDICAO.id));
+    expect(window.history.length).toBe(antes + 1);
+  });
+
+  it("a coluna 'Itens do evento' fica ao lado do catálogo, sem o X; o 'Itens do evento' da janela larga leva o foco à busca dela; o de baixo dela abre a gaveta (aria-expanded), com o X, e fechar devolve o foco a ele", async () => {
+    await abrirNoEvento();
+    const coluna = aColuna()!;
+    expect(coluna).not.toBeNull();
+    expect(vemAntes(aBarra(), coluna)).toBe(true);
+    expect(coluna.querySelectorAll("li")).toHaveLength(6);
+    expect(coluna.querySelector('[aria-label="Fechar itens do evento"]')).toBeNull();
+    await tocar(botaoDaColuna());
+    expect(document.activeElement).toBe(coluna.querySelector('input[aria-label="Buscar entre os 100 itens do evento"]'));
+    expect(aGaveta()).toBeUndefined();
+
+    await tocar(botaoDaGaveta());
+    expect(botaoDaGaveta().getAttribute("aria-expanded")).toBe("true");
+    const painel = oPainelDaGaveta()!;
+    expect(painel).not.toBeNull();
+    expect(painel.tagName).toBe("DIV");
+    await tocar(painel.querySelector<HTMLElement>('[aria-label="Fechar itens do evento"]'));
+    expect(aGaveta()).toBeUndefined();
+    expect(botaoDaGaveta().getAttribute("aria-expanded")).toBe("false");
+    await ate(() => document.activeElement === botaoDaGaveta());
+  });
+
+  it("'Tela cheia' da coluna abre a gaveta larga com todas as linhas; 'Recolher' volta à coluna, e com a gravação a caminho fica travado", async () => {
+    await abrirNoEvento();
+    await tocar(botao("Tela cheia", aColuna()!));
+    expect(aGaveta()?.className).toContain("max-w-[1200px]");
+    expect(oPainelDaGaveta()!.querySelectorAll("li")).toHaveLength(100);
+    await tocar(oPainelDaGaveta()!.querySelector<HTMLElement>(`[aria-label="Tirar ${ULTIMO.product_name} do evento"]`));
+    expect(estado.gravacoes).toHaveLength(1);
+    const recolher = () => botao("Recolher", oPainelDaGaveta()!)!;
+    expect(recolher().getAttribute("aria-disabled")).toBe("true");
+    await tocar(recolher());
+    expect(aGaveta()).toBeDefined();
+    await responder();
+    expect(recolher().getAttribute("aria-disabled")).toBeNull();
+    await tocar(recolher());
+    expect(aGaveta()).toBeUndefined();
+    await ate(() => document.activeElement === botao("Tela cheia", aColuna()!));
+  });
+
+  it("'Ver os 100 itens' abre o diálogo da parte 4 com a lista em vigor e os produtos do Estoque; da gaveta, ela fecha antes e o foco fica no 'Itens do evento' do cabeçalho; 'Escolher mais' e o fechar só fecham", async () => {
+    await abrirNoEvento();
+    await tocar(botao("Ver os 100 itens", aFaixa()!));
+    expect(oDialogoDosItens()).toBeDefined();
+    expect(estado.dialogo!.edicao.itens).toEqual(EDICAO.itens);
+    const doEstoque = (produtos: readonly ProdutoDoEstoque[]) => produtos.map((produto) => [produto.sku, produto.available]).sort();
+    expect(doEstoque(estado.dialogo!.produtos ?? [])).toEqual(doEstoque(produtosDe(ESTOQUE)));
+    act(() => estado.dialogo!.onEscolherMais());
+    expect(oDialogoDosItens()).toBeUndefined();
+
+    await tocar(botaoDaGaveta());
+    await tocar(botao("Ver os 100 itens", oPainelDaGaveta()!));
+    expect(aGaveta()).toBeUndefined();
+    expect(oDialogoDosItens()).toBeDefined();
+    expect(document.activeElement).toBe(botaoDaGaveta());
+    act(() => estado.dialogo!.onFechar());
+    expect(oDialogoDosItens()).toBeUndefined();
+    expect(estado.gravacoes).toEqual([]);
+  });
+
+  it("a gravação recusada vira o toast com a frase do servidor; a do conflito leva 'Os itens na tela já são os gravados: confira e tente de novo.'", async () => {
+    await abrirNoEvento();
+    const tirar = () => aColuna()!.querySelector<HTMLElement>(`[aria-label="Tirar ${ULTIMO.product_name} do evento"]`);
+    await tocar(tirar());
+    expect(estado.gravacoes).toHaveLength(1);
+    await recusar(estado.gravacoes[0], "unavailable", "O servidor não respondeu.");
+    expect(estado.toasts).toEqual([{ title: "O servidor não respondeu.", variant: "destructive" }]);
+    // A recusa descartou a lista: a linha voltou.
+    await tocar(tirar());
+    expect(estado.gravacoes).toHaveLength(2);
+    await recusar(estado.gravacoes[1]);
+    expect(estado.toasts[1]).toEqual({ title: "A edição mudou em outra aba", description: "Os itens na tela já são os gravados: confira e tente de novo.", variant: "destructive" });
+  });
+});
 
 describe("com a liberação, o legado do 'Usar no pedido' não lê o ?evento=", () => {
   it("com ?evento= de uma edição em rascunho, nada é pedido a /api/client/events, o ?evento= fica na URL e o pedido guardado não ganha a polo", async () => {

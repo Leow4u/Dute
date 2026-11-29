@@ -424,4 +424,37 @@ describe("o painel 'Itens do evento' (PainelDoEvento)", () => {
     tocar(fechar());
     expect(chamadas.fechar).toBe(1);
   });
+
+  it("na gaveta que a 'Tela cheia' da coluna abriu, 'Recolher' volta à coluna fechando a gaveta, com a trava do X; recolhido, 'Tela cheia' não trava; axe", async () => {
+    const naGaveta = (ocupado: boolean, expanded = true) => (
+      <Dialog open ocupado={ocupado}>
+        {painel({
+          // Oito linhas: o axe sobre as cem da tela cheia passa de segundos.
+          itens: ITENS.slice(-8),
+          expanded,
+          recolherFecha: true,
+          onClose: () => {
+            chamadas.fechar += 1;
+          },
+        })}
+      </Dialog>
+    );
+    montar(naGaveta(false));
+    const recolher = () => botaoPeloRotulo(oPainel(), "Recolher")!;
+    expect(recolher().getAttribute("aria-disabled")).toBeNull();
+    expect(await violacoesDeAcessibilidade(container.innerHTML)).toEqual([]);
+    tocar(recolher());
+    expect([chamadas.fechar, chamadas.alternar]).toEqual([1, 0]);
+    montar(naGaveta(true));
+    expect(recolher().getAttribute("aria-disabled")).toBe("true");
+    expect(recolher().disabled).toBe(false);
+    tocar(recolher());
+    expect([chamadas.fechar, chamadas.alternar]).toEqual([1, 0]);
+    // Recolhido (a gaveta de baixo do xl que passou a cheia e voltou), "Tela cheia" só alterna, sem trava.
+    montar(naGaveta(true, false));
+    const telaCheia = botaoPeloRotulo(oPainel(), "Tela cheia")!;
+    expect(telaCheia.getAttribute("aria-disabled")).toBeNull();
+    tocar(telaCheia);
+    expect([chamadas.fechar, chamadas.alternar]).toEqual([1, 1]);
+  });
 });
