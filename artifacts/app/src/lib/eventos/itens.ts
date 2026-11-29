@@ -98,7 +98,7 @@ export function resumoDosItens(itens: readonly ItemLido[]): string {
 }
 
 /** O produto do SKU somado entre as linhas do Estoque dele (o saldo do servidor é por SKU), ou null fora do catálogo. */
-function produtoDoSku(sku: string, produtos: readonly ProdutoDoEstoque[]): ProdutoDoEstoque | null {
+export function produtoDoSku(sku: string, produtos: readonly ProdutoDoEstoque[]): ProdutoDoEstoque | null {
   const doSku = produtos.filter((produto) => produto.sku === sku);
   if (!doSku.length) return null;
   return doSku.reduce((soma, produto) => ({
