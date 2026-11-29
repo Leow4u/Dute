@@ -1065,6 +1065,36 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(linhaDoDisponivel(card("Arpoador"))).toBe("284 disponíveis neste tamanho");
   });
 
+  it("a coluna 'Itens do evento' que sai com o foco dentro dela (o modo que fecha) leva o foco à busca da barra, nunca ao body (WCAG 2.4.3)", async () => {
+    await abrirNoEvento();
+    const buscaDaColuna = aColuna()!.querySelector<HTMLInputElement>('input[aria-label="Buscar entre os 100 itens do evento"]')!;
+    buscaDaColuna.focus();
+    expect(document.activeElement).toBe(buscaDaColuna);
+    // A escuta que falha (a edição apagada noutra aba) fecha o modo, e a coluna sai com o foco.
+    estado.erro = true;
+    estado.edicao = undefined;
+    emitir();
+    expect(aColuna()).toBeNull();
+    await act(async () => undefined);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(aBuscaDaBarra());
+
+    // O mesmo com o foco no contador de uma linha, quando a leitura volta e falha de novo.
+    estado.erro = false;
+    estado.edicao = EDICAO;
+    emitir();
+    const doUltimo = contador(linhaDoPainel(aColuna()!, ULTIMO.product_name)!)!;
+    doUltimo.focus();
+    expect(document.activeElement).toBe(doUltimo);
+    estado.erro = true;
+    estado.edicao = undefined;
+    emitir();
+    expect(aColuna()).toBeNull();
+    await act(async () => undefined);
+    expect(document.activeElement).toBe(aBuscaDaBarra());
+    expect(estado.toasts).toEqual([]);
+  });
+
   it("sem o ?evento= de uma edição, a barra e o catálogo ficam direto no conteúdo da tela, sem invólucro, como na produção", async () => {
     await abrirOEstoque();
     const conteudo = container.querySelector('[data-testid="client-module-content"] > div');

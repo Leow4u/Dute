@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -75,7 +75,7 @@ import { itensComProduto, limiteDosItensAtingido, quantidadesNoEvento } from "@/
 import { eventoDaBusca, hrefDaEdicao } from "@/lib/eventos/navegacao";
 import type { EdicaoView } from "@/lib/eventos/tipos";
 import { useEdicaoDoEvento } from "@/lib/eventos/use-eventos";
-import { focarSemRolar, podeReceberFoco, vigiarFocoDeVolta } from "@/lib/foco-de-volta";
+import { focarSemRolar, podeReceberFoco, segurarOFocoQueSai, vigiarFocoDeVolta } from "@/lib/foco-de-volta";
 import { EVENTOS_LIBERADO } from "@/lib/liberacao";
 import {
   overviewLine,
@@ -431,6 +431,8 @@ export function ClienteEstoque() {
   const botaoDaGaveta = useRef<HTMLButtonElement>(null);
   const coluna = useRef<HTMLDivElement>(null);
   const buscaDaColuna = useRef<HTMLInputElement>(null);
+  // A busca da barra do catálogo: o lugar do foco quando a coluna sai com ele.
+  const buscaDaBarra = useRef<HTMLInputElement>(null);
   // O detalhe fechou pelo "Ver itens do evento" com a coluna à vista: o foco vai a ela, e não volta ao cartão.
   const focoNaColuna = useRef(false);
 
@@ -1229,6 +1231,7 @@ export function ClienteEstoque() {
                 activeFilterCount={activeFilters.length}
                 hasActiveFilters={hasActiveFilters}
                 modoEvento={modoEvento}
+                refDaBusca={buscaDaBarra}
                 onSearchChange={updateSearch}
                 onStockFilterChange={updateStockFilter}
                 onCategoryFiltersChange={updateCategoryFilters}
@@ -1370,7 +1373,7 @@ export function ClienteEstoque() {
               >
                 <div className="flex min-w-0 flex-col gap-5">{catalogo}</div>
                 {edicaoAberta && comColuna ? (
-                  <div ref={coluna} className="sticky top-0 hidden xl:block">
+                  <ColunaDoEvento refDaColuna={coluna} focoAoSair={() => buscaDaBarra.current}>
                     <PainelDoEvento
                       edicao={edicaoAberta}
                       itens={itensDoEvento}
@@ -1385,7 +1388,7 @@ export function ClienteEstoque() {
                       refDaBusca={buscaDaColuna}
                       className="h-auto max-h-[calc(100dvh-9rem)] border border-border"
                     />
-                  </div>
+                  </ColunaDoEvento>
                 ) : null}
               </div>
             ) : (
@@ -1564,6 +1567,37 @@ export function ClienteEstoque() {
   );
 }
 
+/**
+ * O invólucro da coluna "Itens do evento", ao lado do catálogo no xl (abaixo dele, escondido: o painel abre na
+ * gaveta). A coluna sai da tela com o modo (a leitura que falha, a edição apagada ou enviada noutra aba) e com a troca
+ * para a Lista: o foco que estava nela (a busca, o contador, o X de uma linha) vai ao `focoAoSair`, a busca da barra
+ * do catálogo, e, sem ela, ao título da página; nunca ao body (WCAG 2.4.3). O foco que não estava nela fica onde está.
+ */
+function ColunaDoEvento({
+  refDaColuna,
+  focoAoSair,
+  children,
+}: {
+  refDaColuna: RefObject<HTMLDivElement | null>;
+  focoAoSair: () => HTMLElement | null;
+  children: ReactNode;
+}) {
+  const destino = useRef(focoAoSair);
+  destino.current = focoAoSair;
+  useLayoutEffect(() => {
+    const elemento = refDaColuna.current;
+    // A limpeza roda antes de a coluna sair do DOM, com o foco ainda dentro dela; o destino é lido depois da saída.
+    return () => {
+      if (elemento) segurarOFocoQueSai(elemento, () => destino.current());
+    };
+  }, [refDaColuna]);
+  return (
+    <div ref={refDaColuna} className="sticky top-0 hidden xl:block">
+      {children}
+    </div>
+  );
+}
+
 function OpeningInventoryState({
   onNotifyDelivery,
 }: {
@@ -1634,6 +1668,7 @@ export function MarketplaceToolbar({
   activeFilterCount,
   hasActiveFilters,
   modoEvento = false,
+  refDaBusca,
   onSearchChange,
   onStockFilterChange,
   onCategoryFiltersChange,
@@ -1656,6 +1691,8 @@ export function MarketplaceToolbar({
   hasActiveFilters: boolean;
   /** O Estoque montando o evento: o saldo oferece No evento e Fora do evento no lugar de Abaixo do mínimo e Sem saldo. */
   modoEvento?: boolean;
+  /** O campo da busca, à vista em toda largura: o lugar do foco que a tela devolve (a coluna "Itens do evento" que sai). */
+  refDaBusca?: Ref<HTMLInputElement>;
   onSearchChange: (value: string) => void;
   onStockFilterChange: (value: StockFilter) => void;
   onCategoryFiltersChange: (values: string[]) => void;
@@ -1708,6 +1745,7 @@ export function MarketplaceToolbar({
           <div className="relative min-w-0 flex-1">
             <Search aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
+              ref={refDaBusca}
               value={searchTerm}
               onChange={(event) => onSearchChange(event.target.value)}
               placeholder="Buscar por nome ou código"
