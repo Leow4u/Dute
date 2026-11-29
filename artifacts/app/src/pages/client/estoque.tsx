@@ -415,15 +415,19 @@ export function ClienteEstoque() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recusaDoEvento, idNaBusca]);
 
-  /** "Voltar ao evento": a lista que espera vai na hora, e a tela navega quando tudo chegou ao servidor (sem replace). */
+  /**
+   * "Voltar ao evento": a lista que espera vai na hora, e a tela navega quando tudo chegou ao servidor (sem replace).
+   * Quem saiu do Estoque durante a espera (o menu, o voltar do navegador), ou abriu outra edição nele, não é puxado
+   * de volta.
+   */
   function voltarAoEvento() {
     if (!edicaoAberta || voltandoAoEvento) return;
-    const destino = hrefDaEdicao(edicaoAberta.id);
+    const { id } = edicaoAberta;
     setVoltandoAoEvento(true);
     gravacao.terminar().then(
       () => {
         setVoltandoAoEvento(false);
-        navigate(destino);
+        if (naEdicaoAberta(id)) navigate(hrefDaEdicao(id));
       },
       // A recusa já saiu no toast: a pessoa fica no Estoque, com a lista do servidor.
       () => setVoltandoAoEvento(false),

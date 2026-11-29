@@ -1010,6 +1010,39 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(window.history.length).toBe(antes + 1);
   });
 
+  it("'Voltar ao evento' não puxa de volta quem saiu do Estoque durante a espera: a gravação chega, e a URL fica onde a pessoa foi", async () => {
+    await abrirNoEvento(EDICAO_99);
+    await tocar(botao("Adicionar ao evento", card(TOALHA.product_name)));
+    await tocar(botao("Voltar ao evento", aFaixa()!));
+    expect(estado.gravacoes).toHaveLength(1);
+    // Pedidos, pelo menu: a rota troca e o Estoque sai da tela.
+    act(() => window.history.pushState(null, "", "/portal/pedidos"));
+    act(() => raiz!.unmount());
+    raiz = null;
+    const antes = window.history.length;
+    await responder();
+    // Uma volta do laço: as promessas encadeadas na resposta terminam antes dela.
+    await espera(0);
+    expect(aUrl()).toBe("/portal/pedidos");
+    expect(window.history.length).toBe(antes);
+  });
+
+  it("'Voltar ao evento' só navega se a edição aberta ainda é a do toque: com outra aberta no Estoque montado (o voltar do navegador), a gravação chega e a tela fica na outra", async () => {
+    await abrirNoEvento(EDICAO_99);
+    await tocar(botao("Adicionar ao evento", card(TOALHA.product_name)));
+    await tocar(botao("Voltar ao evento", aFaixa()!));
+    const vez = estado.gravacoes[0];
+    // O servidor grava na primeira; a escuta da tela já é a da outra.
+    const gravada = gravadaNoServidor(vez.entrada);
+    estado.edicao = OUTRA;
+    irPara(hrefDoEstoqueDoEvento(OUTRA.id));
+    expect(textosVisiveis(aFaixa()!.outerHTML)).toContain(OUTRA.event_name);
+    await act(async () => vez.resolver({ id: gravada.id, edicao: gravada.edicao, created: false, edition: gravada }));
+    await espera(0);
+    expect(aUrl()).toBe(hrefDoEstoqueDoEvento(OUTRA.id));
+    expect(aFaixa()).not.toBeNull();
+  });
+
   it("a coluna 'Itens do evento' fica ao lado do catálogo, sem o X; o 'Itens do evento' da janela larga leva o foco à busca dela; o de baixo dela abre a gaveta (aria-expanded), com o X, e fechar devolve o foco a ele", async () => {
     await abrirNoEvento();
     const coluna = aColuna()!;
