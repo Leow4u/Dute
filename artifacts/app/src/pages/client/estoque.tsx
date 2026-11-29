@@ -3015,7 +3015,10 @@ export function ProductDetailPanel({
   const liveAvailable = liveAvailableForProduct(product, cart);
   const status = productStatus(product, liveAvailable);
   const showPhysicalTotal = product.total > liveAvailable;
-  const aviso = avisoDoDetalhe(product, liveAvailable);
+  // Montando o evento, o zerado que está no evento muda no evento, sem a reposição nem o arquivar no rodapé: o aviso
+  // de sem saldo, que manda usar os dois, não aparece. O de "em recebimento" fica.
+  const avisoDoProduto = avisoDoDetalhe(product, liveAvailable);
+  const aviso = evento && noEventoDoTamanho > 0 && avisoDoProduto?.tom === "semSaldo" ? null : avisoDoProduto;
   const variants = family && family.variants.length > 1 ? family.variants : null;
   // Com os botões de tamanho, o nome da família (o escolhido está nos botões); senão, o da variação escolhida.
   const title = tituloDaFamilia(product, variants);

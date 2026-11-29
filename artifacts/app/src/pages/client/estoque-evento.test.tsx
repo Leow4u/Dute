@@ -48,6 +48,8 @@ type ItemDoPortal = {
   size?: string;
   qty_on_hand: number;
   qty_available: number;
+  /** No RECEBIMENTO, ainda sem guarda. */
+  qty_receiving?: number;
   primary_photo_url?: string;
 };
 
@@ -1813,6 +1815,41 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(acaoDoEvento(toalha)).toBeUndefined();
     expect(botao("Avisar reposição", toalha)).toBeDefined();
     expect(botao("Arquivar", toalha)).toBeDefined();
+  });
+
+  it("no detalhe do zerado que está no evento, o aviso de sem saldo, que manda avisar a reposição ou arquivar, não aparece, e o rodapé tem o contador e 'Alterar no evento'; o aviso de 'em recebimento' fica; o zerado fora do evento segue com o aviso e as ações dele", async () => {
+    estado.estoque = ESTOQUE.map((item) =>
+      item.sku_code === POLO_GG.sku_code || item.sku_code === TOALHA.sku_code
+        ? { ...item, qty_on_hand: 0, qty_available: 0 }
+        : item.sku_code === POLO_G.sku_code
+          ? { ...item, qty_on_hand: 12, qty_available: 0, qty_receiving: 12 }
+          : item,
+    );
+    await abrirNoEvento();
+    await tocar(tamanho(card("Arpoador"), "GG"));
+    await tocar(botao(POLO_NOME, card("Arpoador")));
+    const detalhe = () => dialogo(POLO_NOME)!;
+    const aviso = (raiz: HTMLElement) => raiz.querySelector('[data-testid="detalhe-aviso"]')?.textContent ?? null;
+    const rodape = () => detalhe().querySelector<HTMLElement>('[data-testid="detalhe-rodape"]')!;
+    expect(fato(detalhe(), "No evento")).toBe("80");
+    expect(aviso(detalhe())).toBeNull();
+    expect(rotuloDoBotao(acaoDoEvento(rodape())!)).toBe("Alterar no evento");
+    expect(botao("Avisar reposição", rodape())).toBeUndefined();
+    expect(botao("Arquivar", rodape())).toBeUndefined();
+    // A G, no evento e em recebimento: o aviso de "em recebimento" fica.
+    await tocar(tamanho(detalhe(), "G"));
+    expect(fato(detalhe(), "No evento")).toBe("200");
+    expect(aviso(detalhe())).toBe("Há peças deste produto em recebimento na Dutelog: entram no disponível para pedido depois da guarda.");
+    // A toalha zerada, fora do evento: o aviso de sem saldo e as ações dele seguem.
+    await tocar(detalhe().querySelector<HTMLElement>('[aria-label="Fechar detalhe"]'));
+    expect(dialogo(POLO_NOME)).toBeUndefined();
+    await digitar(aBuscaDaBarra(), "Toalha");
+    await tocar(botao(TOALHA.product_name, card(TOALHA.product_name)));
+    const daToalha = dialogo(TOALHA.product_name)!;
+    expect(aviso(daToalha)).toBe("Produto sem saldo disponível. Avise a Dutelog sobre a reposição ou arquive o produto; o histórico é preservado.");
+    expect(botao("Avisar reposição", daToalha)).toBeDefined();
+    expect(botao("Arquivar", daToalha)).toBeDefined();
+    expect(estado.gravacoes).toEqual([]);
   });
 
   it("a lista: a coluna 'Evento' no lugar de 'Pedido', '300 no evento' na polo M, o contador do evento e a ação; textos e axe", async () => {
