@@ -85,6 +85,13 @@ export type GravacaoDosItens = {
    * promessa relança a recusa.
    */
   terminar: () => Promise<void>;
+  /**
+   * Para o relógio e solta, sem mandar, a lista que espera da edição dada (sem
+   * o id, a da aberta): quem a esperava recebe a recusa, o `aoFalhar` não é
+   * chamado, e a que está a caminho termina sozinha. Com o modo fechado (o
+   * envio por outra aba), a edição já não chega aberta: passe o id dela.
+   */
+  descartar: (id?: string) => void;
 };
 
 /**
@@ -108,7 +115,8 @@ function maisNova(viva: EdicaoView, resposta: EdicaoView | null): EdicaoView {
  * em vigor volta ao documento: a escuta já traz o do servidor, sem reler nem
  * invalidar nada. Saindo da tela, ou abrindo outra edição com ela montada, a
  * que espera o relógio vai na hora, e a que está a caminho termina sozinha. O
- * modo que fecha não é troca: a lista da que fechou fica no relógio dela.
+ * modo que fecha não é troca: a lista da que fechou fica no relógio dela, e a
+ * tela decide (o `descartar` do envio por outra aba).
  */
 export function useGravacaoDosItens(edicao: EdicaoView | null, aoFalhar: (erro: ErroDaCallable) => void): GravacaoDosItens {
   const [, redesenhar] = useReducer((vez: number) => vez + 1, 0);
@@ -228,6 +236,19 @@ export function useGravacaoDosItens(edicao: EdicaoView | null, aoFalhar: (erro: 
       return fila ? esvaziar(fila) : Promise.resolve();
     }
 
+    function descartar(id?: string) {
+      const alvo = id ?? viva.current?.id;
+      const fila = alvo === undefined ? undefined : porEdicao.get(alvo);
+      if (!fila) return;
+      pararORelogio(fila);
+      const solta = fila.pendente;
+      if (!solta) return;
+      fila.pendente = null;
+      const recusa = new Error("A lista não foi gravada.");
+      for (const espera of solta.esperas) espera.rejeitar(recusa);
+      redesenhar();
+    }
+
     /** A lista da fila que espera o relógio vai agora; a que já está na vez vai sozinha, quando a que está a caminho voltar. */
     function soltar(fila: FilaDaEdicao) {
       if (!fila.pendente || fila.pendente.urgente) return;
@@ -245,7 +266,7 @@ export function useGravacaoDosItens(edicao: EdicaoView | null, aoFalhar: (erro: 
       for (const fila of porEdicao.values()) soltar(fila);
     }
 
-    return { gravarAgora, gravarDepois, terminar, abrir, sair };
+    return { gravarAgora, gravarDepois, terminar, descartar, abrir, sair };
   });
 
   const idAberto = edicao?.id ?? null;
@@ -263,6 +284,7 @@ export function useGravacaoDosItens(edicao: EdicaoView | null, aoFalhar: (erro: 
     gravarDepois: acoes.gravarDepois,
     pendente: Boolean(fila?.aCaminho),
     terminar: acoes.terminar,
+    descartar: acoes.descartar,
   };
 }
 

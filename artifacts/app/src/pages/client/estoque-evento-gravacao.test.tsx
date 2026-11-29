@@ -470,6 +470,68 @@ describe("a gravação dos itens do evento no Estoque (useGravacaoDosItens)", ()
     expect(falhas).toHaveLength(1);
   });
 
+  it("descartar para o relógio e solta a lista que espera, sem mandar e sem o aoFalhar: a lista em vigor volta ao documento, e nem o relógio nem o desmonte a mandam (relógio falso)", async () => {
+    await comRelogioFalso(async () => {
+      montar();
+      gravarDepois(poloM(250));
+      act(() => gravacao.descartar());
+      expect(gravacao.itens).toEqual(EDICAO.itens);
+      expect(gravacao.pendente).toBe(false);
+      await avancar(GRAVAR_APOS_MS * 3);
+      expect(estado.gravacoes).toEqual([]);
+      act(() => raiz!.unmount());
+      raiz = null;
+      expect(estado.gravacoes).toEqual([]);
+      expect(falhas).toEqual([]);
+    });
+  });
+
+  it("descartar recusa quem esperava a lista na vez e deixa a que está a caminho terminar: o toque e o terminar que a esperavam recebem a recusa, sem o aoFalhar, e nada mais vai ao servidor", async () => {
+    montar();
+    const primeiro = gravarAgora(comToalha);
+    const segundo = gravarAgora(comCaneca);
+    const voltar = terminarAgora();
+    act(() => gravacao.descartar());
+    expect(await segundo).toBeInstanceOf(Error);
+    expect(await voltar.fim).toBeInstanceOf(Error);
+    // A lista em vigor é a que está a caminho.
+    expect(skus(gravacao.itens)).toEqual(["BTG-000002", "BTG-000003", "BTG-000101"]);
+    expect(gravacao.pendente).toBe(true);
+    const gravada = await responder(estado.gravacoes[0]);
+    expect(await primeiro).toBe("gravou");
+    expect(gravacao.itens).toEqual(gravada.itens);
+    expect(estado.gravacoes).toHaveLength(1);
+    expect(falhas).toEqual([]);
+  });
+
+  it("descartar com o id vale para a edição que o modo fechou (a escuta trouxe o envio por outra aba, e a edição já não chega aberta): nem o relógio nem o desmonte a mandam (relógio falso)", async () => {
+    await comRelogioFalso(async () => {
+      montar();
+      gravarDepois(poloM(250));
+      montar(null);
+      act(() => gravacao.descartar(EDICAO.id));
+      await avancar(GRAVAR_APOS_MS * 3);
+      act(() => raiz!.unmount());
+      raiz = null;
+      expect(estado.gravacoes).toEqual([]);
+      expect(falhas).toEqual([]);
+    });
+  });
+
+  it("descartar sem o id, com o modo fechado, e com o id de outra edição não toca a lista da que fechou: ela vai no segundo dela (relógio falso)", async () => {
+    await comRelogioFalso(async () => {
+      montar();
+      gravarDepois(poloM(250));
+      montar(null);
+      act(() => gravacao.descartar());
+      act(() => gravacao.descartar(OUTRA.id));
+      await avancar(GRAVAR_APOS_MS);
+      expect(estado.gravacoes).toHaveLength(1);
+      expect(estado.gravacoes[0].entrada).toMatchObject({ id: EDICAO.id, expected_edicao: 3 });
+      expect(quantidadeDe(estado.gravacoes[0].entrada.patch.itens ?? [], "BTG-000002")).toBe(250);
+    });
+  });
+
   it("saindo da tela, a que espera o relógio vai na hora", async () => {
     await comRelogioFalso(async () => {
       montar();
@@ -597,6 +659,20 @@ describe("a gravação por edição, com o ?evento= trocando no Estoque montado"
     expect(voltar.chegou()).toBe(true);
     expect(await voltar.fim).toBe("gravou");
     expect(estado.gravacoes).toHaveLength(1);
+  });
+
+  it("descartar sem o id é o da edição aberta: na nova, não toca a lista que a anterior tinha na vez", async () => {
+    montar();
+    void gravarAgora(comToalha);
+    const segundo = gravarAgora(comCaneca);
+    montar(OUTRA);
+    act(() => gravacao.descartar());
+    await responder(estado.gravacoes[0]);
+    expect(estado.gravacoes).toHaveLength(2);
+    expect(estado.gravacoes[1].entrada).toMatchObject({ id: EDICAO.id, expected_edicao: 4 });
+    await responder(estado.gravacoes[1]);
+    expect(await segundo).toBe("gravou");
+    expect(falhas).toEqual([]);
   });
 
   it("voltando à anterior, a lista em vigor é a dela de novo, com a gravação dela a caminho, e a próxima leva o edicao que ela devolveu", async () => {
