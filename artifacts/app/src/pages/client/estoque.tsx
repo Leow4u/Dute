@@ -1262,29 +1262,39 @@ export function ClienteEstoque() {
               />
             ) : null}
             {draftLoader}
-            {edicaoAberta ? (
-              // A prancha: o catálogo e, ao lado dele no xl, a coluna "Itens do evento", presa no topo, sem o X;
-              // abaixo do xl, o mesmo painel abre na gaveta.
-              <div className="flex min-w-0 flex-col gap-5 xl:grid xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start xl:gap-4">
+            {idDaEdicao ? (
+              // Com o ?evento= de uma edição, a mesma árvore antes e depois de o modo abrir ou fechar (a edição que
+              // chega depois do catálogo, a leitura que falha): a busca, os cartões e o tamanho escolhido não nascem de
+              // novo, e o foco não cai no body. A prancha: no modo, o catálogo e, ao lado dele no xl, a coluna "Itens do
+              // evento", presa no topo, sem o X; abaixo do xl, o mesmo painel abre na gaveta.
+              <div
+                className={cn(
+                  "flex min-w-0 flex-col gap-5",
+                  edicaoAberta && "xl:grid xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start xl:gap-4",
+                )}
+              >
                 <div className="flex min-w-0 flex-col gap-5">{catalogo}</div>
-                <div ref={coluna} className="sticky top-0 hidden xl:block">
-                  <PainelDoEvento
-                    edicao={edicaoAberta}
-                    itens={itensDoEvento}
-                    produtos={products}
-                    expanded={false}
-                    onToggleExpanded={() => abrirAGaveta(true)}
-                    onQuantidade={mudarNoPainel}
-                    onTirar={tirarDoPainel}
-                    onVerTodos={verItensDoEvento}
-                    onVoltar={voltarAoEvento}
-                    estadoDoVoltar={estadoDoVoltar}
-                    refDaBusca={buscaDaColuna}
-                    className="h-auto max-h-[calc(100dvh-9rem)] border border-border"
-                  />
-                </div>
+                {edicaoAberta ? (
+                  <div ref={coluna} className="sticky top-0 hidden xl:block">
+                    <PainelDoEvento
+                      edicao={edicaoAberta}
+                      itens={itensDoEvento}
+                      produtos={products}
+                      expanded={false}
+                      onToggleExpanded={() => abrirAGaveta(true)}
+                      onQuantidade={mudarNoPainel}
+                      onTirar={tirarDoPainel}
+                      onVerTodos={verItensDoEvento}
+                      onVoltar={voltarAoEvento}
+                      estadoDoVoltar={estadoDoVoltar}
+                      refDaBusca={buscaDaColuna}
+                      className="h-auto max-h-[calc(100dvh-9rem)] border border-border"
+                    />
+                  </div>
+                ) : null}
               </div>
             ) : (
+              // Sem ela (e sempre, sem a liberação dos Eventos), a barra e o catálogo direto no conteúdo, como sempre.
               catalogo
             )}
 

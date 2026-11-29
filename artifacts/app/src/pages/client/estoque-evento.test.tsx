@@ -982,6 +982,50 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(estado.toasts).toEqual([]);
   });
 
+  it("a edição que chega depois do catálogo não o monta de novo: a busca, o cartão e o tamanho escolhido ficam, e o foco continua na busca", async () => {
+    estado.edicao = undefined;
+    await abrirOEstoque(hrefDoEstoqueDoEvento(EDICAO.id));
+    await tocar(tamanho(card("Arpoador"), "M"));
+    const busca = aBuscaDaBarra();
+    const cartao = card("Arpoador");
+    busca.focus();
+    await digitar(busca, "polo");
+    expect(document.activeElement).toBe(busca);
+    estado.edicao = EDICAO;
+    emitir();
+    expect(aFaixa()).not.toBeNull();
+    expect(aBuscaDaBarra()).toBe(busca);
+    expect(busca.value).toBe("polo");
+    expect(document.activeElement).toBe(busca);
+    expect(card("Arpoador")).toBe(cartao);
+    expect(linhaDoDisponivel(card("Arpoador"))).toBe("284 disponíveis neste tamanho · 300 no evento");
+  });
+
+  it("o modo que fecha com a tela aberta não monta o catálogo de novo: a busca, o cartão e o tamanho escolhido ficam, e o foco continua na busca", async () => {
+    await abrirNoEvento();
+    await tocar(tamanho(card("Arpoador"), "M"));
+    const busca = aBuscaDaBarra();
+    const cartao = card("Arpoador");
+    busca.focus();
+    await digitar(busca, "polo");
+    estado.erro = true;
+    estado.edicao = undefined;
+    emitir();
+    expect(aFaixa()).toBeNull();
+    expect(aBuscaDaBarra()).toBe(busca);
+    expect(busca.value).toBe("polo");
+    expect(document.activeElement).toBe(busca);
+    expect(card("Arpoador")).toBe(cartao);
+    expect(linhaDoDisponivel(card("Arpoador"))).toBe("284 disponíveis neste tamanho");
+  });
+
+  it("sem o ?evento= de uma edição, a barra e o catálogo ficam direto no conteúdo da tela, sem invólucro, como na produção", async () => {
+    await abrirOEstoque();
+    const conteudo = container.querySelector('[data-testid="client-module-content"] > div');
+    expect(conteudo).not.toBeNull();
+    expect(aBarra().parentElement).toBe(conteudo);
+  });
+
   it("o modo que fecha com a tela aberta devolve o filtro a 'Todos' e fecha o diálogo e a gaveta; o que abre leva 'Abaixo do mínimo' a 'Todos'", async () => {
     await abrirNoEvento();
     await escolher(oSaldoDaBarra(), "no_evento");
