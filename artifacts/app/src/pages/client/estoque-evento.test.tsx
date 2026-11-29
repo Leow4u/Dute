@@ -640,9 +640,10 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(textosForaDaLista(polo.outerHTML, [...daPolo, ...CAMADAS_DA_ACAO])).toEqual([]);
     expect(contador(polo)?.value).toBe("300");
     expect(polo.querySelector("svg.lucide-check")?.getAttribute("aria-hidden")).toBe("true");
-    // Já no evento: o contorno, e travado com o contador igual ao do evento.
+    // Já no evento: o contorno, ativo e cheio como na prancha, com o contador igual ao do evento.
     expect(acaoDoEvento(polo)!.className).not.toContain("text-primary-foreground");
-    expect(travado(acaoDoEvento(polo)!)).toBe(true);
+    expect(travado(acaoDoEvento(polo)!)).toBe(false);
+    expect(acaoDoEvento(polo)!.hasAttribute("data-esmaecido")).toBe(false);
     expect(await violacoesDeAcessibilidade(polo.outerHTML)).toEqual([]);
 
     const toalha = card(TOALHA.product_name);
@@ -701,6 +702,8 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     await abrirNoEvento(EDICAO_M_250);
     await tocar(tamanho(card("Arpoador"), "M"));
     expect(contador(card("Arpoador"))?.value).toBe("250");
+    // O contador igual ao do evento não trava "Alterar no evento" (a prancha o desenha ativo).
+    expect(travado(acaoDoEvento(card("Arpoador"))!)).toBe(false);
     await digitar(contador(card("Arpoador")), "300");
     expect(contador(card("Arpoador"))?.value).toBe("300");
     expect(linhaDoDisponivel(card("Arpoador"))).toBe("284 disponíveis neste tamanho · 250 no evento");
@@ -1666,7 +1669,7 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     await tocar(botao("Alterar no evento", polo()));
     expect(estado.gravacoes).toHaveLength(1);
     expect(estado.gravacoes[0].entrada.patch.itens).toEqual(comQuantidade(EDICAO.itens, POLO_M.sku_code, 250).map(itemDeEntrada));
-    // A lista em vigor já tem os 250 do contador: o botão que espera não fica travado a 0,45 por isso.
+    // A lista em vigor já tem os 250 do contador: o botão que espera não esmaece a 0,45 por isso.
     expect(acaoDoEvento(polo())!.getAttribute("data-estado")).toBe("andamento");
     expect(acaoDoEvento(polo())!.hasAttribute("data-esmaecido")).toBe(false);
     await responder();
@@ -1715,21 +1718,46 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(confirmacoesAnunciadas()).toEqual([]);
   });
 
-  it("'Alterar no evento' com o contador igual ao do evento fica bloqueado (aria-disabled, nunca disabled) e o toque não grava; o contador que muda solta", async () => {
+  it("'Alterar no evento' com o contador igual ao do evento fica ativo e cheio, como na prancha (sem esmaecer, sem aria-disabled e nunca disabled); o toque não vai ao servidor e diz 'No evento'; o contador que muda grava (relógio falso)", async () => {
     await abrirNoEvento();
     const polo = () => card("Arpoador");
     await tocar(tamanho(polo(), "M"));
     const acao = () => acaoDoEvento(polo())!;
     expect(rotuloDoBotao(acao())).toBe("Alterar no evento");
-    expect(acao().getAttribute("aria-disabled")).toBe("true");
+    expect(contador(polo())?.value).toBe("300");
+    expect(acao().hasAttribute("aria-disabled")).toBe(false);
+    expect(acao().hasAttribute("data-esmaecido")).toBe(false);
+    expect(acao().className.split(" ")).not.toContain("opacity-45");
     expect(acao().hasAttribute("disabled")).toBe(false);
-    await tocar(acao());
+    await comRelogioFalso(async () => {
+      await tocar(acao());
+      // O mesmo número que já está no evento: nada a gravar, e o botão confirma.
+      expect(estado.gravacoes).toEqual([]);
+      expect(rotuloDoBotao(acao())).toBe("No evento");
+      await avancar(1_100);
+      expect(rotuloDoBotao(acao())).toBe("Alterar no evento");
+      expect(travado(acao())).toBe(false);
+      // O contador que muda grava, com o número novo.
+      await tocar(mais(polo(), `${POLO_NOME} · M`));
+      await tocar(acao());
+      expect(estado.gravacoes).toHaveLength(1);
+      expect(quantidadeGravada(estado.gravacoes[0], POLO_M.sku_code)).toBe(301);
+    });
+    expect(estado.toasts).toEqual([]);
+  });
+
+  it("no detalhe, 'Alterar no evento' com o número que já está no evento também não vai ao servidor: o botão diz 'No evento', e a confirmação '300 peças no evento' aparece, também no Anunciador", async () => {
+    await abrirNoEvento();
+    await tocar(tamanho(card("Arpoador"), "M"));
+    await tocar(botao(POLO_NOME, card("Arpoador")));
+    const rodape = () => dialogo(POLO_NOME)!.querySelector<HTMLElement>('[data-testid="detalhe-rodape"]')!;
+    expect(contador(rodape())?.value).toBe("300");
+    expect(travado(acaoDoEvento(rodape())!)).toBe(false);
+    await tocar(acaoDoEvento(rodape()));
     expect(estado.gravacoes).toEqual([]);
-    await tocar(mais(polo(), `${POLO_NOME} · M`));
-    expect(acao().getAttribute("aria-disabled")).toBeNull();
-    await tocar(menos(polo(), `${POLO_NOME} · M`));
-    expect(acao().getAttribute("aria-disabled")).toBe("true");
-    expect(estado.gravacoes).toEqual([]);
+    await ate(() => rodape().querySelector('[data-testid="detalhe-adicionado"]')?.textContent === "300 peças no evento");
+    expect(rotuloDoBotao(acaoDoEvento(rodape())!)).toBe("No evento");
+    expect(confirmacoesAnunciadas()).toEqual(["300 peças no evento"]);
   });
 
   it("o selo 'No evento · 700', com o check, vai sobre a foto do cartão, no estilo do selo do pedido; textos e axe", async () => {
@@ -1798,6 +1826,7 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(textosVisiveis(m.outerHTML)).toEqual(daM);
     expect(textosForaDaLista(m.outerHTML, [...daM, ...CAMADAS_DA_ACAO])).toEqual([]);
     expect(contador(m)?.value).toBe("300");
+    expect(travado(acaoDoEvento(m)!)).toBe(false);
     const toalha = linha(TOALHA.client_item_code);
     const daToalha = [TOALHA.client_item_code, TOALHA.product_name, "Toalha", "672", "0", "Adicionar ao evento"];
     expect(textosVisiveis(toalha.outerHTML)).toEqual(daToalha);

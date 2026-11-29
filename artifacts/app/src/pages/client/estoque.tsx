@@ -785,7 +785,9 @@ export function ClienteEstoque() {
         /**
          * "Adicionar ao evento" e "Alterar no evento" (o cartão, a lista e o detalhe): a lista em vigor com a
          * quantidade do contador, pela gravação dos itens, com a espera no botão do produto. O SKU novo da edição
-         * cheia recusa antes, com a frase do servidor, sem gravar. O rascunho sai quando grava e na recusa por
+         * cheia recusa antes, com a frase do servidor, sem gravar. "Alterar no evento" com o número que já está no
+         * evento fica ativo, como na prancha, e não vai ao servidor: a edição não sobe nem nasce conflito com outra
+         * aba, e o botão diz "No evento", como depois de gravar. O rascunho sai quando grava e na recusa por
          * conflito (a lista na tela já é a do servidor); nas outras recusas, fica para a nova tentativa. A resposta
          * que chega com a pessoa fora do Estoque, com o modo fechado ou com outra edição aberta não mexe no contador
          * nem confirma: os dois modos, e duas edições, não se misturam. O número que a pessoa mudou no contador
@@ -808,9 +810,13 @@ export function ClienteEstoque() {
             });
             return;
           }
-          const itens = itensComProduto(itensDoEvento, product, quantidade);
+          // O mesmo número da lista em vigor: nada a gravar.
+          const gravar =
+            quantidade === (noEvento[product.sku] ?? 0)
+              ? () => Promise.resolve()
+              : () => gravacao.gravarAgora(itensComProduto(itensDoEvento, product, quantidade));
           void acoesDosProdutos.executar(product.key, "evento", () =>
-            gravacao.gravarAgora(itens).then(
+            gravar().then(
               () => {
                 if (!naEdicaoAberta(idDaGravacao)) return;
                 const agora = rascunhos.current[product.key];
@@ -2057,7 +2063,6 @@ export function StockList({
                         {evento ? (
                           <AcaoDoEvento
                             product={product}
-                            quantidade={draftQuantity}
                             noEvento={evento.noEvento}
                             size="sm"
                             className="cursor-pointer"
@@ -2435,7 +2440,6 @@ export function FamilyCard({
                   // um tamanho não passa ao outro.
                   key={product.key}
                   product={product}
-                  quantidade={draftQuantity}
                   noEvento={evento.noEvento}
                   size="sm"
                   className="w-full min-w-0 cursor-pointer @min-[330px]:w-auto @min-[330px]:flex-1"
@@ -3158,7 +3162,6 @@ export function ProductDetailPanel({
                 // Um botão por tamanho, como no cartão.
                 key={product.key}
                 product={product}
-                quantidade={draftQuantity}
                 noEvento={evento.noEvento}
                 className="min-h-11 min-w-0 flex-1 cursor-pointer"
                 onClick={onAdd}
@@ -3202,22 +3205,20 @@ function pecasNoEvento(quantidade: number) {
 
 /**
  * A ação do evento no cartão, na linha e no detalhe (docs/mockups/EventosPortalEstoque.dc.html): "Adicionar ao
- * evento" no SKU novo (o primário, com o +) e "Alterar no evento" no que já está (o contorno), travado com o
- * contador igual ao do evento. A espera é a do produto (`AcoesDosProdutos`, ação "evento"), com "Gravando no
- * evento…" e "No evento". A lista em vigor já leva o SKU no toque: o rótulo e a cor do toque ficam até a ação voltar
- * ao repouso, e "Adicionar ao evento" não vira "Alterar no evento" no meio da espera. Tirar do evento é só no painel.
+ * evento" no SKU novo (o primário, com o +) e "Alterar no evento" no que já está (o contorno), sempre ativo, como na
+ * prancha: com o contador igual ao do evento, o toque não grava e diz "No evento" (quem decide é o `onClick`). A
+ * espera é a do produto (`AcoesDosProdutos`, ação "evento"), com "Gravando no evento…" e "No evento". A lista em
+ * vigor já leva o SKU no toque: o rótulo e a cor do toque ficam até a ação voltar ao repouso, e "Adicionar ao evento"
+ * não vira "Alterar no evento" no meio da espera. Tirar do evento é só no painel.
  */
 function AcaoDoEvento({
   product,
-  quantidade,
   noEvento,
   size,
   className,
   onClick,
 }: {
   product: StockProduct;
-  /** O número do contador. */
-  quantidade: number;
   noEvento: ModoEvento["noEvento"];
   size?: "sm";
   className?: string;
@@ -3240,7 +3241,6 @@ function AcaoDoEvento({
       rotulo={alterar ? "Alterar no evento" : "Adicionar ao evento"}
       andamento="Gravando no evento…"
       sucesso="No evento"
-      bloqueado={estado === "repouso" && alterar && quantidade === noEventoAgora}
       onClick={onClick}
     />
   );
