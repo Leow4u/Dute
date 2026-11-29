@@ -289,11 +289,12 @@ export function FaixaDoEvento({
 // ------------------------------------------------------------- o painel
 
 /**
- * O fechar da gaveta (o X, e o "Recolher" que volta à coluna): com a gravação
- * segurando o painel, fica aria-disabled e o toque não fecha (o diálogo em
- * ação, parte 13a).
+ * O fechar da gaveta (o X, e o "Recolher" que volta à coluna) e o do detalhe
+ * do produto no modo: com a gravação segurando o painel, fica aria-disabled e
+ * o toque não fecha (o diálogo em ação, parte 13a). Fora de um diálogo, ou com
+ * ele livre, fecha como sempre.
  */
-function useFecharTravado(onClose: () => void) {
+export function useFecharTravado(onClose: () => void) {
   const dialogo = useDialogoEmAcao();
   const travado = Boolean(dialogo?.ocupado);
   return {

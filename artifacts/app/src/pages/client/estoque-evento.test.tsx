@@ -9,12 +9,12 @@ import { Anunciador } from "@/lib/carregando/anunciador";
 import { browserCartStorage, cartStorageKey, readStoredCart } from "@/lib/client-cart";
 import type { ClientEvent } from "@/lib/client-events";
 import { periodoDaEdicao } from "@/lib/eventos/cronograma";
-import type { ProdutoDoEstoque } from "@/lib/eventos/itens";
+import { comQuantidade, itemDeEntrada, type ProdutoDoEstoque } from "@/lib/eventos/itens";
 import { hrefDaEdicao, hrefDoEstoqueDoEvento } from "@/lib/eventos/navegacao";
 import type { EdicaoView, ItemDaEdicao, ItemView, PatchDaEdicao, ResultadoDoSalvar } from "@/lib/eventos/tipos";
 import type { FaltaDaLeitura } from "@/lib/operacao/leitura";
 import { violacoesDeAcessibilidade } from "@/test/acessibilidade";
-import { textosVisiveis } from "@/test/botoes";
+import { depoisDoToqueDuplo, rotuloDoBotao, textosVisiveis, travado } from "@/test/botoes";
 import { edicaoDaNecton } from "@/test/eventos-necton";
 import { textosDaTela, textosForaDaLista } from "@/test/textos";
 
@@ -199,6 +199,12 @@ const TOALHA = { sku_code: "BTG-000101", client_item_code: "C.0659.001.U", produ
 const EDICAO: EdicaoView = edicaoDaNecton({ itens: [...POLO, ...ENCHIMENTO] });
 /** A do caso 3: a EDICAO sem o item de enchimento de 65 peças (99 itens, 1.935 peças). */
 const EDICAO_99: EdicaoView = edicaoDaNecton({ itens: [...POLO, ...ENCHIMENTO.slice(0, 95)] });
+/** A do caso 4: a EDICAO com a polo M em 250 (o contador sobe a 300, acima dos 284 livres). */
+const EDICAO_M_250: EdicaoView = edicaoDaNecton({ itens: comQuantidade([...POLO, ...ENCHIMENTO], POLO_M.sku_code, 250) });
+/** O primeiro do enchimento, fora da EDICAO_98: o terceiro cartão, depois da toalha e da polo. */
+const BRINDE_001 = ENCHIMENTO[0];
+/** A EDICAO sem o primeiro e o último do enchimento (98 itens): a toalha e o "Brinde Necton 001" entram um depois do outro. */
+const EDICAO_98: EdicaoView = edicaoDaNecton({ itens: [...POLO, ...ENCHIMENTO.slice(1, 95)] });
 
 function itemDoPortal(item: { sku_code: string; client_item_code: string | null; product_name: string; category: string | null; size?: string | null }, livre: number): ItemDoPortal {
   return {
@@ -462,6 +468,51 @@ const aUrl = () => `${window.location.pathname}${window.location.search}`;
 /** O último item do evento, o mais recente: a primeira linha do painel ("Brinde Necton 096", 65 peças). */
 const ULTIMO = ENCHIMENTO[95];
 
+// O cartão, a lista e o detalhe no modo (itens 12 a 18 do plano).
+
+/** O nome da polo como o contador do cartão o diz, com o tamanho. */
+const POLO_NOME = "Polo Masculino Piquet Arpoador";
+/** As camadas da ação do evento que não estão à vista no repouso: a espera, o sucesso e o "Conferir" (o erro repete o rótulo). */
+const CAMADAS_DA_ACAO = ["Gravando no evento…", "No evento", "Conferir"];
+/** As seis chaves do item de entrada (o ItemDaEdicaoSchema do servidor é `.strict()`). */
+const SEIS_CHAVES = ["category", "client_item_code", "product_name", "quantity", "size", "sku_code"];
+const FOTO_DA_POLO = "https://fotos.exemplo/polo-arpoador.jpg";
+
+/** O botão do tamanho no cartão ("M", com o disponível embaixo). */
+function tamanho(cartao: HTMLElement, rotulo: string) {
+  const achado = [...cartao.querySelectorAll<HTMLButtonElement>('[role="group"] button')].find((item) => item.firstElementChild?.textContent === rotulo);
+  if (!achado) throw new Error(`O tamanho ${rotulo} não está no cartão.`);
+  return achado;
+}
+
+/** A ação do evento no cartão, na linha ou no detalhe ("Adicionar ao evento", "Alterar no evento"). */
+const acaoDoEvento = (raiz: ParentNode) =>
+  [...raiz.querySelectorAll<HTMLButtonElement>("button.botao-acao")].find((item) => item.textContent?.includes("Gravando no evento…"));
+/** O contador do cartão, da linha ou do detalhe. */
+const contador = (raiz: ParentNode) => raiz.querySelector<HTMLInputElement>('input[type="number"]');
+/** O + e o − do contador, pelo nome do produto que ele diz. */
+const mais = (raiz: ParentNode, nome: string) => raiz.querySelector<HTMLElement>(`[aria-label="Aumentar quantidade de ${nome}"]`);
+const menos = (raiz: ParentNode, nome: string) => raiz.querySelector<HTMLElement>(`[aria-label="Diminuir quantidade de ${nome}"]`);
+/** A linha do disponível do cartão, como a pessoa a lê. */
+const linhaDoDisponivel = (cartao: HTMLElement) =>
+  [...cartao.querySelectorAll("p")]
+    .find((item) => /disponíve|Sem saldo no momento/.test(item.textContent ?? ""))
+    ?.textContent?.replace(/\s+/g, " ")
+    .trim();
+/** O valor de um número do detalhe, pelo rótulo dele ("No evento"). */
+const fato = (raiz: ParentNode, rotulo: string) => [...raiz.querySelectorAll("p")].find((item) => item.textContent === rotulo)?.nextElementSibling?.textContent;
+/** A quantidade do SKU numa gravação. */
+const quantidadeGravada = (gravacao: Gravacao | undefined, sku: string) => gravacao?.entrada.patch.itens?.find((item) => item.sku_code === sku)?.quantity;
+const aBuscaDaBarra = () => aBarra().querySelector<HTMLInputElement>('input[aria-label="Buscar por nome ou código"]')!;
+
+async function digitar(campo: HTMLInputElement | null | undefined, valor: string) {
+  if (!campo) throw new Error("O campo não está na tela.");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(campo, valor);
+    campo.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
 describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)", () => {
   it("1. com ?evento= de um rascunho, a faixa diz o evento, as datas e o total, com 'Ver os 100 itens' e 'Voltar ao evento', antes da barra; o cabeçalho troca 'Ver pedido' por 'Itens do evento'; textos e axe", async () => {
     await abrirNoEvento();
@@ -478,6 +529,126 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(oCabecalho().querySelector("svg.lucide-calendar-days")?.getAttribute("aria-hidden")).toBe("true");
     expect(await violacoesDeAcessibilidade(oCabecalho().outerHTML + faixa.outerHTML)).toEqual([]);
     expect(estado.toasts).toEqual([]);
+  });
+
+  it("2. o cartão da polo, na M, leva 'No evento · 700', '284 disponíveis neste tamanho · 300 no evento', o contador em 300 e 'Alterar no evento'; a toalha, '672 disponíveis', o contador em 1 e 'Adicionar ao evento'; textos e axe", async () => {
+    await abrirNoEvento();
+    // O cartão abre no primeiro tamanho com saldo, a P.
+    expect(linhaDoDisponivel(card("Arpoador"))).toBe("68 disponíveis neste tamanho · 120 no evento");
+    await tocar(tamanho(card("Arpoador"), "M"));
+    const polo = card("Arpoador");
+    const daPolo = [
+      "No evento · 700",
+      "Polo · A.01.0809.002",
+      "MASC",
+      "Masculino",
+      POLO_NOME,
+      "P",
+      "68 disp.",
+      "M",
+      "284 disp.",
+      "G",
+      "209 disp.",
+      "GG",
+      "86 disp.",
+      "284",
+      "disponíveis neste tamanho · 300 no evento",
+      "Alterar no evento",
+    ];
+    expect(textosVisiveis(polo.outerHTML)).toEqual(daPolo);
+    expect(textosForaDaLista(polo.outerHTML, [...daPolo, ...CAMADAS_DA_ACAO])).toEqual([]);
+    expect(contador(polo)?.value).toBe("300");
+    expect(polo.querySelector("svg.lucide-check")?.getAttribute("aria-hidden")).toBe("true");
+    // Já no evento: o contorno, e travado com o contador igual ao do evento.
+    expect(acaoDoEvento(polo)!.className).not.toContain("text-primary-foreground");
+    expect(travado(acaoDoEvento(polo)!)).toBe(true);
+    expect(await violacoesDeAcessibilidade(polo.outerHTML)).toEqual([]);
+
+    const toalha = card(TOALHA.product_name);
+    const daToalha = ["Toalha · C.0659.001", TOALHA.product_name, "672", "disponíveis", "Adicionar ao evento"];
+    expect(textosVisiveis(toalha.outerHTML)).toEqual(daToalha);
+    expect(textosForaDaLista(toalha.outerHTML, [...daToalha, ...CAMADAS_DA_ACAO])).toEqual([]);
+    expect(contador(toalha)?.value).toBe("1");
+    // O SKU novo: o primário, com o +.
+    expect(acaoDoEvento(toalha)!.className).toContain("text-primary-foreground");
+    expect(acaoDoEvento(toalha)!.querySelector(".botao-acao-camada[data-atual] svg.lucide-plus")).not.toBeNull();
+    expect(travado(acaoDoEvento(toalha)!)).toBe(false);
+    expect(await violacoesDeAcessibilidade(toalha.outerHTML)).toEqual([]);
+    expect(estado.gravacoes).toEqual([]);
+  });
+
+  it("3. com a EDICAO_99, 'Adicionar ao evento' da toalha grava a lista inteira, reduzida aos seis campos, com expected_edicao 3, size e category, sem campo undefined; 'Gravando no evento…' aos 300 ms só no cartão tocado; a faixa fica em 100 itens", async () => {
+    await abrirNoEvento(EDICAO_99);
+    expect(textosVisiveis(aFaixa()!.outerHTML)).toContain("99 itens · 1.935 peças");
+    const toalha = () => card(TOALHA.product_name);
+    await comRelogioFalso(async () => {
+      await tocar(botao("Adicionar ao evento", toalha()));
+      expect(estado.gravacoes).toHaveLength(1);
+      const { entrada } = estado.gravacoes[0];
+      expect(entrada).toStrictEqual({
+        id: EDICAO_99.id,
+        expected_edicao: 3,
+        patch: {
+          itens: [
+            ...EDICAO_99.itens.map(itemDeEntrada),
+            { sku_code: TOALHA.sku_code, client_item_code: "C.0659.001.U", product_name: "Toalha de Academia", size: null, category: "Toalha", quantity: 1 },
+          ],
+        },
+      });
+      for (const item of entrada.patch.itens ?? []) expect(Object.keys(item).sort()).toEqual(SEIS_CHAVES);
+      expect(JSON.stringify(entrada)).not.toMatch(/"(foi|voltou|avariadas|nao_voltaram|observacao)"/);
+      expect(JSON.stringify(entrada)).not.toContain("undefined");
+      // A lista em vigor já leva a toalha; o botão tocado continua o mesmo até a espera aparecer.
+      expect(textosVisiveis(aFaixa()!.outerHTML)).toContain("100 itens · 1.936 peças");
+      await avancar(299);
+      expect(rotuloDoBotao(acaoDoEvento(toalha())!)).toBe("Adicionar ao evento");
+      await avancar(1);
+      expect(rotuloDoBotao(acaoDoEvento(toalha())!)).toBe("Gravando no evento…");
+      const gravando = osCards().filter((cartao) => [...cartao.querySelectorAll("button")].some((item) => rotuloDoBotao(item) === "Gravando no evento…"));
+      expect(gravando).toHaveLength(1);
+      expect(gravando[0]).toBe(toalha());
+      await responder();
+      await avancar(500);
+      expect(rotuloDoBotao(acaoDoEvento(toalha())!)).toBe("No evento");
+    });
+    expect(textosVisiveis(aFaixa()!.outerHTML)).toContain("100 itens · 1.936 peças");
+    expect(estado.gravacoes).toHaveLength(1);
+    expect(estado.toasts).toEqual([]);
+  });
+
+  it("4. o contador do evento não é limitado pelo saldo: 300 na polo M, com 284 disponíveis, fica 300 e grava 300", async () => {
+    await abrirNoEvento(EDICAO_M_250);
+    await tocar(tamanho(card("Arpoador"), "M"));
+    expect(contador(card("Arpoador"))?.value).toBe("250");
+    await digitar(contador(card("Arpoador")), "300");
+    expect(contador(card("Arpoador"))?.value).toBe("300");
+    expect(linhaDoDisponivel(card("Arpoador"))).toBe("284 disponíveis neste tamanho · 250 no evento");
+    await tocar(botao("Alterar no evento", card("Arpoador")));
+    expect(estado.gravacoes).toHaveLength(1);
+    expect(quantidadeGravada(estado.gravacoes[0], POLO_M.sku_code)).toBe(300);
+    await responder();
+    expect(contador(card("Arpoador"))?.value).toBe("300");
+    expect(linhaDoDisponivel(card("Arpoador"))).toBe("284 disponíveis neste tamanho · 300 no evento");
+  });
+
+  it("5. com 100 itens, 'Adicionar ao evento' de um SKU novo não chama o servidor: o botão dá o erro e o toast diz a frase do servidor; 'Alterar no evento' de um dos 100 grava", async () => {
+    await abrirNoEvento();
+    const toalha = () => card(TOALHA.product_name);
+    // A prancha: com 100 itens, "Adicionar ao evento" fica ativo; o toque recusa.
+    expect(travado(acaoDoEvento(toalha())!)).toBe(false);
+    await tocar(botao("Adicionar ao evento", toalha()));
+    expect(estado.gravacoes).toEqual([]);
+    expect(estado.toasts).toEqual([{ title: "A edição leva até 100 itens", variant: "destructive" }]);
+    await ate(() => acaoDoEvento(toalha())?.getAttribute("data-estado") === "erro");
+    expect(textosVisiveis(aFaixa()!.outerHTML)).toContain("100 itens · 2.000 peças");
+    expect(contador(toalha())?.value).toBe("1");
+
+    await tocar(tamanho(card("Arpoador"), "M"));
+    await tocar(menos(card("Arpoador"), `${POLO_NOME} · M`));
+    await tocar(botao("Alterar no evento", card("Arpoador")));
+    expect(estado.gravacoes).toHaveLength(1);
+    expect(estado.gravacoes[0].entrada.patch.itens).toHaveLength(100);
+    expect(quantidadeGravada(estado.gravacoes[0], POLO_M.sku_code)).toBe(299);
   });
 
   it("6. o saldo oferece Todos, Com saldo, No evento e Fora do evento, com as contagens, na barra e no painel do celular; 'No evento' deixa a polo e os 96 de enchimento, e 'Fora do evento', só a toalha", async () => {
@@ -749,6 +920,291 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(estado.gravacoes).toHaveLength(2);
     await recusar(estado.gravacoes[1]);
     expect(estado.toasts[1]).toEqual({ title: "A edição mudou em outra aba", description: "Os itens na tela já são os gravados: confira e tente de novo.", variant: "destructive" });
+  });
+
+  it("9. a recusa 'A edição mudou em outra aba' pelo cartão só avisa: a escuta já trouxe a outra aba, o cartão mostra os 250 dela, nada é relido, e o próximo 'Alterar no evento' grava com expected_edicao 4; a mesma recusa pelo diálogo só dá o toast", async () => {
+    await abrirNoEvento();
+    const polo = () => card("Arpoador");
+    await tocar(tamanho(polo(), "M"));
+    await tocar(mais(polo(), `${POLO_NOME} · M`));
+    expect(contador(polo())?.value).toBe("301");
+    await tocar(botao("Alterar no evento", polo()));
+    expect(estado.gravacoes).toHaveLength(1);
+    expect(estado.gravacoes[0].entrada.expected_edicao).toBe(3);
+    const lidos = pedidosA("/api/client/overview");
+    // A outra aba gravou antes: a escuta traz a edição 4, com a polo M em 250.
+    estado.edicao = { ...EDICAO, edicao: 4, itens: comQuantidade(EDICAO.itens, POLO_M.sku_code, 250), pecas_total: 1_950 };
+    emitir();
+    await recusar(estado.gravacoes[0]);
+    expect(estado.toasts).toEqual([{ title: "A edição mudou em outra aba", description: "Os itens na tela já são os gravados: confira e tente de novo.", variant: "destructive" }]);
+    // O rascunho saiu com a lista que esperava: o cartão é o documento que a escuta trouxe.
+    expect(contador(polo())?.value).toBe("250");
+    expect(linhaDoDisponivel(polo())).toBe("284 disponíveis neste tamanho · 250 no evento");
+    expect(polo().textContent).toContain("No evento · 650");
+    expect(estado.tentativas).toBe(0);
+    expect(pedidosA("/api/client/overview")).toBe(lidos);
+
+    const voltarORelogio = depoisDoToqueDuplo();
+    try {
+      await tocar(mais(polo(), `${POLO_NOME} · M`));
+      await tocar(botao("Alterar no evento", polo()));
+    } finally {
+      voltarORelogio();
+    }
+    expect(estado.gravacoes).toHaveLength(2);
+    expect(estado.gravacoes[1].entrada.expected_edicao).toBe(4);
+    expect(quantidadeGravada(estado.gravacoes[1], POLO_M.sku_code)).toBe(251);
+    await responder(estado.gravacoes[1]);
+    expect(contador(polo())?.value).toBe("251");
+
+    // A mesma recusa pelo onMudar do diálogo: só o toast, sem promessa rejeitada sem tratamento.
+    await tocar(botao("Ver os 100 itens", aFaixa()!));
+    act(() => estado.dialogo!.onMudar(comQuantidade(estado.dialogo!.edicao.itens, POLO_G.sku_code, 199)));
+    expect(estado.gravacoes).toHaveLength(3);
+    expect(estado.gravacoes[2].entrada.expected_edicao).toBe(5);
+    await recusar(estado.gravacoes[2]);
+    expect(estado.toasts).toHaveLength(2);
+    expect(estado.toasts[1]).toEqual(estado.toasts[0]);
+  });
+
+  it("a recusa que não é conflito mantém o rascunho do contador para a nova tentativa, que grava o mesmo número", async () => {
+    await abrirNoEvento();
+    const polo = () => card("Arpoador");
+    await tocar(tamanho(polo(), "M"));
+    await tocar(mais(polo(), `${POLO_NOME} · M`));
+    await tocar(botao("Alterar no evento", polo()));
+    await recusar(estado.gravacoes[0], "unavailable", "O servidor não respondeu.");
+    expect(estado.toasts).toEqual([{ title: "O servidor não respondeu.", variant: "destructive" }]);
+    // A lista em vigor voltou ao documento (300); o contador guarda os 301 da pessoa.
+    expect(contador(polo())?.value).toBe("301");
+    expect(linhaDoDisponivel(polo())).toBe("284 disponíveis neste tamanho · 300 no evento");
+    const voltarORelogio = depoisDoToqueDuplo();
+    try {
+      await tocar(botao("Alterar no evento", polo()));
+    } finally {
+      voltarORelogio();
+    }
+    expect(estado.gravacoes).toHaveLength(2);
+    expect(estado.gravacoes[1].entrada.expected_edicao).toBe(3);
+    expect(quantidadeGravada(estado.gravacoes[1], POLO_M.sku_code)).toBe(301);
+  });
+
+  it("os contadores recomeçam quando o modo abre ou fecha: o número digitado para o pedido não vira o do evento, nem o do evento o do pedido", async () => {
+    await abrirOEstoque();
+    const toalha = () => card(TOALHA.product_name);
+    await digitar(contador(toalha()), "5");
+    expect(contador(toalha())?.value).toBe("5");
+    irPara(hrefDoEstoqueDoEvento(EDICAO.id));
+    expect(aFaixa()).not.toBeNull();
+    expect(contador(toalha())?.value).toBe("1");
+    await digitar(contador(toalha()), "900");
+    expect(contador(toalha())?.value).toBe("900");
+    irPara("/portal/estoque");
+    expect(aFaixa()).toBeNull();
+    expect(contador(toalha())?.value).toBe("1");
+  });
+
+  it("dois 'Adicionar ao evento' em cartões diferentes, com a primeira gravação presa: a segunda espera e leva os dois, com o edicao que a primeira devolveu", async () => {
+    await abrirNoEvento(EDICAO_98);
+    await tocar(botao("Adicionar ao evento", card(TOALHA.product_name)));
+    await tocar(botao("Adicionar ao evento", card(BRINDE_001.product_name)));
+    expect(estado.gravacoes).toHaveLength(1);
+    const primeira = estado.gravacoes[0].entrada.patch.itens?.map((item) => item.sku_code) ?? [];
+    expect(primeira.slice(-1)).toEqual([TOALHA.sku_code]);
+    expect(primeira).not.toContain(BRINDE_001.sku_code);
+    expect(textosVisiveis(aFaixa()!.outerHTML)).toContain("100 itens · 1.924 peças");
+    await responder(estado.gravacoes[0]);
+    expect(estado.gravacoes).toHaveLength(2);
+    const segunda = estado.gravacoes[1].entrada;
+    expect(segunda.expected_edicao).toBe(4);
+    expect(segunda.patch.itens).toHaveLength(100);
+    expect(segunda.patch.itens?.slice(-2).map((item) => item.sku_code)).toEqual([TOALHA.sku_code, BRINDE_001.sku_code]);
+    await responder(estado.gravacoes[1]);
+    expect(textosVisiveis(aFaixa()!.outerHTML)).toContain("100 itens · 1.924 peças");
+    expect(estado.toasts).toEqual([]);
+  });
+
+  it("dois tamanhos do mesmo cartão, um logo depois do outro: o segundo toque não é o toque duplo do primeiro, e os dois gravam", async () => {
+    await abrirNoEvento();
+    const polo = () => card("Arpoador");
+    await tocar(tamanho(polo(), "M"));
+    await tocar(mais(polo(), `${POLO_NOME} · M`));
+    await tocar(botao("Alterar no evento", polo()));
+    expect(estado.gravacoes).toHaveLength(1);
+    await tocar(tamanho(polo(), "G"));
+    expect(rotuloDoBotao(acaoDoEvento(polo())!)).toBe("Alterar no evento");
+    await tocar(mais(polo(), `${POLO_NOME} · G`));
+    await tocar(botao("Alterar no evento", polo()));
+    // A G espera a M chegar e vai com as duas mudanças.
+    expect(estado.gravacoes).toHaveLength(1);
+    await responder(estado.gravacoes[0]);
+    expect(estado.gravacoes).toHaveLength(2);
+    expect(quantidadeGravada(estado.gravacoes[1], POLO_M.sku_code)).toBe(301);
+    expect(quantidadeGravada(estado.gravacoes[1], POLO_G.sku_code)).toBe(201);
+  });
+
+  it("digitar 250 no contador da polo M e tocar 'Alterar no evento' grava a lista inteira com 250", async () => {
+    await abrirNoEvento();
+    const polo = () => card("Arpoador");
+    await tocar(tamanho(polo(), "M"));
+    await digitar(contador(polo()), "250");
+    expect(contador(polo())?.value).toBe("250");
+    expect(travado(acaoDoEvento(polo())!)).toBe(false);
+    await tocar(botao("Alterar no evento", polo()));
+    expect(estado.gravacoes).toHaveLength(1);
+    expect(estado.gravacoes[0].entrada.patch.itens).toEqual(comQuantidade(EDICAO.itens, POLO_M.sku_code, 250).map(itemDeEntrada));
+    // A lista em vigor já tem os 250 do contador: o botão que espera não fica travado a 0,45 por isso.
+    expect(acaoDoEvento(polo())!.getAttribute("data-estado")).toBe("andamento");
+    expect(acaoDoEvento(polo())!.hasAttribute("data-esmaecido")).toBe(false);
+    await responder();
+    expect(contador(polo())?.value).toBe("250");
+    expect(linhaDoDisponivel(polo())).toBe("284 disponíveis neste tamanho · 250 no evento");
+  });
+
+  it("'Alterar no evento' com o contador igual ao do evento fica bloqueado (aria-disabled, nunca disabled) e o toque não grava; o contador que muda solta", async () => {
+    await abrirNoEvento();
+    const polo = () => card("Arpoador");
+    await tocar(tamanho(polo(), "M"));
+    const acao = () => acaoDoEvento(polo())!;
+    expect(rotuloDoBotao(acao())).toBe("Alterar no evento");
+    expect(acao().getAttribute("aria-disabled")).toBe("true");
+    expect(acao().hasAttribute("disabled")).toBe(false);
+    await tocar(acao());
+    expect(estado.gravacoes).toEqual([]);
+    await tocar(mais(polo(), `${POLO_NOME} · M`));
+    expect(acao().getAttribute("aria-disabled")).toBeNull();
+    await tocar(menos(polo(), `${POLO_NOME} · M`));
+    expect(acao().getAttribute("aria-disabled")).toBe("true");
+    expect(estado.gravacoes).toEqual([]);
+  });
+
+  it("o selo 'No evento · 700', com o check, vai sobre a foto do cartão, no estilo do selo do pedido; textos e axe", async () => {
+    estado.estoque = ESTOQUE.map((item) => (POLO.some((daPolo) => daPolo.sku_code === item.sku_code) ? { ...item, primary_photo_url: FOTO_DA_POLO } : item));
+    await abrirNoEvento();
+    const polo = card("Arpoador");
+    const foto = polo.querySelector<HTMLElement>('button[aria-label^="Ver detalhes de"]');
+    expect(foto).not.toBeNull();
+    const selo = [...foto!.querySelectorAll<HTMLElement>("span")].find((item) => item.textContent === "No evento · 700");
+    expect(selo).toBeDefined();
+    expect(selo!.className).toContain("bg-primary");
+    expect(selo!.querySelector("svg.lucide-check")?.getAttribute("aria-hidden")).toBe("true");
+    expect(polo.textContent?.match(/No evento · 700/g)).toHaveLength(1);
+    expect(await violacoesDeAcessibilidade(polo.outerHTML)).toEqual([]);
+  });
+
+  it("o singular: '1 disponível · 1 no evento' no cartão com uma peça livre e uma no evento; fora do modo, '1 disponível'", async () => {
+    estado.estoque = ESTOQUE.map((item) => (item.sku_code === TOALHA.sku_code ? { ...item, qty_on_hand: 1, qty_available: 1 } : item));
+    const comAToalha = edicaoDaNecton({
+      itens: [...EDICAO_99.itens, lida({ sku_code: TOALHA.sku_code, client_item_code: TOALHA.client_item_code, product_name: TOALHA.product_name, size: null, category: TOALHA.category, quantity: 1 })],
+    });
+    await abrirNoEvento(comAToalha);
+    // Com uma peça, a toalha vai ao fim do saldo: a busca a traz.
+    await digitar(aBuscaDaBarra(), "Toalha");
+    expect(linhaDoDisponivel(card(TOALHA.product_name))).toBe("1 disponível · 1 no evento");
+    irPara("/portal/estoque");
+    expect(aFaixa()).toBeNull();
+    expect(linhaDoDisponivel(card(TOALHA.product_name))).toBe("1 disponível");
+  });
+
+  it("o zerado que está no evento mostra o contador e 'Alterar no evento', sem a reposição, e grava; o zerado fora dele segue com 'Avisar reposição' e 'Arquivar'", async () => {
+    estado.estoque = ESTOQUE.map((item) =>
+      item.sku_code === POLO_GG.sku_code || item.sku_code === TOALHA.sku_code ? { ...item, qty_on_hand: 0, qty_available: 0 } : item,
+    );
+    await abrirNoEvento();
+    const polo = () => card("Arpoador");
+    await tocar(tamanho(polo(), "GG"));
+    expect(linhaDoDisponivel(polo())).toBe("Sem saldo no momento · 80 no evento");
+    expect(contador(polo())?.value).toBe("80");
+    expect(rotuloDoBotao(acaoDoEvento(polo())!)).toBe("Alterar no evento");
+    expect(botao("Avisar reposição", polo())).toBeUndefined();
+    expect(botao("Arquivar", polo())).toBeUndefined();
+    await tocar(menos(polo(), `${POLO_NOME} · GG`));
+    await tocar(botao("Alterar no evento", polo()));
+    expect(estado.gravacoes).toHaveLength(1);
+    expect(quantidadeGravada(estado.gravacoes[0], POLO_GG.sku_code)).toBe(79);
+
+    // A toalha zerada, fora do evento, vai ao fim do saldo: a busca a traz.
+    await digitar(aBuscaDaBarra(), "Toalha");
+    const toalha = card(TOALHA.product_name);
+    expect(linhaDoDisponivel(toalha)).toBe("Sem saldo no momento");
+    expect(contador(toalha)).toBeNull();
+    expect(acaoDoEvento(toalha)).toBeUndefined();
+    expect(botao("Avisar reposição", toalha)).toBeDefined();
+    expect(botao("Arquivar", toalha)).toBeDefined();
+  });
+
+  it("a lista: a coluna 'Evento' no lugar de 'Pedido', '300 no evento' na polo M, o contador do evento e a ação; textos e axe", async () => {
+    await abrirNoEvento();
+    await tocar(botao("Lista"));
+    const tabela = container.querySelector<HTMLTableElement>("table")!;
+    expect([...tabela.querySelectorAll("th")].map((item) => item.textContent)).toEqual(["Código", "Produto", "Disponível", "Em recebimento", "Reservado", "Evento"]);
+    const linha = (codigo: string) => [...tabela.querySelectorAll<HTMLElement>("tbody tr")].find((item) => item.querySelector("td")?.textContent === codigo)!;
+    const m = linha(POLO_M.client_item_code!);
+    const daM = [POLO_M.client_item_code!, `${POLO_NOME} · M`, "MASC", "Masculino", "Polo", "300 no evento", "284", "0", "Alterar no evento"];
+    expect(textosVisiveis(m.outerHTML)).toEqual(daM);
+    expect(textosForaDaLista(m.outerHTML, [...daM, ...CAMADAS_DA_ACAO])).toEqual([]);
+    expect(contador(m)?.value).toBe("300");
+    const toalha = linha(TOALHA.client_item_code);
+    const daToalha = [TOALHA.client_item_code, TOALHA.product_name, "Toalha", "672", "0", "Adicionar ao evento"];
+    expect(textosVisiveis(toalha.outerHTML)).toEqual(daToalha);
+    expect(textosForaDaLista(toalha.outerHTML, [...daToalha, ...CAMADAS_DA_ACAO])).toEqual([]);
+    expect(container.textContent).not.toContain("no pedido");
+    const cabecalho = tabela.querySelector("thead")!.outerHTML;
+    expect(await violacoesDeAcessibilidade(`<table>${cabecalho}<tbody>${m.outerHTML}${toalha.outerHTML}</tbody></table>`)).toEqual([]);
+
+    await tocar(botao("Adicionar ao evento", toalha));
+    expect(estado.toasts).toEqual([{ title: "A edição leva até 100 itens", variant: "destructive" }]);
+    await digitar(contador(m), "250");
+    await tocar(botao("Alterar no evento", m));
+    expect(quantidadeGravada(estado.gravacoes[0], POLO_M.sku_code)).toBe(250);
+  });
+
+  it("o detalhe no modo: 'No evento' no lugar de 'No pedido', o contador e 'Adicionar ao evento'; a gravação segura o detalhe; a confirmação '1 peça no evento' com 'Ver itens do evento' só depois de gravar, também no Anunciador; 'Ver itens do evento' abre o painel", async () => {
+    await abrirNoEvento(EDICAO_99);
+    await tocar(botao(TOALHA.product_name, card(TOALHA.product_name)));
+    const detalhe = () => dialogo(TOALHA.product_name)!;
+    expect(detalhe()).toBeDefined();
+    expect(fato(detalhe(), "No evento")).toBe("0");
+    expect(fato(detalhe(), "No pedido")).toBeUndefined();
+    const rodape = () => detalhe().querySelector<HTMLElement>('[data-testid="detalhe-rodape"]')!;
+    const adicionado = () => rodape().querySelector('[data-testid="detalhe-adicionado"]')?.textContent;
+    const fechar = () => detalhe().querySelector<HTMLElement>('[aria-label="Fechar detalhe"]')!;
+    expect(contador(rodape())?.value).toBe("1");
+    expect(rotuloDoBotao(acaoDoEvento(rodape())!)).toBe("Adicionar ao evento");
+    expect(fechar().getAttribute("aria-disabled")).toBeNull();
+    await tocar(botao("Adicionar ao evento", rodape()));
+    expect(estado.gravacoes).toHaveLength(1);
+    expect(quantidadeGravada(estado.gravacoes[0], TOALHA.sku_code)).toBe(1);
+    // A gravação segura o detalhe (o diálogo em ação): o X fica travado e não fecha, e a confirmação espera.
+    expect(fechar().getAttribute("aria-disabled")).toBe("true");
+    await tocar(fechar());
+    expect(dialogo(TOALHA.product_name)).toBeDefined();
+    expect(adicionado()).toBe("");
+    expect(botao("Ver itens do evento", rodape())).toBeUndefined();
+    await responder();
+    expect(adicionado()).toBe("1 peça no evento");
+    expect(fato(detalhe(), "No evento")).toBe("1");
+    await ate(() => anunciado() === "1 peça no evento");
+    expect(textosForaDaLista(rodape().outerHTML, ["1 peça no evento", "Ver itens do evento", "Adicionar ao evento", "Alterar no evento", ...CAMADAS_DA_ACAO])).toEqual([]);
+
+    // Mudar o contador tira a confirmação; a nova gravação diz o plural.
+    await digitar(contador(rodape()), "300");
+    expect(adicionado()).toBe("");
+    await ate(() => rotuloDoBotao(acaoDoEvento(rodape())!) === "Alterar no evento");
+    const voltarORelogio = depoisDoToqueDuplo();
+    try {
+      await tocar(botao("Alterar no evento", rodape()));
+    } finally {
+      voltarORelogio();
+    }
+    expect(quantidadeGravada(estado.gravacoes[1], TOALHA.sku_code)).toBe(300);
+    await responder();
+    expect(adicionado()).toBe("300 peças no evento");
+    expect(fato(detalhe(), "No evento")).toBe("300");
+
+    await tocar(botao("Ver itens do evento", rodape()));
+    expect(dialogo(TOALHA.product_name)).toBeUndefined();
+    expect(oPainelDaGaveta()).not.toBeNull();
   });
 });
 

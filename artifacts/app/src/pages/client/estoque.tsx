@@ -3,13 +3,14 @@ import { flushSync } from "react-dom";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useSearch } from "wouter";
-import { ordemDoTamanho, tamanhoDoCodigo } from "@workspace/dominio";
+import { LIMITES, ordemDoTamanho, tamanhoDoCodigo } from "@workspace/dominio";
 import {
   AlertTriangle,
   ArrowDownWideNarrow,
   Archive,
   Box,
   CalendarDays,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -20,6 +21,7 @@ import {
   PackageCheck,
   PackageOpen,
   PackagePlus,
+  Plus,
   Search,
   ShoppingCart,
   SlidersHorizontal,
@@ -69,7 +71,7 @@ import {
 } from "@/lib/client-cart";
 import { cartFromEvent, eventDateFromDueAt, eventDestination, eventDueAt, eventNotes } from "@/lib/client-events";
 import { comQuantidade, resumoDosItens } from "@/lib/eventos/itens";
-import { quantidadesNoEvento } from "@/lib/eventos/itens-do-estoque";
+import { itensComProduto, limiteDosItensAtingido, quantidadesNoEvento } from "@/lib/eventos/itens-do-estoque";
 import { eventoDaBusca, hrefDaEdicao } from "@/lib/eventos/navegacao";
 import type { EdicaoView } from "@/lib/eventos/tipos";
 import { useEdicaoDoEvento } from "@/lib/eventos/use-eventos";
@@ -91,7 +93,7 @@ import { displayName, groupFamilies, variantLabel, type Family } from "@/lib/sto
 import type { ErroDaCallable } from "@/lib/wms/erro-da-callable";
 
 import { DatasDeEntrada, buscarDatasDeEntrada, type DataDeEntrada, type LeituraDasDatas } from "./datas-de-entrada";
-import { FaixaDoEvento, PainelDoEvento, useGravacaoDosItens } from "./estoque-evento";
+import { FaixaDoEvento, PainelDoEvento, useFecharTravado, useGravacaoDosItens } from "./estoque-evento";
 import { ItensDoEventoDialogo } from "./evento-itens-dialogo";
 import { QuantityStepper, clampQuantity } from "./quantity-stepper";
 import { StockTypeFilter } from "./stock-type-filter";
@@ -187,6 +189,22 @@ const ID_DA_EDICAO = /^ced_[a-f0-9]{16}$/;
 
 /** A recusa da gravação porque outra aba mudou a edição (o CAS do saveEventEdition), como no formulário da parte 4. */
 const CONFLITO_DA_EDICAO = /mudou em outra aba/;
+
+function ehConflitoDaEdicao(erro: ErroDaCallable) {
+  return erro.code === "failed-precondition" && CONFLITO_DA_EDICAO.test(erro.message);
+}
+
+/**
+ * A frase com que o servidor recusa a 101ª linha (o `itens` do PatchDaEdicaoSchema, functions/wms/src/domain/eventos/
+ * edicao.ts): a tela recusa o SKU novo da edição cheia antes de gravar, com a mesma frase.
+ */
+const FRASE_DO_LIMITE_DE_ITENS = `A edição leva até ${LIMITES.itens} itens`;
+
+/**
+ * O Estoque montando o evento (docs/mockups/EventosPortalEstoque.dc.html), nos cartões, na lista e no detalhe: a
+ * quantidade de cada SKU na lista em vigor da edição. Sem ele, o Estoque do pedido avulso, como sempre.
+ */
+export type ModoEvento = { noEvento: Readonly<Record<string, number>> };
 
 /** A gaveta "Itens do evento": abaixo do xl, pelo cabeçalho ou pela barra do celular; no xl, pela "Tela cheia" da coluna. */
 type GavetaDoEvento = { cheia: boolean; daColuna: boolean };
@@ -310,10 +328,9 @@ export function ClienteEstoque() {
   const falhouAEdicao = idDaEdicao !== null && edicaoLida === undefined && leituraDaEdicao.erro;
   /** A recusa da gravação vira toast; a do conflito diz que a tela já mostra a outra aba (a escuta trouxe o documento). */
   function avisarFalhaDaGravacao(erro: ErroDaCallable) {
-    const conflito = erro.code === "failed-precondition" && CONFLITO_DA_EDICAO.test(erro.message);
     toast({
       title: erro.message || "Não foi possível gravar no evento",
-      ...(conflito ? { description: "Os itens na tela já são os gravados: confira e tente de novo." } : {}),
+      ...(ehConflitoDaEdicao(erro) ? { description: "Os itens na tela já são os gravados: confira e tente de novo." } : {}),
       variant: "destructive",
     });
   }
@@ -328,10 +345,12 @@ export function ClienteEstoque() {
 
   // O modo que abre ou fecha com a tela aberta (a leitura que falha, o envio por outra aba): o filtro que o
   // select do outro lado não oferece volta a "Todos"; o modo que abre fecha o pedido avulso, e o que fecha leva
-  // a gaveta e o diálogo. Na renderização, como o React pede para o estado que segue outro.
+  // a gaveta e o diálogo. Os contadores dos cartões recomeçam: o número digitado para o pedido não vira o do
+  // evento, nem o do evento o do pedido. Na renderização, como o React pede para o estado que segue outro.
   const [modoDaTela, setModoDaTela] = useState(modoEvento);
   if (modoDaTela !== modoEvento) {
     setModoDaTela(modoEvento);
+    setDraftQuantities({});
     const semOpcao: readonly StockFilter[] = modoEvento ? ["baixo", "zerado"] : ["no_evento", "fora_do_evento"];
     if (semOpcao.includes(stockFilter)) {
       setStockFilter("todos");
@@ -565,6 +584,8 @@ export function ClienteEstoque() {
         // A lista em vigor só no modo: a que esperava o relógio quando o modo fechou fica com a gravação.
         const itensDoEvento = modoEvento ? gravacao.itens : [];
         const noEvento = quantidadesNoEvento(itensDoEvento);
+        // Os cartões, a lista e o detalhe no modo: o contador, a linha do disponível, o selo e a ação do evento.
+        const modoDoEvento: ModoEvento | undefined = modoEvento ? { noEvento } : undefined;
         const cartLines = getCartLines(cartDaTela, productByKey);
         const draftLoader = wantsDraft ? (
           <DraftLoader products={products} onLoad={applyDraft} />
@@ -684,12 +705,15 @@ export function ClienteEstoque() {
           if (key.startsWith("tipo:")) updateCategoryFilters(categoryFilters.filter((value) => value !== key.slice(5)));
         }
         function getDraftQuantity(product: StockProduct) {
-          const max = liveAvailableForProduct(product, cartDaTela);
-          if (max <= 0) return 0;
-          return clampQuantity(draftQuantities[product.key] ?? 1, max);
+          return draftQuantityForProduct(product, cartDaTela, draftQuantities, modoDoEvento);
         }
 
         function updateDraftQuantity(product: StockProduct, quantity: number) {
+          // No evento, de 1 a LIMITES.quantidade, sem o corte pelo saldo: a falta aparece no painel e no envio.
+          if (modoEvento) {
+            setDraftQuantities((current) => ({ ...current, [product.key]: quantidadeDoContadorNoEvento(quantity) }));
+            return;
+          }
           const max = liveAvailableForProduct(product, cartDaTela);
           setDraftQuantities((current) => ({
             ...current,
@@ -697,10 +721,48 @@ export function ClienteEstoque() {
           }));
         }
 
+        /** O contador volta ao que está no evento (o rascunho gravado, ou o da lista que a recusa descartou). */
+        function tirarORascunho(key: string) {
+          setDraftQuantities((current) => {
+            if (!(key in current)) return current;
+            const { [key]: _gravado, ...rest } = current;
+            return rest;
+          });
+        }
+
+        /**
+         * "Adicionar ao evento" e "Alterar no evento" (o cartão, a lista e o detalhe): a lista em vigor com a
+         * quantidade do contador, pela gravação dos itens, com a espera no botão do produto. O SKU novo da edição
+         * cheia recusa antes, com a frase do servidor, sem gravar. O rascunho sai quando grava e na recusa por
+         * conflito (a lista na tela já é a do servidor); nas outras recusas, fica para a nova tentativa.
+         */
+        function gravarNoEvento(product: StockProduct, aoGravar?: (quantidade: number) => void) {
+          const quantidade = getDraftQuantity(product);
+          if (limiteDosItensAtingido(itensDoEvento, product.sku)) {
+            const recusa: ErroDaCallable = Object.assign(new Error(FRASE_DO_LIMITE_DE_ITENS), { code: "invalid-argument" });
+            void acoesDosProdutos.executar(product.key, "evento", () => {
+              avisarFalhaDaGravacao(recusa);
+              return Promise.reject(recusa);
+            });
+            return;
+          }
+          const itens = itensComProduto(itensDoEvento, product, quantidade);
+          void acoesDosProdutos.executar(product.key, "evento", () =>
+            gravacao.gravarAgora(itens).then(
+              () => {
+                tirarORascunho(product.key);
+                aoGravar?.(quantidade);
+              },
+              (erro: unknown) => {
+                if (ehConflitoDaEdicao(erro as ErroDaCallable)) tirarORascunho(product.key);
+                throw erro;
+              },
+            ),
+          );
+        }
+
         /** Põe no pedido a quantidade do contador e devolve quantas peças entraram (0 quando nenhuma). */
         function addDraftToCart(product: StockProduct): number {
-          // Montando o evento, o pedido avulso não muda: o cartão grava no evento (o próximo passo da parte 5).
-          if (modoEvento) return 0;
           const liveAvailable = liveAvailableForProduct(product, cart);
           const quantity = Math.min(getDraftQuantity(product), liveAvailable);
 
@@ -1049,8 +1111,9 @@ export function ClienteEstoque() {
                         products={visibleProducts}
                         cart={cartDaTela}
                         draftQuantities={draftQuantities}
+                        evento={modoDoEvento}
                         onDraftQuantityChange={updateDraftQuantity}
-                        onAdd={addDraftToCart}
+                        onAdd={modoEvento ? (product) => gravarNoEvento(product) : addDraftToCart}
                         onDetails={openDetails}
                         onReplenish={requestReplenishment}
                         onArchive={requestArchive}
@@ -1060,8 +1123,9 @@ export function ClienteEstoque() {
                         families={visibleFamilies}
                         cart={cartDaTela}
                         draftQuantities={draftQuantities}
+                        evento={modoDoEvento}
                         onDraftQuantityChange={updateDraftQuantity}
-                        onAdd={addDraftToCart}
+                        onAdd={modoEvento ? (product) => gravarNoEvento(product) : addDraftToCart}
                         onDetails={openDetails}
                         onReplenish={requestReplenishment}
                         onArchive={requestArchive}
@@ -1234,11 +1298,18 @@ export function ClienteEstoque() {
                 />
               </SideDrawer>
             ) : selectedProduct ? (
-              <SideDrawer title={tituloDaFamilia(selectedProduct, selectedFamily?.variants)} onClose={closeDetails} bottomSheetOnMobile>
+              <SideDrawer
+                title={tituloDaFamilia(selectedProduct, selectedFamily?.variants)}
+                onClose={closeDetails}
+                bottomSheetOnMobile
+                // No modo, o detalhe grava no evento: a gravação dele o segura, como a gaveta (parte 13a).
+                ocupado={modoEvento && acoesDosProdutos.estado(selectedProduct.key, "evento") === "andamento"}
+              >
                 <ProductDetailWithDates
                   product={selectedProduct}
                   family={selectedFamily}
                   cart={cartDaTela}
+                  evento={modoDoEvento}
                   draftQuantity={getDraftQuantity(selectedProduct)}
                   adicionado={
                     adicionadoNoDetalhe?.key === selectedProduct.key
@@ -1251,6 +1322,13 @@ export function ClienteEstoque() {
                     setAdicionadoNoDetalhe(null);
                   }}
                   onAdd={() => {
+                    if (modoEvento) {
+                      // A confirmação só entra quando a gravação dá certo.
+                      const { key } = selectedProduct;
+                      setAdicionadoNoDetalhe(null);
+                      gravarNoEvento(selectedProduct, (quantidade) => setAdicionadoNoDetalhe({ key, quantidade }));
+                      return;
+                    }
                     const quantidade = addDraftToCart(selectedProduct);
                     setAdicionadoNoDetalhe(
                       quantidade > 0 ? { key: selectedProduct.key, quantidade } : null,
@@ -1260,7 +1338,8 @@ export function ClienteEstoque() {
                     setSelectedProductKey(product.key);
                     setAdicionadoNoDetalhe(null);
                   }}
-                  onOpenCart={openCart}
+                  // No modo, "Ver itens do evento": o painel abre no lugar do detalhe, como o pedido no "Ver pedido".
+                  onOpenCart={modoEvento ? () => abrirAGaveta() : openCart}
                   onReplenish={() => requestReplenishment(selectedProduct)}
                   onArchive={() => requestArchive(selectedProduct)}
                 />
@@ -1795,6 +1874,7 @@ export function StockList({
   products,
   cart,
   draftQuantities,
+  evento,
   onDraftQuantityChange,
   onAdd,
   onDetails,
@@ -1804,6 +1884,8 @@ export function StockList({
   products: StockProduct[];
   cart: Record<string, number>;
   draftQuantities: Record<string, number>;
+  /** Montando o evento: a coluna "Evento", o "{n} no evento", o contador do evento e a ação dele. */
+  evento?: ModoEvento;
   onDraftQuantityChange: (product: StockProduct, quantity: number) => void;
   onAdd: (product: StockProduct) => void;
   onDetails: (product: StockProduct) => void;
@@ -1820,7 +1902,7 @@ export function StockList({
             <TableHead className="text-right">Disponível</TableHead>
             <TableHead className="text-right">Em recebimento</TableHead>
             <TableHead className="text-right">Reservado</TableHead>
-            <TableHead className="w-[270px] text-right">Pedido</TableHead>
+            <TableHead className="w-[270px] text-right">{evento ? "Evento" : "Pedido"}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -1830,11 +1912,13 @@ export function StockList({
               product,
               cart,
               draftQuantities,
+              evento,
             );
             const status = productStatus(product, liveAvailable);
             const gender = productGender(product);
             // Uma linha por tamanho: o nome e o tamanho depois do ponto.
             const title = productTitleWithSize(product);
+            const noEvento = evento?.noEvento[product.sku] ?? 0;
 
             return (
               <TableRow key={product.key}>
@@ -1854,7 +1938,11 @@ export function StockList({
                   <span className="ml-2 text-xs text-muted-foreground">{productType(product)}</span>
                   <div className="mt-1 flex flex-wrap gap-2">
                     <StockBadge status={status} />
-                    {cart[product.key] ? (
+                    {noEvento > 0 ? (
+                      <span className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-xs text-primary-texto">
+                        {`${formatNumber(noEvento)} no evento`}
+                      </span>
+                    ) : cart[product.key] ? (
                       <span className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-xs text-primary-texto">
                         {formatNumber(cart[product.key])} no pedido
                       </span>
@@ -1875,26 +1963,38 @@ export function StockList({
                 </TableCell>
                 <TableCell>
                   <div className="flex justify-end gap-2">
-                    {product.available > 0 ? (
+                    {/* O zerado que está no evento muda no evento como os outros; o zerado fora dele, a reposição. */}
+                    {product.available > 0 || noEvento > 0 ? (
                       <>
                         <QuantityStepper
                           label={title}
                           value={draftQuantity}
-                          max={liveAvailable}
+                          {...limitesDoContador(evento, liveAvailable)}
                           onChange={(quantity) =>
                             onDraftQuantityChange(product, quantity)
                           }
                         />
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={liveAvailable <= 0 || draftQuantity <= 0}
-                          className="cursor-pointer"
-                          onClick={() => onAdd(product)}
-                        >
-                          <ShoppingCart className="h-4 w-4" />
-                          Adicionar
-                        </Button>
+                        {evento ? (
+                          <AcaoDoEvento
+                            product={product}
+                            quantidade={draftQuantity}
+                            noEvento={evento.noEvento}
+                            size="sm"
+                            className="cursor-pointer"
+                            onClick={() => onAdd(product)}
+                          />
+                        ) : (
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={liveAvailable <= 0 || draftQuantity <= 0}
+                            className="cursor-pointer"
+                            onClick={() => onAdd(product)}
+                          >
+                            <ShoppingCart className="h-4 w-4" />
+                            Adicionar
+                          </Button>
+                        )}
                       </>
                     ) : (
                       <ZeroStockActions
@@ -2031,6 +2131,7 @@ function FamilyGrid({
   families,
   cart,
   draftQuantities,
+  evento,
   onDraftQuantityChange,
   onAdd,
   onDetails,
@@ -2040,6 +2141,7 @@ function FamilyGrid({
   families: Family<StockProduct>[];
   cart: Record<string, number>;
   draftQuantities: Record<string, number>;
+  evento?: ModoEvento;
   onDraftQuantityChange: (product: StockProduct, quantity: number) => void;
   onAdd: (product: StockProduct) => void;
   onDetails: (product: StockProduct) => void;
@@ -2062,6 +2164,7 @@ function FamilyGrid({
             family={family}
             cart={cart}
             draftQuantities={draftQuantities}
+            evento={evento}
             onDraftQuantityChange={onDraftQuantityChange}
             onAdd={onAdd}
             onDetails={onDetails}
@@ -2109,12 +2212,16 @@ function generoDaFamilia(product: StockProduct, variants?: Family<StockProduct>[
 
 /**
  * Um card por produto. Com tamanhos agrupados, a pessoa escolhe a variação
- * nos botões (cada um com o disponível) e adiciona daquele tamanho.
+ * nos botões (cada um com o disponível) e adiciona daquele tamanho. Montando
+ * o evento (docs/mockups/EventosPortalEstoque.dc.html), o selo "No evento · N"
+ * da família, o "· N no evento" do tamanho, o contador do evento e
+ * "Adicionar ao evento" ou "Alterar no evento".
  */
 export function FamilyCard({
   family,
   cart,
   draftQuantities,
+  evento,
   onDraftQuantityChange,
   onAdd,
   onDetails,
@@ -2124,6 +2231,7 @@ export function FamilyCard({
   family: Family<StockProduct>;
   cart: Record<string, number>;
   draftQuantities: Record<string, number>;
+  evento?: ModoEvento;
   onDraftQuantityChange: (product: StockProduct, quantity: number) => void;
   onAdd: (product: StockProduct) => void;
   onDetails: (product: StockProduct) => void;
@@ -2140,8 +2248,11 @@ export function FamilyCard({
     family.variants.find((entry) => entry.item.key === selectedKey) ?? firstAvailable;
   const product = selected.item;
   const liveAvailable = liveAvailableForProduct(product, cart);
-  const draftQuantity = draftQuantityForProduct(product, cart, draftQuantities);
+  const draftQuantity = draftQuantityForProduct(product, cart, draftQuantities, evento);
   const inCart = family.variants.reduce((sum, entry) => sum + (cart[entry.item.key] ?? 0), 0);
+  // No evento, o selo soma a família por SKU, como o do pedido; a linha do disponível diz o do tamanho escolhido.
+  const noEventoDaFamilia = evento ? family.variants.reduce((sum, entry) => sum + (evento.noEvento[entry.item.sku] ?? 0), 0) : 0;
+  const noEventoDoTamanho = evento?.noEvento[product.sku] ?? 0;
   const familyAvailable = family.variants.reduce((sum, entry) => sum + entry.item.available, 0);
   const familyReceiving = family.variants.reduce((sum, entry) => sum + entry.item.receiving, 0);
   const photo = family.variants.find((entry) => entry.item.photoUrl)?.item ?? product;
@@ -2170,14 +2281,14 @@ export function FamilyCard({
           className="cursor-pointer text-left"
           aria-label={`Ver detalhes de ${title}`}
         >
-          <ProductVisual product={photo} status={status} inCart={inCart} gender={gender} />
+          <ProductVisual product={photo} status={status} inCart={inCart} noEvento={noEventoDaFamilia} gender={gender} />
         </button>
       ) : null}
 
       <div className="flex flex-1 flex-col gap-2.5 p-3.5">
-        {!hasPhoto && (inCart > 0 || status === "zero" || status === "receiving" || status === "low") ? (
+        {!hasPhoto && (inCart > 0 || noEventoDaFamilia > 0 || status === "zero" || status === "receiving" || status === "low") ? (
           <div>
-            <StockBadge status={status} compact inCart={inCart} />
+            <StockBadge status={status} compact inCart={inCart} noEvento={noEventoDaFamilia} />
           </div>
         ) : null}
         <div className="min-w-0">
@@ -2208,11 +2319,11 @@ export function FamilyCard({
         <p className="text-xs text-muted-foreground">
           {product.available > 0 ? (
             <>
-              <span className="text-base font-semibold text-foreground">{formatNumber(liveAvailable)}</span>{" "}
-              {showVariants ? "disponíveis neste tamanho" : "disponíveis"}
+              <span className="text-base font-semibold text-foreground">{formatNumber(liveAvailable)}</span>
+              {` ${textoDoDisponivelNoCartao(liveAvailable, showVariants)}${quantosNoEvento(noEventoDoTamanho)}`}
             </>
           ) : (
-            "Sem saldo no momento"
+            `Sem saldo no momento${quantosNoEvento(noEventoDoTamanho)}`
           )}
         </p>
         {product.receiving > 0 ? (
@@ -2224,28 +2335,54 @@ export function FamilyCard({
 
         {/* Contador e "Adicionar" lado a lado só quando cabem (240px de conteúdo:
             contador de 114px, espaço e botão de ~110px); abaixo disso, empilhados,
-            com o botão em largura total. Antes o botão vazava para fora do card. */}
+            com o botão em largura total. Antes o botão vazava para fora do card.
+            No evento, o botão é o da espera, com a largura de "Gravando no
+            evento…" (~190px): lado a lado a partir de 330px. O zerado que está no
+            evento muda no evento como os outros; o zerado fora dele, a reposição. */}
         <div className="@container mt-auto pt-1">
-          {product.available > 0 ? (
-            <div className="flex flex-col items-start gap-2 @min-[240px]:flex-row @min-[240px]:items-center">
-              <QuantityStepper
-                compact
-                label={quantityLabel}
-                value={draftQuantity}
-                max={liveAvailable}
-                onChange={(quantity) => onDraftQuantityChange(product, quantity)}
-              />
-              <Button
-                type="button"
-                size="sm"
-                className="w-full min-w-0 cursor-pointer gap-1.5 @min-[240px]:w-auto @min-[240px]:flex-1"
-                disabled={liveAvailable <= 0 || draftQuantity <= 0}
-                onClick={() => onAdd(product)}
-              >
-                <ShoppingCart className="h-3.5 w-3.5" />
-                Adicionar
-              </Button>
-            </div>
+          {product.available > 0 || noEventoDoTamanho > 0 ? (
+            evento ? (
+              <div className="flex flex-col items-start gap-2 @min-[330px]:flex-row @min-[330px]:items-center">
+                <QuantityStepper
+                  compact
+                  label={quantityLabel}
+                  value={draftQuantity}
+                  {...limitesDoContador(evento, liveAvailable)}
+                  onChange={(quantity) => onDraftQuantityChange(product, quantity)}
+                />
+                <AcaoDoEvento
+                  // Um botão por tamanho: o toque na G logo depois do da M não é o toque duplo da M, e a espera de
+                  // um tamanho não passa ao outro.
+                  key={product.key}
+                  product={product}
+                  quantidade={draftQuantity}
+                  noEvento={evento.noEvento}
+                  size="sm"
+                  className="w-full min-w-0 cursor-pointer @min-[330px]:w-auto @min-[330px]:flex-1"
+                  onClick={() => onAdd(product)}
+                />
+              </div>
+            ) : (
+              <div className="flex flex-col items-start gap-2 @min-[240px]:flex-row @min-[240px]:items-center">
+                <QuantityStepper
+                  compact
+                  label={quantityLabel}
+                  value={draftQuantity}
+                  max={liveAvailable}
+                  onChange={(quantity) => onDraftQuantityChange(product, quantity)}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  className="w-full min-w-0 cursor-pointer gap-1.5 @min-[240px]:w-auto @min-[240px]:flex-1"
+                  disabled={liveAvailable <= 0 || draftQuantity <= 0}
+                  onClick={() => onAdd(product)}
+                >
+                  <ShoppingCart className="h-3.5 w-3.5" />
+                  Adicionar
+                </Button>
+              </div>
+            )
           ) : (
             <ZeroStockActions
               chave={product.key}
@@ -2688,15 +2825,18 @@ type ProductDetailProps = {
   /** A família do produto, a mesma do card: com mais de um tamanho, o detalhe mostra os botões. */
   family?: Family<StockProduct> | null;
   cart: Record<string, number>;
+  /** Montando o evento: "No evento", o contador do evento, a ação dele e a confirmação "{n} peças no evento". */
+  evento?: ModoEvento;
   draftQuantity: number;
   /** Sem uso desde a parte 13f: a espera da ação é por produto (`AcoesDosProdutos`). */
   isPending?: boolean;
-  /** Quantas peças este painel acabou de pôr no pedido; sem nada, a confirmação não aparece. */
+  /** Quantas peças este painel acabou de pôr no pedido (no modo, de gravar no evento); sem nada, a confirmação não aparece. */
   adicionado?: number | null;
   onClose: () => void;
   onDraftQuantityChange: (quantity: number) => void;
   onAdd: () => void;
   onSelectVariant?: (product: StockProduct) => void;
+  /** O "Ver pedido" da confirmação; no modo, o "Ver itens do evento". */
   onOpenCart?: () => void;
   onReplenish: () => void;
   onArchive: () => void;
@@ -2762,6 +2902,7 @@ export function ProductDetailPanel({
   product,
   family = null,
   cart,
+  evento,
   draftQuantity,
   adicionado = null,
   onClose,
@@ -2774,10 +2915,15 @@ export function ProductDetailPanel({
   datasDeEntrada = [],
   leituraDasDatas,
 }: ProductDetailProps) {
-  // A confirmação do que o painel pôs no pedido, dita pelo Anunciador, a região viva da tela (parte 13f).
+  // A confirmação do que o painel pôs no pedido (no modo, do que gravou no evento), dita pelo Anunciador, a região
+  // viva da tela (parte 13f).
   const anunciar = useAnuncio();
-  useEffect(() => (adicionado ? anunciar(pecasAdicionadas(adicionado)) : undefined), [adicionado, anunciar]);
+  const confirmacao = adicionado ? (evento ? pecasNoEvento(adicionado) : pecasAdicionadas(adicionado)) : null;
+  useEffect(() => (confirmacao ? anunciar(confirmacao) : undefined), [confirmacao, anunciar]);
+  // No modo, a gravação do evento segura o detalhe: o X fica travado, como o Esc e o toque fora (parte 13a).
+  const { className: classeDoFechar, ...fechar } = useFecharTravado(onClose);
   const tamanhoId = useId();
+  const noEventoDoTamanho = evento?.noEvento[product.sku] ?? 0;
   const liveAvailable = liveAvailableForProduct(product, cart);
   const status = productStatus(product, liveAvailable);
   const showPhysicalTotal = product.total > liveAvailable;
@@ -2799,8 +2945,8 @@ export function ProductDetailPanel({
           type="button"
           variant="ghost"
           size="icon"
-          className="cursor-pointer text-muted-foreground"
-          onClick={onClose}
+          className={cn("cursor-pointer text-muted-foreground", classeDoFechar)}
+          {...fechar}
           aria-label="Fechar detalhe"
         >
           <X className="h-4 w-4" />
@@ -2848,8 +2994,8 @@ export function ProductDetailPanel({
             value={formatNumber(liveAvailable)}
           />
           <StockFact
-            label="No pedido"
-            value={formatNumber(cart[product.key] ?? 0)}
+            label={evento ? "No evento" : "No pedido"}
+            value={formatNumber(evento ? noEventoDoTamanho : (cart[product.key] ?? 0))}
           />
           {product.receiving > 0 ? (
             <StockFact
@@ -2895,10 +3041,10 @@ export function ProductDetailPanel({
           )}
         >
           <p data-testid="detalhe-adicionado" className="flex items-center gap-2 text-sm font-semibold">
-            {adicionado ? (
+            {confirmacao ? (
               <>
                 <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                {pecasAdicionadas(adicionado)}
+                {confirmacao}
               </>
             ) : null}
           </p>
@@ -2910,27 +3056,40 @@ export function ProductDetailPanel({
               className="cursor-pointer font-semibold text-success-soft-foreground underline"
               onClick={onOpenCart}
             >
-              Ver pedido
+              {evento ? "Ver itens do evento" : "Ver pedido"}
             </Button>
           ) : null}
         </div>
-        {product.available > 0 ? (
+        {/* O zerado que está no evento muda no evento como os outros; o zerado fora dele, a reposição. */}
+        {product.available > 0 || noEventoDoTamanho > 0 ? (
           <div className="flex items-center gap-3">
             <QuantityStepper
               label={productTitleWithSize(product)}
               value={draftQuantity}
-              max={liveAvailable}
+              {...limitesDoContador(evento, liveAvailable)}
               onChange={onDraftQuantityChange}
             />
-            <Button
-              type="button"
-              className="min-h-11 min-w-0 flex-1 cursor-pointer"
-              disabled={liveAvailable <= 0 || draftQuantity <= 0}
-              onClick={onAdd}
-            >
-              <ShoppingCart className="h-4 w-4" />
-              Adicionar ao pedido
-            </Button>
+            {evento ? (
+              <AcaoDoEvento
+                // Um botão por tamanho, como no cartão.
+                key={product.key}
+                product={product}
+                quantidade={draftQuantity}
+                noEvento={evento.noEvento}
+                className="min-h-11 min-w-0 flex-1 cursor-pointer"
+                onClick={onAdd}
+              />
+            ) : (
+              <Button
+                type="button"
+                className="min-h-11 min-w-0 flex-1 cursor-pointer"
+                disabled={liveAvailable <= 0 || draftQuantity <= 0}
+                onClick={onAdd}
+              >
+                <ShoppingCart className="h-4 w-4" />
+                Adicionar ao pedido
+              </Button>
+            )}
           </div>
         ) : (
           <ZeroStockActions
@@ -2952,12 +3111,64 @@ function pecasAdicionadas(quantidade: number) {
     : `${formatNumber(quantidade)} peças adicionadas ao pedido`;
 }
 
+/** A confirmação do que o detalhe acabou de gravar no evento. */
+function pecasNoEvento(quantidade: number) {
+  return quantidade === 1 ? "1 peça no evento" : `${formatNumber(quantidade)} peças no evento`;
+}
+
+/**
+ * A ação do evento no cartão, na linha e no detalhe (docs/mockups/EventosPortalEstoque.dc.html): "Adicionar ao
+ * evento" no SKU novo (o primário, com o +) e "Alterar no evento" no que já está (o contorno), travado com o
+ * contador igual ao do evento. A espera é a do produto (`AcoesDosProdutos`, ação "evento"), com "Gravando no
+ * evento…" e "No evento". A lista em vigor já leva o SKU no toque: o rótulo e a cor do toque ficam até a ação voltar
+ * ao repouso, e "Adicionar ao evento" não vira "Alterar no evento" no meio da espera. Tirar do evento é só no painel.
+ */
+function AcaoDoEvento({
+  product,
+  quantidade,
+  noEvento,
+  size,
+  className,
+  onClick,
+}: {
+  product: StockProduct;
+  /** O número do contador. */
+  quantidade: number;
+  noEvento: ModoEvento["noEvento"];
+  size?: "sm";
+  className?: string;
+  onClick: () => void;
+}) {
+  const acoes = useContext(AcoesDosProdutos);
+  const estado = acoes?.estado(product.key, "evento") ?? "repouso";
+  const noEventoAgora = noEvento[product.sku] ?? 0;
+  const doToque = useRef(noEventoAgora > 0);
+  if (estado === "repouso") doToque.current = noEventoAgora > 0;
+  const alterar = doToque.current;
+  return (
+    <BotaoDeAcao
+      type="button"
+      size={size}
+      variant={alterar ? "outline" : "default"}
+      className={className}
+      estado={estado}
+      icone={alterar ? undefined : <Plus className="h-4 w-4" aria-hidden="true" />}
+      rotulo={alterar ? "Alterar no evento" : "Adicionar ao evento"}
+      andamento="Gravando no evento…"
+      sucesso="No evento"
+      bloqueado={estado === "repouso" && alterar && quantidade === noEventoAgora}
+      onClick={onClick}
+    />
+  );
+}
+
 function ProductVisual({
   product,
   status,
   large = false,
   compact = false,
   inCart = 0,
+  noEvento = 0,
   gender = null,
 }: {
   product: StockProduct;
@@ -2965,6 +3176,8 @@ function ProductVisual({
   large?: boolean;
   compact?: boolean;
   inCart?: number;
+  /** Montando o evento: as peças da família no evento, no selo sobre a foto. */
+  noEvento?: number;
   gender?: ProductGender | null;
 }) {
   const initials = product.category.slice(0, 2).toUpperCase();
@@ -3007,7 +3220,7 @@ function ProductVisual({
         compact ? "inset-x-3 top-3" : "inset-x-4 top-4",
       )}
     >
-      <StockBadge status={status} compact={compact} inCart={inCart} />
+      <StockBadge status={status} compact={compact} inCart={inCart} noEvento={noEvento} />
       {gender ? <GenderChip gender={gender} onPhoto className="ml-auto" /> : null}
     </div>
   );
@@ -3197,13 +3410,24 @@ function StockBadge({
   status,
   compact = false,
   inCart = 0,
+  noEvento = 0,
 }: {
   status: ReturnType<typeof productStatus>;
   compact?: boolean;
   inCart?: number;
+  /** Montando o evento: as peças no evento, no selo do pedido com o check (a prancha EventosPortalEstoque). */
+  noEvento?: number;
 }) {
   // Etiqueta só quando importa; "Disponível" em todo card era ruído.
   const size = compact ? "px-2 py-0.5 text-xs" : "px-2.5 py-1 text-xs";
+  if (noEvento > 0) {
+    return (
+      <span className={cn("inline-flex items-center gap-1 rounded-md bg-primary font-semibold text-white shadow-sm", size)}>
+        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+        {`No evento · ${formatNumber(noEvento)}`}
+      </span>
+    );
+  }
   if (inCart > 0) {
     return (
       <span className={cn("inline-flex items-center gap-1 rounded-md bg-primary font-semibold text-white shadow-sm", size)}>
@@ -3545,14 +3769,43 @@ function liveAvailableForLine(product: StockProduct, line: CartLine) {
   return Math.max(0, product.available - line.quantity);
 }
 
+/**
+ * O número do contador. No pedido, até o disponível, e 0 no zerado. No evento, o rascunho, senão o que está no
+ * evento, senão 1, sempre de 1 a LIMITES.quantidade: o saldo não corta (a falta aparece no painel e no envio) e o
+ * zerado que está no evento não zera.
+ */
 function draftQuantityForProduct(
   product: StockProduct,
   cart: Record<string, number>,
   draftQuantities: Record<string, number>,
+  evento?: ModoEvento,
 ) {
+  if (evento) return quantidadeDoContadorNoEvento(draftQuantities[product.key] ?? evento.noEvento[product.sku] ?? 1);
   const max = liveAvailableForProduct(product, cart);
   if (max <= 0) return 0;
   return clampQuantity(draftQuantities[product.key] ?? 1, max);
+}
+
+/** A quantidade inteira do evento, de 1 a LIMITES.quantidade. */
+function quantidadeDoContadorNoEvento(quantidade: number) {
+  const inteira = Math.floor(Number.isFinite(quantidade) ? quantidade : 1);
+  return Math.min(LIMITES.quantidade, Math.max(1, inteira));
+}
+
+/** Os limites do contador: no evento, de 1 a LIMITES.quantidade, sem o corte pelo saldo; no pedido, até o disponível. */
+function limitesDoContador(evento: ModoEvento | undefined, liveAvailable: number): { min?: number; max: number } {
+  return evento ? { min: 1, max: LIMITES.quantidade } : { max: liveAvailable };
+}
+
+/** "disponíveis neste tamanho", e o singular com uma peça ("1 disponível neste tamanho"). */
+function textoDoDisponivelNoCartao(disponivel: number, doTamanho: boolean) {
+  const palavra = disponivel === 1 ? "disponível" : "disponíveis";
+  return doTamanho ? `${palavra} neste tamanho` : palavra;
+}
+
+/** O fim da linha do disponível no modo: " · 300 no evento"; nada fora do evento. */
+function quantosNoEvento(noEvento: number) {
+  return noEvento > 0 ? ` · ${formatNumber(noEvento)} no evento` : "";
 }
 
 function productStatus(product: StockProduct, liveAvailable: number) {
