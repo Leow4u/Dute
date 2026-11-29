@@ -314,13 +314,54 @@ export function ClienteEstoque() {
   const eventsQuery = useClientEvents({ enabled: legado && Boolean(wantsEvent) });
   const saveEvent = useSaveClientEvent();
 
+  // Antes do modo, que espera o envio a caminho (abaixo).
+  const requestMutation = useMutation({
+    mutationFn: createClientRequest,
+    onSuccess: () => {
+      toast({
+        title: "Pedido enviado para a Dutelog",
+        description:
+          "Acompanhe a separação e a entrega em Pedidos.",
+      });
+      envioDaVisita.current = null;
+      setCart({});
+      setCartOpen(false);
+      if (cartKey) {
+        patchStoredCart(browserCartStorage(), cartKey, {
+          cart: {},
+          orderName: "",
+          destination: "",
+          dueAt: "",
+          notes: "",
+        });
+      }
+      setCartSeed((current) => current + 1);
+      void invalidateClientData(queryClient);
+      navigate("/portal/pedidos");
+    },
+    onError: (error) => {
+      toast({
+        title: "Não foi possível enviar o pedido",
+        description:
+          error instanceof Error
+            ? error.message
+            : "Revise os itens selecionados e tente novamente.",
+        variant: "destructive",
+      });
+    },
+  });
+
   // O Estoque montando o evento (parte 5 dos Eventos; docs/mockups/EventosPortalEstoque.dc.html): o ?evento=
   // da edição, lida ao vivo, abre o modo enquanto ela está em rascunho. Só o formato da edição vai à leitura.
   const idNaBusca = EVENTOS_LIBERADO ? eventoDaBusca(search) : null;
   const idDaEdicao = idNaBusca && ID_DA_EDICAO.test(idNaBusca) ? idNaBusca : null;
   const leituraDaEdicao = useEdicaoDoEvento(idDaEdicao);
   const edicaoLida = idDaEdicao ? leituraDaEdicao.edicao : undefined;
-  const edicaoAberta = edicaoLida?.status === "rascunho" ? edicaoLida : null;
+  const edicaoEmRascunho = edicaoLida?.status === "rascunho" ? edicaoLida : null;
+  // O envio do pedido avulso a caminho, com a gaveta "Seu pedido" aberta, segura o modo: a gaveta que grava não fecha
+  // no meio (parte 13a). No sucesso a tela vai a Pedidos; na recusa, o modo abre depois do toast.
+  const esperandoOEnvio = edicaoEmRascunho !== null && cartOpen && requestMutation.isPending;
+  const edicaoAberta = esperandoOEnvio ? null : edicaoEmRascunho;
   const modoEvento = edicaoAberta !== null;
   // A edição apagada, a de outro cliente e a leitura que falha chegam como falha (a regra lê o documento): a falha
   // fica na região antes da barra, com a nova tentativa, sem toast; o catálogo segue sem o modo.
@@ -511,42 +552,6 @@ export function ClienteEstoque() {
         .join(" "),
     });
   }
-
-  const requestMutation = useMutation({
-    mutationFn: createClientRequest,
-    onSuccess: () => {
-      toast({
-        title: "Pedido enviado para a Dutelog",
-        description:
-          "Acompanhe a separação e a entrega em Pedidos.",
-      });
-      envioDaVisita.current = null;
-      setCart({});
-      setCartOpen(false);
-      if (cartKey) {
-        patchStoredCart(browserCartStorage(), cartKey, {
-          cart: {},
-          orderName: "",
-          destination: "",
-          dueAt: "",
-          notes: "",
-        });
-      }
-      setCartSeed((current) => current + 1);
-      void invalidateClientData(queryClient);
-      navigate("/portal/pedidos");
-    },
-    onError: (error) => {
-      toast({
-        title: "Não foi possível enviar o pedido",
-        description:
-          error instanceof Error
-            ? error.message
-            : "Revise os itens selecionados e tente novamente.",
-        variant: "destructive",
-      });
-    },
-  });
 
   const acoesDosProdutos = useAcaoNaLinha<string>();
   const productActionMutation = useMutation({

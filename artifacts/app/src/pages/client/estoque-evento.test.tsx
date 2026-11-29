@@ -76,6 +76,8 @@ const estado = vi.hoisted(() => {
     eventosDoLegado: [] as ClientEvent[],
     /** O caminho de cada pedido ao servidor, na ordem. */
     pedidos: [] as string[],
+    /** Os envios do pedido avulso (POST /api/client/requests), cada um preso até o teste dar a resposta. */
+    envios: [] as Array<(resposta: Response) => void>,
   };
   estado.tentar = () => {
     estado.tentativas += 1;
@@ -291,6 +293,7 @@ beforeEach(() => {
   estado.estoque = ESTOQUE;
   estado.eventosDoLegado = EVENTOS_DO_LEGADO;
   estado.pedidos = [];
+  estado.envios = [];
   window.localStorage.clear();
   vi.stubGlobal("ResizeObserver", class {
     observe() {}
@@ -299,9 +302,10 @@ beforeEach(() => {
   });
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (entrada: RequestInfo | URL) => {
+    vi.fn(async (entrada: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(entrada), window.location.origin);
       estado.pedidos.push(url.pathname);
+      if (url.pathname === "/api/client/requests" && init?.method === "POST") return new Promise<Response>((responder) => estado.envios.push(responder));
       if (url.pathname === "/api/client/overview") return json({ customer: { code: "BTG", name: "BTG Pactual" }, inventory: { items: estado.estoque } });
       if (url.pathname === "/api/client/events") return json({ events: estado.eventosDoLegado });
       if (url.pathname.startsWith("/api/client/inventory/dates/")) return json({ datas: [] });
@@ -385,6 +389,13 @@ const pedidoGuardado = () => readStoredCart(browserCartStorage(), cartStorageKey
 
 /** As linhas da polo no pedido avulso guardado. */
 const poloNoPedido = () => Object.keys(pedidoGuardado()).filter((chave) => POLO.some((item) => chave.startsWith(`${item.sku_code}::`)));
+
+/** O pedido avulso guardado neste aparelho com duas toalhas, para o Hotel Unique; devolve a chave da linha. */
+function guardarOPedidoDaToalha(): string {
+  const [daToalha] = groupInventoryProducts([itemDoPortal(TOALHA, TOALHA.livre)]);
+  patchStoredCart(browserCartStorage(), cartStorageKey("BTG", "uid-ana"), { cart: { [daToalha!.key]: 2 }, destination: "Hotel Unique" });
+  return daToalha!.key;
+}
 
 /** O que o servidor grava com o patch: os itens dele como a leitura os entrega, os totais refeitos e a edição seguinte. */
 function gravadaNoServidor(entrada: PatchDaEdicao): EdicaoView {
@@ -985,6 +996,45 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(aFaixa()).not.toBeNull();
     expect(oSaldoDaBarra().value).toBe("todos");
     expect(oResultado()).toBe("101 itens encontrados");
+  });
+
+  it("o envio do pedido avulso a caminho segura o modo: a edição que chega não fecha a gaveta 'Seu pedido' no meio do envio; recusado o envio, o modo abre depois do toast", async () => {
+    const daToalha = guardarOPedidoDaToalha();
+    estado.edicao = undefined;
+    await abrirOEstoque(hrefDoEstoqueDoEvento(EDICAO_99.id));
+    await tocar(container.querySelector<HTMLElement>('[aria-label^="Abrir pedido"]'));
+    const pedido = () => dialogo("Seu pedido");
+    await tocar(botao("Enviar pedido para a Dutelog", pedido()!));
+    await ate(() => estado.envios.length === 1 && pedido()?.hasAttribute("data-ocupado"));
+    // A edição chega com o envio a caminho: o modo espera, e a gaveta que grava não fecha no meio (parte 13a).
+    estado.edicao = EDICAO_99;
+    emitir();
+    expect(pedido()).toBeDefined();
+    expect(pedido()?.hasAttribute("data-ocupado")).toBe(true);
+    expect(aFaixa()).toBeNull();
+    expect(aColuna()).toBeNull();
+    // O envio recusado: o toast e, depois dele, o modo; o pedido guardado fica para depois do evento.
+    await act(async () => estado.envios[0](json({ message: "Estoque insuficiente para a toalha." }, 409)));
+    await ate(() => aFaixa() !== null);
+    expect(estado.toasts).toEqual([{ title: "Não foi possível enviar o pedido", description: "Estoque insuficiente para a toalha.", variant: "destructive" }]);
+    expect(pedido()).toBeUndefined();
+    expect(pedidoGuardado()).toEqual({ [daToalha]: 2 });
+  });
+
+  it("o envio do pedido avulso que dá certo com a edição chegando no meio leva a Pedidos, como sem o modo", async () => {
+    guardarOPedidoDaToalha();
+    estado.edicao = undefined;
+    await abrirOEstoque(hrefDoEstoqueDoEvento(EDICAO_99.id));
+    await tocar(container.querySelector<HTMLElement>('[aria-label^="Abrir pedido"]'));
+    await tocar(botao("Enviar pedido para a Dutelog", dialogo("Seu pedido")!));
+    await ate(() => estado.envios.length === 1 && dialogo("Seu pedido")?.hasAttribute("data-ocupado"));
+    estado.edicao = EDICAO_99;
+    emitir();
+    expect(dialogo("Seu pedido")).toBeDefined();
+    await act(async () => estado.envios[0](json({ id: "req_0000000000000001" }, 201)));
+    await ate(() => aUrl() === "/portal/pedidos");
+    expect(estado.toasts).toEqual([{ title: "Pedido enviado para a Dutelog", description: "Acompanhe a separação e a entrega em Pedidos." }]);
+    expect(pedidoGuardado()).toEqual({});
   });
 
   it("'Voltar ao evento' com a gravação pendente grava na hora e só então navega para a edição, sem replace (relógio falso)", async () => {
