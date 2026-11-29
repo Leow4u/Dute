@@ -598,6 +598,35 @@ const aLinhaDaGravacao = (raiz: ParentNode) => raiz.querySelector<HTMLElement>("
 /** Os produtos que o diálogo recebeu, pelo SKU e pelo disponível, em ordem. */
 const oSaldoDosProdutos = (produtos: readonly ProdutoDoEstoque[]) => produtos.map((produto) => [produto.sku, produto.available]).sort();
 
+/** O Estoque sem o Brinde 096: com a EDICAO_99, só a toalha fica fora do evento. */
+const ESTOQUE_SO_A_TOALHA_FORA = ESTOQUE.filter((item) => item.sku_code !== ULTIMO.sku_code);
+
+/**
+ * Esconde o que o CSS esconde na janela estreita, que o jsdom só vê no estilo da linha: abaixo do xl, a coluna "Itens
+ * do evento" fica no DOM com o "hidden xl:block". Devolve o que escondeu.
+ */
+function esconderComoOCss(elemento: HTMLElement) {
+  elemento.style.display = "none";
+  return elemento;
+}
+const oInvolucroDaColuna = () => aColuna()!.parentElement!;
+
+/**
+ * "Adicionar ao evento" no produto da raiz, a resposta e a volta da ação ao repouso, como no caso do cartão tocado
+ * que fica em "Fora do evento": depois dela, o produto sai da lista (relógio falso).
+ */
+async function adicionarAteORepouso(raiz: () => HTMLElement | null | undefined) {
+  await comRelogioFalso(async () => {
+    await tocar(acaoDoEvento(raiz()!));
+    expect(estado.gravacoes).toHaveLength(1);
+    await avancar(300);
+    await responder();
+    await avancar(500);
+    await avancar(1_000);
+    await act(async () => undefined);
+  });
+}
+
 /** O Esc da pessoa, no controle que tem o foco. */
 async function apertarEsc() {
   await act(async () => {
@@ -1873,6 +1902,58 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(oResultado()).toBe("2 itens fora do evento");
     expect(estado.gravacoes).toHaveLength(1);
     expect(estado.toasts).toEqual([]);
+  });
+
+  it("em 'Fora do evento', quando sai o último cartão, com a coluna escondida (abaixo do xl), o foco vai ao 'Filtrar por saldo' da barra, fora da coluna e nunca ao body (WCAG 2.4.3; relógio falso)", async () => {
+    estado.estoque = ESTOQUE_SO_A_TOALHA_FORA;
+    await abrirNoEvento(EDICAO_99);
+    const involucro = esconderComoOCss(oInvolucroDaColuna());
+    await escolher(oSaldoDaBarra(), "fora_do_evento");
+    expect(oResultado()).toBe("1 item fora do evento");
+    expect(osCards()).toHaveLength(1);
+    await adicionarAteORepouso(() => card(TOALHA.product_name));
+    expect(osCards()).toEqual([]);
+    expect(oResultado()).toBe("0 itens fora do evento");
+    expect(document.activeElement).not.toBe(document.body);
+    expect(involucro.contains(document.activeElement)).toBe(false);
+    expect(document.activeElement).toBe(oSaldoDaBarra());
+    expect(estado.toasts).toEqual([]);
+  });
+
+  it("na Lista, em 'Fora do evento', quando sai a última linha, o foco também vai ao 'Filtrar por saldo' da barra, e não ao título nem ao body (relógio falso)", async () => {
+    estado.estoque = ESTOQUE_SO_A_TOALHA_FORA;
+    await abrirNoEvento(EDICAO_99);
+    await tocar(botao("Lista"));
+    await escolher(oSaldoDaBarra(), "fora_do_evento");
+    const linhas = () => [...container.querySelectorAll<HTMLElement>("tbody tr")];
+    expect(linhas()).toHaveLength(1);
+    await adicionarAteORepouso(() => linhas()[0]);
+    expect(linhas()).toEqual([]);
+    expect(document.activeElement).toBe(oSaldoDaBarra());
+    expect(estado.toasts).toEqual([]);
+  });
+
+  it("em 'No evento', o último cartão que a recusa por conflito tira do evento leva o foco ao 'Filtrar por saldo' da barra, com a coluna escondida, e não ao body", async () => {
+    await abrirNoEvento(edicaoDaNecton({ itens: [POLO_M] }));
+    const involucro = esconderComoOCss(oInvolucroDaColuna());
+    await escolher(oSaldoDaBarra(), "no_evento");
+    expect(oResultado()).toBe("1 item no evento");
+    const polo = () => card("Arpoador");
+    await tocar(mais(polo(), `${POLO_NOME} · M`));
+    await tocar(acaoDoEvento(polo()));
+    expect(estado.gravacoes).toHaveLength(1);
+    // A outra aba tirou a polo do evento: a escuta traz o documento sem ela, e a gravação volta recusada pelo conflito.
+    estado.edicao = { ...estado.edicao!, itens: [], itens_total: 0, pecas_total: 0, edicao: estado.edicao!.edicao + 1 };
+    emitir();
+    expect(polo()).toBeDefined();
+    await recusar();
+    await ate(() => osCards().length === 0);
+    await ate(() => document.activeElement !== document.body);
+    expect(involucro.contains(document.activeElement)).toBe(false);
+    expect(document.activeElement).toBe(oSaldoDaBarra());
+    expect(estado.toasts).toEqual([
+      { title: "A edição mudou em outra aba", description: "Os itens na tela já são os gravados: confira e tente de novo.", variant: "destructive" },
+    ]);
   });
 
   it("com seis itens ou menos, a coluna não tem a busca, e o 'Itens do evento' da janela larga leva o foco ao título dela", async () => {

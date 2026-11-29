@@ -75,7 +75,7 @@ import { itensComProduto, limiteDosItensAtingido, quantidadesNoEvento } from "@/
 import { eventoDaBusca, hrefDaEdicao } from "@/lib/eventos/navegacao";
 import type { EdicaoView } from "@/lib/eventos/tipos";
 import { useEdicaoDoEvento } from "@/lib/eventos/use-eventos";
-import { focarSemRolar, podeReceberFoco, segurarOFocoQueSai, vigiarFocoDeVolta } from "@/lib/foco-de-volta";
+import { focarSemRolar, lugarPadraoDoFoco, podeReceberFoco, segurarOFocoQueSai, vigiarFocoDeVolta } from "@/lib/foco-de-volta";
 import { EVENTOS_LIBERADO } from "@/lib/liberacao";
 import {
   overviewLine,
@@ -436,8 +436,10 @@ export function ClienteEstoque() {
   const botaoDaGaveta = useRef<HTMLButtonElement>(null);
   const coluna = useRef<HTMLDivElement>(null);
   const buscaDaColuna = useRef<HTMLInputElement>(null);
-  // A busca da barra do catálogo: o lugar do foco quando a coluna sai com ele.
+  // A busca da barra do catálogo, aonde vai o foco da coluna que sai com ele, e o "Filtrar por saldo" dela, aonde vai o
+  // do último produto que sai da lista.
   const buscaDaBarra = useRef<HTMLInputElement>(null);
+  const saldoDaBarra = useRef<HTMLSelectElement>(null);
   // O detalhe fechou pelo "Ver itens do evento" com a coluna à vista: o foco vai a ela, e não volta ao cartão.
   const focoNaColuna = useRef(false);
 
@@ -532,6 +534,16 @@ export function ClienteEstoque() {
   function colunaAVista() {
     const elemento = coluna.current;
     return Boolean(elemento?.isConnected && window.getComputedStyle(elemento).display !== "none");
+  }
+
+  /**
+   * O lugar do foco quando o último produto da lista sai com o botão (lugarDoProdutoQueSai): o "Filtrar por saldo" da
+   * barra; sem a barra, o título da página. Nunca os vizinhos do botão, que podem estar na coluna escondida abaixo do
+   * xl: o foco num elemento sem caixa fica no body.
+   */
+  function lugarNaBarra(): HTMLElement | null {
+    const saldo = saldoDaBarra.current;
+    return podeReceberFoco(saldo) ? saldo : lugarPadraoDoFoco();
   }
 
   /** Rascunho do Agent Dute: preenche o pedido; quem envia é a pessoa. */
@@ -845,11 +857,12 @@ export function ClienteEstoque() {
           const quantidade = getDraftQuantity(product);
           const idDaGravacao = modoDoEvento.idDaEdicao;
           const chave = chaveDaAcaoDoEvento(idDaGravacao, product);
-          // O produto que sai da lista depois da ação ("Fora do evento") leva o botão com o foco: ele vai ao cartão ou à
-          // linha que fica no lugar, nunca ao body (WCAG 2.4.3). No painel do detalhe, quem cuida é o painel.
+          // O produto que sai da lista depois da ação ("Fora do evento", e "No evento" na recusa por conflito) leva o
+          // botão com o foco: ele vai ao cartão ou à linha que fica no lugar e, sem nenhum, à barra do catálogo, nunca ao
+          // body (WCAG 2.4.3). No painel do detalhe, quem cuida é o painel.
           const tocado = document.activeElement;
           if (tocado instanceof HTMLElement && tocado !== document.body && !tocado.closest('[role="dialog"]')) {
-            vigiarFocoDeVolta(tocado, lugarDoProdutoQueSai(tocado));
+            vigiarFocoDeVolta(tocado, lugarDoProdutoQueSai(tocado, lugarNaBarra));
           }
           if (limiteDosItensAtingido(itensDoEvento, product.sku)) {
             const recusa: ErroDaCallable = Object.assign(new Error(FRASE_DO_LIMITE_DE_ITENS), { code: "invalid-argument" });
@@ -1237,6 +1250,7 @@ export function ClienteEstoque() {
                 hasActiveFilters={hasActiveFilters}
                 modoEvento={modoEvento}
                 refDaBusca={buscaDaBarra}
+                refDoSaldo={saldoDaBarra}
                 onSearchChange={updateSearch}
                 onStockFilterChange={updateStockFilter}
                 onCategoryFiltersChange={updateCategoryFilters}
@@ -1675,6 +1689,7 @@ export function MarketplaceToolbar({
   hasActiveFilters,
   modoEvento = false,
   refDaBusca,
+  refDoSaldo,
   onSearchChange,
   onStockFilterChange,
   onCategoryFiltersChange,
@@ -1699,6 +1714,8 @@ export function MarketplaceToolbar({
   modoEvento?: boolean;
   /** O campo da busca, à vista em toda largura: o lugar do foco que a tela devolve (a coluna "Itens do evento" que sai). */
   refDaBusca?: Ref<HTMLInputElement>;
+  /** O "Filtrar por saldo" da barra, do md para cima: o lugar do foco quando o último produto sai da lista. */
+  refDoSaldo?: Ref<HTMLSelectElement>;
   onSearchChange: (value: string) => void;
   onStockFilterChange: (value: StockFilter) => void;
   onCategoryFiltersChange: (values: string[]) => void;
@@ -1760,7 +1777,7 @@ export function MarketplaceToolbar({
             />
           </div>
           <div className="hidden shrink-0 md:block">
-            <StockStatusSelect stockFilter={stockFilter} filterCounts={filterCounts} modoEvento={modoEvento} onChange={onStockFilterChange} />
+            <StockStatusSelect stockFilter={stockFilter} filterCounts={filterCounts} modoEvento={modoEvento} refDoSelect={refDoSaldo} onChange={onStockFilterChange} />
           </div>
           <Popover open={filtersOpen} onOpenChange={setFiltersOpen}>
             <PopoverTrigger asChild>
@@ -1868,11 +1885,13 @@ function StockStatusSelect({
   stockFilter,
   filterCounts,
   modoEvento = false,
+  refDoSelect,
   onChange,
 }: {
   stockFilter: StockFilter;
   filterCounts: Record<StockFilter, number>;
   modoEvento?: boolean;
+  refDoSelect?: Ref<HTMLSelectElement>;
   onChange: (value: StockFilter) => void;
 }) {
   const archived = stockFilter === "arquivados";
@@ -1881,6 +1900,7 @@ function StockStatusSelect({
       ariaLabel="Filtrar por saldo"
       icon={PackageCheck}
       value={stockFilter}
+      refDoSelect={refDoSelect}
       disabled={archived}
       onChange={(value) => onChange(value as StockFilter)}
       options={
@@ -2013,6 +2033,7 @@ function CatalogSelect({
   options,
   onChange,
   disabled = false,
+  refDoSelect,
 }: {
   ariaLabel: string;
   icon: LucideIcon;
@@ -2020,11 +2041,13 @@ function CatalogSelect({
   options: Array<{ value: string; label: string }>;
   onChange: (value: string) => void;
   disabled?: boolean;
+  refDoSelect?: Ref<HTMLSelectElement>;
 }) {
   return (
     <label className={cn("flex h-11 min-w-44 items-center gap-2 rounded-md border border-border bg-card px-3 text-sm text-muted-foreground focus-within:outline-hidden focus-within:ring-2 focus-within:ring-foco", disabled && "opacity-60")}>
       <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
       <select
+        ref={refDoSelect}
         aria-label={ariaLabel}
         value={value}
         disabled={disabled}
@@ -3882,11 +3905,13 @@ function filterProducts({
 
 /**
  * O lugar do foco quando o produto tocado sai da tela com o botão ("Fora do evento", quando a ação do evento volta ao
- * repouso): o primeiro controle do cartão que segue na tela (a família com outro tamanho fora do evento) ou, sem ele,
- * o do cartão ou da linha que ficou no lugar, a seguinte e, sem ela, a anterior. Esse controle abre o detalhe e não
- * grava: o Enter repetido não põe outro produto no evento. Lido quando ele sai; sem nenhum, ficam os vizinhos da vigia.
+ * repouso; "No evento", na recusa por conflito): o primeiro controle do cartão que segue na tela (a família com outro
+ * tamanho fora do evento) ou, sem ele, o do cartão ou da linha que ficou no lugar, a seguinte e, sem ela, a anterior.
+ * Esse controle abre o detalhe e não grava: o Enter repetido não põe outro produto no evento. Sem nenhum (o último da
+ * lista), o `semVizinho`, a barra do catálogo: os vizinhos do botão na ordem do Tab seriam os da coluna "Itens do
+ * evento", que abaixo do xl está escondida, e o foco num elemento sem caixa fica no body. Lido quando ele sai.
  */
-function lugarDoProdutoQueSai(tocado: HTMLElement): () => HTMLElement | null {
+function lugarDoProdutoQueSai(tocado: HTMLElement, semVizinho: () => HTMLElement | null): () => HTMLElement | null {
   const lugar = tocado.closest<HTMLElement>('[data-testid="stock-card"], tr');
   const candidatos = [lugar, lugar?.nextElementSibling, lugar?.previousElementSibling];
   return () => {
@@ -3895,7 +3920,7 @@ function lugarDoProdutoQueSai(tocado: HTMLElement): () => HTMLElement | null {
       const controle = candidato.querySelector<HTMLElement>("button, a[href]");
       if (podeReceberFoco(controle)) return controle;
     }
-    return null;
+    return semVizinho();
   };
 }
 
