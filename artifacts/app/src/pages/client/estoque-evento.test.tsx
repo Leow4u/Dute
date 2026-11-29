@@ -1394,6 +1394,34 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(estado.toasts).toHaveLength(1);
   });
 
+  it("a recusa da gravação que estava a caminho quando a outra aba enviou a edição não dá outro toast: fica 'A edição já foi enviada'; a recusa da outra edição, que segue em rascunho, ainda avisa", async () => {
+    // Na outra (a do voltar do navegador), o X da toalha a caminho.
+    await abrirNoEvento(OUTRA);
+    await tocar(tirar(aColuna()!, TOALHA.product_name));
+    expect(estado.gravacoes).toHaveLength(1);
+    // Na primeira, o X do último item a caminho, e a outra aba envia a primeira.
+    abrirPelaLeitura(EDICAO);
+    await tocar(tirar(aColuna()!, ULTIMO.product_name));
+    expect(estado.gravacoes).toHaveLength(2);
+    expect(estado.gravacoes[1].entrada.id).toBe(EDICAO.id);
+    estado.edicao = { ...EDICAO, status: "enviado", edicao: 4 };
+    emitir();
+    const doEnvio = { title: "A edição já foi enviada", description: "Os itens não mudam depois do envio." };
+    expect(estado.toasts).toEqual([doEnvio]);
+    expect(aUrl()).toBe(hrefDaEdicao(EDICAO.id));
+    // A página da edição tira o Estoque da tela; o servidor recusa a gravação da enviada que estava a caminho.
+    act(() => raiz!.unmount());
+    raiz = null;
+    await recusar(estado.gravacoes[1], "failed-precondition", "A edição já foi enviada.");
+    await espera(0);
+    expect(estado.toasts).toEqual([doEnvio]);
+    await recusar(estado.gravacoes[0], "unavailable", "O servidor não respondeu.");
+    expect(estado.toasts).toEqual([
+      doEnvio,
+      { title: "O servidor não respondeu.", description: "A mudança nos itens do evento não foi gravada.", variant: "destructive" },
+    ]);
+  });
+
   it("dois '+' no painel em 600 ms: uma gravação só, um segundo depois do segundo, com a soma (relógio falso)", async () => {
     await abrirNoEvento();
     const nome = ULTIMO.product_name;

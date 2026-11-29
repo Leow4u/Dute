@@ -400,12 +400,16 @@ export function ClienteEstoque() {
   function naEdicaoAberta(id: string | null) {
     return montado.current && id !== null && idAberto.current === id;
   }
+  // As edições que outra aba enviou com o Estoque aberto (o "A edição já foi enviada" abaixo). O envio não volta atrás.
+  const enviadas = useRef(new Set<string>());
   /**
    * A recusa da gravação vira toast. No modo da edição recusada, o conflito diz que a tela já mostra a outra aba (a
    * escuta trouxe o documento); fora dele (outra tela, o modo fechado, outra edição aberta), o toast diz o que não foi
-   * gravado.
+   * gravado. A da edição que outra aba enviou, que ainda estava a caminho, não avisa: o toast é um por vez, e fica o
+   * "A edição já foi enviada", que diz por quê.
    */
   function avisarFalhaDaGravacao(erro: ErroDaCallable, idDaGravacao: string | null) {
+    if (idDaGravacao !== null && enviadas.current.has(idDaGravacao)) return;
     const descricao = !naEdicaoAberta(idDaGravacao)
       ? "A mudança nos itens do evento não foi gravada."
       : ehConflitoDaEdicao(erro)
@@ -457,7 +461,8 @@ export function ClienteEstoque() {
 
   // O ?evento= que não abre o modo: o id que não é de edição e a edição sem documento lido avisam e voltam ao
   // Estoque; a já enviada vai à página dela (até a parte 11, a lista). O aviso é um por ?evento=. A lista da enviada
-  // que esperava o segundo do painel não vai: o servidor a recusaria, e o aviso do envio já diz por quê.
+  // que esperava o segundo do painel não vai: o servidor a recusaria, e o aviso do envio já diz por quê. A que já
+  // estava a caminho volta recusada sem outro toast (`enviadas`).
   const recusaDoEvento: "nao-encontrada" | "enviada" | null =
     idNaBusca === null
       ? null
@@ -470,6 +475,7 @@ export function ClienteEstoque() {
     if (!recusaDoEvento || !idNaBusca) return;
     if (recusaDoEvento === "enviada") {
       // Com o modo fechado, a edição já não chega aberta à gravação: o id é o da busca.
+      enviadas.current.add(idNaBusca);
       gravacao.descartar(idNaBusca);
       toast({ title: "A edição já foi enviada", description: "Os itens não mudam depois do envio." });
       navigate(hrefDaEdicao(idNaBusca), { replace: true });
