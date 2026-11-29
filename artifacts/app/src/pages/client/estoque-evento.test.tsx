@@ -2064,9 +2064,42 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(adicionado()).toBe("300 peças no evento");
     expect(fato(detalhe(), "No evento")).toBe("300");
 
+    // Abaixo do xl, a coluna fica escondida (o hidden xl:block, que o jsdom não carrega): "Ver itens do evento" abre o
+    // painel na gaveta, no lugar do detalhe.
+    aColuna()!.parentElement!.style.display = "none";
     await tocar(botao("Ver itens do evento", rodape()));
     expect(dialogo(TOALHA.product_name)).toBeUndefined();
     expect(oPainelDaGaveta()).not.toBeNull();
+  });
+
+  it("na Grade, no xl (a coluna à vista), 'Ver itens do evento' do detalhe fecha o detalhe e leva o foco à busca da coluna, sem a gaveta e sem a volta do foco ao cartão; na Lista, abre a gaveta", async () => {
+    await abrirNoEvento(EDICAO_99);
+    await tocar(botao(TOALHA.product_name, card(TOALHA.product_name)));
+    const { rodape, adicionado } = oDetalheDaToalha();
+    await tocar(botao("Adicionar ao evento", rodape()));
+    await responder();
+    expect(adicionado()).toBe("1 peça no evento");
+    const busca = aColuna()!.querySelector<HTMLInputElement>('input[aria-label="Buscar entre os 100 itens do evento"]')!;
+    await tocar(botao("Ver itens do evento", rodape()));
+    expect(dialogo(TOALHA.product_name)).toBeUndefined();
+    expect(aGaveta()).toBeUndefined();
+    await ate(() => document.activeElement === busca);
+    // A volta do foco de quem fecha o detalhe (uma volta do relógio depois) não o leva ao cartão.
+    await espera(0);
+    expect(document.activeElement).toBe(busca);
+
+    // Na Lista, sem a coluna, o "Ver itens do evento" abre a gaveta.
+    await tocar(botao("Lista"));
+    const daToalha = () => [...container.querySelectorAll<HTMLElement>("tbody tr")].find((item) => item.textContent?.includes(TOALHA.product_name))!;
+    await tocar(botao(TOALHA.product_name, daToalha()));
+    // A ação da toalha volta ao repouso depois do "No evento" do toque de antes.
+    await ate(() => rotuloDoBotao(acaoDoEvento(oDetalheDaToalha().rodape())!) === "Alterar no evento");
+    await tocar(botao("Alterar no evento", oDetalheDaToalha().rodape()));
+    await ate(() => botao("Ver itens do evento", oDetalheDaToalha().rodape()));
+    await tocar(botao("Ver itens do evento", oDetalheDaToalha().rodape()));
+    expect(dialogo(TOALHA.product_name)).toBeUndefined();
+    expect(oPainelDaGaveta()).not.toBeNull();
+    expect(estado.gravacoes).toHaveLength(1);
   });
 
   it("no detalhe no modo, com a gravação a caminho, o 'Fechar detalhe' travado esmaece só o ícone aos 300 ms, com o anel do foco cheio (relógio falso)", async () => {

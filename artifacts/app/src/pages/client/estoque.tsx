@@ -416,6 +416,8 @@ export function ClienteEstoque() {
   const botaoDaGaveta = useRef<HTMLButtonElement>(null);
   const coluna = useRef<HTMLDivElement>(null);
   const buscaDaColuna = useRef<HTMLInputElement>(null);
+  // O detalhe fechou pelo "Ver itens do evento" com a coluna à vista: o foco vai a ela, e não volta ao cartão.
+  const focoNaColuna = useRef(false);
 
   // O modo que abre ou fecha com a tela aberta (a leitura que falha, o envio por outra aba): o filtro que o
   // select do outro lado não oferece volta a "Todos"; o modo que abre fecha o pedido avulso, e o que fecha leva
@@ -497,6 +499,12 @@ export function ClienteEstoque() {
   function irParaAColuna() {
     const alvo = buscaDaColuna.current ?? coluna.current?.querySelector<HTMLElement>("h2") ?? null;
     if (alvo) focarSemRolar(alvo);
+  }
+
+  /** A coluna "Itens do evento" está na tela e à vista: na Grade, no xl. */
+  function colunaAVista() {
+    const elemento = coluna.current;
+    return Boolean(elemento?.isConnected && window.getComputedStyle(elemento).display !== "none");
   }
 
   /** Rascunho do Agent Dute: preenche o pedido; quem envia é a pessoa. */
@@ -868,6 +876,7 @@ export function ClienteEstoque() {
         }
 
         function openDetails(product: StockProduct) {
+          focoNaColuna.current = false;
           setSelectedProductKey(product.key);
           setAdicionadoNoDetalhe(null);
           setCartOpen(false);
@@ -891,6 +900,20 @@ export function ClienteEstoque() {
         function abrirAGaveta(daColuna = false) {
           closeDetails();
           setGaveta({ cheia: daColuna, daColuna });
+        }
+
+        /**
+         * "Ver itens do evento" do detalhe. Na Grade, no xl, a coluna já mostra o painel: o detalhe fecha e o foco vai à
+         * busca dela (sem a busca, ao título), como no "Itens do evento" do xl, sem voltar ao cartão que abriu o
+         * detalhe. Na Lista e abaixo do xl, o painel abre na gaveta, no lugar do detalhe.
+         */
+        function verItensDoEventoDoDetalhe() {
+          if (colunaAVista()) {
+            focoNaColuna.current = true;
+            closeDetails();
+            return;
+          }
+          abrirAGaveta();
         }
 
         /** "Ver os N itens": o diálogo da parte 4 com a lista inteira. */
@@ -1404,6 +1427,13 @@ export function ClienteEstoque() {
                 bottomSheetOnMobile
                 // No modo, o detalhe grava no evento: a gravação dele o segura, como a gaveta (parte 13a).
                 ocupado={modoEvento && acoesDosProdutos.estado(selectedProduct.key, "evento") === "andamento"}
+                // O "Ver itens do evento" com a coluna à vista (no xl) leva o foco a ela, sem a volta ao cartão.
+                onCloseAutoFocus={(evento) => {
+                  if (!focoNaColuna.current) return;
+                  focoNaColuna.current = false;
+                  evento.preventDefault();
+                  irParaAColuna();
+                }}
               >
                 <ProductDetailWithDates
                   product={selectedProduct}
@@ -1441,8 +1471,9 @@ export function ClienteEstoque() {
                     setSelectedProductKey(product.key);
                     setAdicionadoNoDetalhe(null);
                   }}
-                  // No modo, "Ver itens do evento": o painel abre no lugar do detalhe, como o pedido no "Ver pedido".
-                  onOpenCart={modoEvento ? () => abrirAGaveta() : openCart}
+                  // No modo, "Ver itens do evento": no xl, na Grade, a coluna; na Lista e abaixo do xl, o painel abre no
+                  // lugar do detalhe, como o pedido no "Ver pedido".
+                  onOpenCart={modoEvento ? verItensDoEventoDoDetalhe : openCart}
                   onReplenish={() => requestReplenishment(selectedProduct)}
                   onArchive={() => requestArchive(selectedProduct)}
                 />
@@ -2146,6 +2177,7 @@ export function SideDrawer({
   bottomSheetOnMobile = false,
   ocupado = false,
   focoAoFechar,
+  onCloseAutoFocus,
 }: {
   children: ReactNode;
   /** O nome do diálogo para o leitor de tela: o produto aberto, ou "Seu pedido". */
@@ -2157,6 +2189,11 @@ export function SideDrawer({
   ocupado?: boolean;
   /** O lugar do foco quando quem abriu o painel saiu da tela (o "Pedido ·" do pedido enviado). */
   focoAoFechar?: () => HTMLElement | null | undefined;
+  /**
+   * O fim do painel, antes da volta do foco a quem o abriu: quem fecha o painel e leva o foco a outro lugar (o "Ver
+   * itens do evento" do detalhe, à coluna) impede a volta (`preventDefault`).
+   */
+  onCloseAutoFocus?: (evento: Event) => void;
 }) {
   return (
     <Dialog
@@ -2166,7 +2203,13 @@ export function SideDrawer({
         if (!open) onClose();
       }}
     >
-      <ConteudoDoPainelLateral title={title} wide={wide} bottomSheetOnMobile={bottomSheetOnMobile} focoAoFechar={focoAoFechar}>
+      <ConteudoDoPainelLateral
+        title={title}
+        wide={wide}
+        bottomSheetOnMobile={bottomSheetOnMobile}
+        focoAoFechar={focoAoFechar}
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
         {children}
       </ConteudoDoPainelLateral>
     </Dialog>
@@ -2185,16 +2228,19 @@ function ConteudoDoPainelLateral({
   wide,
   bottomSheetOnMobile,
   focoAoFechar,
+  onCloseAutoFocus,
 }: {
   children: ReactNode;
   title: string;
   wide: boolean;
   bottomSheetOnMobile: boolean;
   focoAoFechar?: () => HTMLElement | null | undefined;
+  onCloseAutoFocus?: (evento: Event) => void;
 }) {
   const { travado, travas } = useConteudoEmAcao({
-    // Abriu outro painel no lugar (o "Ver pedido"): o foco fica nele.
     onCloseAutoFocus: (event) => {
+      onCloseAutoFocus?.(event);
+      // Abriu outro painel no lugar (o "Ver pedido"): o foco fica nele.
       if (document.querySelector('[role="dialog"]')) event.preventDefault();
     },
     focoAoFechar,
