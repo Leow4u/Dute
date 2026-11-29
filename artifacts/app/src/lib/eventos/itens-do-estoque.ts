@@ -1,6 +1,6 @@
 import { LIMITES, nomeComTamanho } from "@workspace/dominio";
 
-import { displayName } from "../stock-variants";
+import { displayName, splitVariant } from "../stock-variants";
 import { normalizeSlug } from "../warehouse-ops/model";
 import { comQuantidade, type ItemLido } from "./itens";
 
@@ -79,4 +79,26 @@ export function itensQueABuscaAcha<T extends ItemLido>(itens: readonly T[], busc
 /** As linhas do painel: da mais recente para a mais antiga (a lista da edição de trás para a frente), só as que a busca acha. */
 export function itensDoPainel<T extends ItemLido>(itens: readonly T[], busca: string): T[] {
   return itensQueABuscaAcha([...itens].reverse(), busca);
+}
+
+/**
+ * O código da família na linha do painel, o mesmo do cartão e do diálogo: o
+ * do cliente sem a variação ("A.01.0809.002"), o inteiro quando ele não tem
+ * variação ("MAT-021") e o SKU sem código do cliente.
+ */
+export function codigoDaFamilia(item: Pick<ItemLido, "sku_code" | "client_item_code">): string {
+  const codigo = item.client_item_code?.trim() ?? "";
+  return splitVariant(codigo)?.base ?? (codigo || item.sku_code);
+}
+
+const NUMERO = new Intl.NumberFormat("pt-BR");
+
+/** "284 disponíveis"; com um, "1 disponível". */
+export function textoDoDisponivel(disponivel: number): string {
+  return `${NUMERO.format(disponivel)} ${disponivel === 1 ? "disponível" : "disponíveis"}`;
+}
+
+/** "Ver os 100 itens"; com um, "Ver o item" (o "Ver o volume" da separação). */
+export function textoDoVerTodos(itens: number): string {
+  return itens === 1 ? "Ver o item" : `Ver os ${NUMERO.format(itens)} itens`;
 }

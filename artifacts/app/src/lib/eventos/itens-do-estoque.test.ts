@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  codigoDaFamilia,
   itensComProduto,
   itensDoPainel,
   itensQueABuscaAcha,
   limiteDosItensAtingido,
   quantidadesNoEvento,
+  textoDoDisponivel,
+  textoDoVerTodos,
   type ProdutoDoCatalogo,
 } from "./itens-do-estoque";
 import type { ItemDaEdicao, ItemView } from "./tipos";
@@ -118,5 +121,25 @@ describe("a busca do painel 'Itens do evento'", () => {
     expect(itensDoPainel(itens, "")).toEqual([BALCAO, POLO_G, POLO_M]);
     expect(itensDoPainel(itens, "polo")).toEqual([POLO_G, POLO_M]);
     expect(itens).toEqual([POLO_M, POLO_G, BALCAO]);
+  });
+});
+
+describe("os textos da linha do painel e do 'Ver os N itens'", () => {
+  it("codigoDaFamilia: o código do cliente sem a variação, o mesmo do cartão e do diálogo; sem variação, o código inteiro; sem código, o SKU", () => {
+    expect(codigoDaFamilia(POLO_M)).toBe("A.01.0809.002");
+    expect(codigoDaFamilia({ sku_code: TOALHA.sku, client_item_code: TOALHA.clientItemCode })).toBe("C.0659.001");
+    expect(codigoDaFamilia(BALCAO)).toBe("MAT-021");
+    expect(codigoDaFamilia({ sku_code: "BTG-000010", client_item_code: null })).toBe("BTG-000010");
+    expect(codigoDaFamilia({ sku_code: "BTG-000010", client_item_code: "  " })).toBe("BTG-000010");
+  });
+
+  it("textoDoDisponivel e textoDoVerTodos: o número em pt-BR e o singular em 1", () => {
+    expect(textoDoDisponivel(284)).toBe("284 disponíveis");
+    expect(textoDoDisponivel(1)).toBe("1 disponível");
+    expect(textoDoDisponivel(0)).toBe("0 disponíveis");
+    expect(textoDoDisponivel(1200)).toBe("1.200 disponíveis");
+    expect(textoDoVerTodos(100)).toBe("Ver os 100 itens");
+    expect(textoDoVerTodos(2)).toBe("Ver os 2 itens");
+    expect(textoDoVerTodos(1)).toBe("Ver o item");
   });
 });

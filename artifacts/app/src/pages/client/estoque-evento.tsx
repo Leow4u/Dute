@@ -1,0 +1,496 @@
+/*
+ * O Estoque do portal montando o evento (docs/superpowers/specs/2026-11-26-eventos-design.md,
+ * "As telas › Portal"; prancha docs/mockups/EventosPortalEstoque.dc.html): a
+ * faixa do evento antes da barra, o painel "Itens do evento" (a coluna ao lado
+ * do catálogo na janela larga, a gaveta abaixo dela) e a gravação dos itens
+ * pelo saveEventEdition. Toda gravação leva a lista inteira, reduzida aos seis
+ * campos de entrada, com o expected_edicao da base de onde ela saiu, e uma
+ * por vez. O estoque.tsx liga as três peças ao ?evento= da edição em
+ * rascunho; nada aqui importa o estoque.tsx.
+ */
+import { useEffect, useId, useReducer, useRef, useState, type Ref } from "react";
+import { LIMITES, nomeComTamanho } from "@workspace/dominio";
+import { CalendarDays, Check, Package, Search, X } from "lucide-react";
+
+import { BotaoDeAcao, type EstadoDaAcao } from "@/components/ui/botao-de-acao";
+import { Button } from "@/components/ui/button";
+import { CLASSE_DO_ESMAECIDO, CLASSE_DO_TRAVADO, useDialogoEmAcao } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { periodoDaEdicao } from "@/lib/eventos/cronograma";
+import { ATRASO_DO_AUTOSAVE_MS } from "@/lib/eventos/formulario";
+import {
+  faltasDeSaldo,
+  fotoDoItem,
+  itemDeEntrada,
+  produtoDoSku,
+  resumoDosItens,
+  textoDasFaltas,
+  textoDoMostrando,
+  type ItemLido,
+  type ProdutoDoEstoque,
+} from "@/lib/eventos/itens";
+import { ITENS_A_VISTA_NO_PAINEL, codigoDaFamilia, itensDoPainel, textoDoDisponivel, textoDoVerTodos } from "@/lib/eventos/itens-do-estoque";
+import type { EdicaoView } from "@/lib/eventos/tipos";
+import { cn } from "@/lib/utils";
+import type { ErroDaCallable } from "@/lib/wms/erro-da-callable";
+import { salvarEdicao } from "@/lib/wms/eventos";
+
+import { QuantityStepper } from "./quantity-stepper";
+
+// ------------------------------------------------------------- a gravação
+
+/** O painel junta as mudanças de um segundo numa gravação, como o salvamento automático do formulário. */
+export const GRAVAR_APOS_MS = ATRASO_DO_AUTOSAVE_MS;
+
+/** Quem espera a lista chegar ao servidor: o toque do cartão, o "Voltar ao evento". */
+type Espera = { resolver: () => void; rejeitar: (erro: unknown) => void };
+
+/**
+ * A lista que espera a vez: a do `gravarDepois`, no relógio, ou a que espera
+ * a gravação a caminho (`urgente`). `base` é o `edicao` de onde ela saiu;
+ * `null` quando saiu da lista a caminho, e vale o que essa gravação devolver.
+ */
+type ListaPendente = { id: string; itens: ItemLido[]; base: number | null; urgente: boolean; esperas: Espera[] };
+
+type ListaACaminho = { id: string; itens: ItemLido[]; esperas: Espera[] };
+
+type Controle = {
+  pendente: ListaPendente | null;
+  aCaminho: ListaACaminho | null;
+  /** A edição que a última gravação devolveu: vale enquanto a escuta não traz uma igual ou mais nova. */
+  resposta: EdicaoView | null;
+  timer: ReturnType<typeof setTimeout> | null;
+};
+
+export type GravacaoDosItens = {
+  /** A lista em vigor: a que espera, a que está a caminho ou a do documento mais novo. Toda mudança se monta sobre ela. */
+  itens: ItemLido[];
+  /** Grava na vez dela, logo depois da que está a caminho; a promessa relança a recusa. */
+  gravarAgora: (itens: readonly ItemLido[]) => Promise<void>;
+  /** Grava a última lista `GRAVAR_APOS_MS` depois da última mudança. */
+  gravarDepois: (itens: readonly ItemLido[]) => void;
+  /** Uma gravação está a caminho (a espera do `gravarDepois` não conta). */
+  pendente: boolean;
+  /** Manda na hora a que espera o relógio e espera tudo chegar ao servidor; a promessa relança a recusa. */
+  terminar: () => Promise<void>;
+};
+
+/**
+ * O documento mais novo entre o vivo e o que a última gravação devolveu, pelo
+ * `edicao`: a resposta e a escuta chegam em qualquer ordem, e a escuta pode
+ * trazer, depois da resposta, a versão de antes dela.
+ */
+function maisNova(viva: EdicaoView | null, resposta: EdicaoView | null): EdicaoView | null {
+  if (!viva) return null;
+  return resposta && resposta.id === viva.id && resposta.edicao > viva.edicao ? resposta : viva;
+}
+
+/**
+ * A gravação dos itens da edição no Estoque (o cartão, o painel e o diálogo
+ * gravam por ela, e nada mais na tela chama `salvarEdicao`). A lista em vigor
+ * é a que espera ou está a caminho, senão a do documento mais novo; cada
+ * lista leva o `edicao` da base de onde saiu (a seguinte à que está a
+ * caminho, o que ela devolver), e uma gravação vai por vez. A recusa chama o
+ * `aoFalhar` uma vez, descarta a lista a caminho e a que esperava, e a lista
+ * em vigor volta ao documento: a escuta já traz o do servidor, sem reler nem
+ * invalidar nada. Saindo da tela, a que espera o relógio vai na hora.
+ */
+export function useGravacaoDosItens(edicao: EdicaoView | null, aoFalhar: (erro: ErroDaCallable) => void): GravacaoDosItens {
+  const [, redesenhar] = useReducer((vez: number) => vez + 1, 0);
+  const controle = useRef<Controle>({ pendente: null, aCaminho: null, resposta: null, timer: null });
+  const viva = useRef(edicao);
+  viva.current = edicao;
+  const falhar = useRef(aoFalhar);
+  falhar.current = aoFalhar;
+
+  const [acoes] = useState(() => {
+    const c = controle.current;
+
+    function pararORelogio() {
+      if (c.timer) clearTimeout(c.timer);
+      c.timer = null;
+    }
+
+    /** A lista que espera deixa o relógio: vai assim que a que está a caminho voltar. */
+    function naVez(lista: ListaPendente) {
+      lista.urgente = true;
+      pararORelogio();
+    }
+
+    /** A lista nova sai da lista em vigor: herda a base dela e quem a esperava. */
+    function novaLista(itens: readonly ItemLido[], urgente: boolean): ListaPendente | null {
+      const anterior = c.pendente;
+      if (anterior) {
+        c.pendente = { ...anterior, itens: [...itens] };
+      } else if (c.aCaminho) {
+        c.pendente = { id: c.aCaminho.id, itens: [...itens], base: null, urgente: false, esperas: [] };
+      } else {
+        const base = maisNova(viva.current, c.resposta);
+        if (!base) return null;
+        c.pendente = { id: base.id, itens: [...itens], base: base.edicao, urgente: false, esperas: [] };
+      }
+      if (urgente) naVez(c.pendente);
+      return c.pendente;
+    }
+
+    function mandar() {
+      const lista = c.pendente;
+      if (c.aCaminho || !lista?.urgente || lista.base === null) return;
+      pararORelogio();
+      c.pendente = null;
+      const aCaminho: ListaACaminho = { id: lista.id, itens: lista.itens, esperas: lista.esperas };
+      c.aCaminho = aCaminho;
+      redesenhar();
+      salvarEdicao({ id: lista.id, expected_edicao: lista.base, patch: { itens: lista.itens.map(itemDeEntrada) } }).then(
+        (resposta) => {
+          c.aCaminho = null;
+          c.resposta = resposta.edition;
+          // A que esperava saiu desta: leva o edicao que ela devolveu.
+          if (c.pendente && c.pendente.base === null) c.pendente.base = resposta.edicao;
+          for (const espera of aCaminho.esperas) espera.resolver();
+          mandar();
+          redesenhar();
+        },
+        (erro: unknown) => {
+          const descartada = c.pendente;
+          c.aCaminho = null;
+          c.pendente = null;
+          pararORelogio();
+          falhar.current(erro as ErroDaCallable);
+          for (const espera of [...aCaminho.esperas, ...(descartada?.esperas ?? [])]) espera.rejeitar(erro);
+          redesenhar();
+        },
+      );
+    }
+
+    function gravarAgora(itens: readonly ItemLido[]): Promise<void> {
+      return new Promise<void>((resolver, rejeitar) => {
+        const lista = novaLista(itens, true);
+        if (!lista) {
+          rejeitar(new Error("A edição não está aberta."));
+          return;
+        }
+        lista.esperas.push({ resolver, rejeitar });
+        mandar();
+        redesenhar();
+      });
+    }
+
+    function gravarDepois(itens: readonly ItemLido[]) {
+      const lista = novaLista(itens, false);
+      if (!lista) return;
+      // A que já está na vez (o toque do cartão, o terminar) leva esta junto, sem esperar o relógio.
+      if (!lista.urgente) {
+        pararORelogio();
+        c.timer = setTimeout(() => {
+          c.timer = null;
+          if (c.pendente) naVez(c.pendente);
+          mandar();
+        }, GRAVAR_APOS_MS);
+      }
+      redesenhar();
+    }
+
+    function terminar(): Promise<void> {
+      if (c.pendente) naVez(c.pendente);
+      const ultima = c.pendente ?? c.aCaminho;
+      if (!ultima) return Promise.resolve();
+      const espera = new Promise<void>((resolver, rejeitar) => {
+        ultima.esperas.push({ resolver, rejeitar });
+      });
+      mandar();
+      redesenhar();
+      return espera;
+    }
+
+    /** Saindo da tela, a lista que espera o relógio vai agora. */
+    function sair() {
+      if (!c.pendente || c.pendente.urgente) return;
+      naVez(c.pendente);
+      mandar();
+    }
+
+    return { gravarAgora, gravarDepois, terminar, sair };
+  });
+
+  useEffect(() => acoes.sair, [acoes]);
+
+  const c = controle.current;
+  const itens = c.pendente?.itens ?? c.aCaminho?.itens ?? maisNova(edicao, c.resposta)?.itens ?? [];
+  return { itens, gravarAgora: acoes.gravarAgora, gravarDepois: acoes.gravarDepois, pendente: c.aCaminho !== null, terminar: acoes.terminar };
+}
+
+// ------------------------------------------------------------- a faixa
+
+/** "3 itens", "1 peça". */
+function contagem(quantos: number, um: string, muitos: string): string {
+  return `${quantos.toLocaleString("pt-BR")} ${quantos === 1 ? um : muitos}`;
+}
+
+function BotaoVoltar({ estado, grande = false, onVoltar }: { estado: EstadoDaAcao; grande?: boolean; onVoltar: () => void }) {
+  return (
+    <BotaoDeAcao
+      type="button"
+      size={grande ? "lg" : "sm"}
+      className={cn(grande && "w-full")}
+      estado={estado}
+      icone={<Check aria-hidden="true" />}
+      rotulo="Voltar ao evento"
+      andamento="Gravando no evento…"
+      onClick={onVoltar}
+    />
+  );
+}
+
+/**
+ * A faixa do modo, antes da barra do catálogo: o evento, o período e o total
+ * da lista em vigor ("Montando o evento B2B Conference Necton · 28 e 29/01/2027
+ * · 100 itens · 2.000 peças no evento"), "Ver os N itens" e "Voltar ao evento"
+ * (que espera a gravação pendente, com "Gravando no evento…").
+ */
+export function FaixaDoEvento({
+  edicao,
+  itens,
+  estadoDoVoltar = "repouso",
+  onVerTodos,
+  onVoltar,
+}: {
+  edicao: EdicaoView;
+  /** A lista em vigor (a da gravação), não a do documento. */
+  itens: readonly ItemLido[];
+  estadoDoVoltar?: EstadoDaAcao;
+  onVerTodos: () => void;
+  onVoltar: () => void;
+}) {
+  const periodo = periodoDaEdicao(edicao.cronograma);
+  return (
+    <div
+      data-testid="faixa-do-evento"
+      className="flex flex-wrap items-center gap-x-3 gap-y-2.5 rounded-lg border border-info-soft-border bg-info-soft px-4 py-3 text-sm text-info-soft-foreground"
+    >
+      <CalendarDays aria-hidden="true" className="size-4 shrink-0" />
+      <p className="min-w-0 flex-1">
+        Montando o evento <b className="font-bold text-foreground">{edicao.event_name}</b>
+        {periodo ? ` · ${periodo} · ` : " · "}
+        <b className="font-bold text-foreground">{resumoDosItens(itens)}</b> no evento
+      </p>
+      <span className="flex flex-wrap gap-2">
+        {itens.length ? (
+          <Button type="button" variant="outline" size="sm" onClick={onVerTodos}>
+            {textoDoVerTodos(itens.length)}
+          </Button>
+        ) : null}
+        <BotaoVoltar estado={estadoDoVoltar} onVoltar={onVoltar} />
+      </span>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------- o painel
+
+/** O X da gaveta: com a gravação segurando o painel, fica aria-disabled e o toque não fecha (o diálogo em ação, parte 13a). */
+function FecharOPainel({ onClose }: { onClose: () => void }) {
+  const dialogo = useDialogoEmAcao();
+  const travado = Boolean(dialogo?.ocupado);
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      aria-label="Fechar itens do evento"
+      aria-disabled={travado || undefined}
+      className={cn("h-9 w-9 text-muted-foreground max-md:h-11 max-md:w-11", travado && CLASSE_DO_TRAVADO, dialogo?.esmaecido && CLASSE_DO_ESMAECIDO)}
+      onClick={(evento) => {
+        if (travado || dialogo?.segura()) {
+          evento.preventDefault();
+          return;
+        }
+        onClose();
+      }}
+    >
+      <X aria-hidden="true" />
+    </Button>
+  );
+}
+
+/**
+ * Uma linha do painel: a foto, o nome com o tamanho, o código da família e o
+ * disponível de hoje (só o código quando o SKU não está no Estoque), o
+ * contador de 1 a `LIMITES.quantidade` e o X. O campo vazio ou o 0 não tira a
+ * linha nem grava: tirar é só pelo X.
+ */
+function LinhaDoPainel({
+  item,
+  produtos,
+  onQuantidade,
+  onTirar,
+}: {
+  item: ItemLido;
+  produtos: readonly ProdutoDoEstoque[];
+  onQuantidade: (item: ItemLido, quantidade: number) => void;
+  onTirar: (item: ItemLido) => void;
+}) {
+  const nome = nomeComTamanho({ nome: item.product_name, codigo: item.client_item_code, tamanho: item.size });
+  const produto = produtoDoSku(item.sku_code, produtos);
+  const foto = fotoDoItem(item, produtos);
+  const codigo = codigoDaFamilia(item);
+  return (
+    <li className="flex items-center gap-2.5 border-b border-border/40 px-4 py-2">
+      <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted text-muted-foreground">
+        {foto ? <img src={foto} alt="" loading="lazy" className="size-full object-cover" /> : <Package aria-hidden="true" className="size-4" />}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-semibold">{nome}</span>
+        <span className="block truncate text-xs text-muted-foreground">
+          {produto ? `${codigo} · ${textoDoDisponivel(Math.max(0, produto.available))}` : codigo}
+        </span>
+      </span>
+      <QuantityStepper
+        compact
+        min={1}
+        max={LIMITES.quantidade}
+        value={item.quantity}
+        label={nome}
+        onChange={(valor) => {
+          const quantidade = Math.min(LIMITES.quantidade, Math.floor(valor));
+          if (quantidade >= 1 && quantidade !== item.quantity) onQuantidade(item, quantidade);
+        }}
+      />
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="h-8 w-8 shrink-0 text-muted-foreground max-md:h-11 max-md:w-11"
+        aria-label={`Tirar ${nome} do evento`}
+        onClick={() => onTirar(item)}
+      >
+        <X aria-hidden="true" />
+      </Button>
+    </li>
+  );
+}
+
+/**
+ * O painel "Itens do evento": o evento e o total da lista em vigor, a falta
+ * de saldo (a linha do formulário, `textoDasFaltas`), a busca quando a lista
+ * passa do que o painel mostra, as linhas da mais recente para a mais antiga
+ * (até `ITENS_A_VISTA_NO_PAINEL`; na tela cheia, todas), "Mostrando…", "Ver
+ * os N itens" e o rodapé com o total e "Voltar ao evento". Na gaveta
+ * (`onClose`), o X; na coluna, sem ele.
+ */
+export function PainelDoEvento({
+  edicao,
+  itens,
+  produtos,
+  expanded,
+  onToggleExpanded,
+  onClose,
+  onQuantidade,
+  onTirar,
+  onVerTodos,
+  onVoltar,
+  estadoDoVoltar = "repouso",
+  refDaBusca,
+  className,
+}: {
+  edicao: EdicaoView;
+  /** A lista em vigor (a da gravação), não a do documento. */
+  itens: readonly ItemLido[];
+  /** Os produtos do Estoque: a foto, o disponível de cada SKU e a falta de saldo. */
+  produtos: readonly ProdutoDoEstoque[];
+  expanded: boolean;
+  onToggleExpanded: () => void;
+  /** Na gaveta, o X que a fecha. */
+  onClose?: () => void;
+  onQuantidade: (item: ItemLido, quantidade: number) => void;
+  onTirar: (item: ItemLido) => void;
+  onVerTodos: () => void;
+  onVoltar: () => void;
+  estadoDoVoltar?: EstadoDaAcao;
+  /** O campo da busca, para o "Itens do evento" do cabeçalho levar o foco a ele. */
+  refDaBusca?: Ref<HTMLInputElement>;
+  className?: string;
+}) {
+  const titulo = useId();
+  // A busca só existe quando a lista passa do que o painel mostra; quando ela sai, o que estava escrito sai junto.
+  const comBusca = itens.length > ITENS_A_VISTA_NO_PAINEL;
+  const [busca, setBusca] = useState("");
+  if (!comBusca && busca) setBusca("");
+  const encontrados = itensDoPainel(itens, comBusca ? busca : "");
+  const vistos = expanded ? encontrados : encontrados.slice(0, ITENS_A_VISTA_NO_PAINEL);
+  const falta = textoDasFaltas(faltasDeSaldo(itens, produtos));
+  const pecas = itens.reduce((soma, item) => soma + item.quantity, 0);
+  const buscaDoEvento = `Buscar entre os ${itens.length.toLocaleString("pt-BR")} itens do evento`;
+  // Na coluna, o painel é a região complementar do catálogo, com o nome do título; na gaveta, o diálogo já tem o nome.
+  const Raiz = onClose ? "div" : "aside";
+
+  return (
+    <Raiz
+      data-testid="painel-do-evento"
+      aria-labelledby={onClose ? undefined : titulo}
+      className={cn("flex h-full min-h-0 flex-col overflow-hidden rounded-lg bg-card text-foreground", className)}
+    >
+      <div className="flex shrink-0 items-start justify-between gap-2.5 border-b border-border/60 px-4 py-3">
+        <div className="min-w-0">
+          <h2 id={titulo} className="text-base font-bold tracking-tight">
+            Itens do evento
+          </h2>
+          <p className="text-xs text-muted-foreground">{`${edicao.event_name} · ${resumoDosItens(itens)}`}</p>
+          {falta ? <p className="mt-1 text-xs font-semibold text-warning-soft-foreground">{falta}</p> : null}
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <Button type="button" variant="ghost" size="sm" onClick={onToggleExpanded}>
+            {expanded ? "Recolher" : "Tela cheia"}
+          </Button>
+          {onClose ? <FecharOPainel onClose={onClose} /> : null}
+        </div>
+      </div>
+
+      {itens.length ? (
+        <>
+          {comBusca ? (
+            <div className="shrink-0 px-4 pt-2.5">
+              <label className="relative block">
+                <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  ref={refDaBusca}
+                  type="search"
+                  value={busca}
+                  onChange={(evento) => setBusca(evento.target.value)}
+                  placeholder={buscaDoEvento}
+                  aria-label={buscaDoEvento}
+                  className="h-9 pl-9 text-sm"
+                />
+              </label>
+            </div>
+          ) : null}
+          <ul className="mt-1 min-h-0 flex-1 overflow-y-auto">
+            {vistos.map((item) => (
+              <LinhaDoPainel key={item.sku_code} item={item} produtos={produtos} onQuantidade={onQuantidade} onTirar={onTirar} />
+            ))}
+            {encontrados.length ? null : <li className="px-4 py-6 text-center text-sm text-muted-foreground">Nenhum item do evento com esse nome.</li>}
+          </ul>
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm">
+            {!expanded && encontrados.length ? <span className="text-muted-foreground">{textoDoMostrando(vistos.length, encontrados.length)}</span> : null}
+            <Button type="button" variant="link" className="ml-auto font-bold" onClick={onVerTodos}>
+              {textoDoVerTodos(itens.length)}
+            </Button>
+          </div>
+        </>
+      ) : (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+          <CalendarDays aria-hidden="true" className="size-6 text-muted-foreground" />
+          <p className="font-medium">Nenhum item no evento</p>
+        </div>
+      )}
+
+      <div className="flex shrink-0 flex-col gap-2.5 border-t border-border/60 px-4 py-3">
+        <div className="flex items-center justify-between gap-2 text-sm">
+          <span className="text-muted-foreground">{contagem(itens.length, "item", "itens")}</span>
+          <strong>{contagem(pecas, "peça", "peças")}</strong>
+        </div>
+        <BotaoVoltar estado={estadoDoVoltar} grande onVoltar={onVoltar} />
+      </div>
+    </Raiz>
+  );
+}

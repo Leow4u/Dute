@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Minus, Plus } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
@@ -12,6 +13,7 @@ import { cn } from "@/lib/utils";
 export function QuantityStepper({
   value,
   max,
+  min = 0,
   onChange,
   onIncrement,
   onDecrement,
@@ -20,15 +22,25 @@ export function QuantityStepper({
 }: {
   value: number;
   max: number;
+  /**
+   * O menor valor (0 por padrão). Acima de 0, o − para nele, e o campo vazio
+   * ou abaixo dele fica só no campo, sem chamar o `onChange`, até a pessoa
+   * digitar um número que vale ou sair do campo: no painel "Itens do evento",
+   * apagar o número para digitar outro não tira a linha.
+   */
+  min?: number;
   onChange: (value: number) => void;
   onIncrement?: () => void;
   onDecrement?: () => void;
   compact?: boolean;
   label?: string;
 }) {
+  // O que a pessoa digitou abaixo do mínimo (o campo vazio), só com o mínimo acima de 0.
+  const [digitado, setDigitado] = useState<string | null>(null);
   const normalizedMax = Math.max(0, Math.floor(max || 0));
+  const minimo = Math.min(Math.max(0, Math.floor(min || 0)), normalizedMax);
   const normalizedValue =
-    normalizedMax <= 0 ? 0 : clampQuantity(value, normalizedMax);
+    normalizedMax <= 0 ? 0 : Math.max(minimo, clampQuantity(value, normalizedMax));
 
   return (
     <div
@@ -43,7 +55,7 @@ export function QuantityStepper({
           "flex cursor-pointer items-center justify-center text-muted-foreground transition hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-40",
           compact ? "h-8 w-8 rounded-md" : "h-9 w-9 rounded-md",
         )}
-        disabled={normalizedValue <= 0}
+        disabled={normalizedValue <= minimo}
         onClick={() =>
           onDecrement ? onDecrement() : onChange(normalizedValue - 1)
         }
@@ -56,17 +68,28 @@ export function QuantityStepper({
       </button>
       <Input
         type="number"
-        min={0}
+        min={minimo}
         max={normalizedMax}
-        value={normalizedValue}
+        value={digitado ?? normalizedValue}
         onChange={(event) => {
           const raw = event.target.value;
+          if (minimo > 0) {
+            const numero = Number(raw);
+            if (raw.trim() === "" || !Number.isFinite(numero) || numero < minimo) {
+              setDigitado(raw);
+              return;
+            }
+            setDigitado(null);
+            onChange(numero);
+            return;
+          }
           if (raw === "") {
             onChange(0);
             return;
           }
           onChange(Number(raw));
         }}
+        onBlur={() => setDigitado(null)}
         aria-label={`Quantidade de ${label}`}
         // Sem as setas do campo numérico do navegador: o − e o + estão ao
         // lado, e as setas comiam o terceiro dígito ("10C" no lugar de 100).

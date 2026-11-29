@@ -86,6 +86,33 @@ describe("o contador de quantidade", () => {
     expect(mudancas).toHaveLength(4);
   });
 
+  it("com o mínimo (o painel 'Itens do evento', de 1 em diante), o − para nele, e o campo vazio ou abaixo dele fica só no campo, sem onChange, até a pessoa digitar um número que vale ou sair do campo", async () => {
+    const mudancas: number[] = [];
+    montar({ min: 1, value: 1, max: 1_000_000, onChange: (valor) => mudancas.push(valor) });
+    expect(campo().min).toBe("1");
+    expect(campo().value).toBe("1");
+    expect(diminuir().disabled).toBe(true);
+    await digitar("");
+    expect(campo().value).toBe("");
+    await digitar("0");
+    expect(campo().value).toBe("0");
+    expect(mudancas).toEqual([]);
+    await digitar("250");
+    expect(mudancas).toEqual([250]);
+    // Sem o valor novo vindo de fora, o campo volta ao de antes; vazio, também, ao sair dele.
+    expect(campo().value).toBe("1");
+    await digitar("");
+    await act(async () => {
+      campo().dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    expect(campo().value).toBe("1");
+    expect(mudancas).toEqual([250]);
+    montar({ min: 1, value: 2, max: 1_000_000, onChange: (valor) => mudancas.push(valor) });
+    expect(diminuir().disabled).toBe(false);
+    await act(async () => diminuir().click());
+    expect(mudancas).toEqual([250, 1]);
+  });
+
   it("compacto, os botões e o campo ficam menores", () => {
     montar();
     expect(aumentar().className).toContain("h-9 w-9");
