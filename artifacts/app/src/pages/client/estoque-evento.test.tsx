@@ -1202,6 +1202,35 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(aFaixa()).not.toBeNull();
   });
 
+  it("o 'Voltar ao evento' que espera é o da edição do toque: com outra aberta no Estoque montado (o voltar do navegador, com a leitura no meio), o da outra fica livre e espera a fila dela, e a espera da primeira, quando acaba, não solta a da outra", async () => {
+    await abrirNoEvento(EDICAO_99);
+    await tocar(botao("Adicionar ao evento", card(TOALHA.product_name)));
+    await tocar(botao("Voltar ao evento", aFaixa()!));
+    expect(oVoltar(aFaixa()!)!.getAttribute("data-estado")).toBe("andamento");
+    const vez = estado.gravacoes[0];
+    const gravada = gravadaNoServidor(vez.entrada);
+    abrirPelaLeitura(OUTRA);
+    expect(textosVisiveis(aFaixa()!.outerHTML)).toContain(OUTRA.event_name);
+    expect(oVoltar(aFaixa()!)!.getAttribute("data-estado")).toBe("repouso");
+    expect(oVoltar(aColuna()!)!.getAttribute("data-estado")).toBe("repouso");
+    // A mudança na outra espera o segundo do painel; o "Voltar ao evento" dela a manda na hora e espera a resposta.
+    await tocar(mais(aColuna()!, TOALHA.product_name));
+    await tocar(botao("Voltar ao evento", aFaixa()!));
+    expect(estado.gravacoes).toHaveLength(2);
+    expect(estado.gravacoes[1].entrada).toMatchObject({ id: OUTRA.id, expected_edicao: 7 });
+    expect(oVoltar(aFaixa()!)!.getAttribute("data-estado")).toBe("andamento");
+    // A primeira responde: a espera dela acaba sem soltar a da outra, e a tela fica na outra.
+    await act(async () => vez.resolver({ id: gravada.id, edicao: gravada.edicao, created: false, edition: gravada }));
+    await espera(0);
+    expect(oVoltar(aFaixa()!)!.getAttribute("data-estado")).toBe("andamento");
+    expect(aUrl()).toBe(hrefDoEstoqueDoEvento(OUTRA.id));
+    // A outra responde: a tela vai à edição dela, sem replace.
+    const antes = window.history.length;
+    await responder(estado.gravacoes[1]);
+    await ate(() => aUrl() === hrefDaEdicao(OUTRA.id));
+    expect(window.history.length).toBe(antes + 1);
+  });
+
   it("a coluna 'Itens do evento' fica ao lado do catálogo, sem o X; o 'Itens do evento' da janela larga leva o foco à busca dela; o de baixo dela abre a gaveta (aria-expanded), com o X, e fechar devolve o foco a ele", async () => {
     await abrirNoEvento();
     const coluna = aColuna()!;

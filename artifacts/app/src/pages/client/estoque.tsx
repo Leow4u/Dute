@@ -420,7 +420,9 @@ export function ClienteEstoque() {
   const gravacao = useGravacaoDosItens(edicaoAberta, avisarFalhaDaGravacao);
   const [gaveta, setGaveta] = useState<GavetaDoEvento | null>(null);
   const [vendoItensDoEvento, setVendoItensDoEvento] = useState(false);
-  const [voltandoAoEvento, setVoltandoAoEvento] = useState(false);
+  // O "Voltar ao evento" que espera, pela edição do toque: só o dela fica em andamento, e a outra que abre com o Estoque
+  // montado (o voltar do navegador) tem o dela livre.
+  const [voltandoAoEvento, setVoltandoAoEvento] = useState<string | null>(null);
   const botaoDaColuna = useRef<HTMLButtonElement>(null);
   const botaoDaGaveta = useRef<HTMLButtonElement>(null);
   const coluna = useRef<HTMLDivElement>(null);
@@ -480,19 +482,20 @@ export function ClienteEstoque() {
   /**
    * "Voltar ao evento": a lista que espera vai na hora, e a tela navega quando tudo chegou ao servidor (sem replace).
    * Quem saiu do Estoque durante a espera (o menu, o voltar do navegador), ou abriu outra edição nele, não é puxado
-   * de volta.
+   * de volta. A espera é da edição do toque: a que acaba solta só a dela, e a da outra, tocada depois, continua.
    */
   function voltarAoEvento() {
-    if (!edicaoAberta || voltandoAoEvento) return;
+    if (!edicaoAberta || voltandoAoEvento === edicaoAberta.id) return;
     const { id } = edicaoAberta;
-    setVoltandoAoEvento(true);
+    setVoltandoAoEvento(id);
+    const soltar = () => setVoltandoAoEvento((atual) => (atual === id ? null : atual));
     gravacao.terminar().then(
       () => {
-        setVoltandoAoEvento(false);
+        soltar();
         if (naEdicaoAberta(id)) navigate(hrefDaEdicao(id));
       },
       // A recusa já saiu no toast: a pessoa fica no Estoque, com a lista do servidor.
-      () => setVoltandoAoEvento(false),
+      soltar,
     );
   }
 
@@ -1197,7 +1200,7 @@ export function ClienteEstoque() {
             </Button>
           </>
         ) : null;
-        const estadoDoVoltar = voltandoAoEvento ? "andamento" : "repouso";
+        const estadoDoVoltar = modoDoEvento && voltandoAoEvento === modoDoEvento.idDaEdicao ? "andamento" : "repouso";
 
         // A barra e o catálogo: sozinhos fora do modo; montando o evento, ao lado da coluna "Itens do evento".
         const catalogo = (
