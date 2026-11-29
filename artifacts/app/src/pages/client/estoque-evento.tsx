@@ -358,18 +358,23 @@ export function FaixaDoEvento({
 
 // ------------------------------------------------------------- o painel
 
+/** Do X travado, só o ícone esmaece, como no BotaoFecharDoPainel: o anel do foco fica o cheio, com o recuo. */
+const ICONE_ESMAECIDO = "[&_svg]:opacity-45 hover:[&_svg]:opacity-45";
+
 /**
  * O fechar da gaveta (o X, e o "Recolher" que volta à coluna) e o do detalhe
  * do produto no modo: com a gravação segurando o painel, fica aria-disabled e
- * o toque não fecha (o diálogo em ação, parte 13a). Fora de um diálogo, ou com
- * ele livre, fecha como sempre.
+ * o toque não fecha (o diálogo em ação, parte 13a); aos 300 ms, esmaece. O X
+ * (`soOIcone`) esmaece só o ícone; o "Recolher", que é texto, como o
+ * Cancelar, esmaece inteiro. Fora de um diálogo, ou com ele livre, fecha como
+ * sempre.
  */
-export function useFecharTravado(onClose: () => void) {
+export function useFecharTravado(onClose: () => void, { soOIcone = false }: { soOIcone?: boolean } = {}) {
   const dialogo = useDialogoEmAcao();
   const travado = Boolean(dialogo?.ocupado);
   return {
     "aria-disabled": travado || undefined,
-    className: cn(travado && CLASSE_DO_TRAVADO, dialogo?.esmaecido && CLASSE_DO_ESMAECIDO),
+    className: cn(travado && CLASSE_DO_TRAVADO, dialogo?.esmaecido && (soOIcone ? ICONE_ESMAECIDO : CLASSE_DO_ESMAECIDO)),
     onClick: (evento: { preventDefault: () => void }) => {
       if (travado || dialogo?.segura()) {
         evento.preventDefault();
@@ -381,7 +386,7 @@ export function useFecharTravado(onClose: () => void) {
 }
 
 function FecharOPainel({ onClose }: { onClose: () => void }) {
-  const { className, ...fechar } = useFecharTravado(onClose);
+  const { className, ...fechar } = useFecharTravado(onClose, { soOIcone: true });
   return (
     <Button type="button" variant="ghost" size="icon" aria-label="Fechar itens do evento" className={cn("h-9 w-9 text-muted-foreground max-md:h-11 max-md:w-11", className)} {...fechar}>
       <X aria-hidden="true" />

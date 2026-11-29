@@ -2030,6 +2030,23 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(oPainelDaGaveta()).not.toBeNull();
   });
 
+  it("no detalhe no modo, com a gravação a caminho, o 'Fechar detalhe' travado esmaece só o ícone aos 300 ms, com o anel do foco cheio (relógio falso)", async () => {
+    await abrirNoEvento(EDICAO_99);
+    await tocar(botao(TOALHA.product_name, card(TOALHA.product_name)));
+    const fechar = () => dialogo(TOALHA.product_name)!.querySelector<HTMLElement>('[aria-label="Fechar detalhe"]')!;
+    const classes = () => fechar().className.split(/\s+/);
+    await comRelogioFalso(async () => {
+      await tocar(botao("Adicionar ao evento", oDetalheDaToalha().rodape()));
+      expect(fechar().getAttribute("aria-disabled")).toBe("true");
+      expect(classes()).not.toContain("[&_svg]:opacity-45");
+      await avancar(CARREGANDO.atrasoMs + 20);
+      expect(classes()).toEqual(expect.arrayContaining(["[&_svg]:opacity-45", "hover:[&_svg]:opacity-45", "focus-visible:ring-foco"]));
+      expect(classes()).not.toContain("opacity-45");
+      expect(classes()).not.toContain("hover:opacity-45");
+      await responder();
+    });
+  });
+
   it("a confirmação do detalhe é do modo em que a peça entrou: a do pedido não vira '1 peça no evento' quando o modo abre, nem volta quando ele fecha, e o Anunciador não a diz de novo", async () => {
     estado.edicao = undefined;
     await abrirOEstoque(hrefDoEstoqueDoEvento(EDICAO_99.id));

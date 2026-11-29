@@ -3010,8 +3010,9 @@ export function ProductDetailPanel({
   const anunciar = useAnuncio();
   const confirmacao = adicionado ? (evento ? pecasNoEvento(adicionado) : pecasAdicionadas(adicionado)) : null;
   useEffect(() => (confirmacao ? anunciar(confirmacao) : undefined), [confirmacao, anunciar]);
-  // No modo, a gravação do evento segura o detalhe: o X fica travado, como o Esc e o toque fora (parte 13a).
-  const { className: classeDoFechar, ...fechar } = useFecharTravado(onClose);
+  // No modo, a gravação do evento segura o detalhe: o X fica travado, como o Esc e o toque fora (parte 13a), e só o
+  // ícone dele esmaece, com o anel do foco cheio.
+  const { className: classeDoFechar, ...fechar } = useFecharTravado(onClose, { soOIcone: true });
   const tamanhoId = useId();
   const noEventoDoTamanho = evento?.noEvento[product.sku] ?? 0;
   const liveAvailable = liveAvailableForProduct(product, cart);

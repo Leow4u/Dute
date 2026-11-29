@@ -441,6 +441,23 @@ describe("o painel 'Itens do evento' (PainelDoEvento)", () => {
     expect(chamadas.fechar).toBe(1);
   });
 
+  it("travados pela gravação, aos 300 ms o X 'Fechar itens do evento' esmaece só o ícone, com o anel do foco cheio, e o 'Recolher', que é texto, esmaece inteiro (relógio falso)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance", "Date"] });
+    try {
+      montar(<Dialog open ocupado>{painel({ itens: ITENS.slice(-8), expanded: true, recolherFecha: true, onClose: () => undefined })}</Dialog>);
+      const doX = () => pelaEtiqueta<HTMLButtonElement>("Fechar itens do evento")!.className.split(/\s+/);
+      const doRecolher = () => botaoPeloRotulo(oPainel(), "Recolher")!.className.split(/\s+/);
+      expect(doX()).not.toContain("[&_svg]:opacity-45");
+      await act(() => vi.advanceTimersByTimeAsync(320));
+      expect(doX()).toEqual(expect.arrayContaining(["[&_svg]:opacity-45", "hover:[&_svg]:opacity-45", "focus-visible:ring-foco"]));
+      expect(doX()).not.toContain("opacity-45");
+      expect(doX()).not.toContain("hover:opacity-45");
+      expect(doRecolher()).toEqual(expect.arrayContaining(["opacity-45", "hover:opacity-45"]));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("na gaveta, com a gravação segurando a gaveta, o rodapé diz a espera em cima do 'Voltar ao evento': aos 10 s, 'Demorando mais que o normal', e aos 70 s, 'Sem confirmação do servidor'; na coluna, nunca (relógio falso)", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance", "Date"] });
     try {
