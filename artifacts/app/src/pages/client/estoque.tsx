@@ -75,7 +75,7 @@ import { itensComProduto, limiteDosItensAtingido, quantidadesNoEvento } from "@/
 import { eventoDaBusca, hrefDaEdicao } from "@/lib/eventos/navegacao";
 import type { EdicaoView } from "@/lib/eventos/tipos";
 import { useEdicaoDoEvento } from "@/lib/eventos/use-eventos";
-import { focarSemRolar, vigiarFocoDeVolta } from "@/lib/foco-de-volta";
+import { focarSemRolar, podeReceberFoco, vigiarFocoDeVolta } from "@/lib/foco-de-volta";
 import { EVENTOS_LIBERADO } from "@/lib/liberacao";
 import {
   overviewLine,
@@ -664,14 +664,22 @@ export function ClienteEstoque() {
           no_evento: ativosNoEvento,
           fora_do_evento: summary.items - ativosNoEvento,
         };
-        const filteredProducts = filterProducts({
+        const filtroDoCatalogo = {
           products,
           cart: cartDaTela,
           searchTerm,
           categoryFilters,
           stockFilter,
           noEvento,
-        });
+        };
+        // O resultado ("2 itens fora do evento") conta pela lista em vigor.
+        const resultadoDoFiltro = filterProducts(filtroDoCatalogo);
+        // Em "Fora do evento", o produto tocado fica na tela até a ação do evento dele voltar ao repouso: o "Gravando no
+        // evento…" e o "No evento" ficam à vista, e o segundo clique não cai no cartão que subiria para o lugar dele.
+        const filteredProducts =
+          modoEvento && stockFilter === "fora_do_evento"
+            ? filterProducts({ ...filtroDoCatalogo, naEspera: (product) => acoesDosProdutos.estado(product.key, "evento") !== "repouso" })
+            : resultadoDoFiltro;
         const sortedProducts = sortProducts(filteredProducts, cartDaTela, sortMode);
         const visibleProducts = sortedProducts.slice(0, visibleProductLimit);
         const families = groupFamilies(
@@ -786,6 +794,12 @@ export function ClienteEstoque() {
         function gravarNoEvento(product: StockProduct, aoGravar?: (quantidade: number) => void) {
           const quantidade = getDraftQuantity(product);
           const idDaGravacao = edicaoAberta?.id ?? null;
+          // O produto que sai da lista depois da ação ("Fora do evento") leva o botão com o foco: ele vai ao cartão ou à
+          // linha que fica no lugar, nunca ao body (WCAG 2.4.3). No painel do detalhe, quem cuida é o painel.
+          const tocado = document.activeElement;
+          if (tocado instanceof HTMLElement && tocado !== document.body && !tocado.closest('[role="dialog"]')) {
+            vigiarFocoDeVolta(tocado, lugarDoProdutoQueSai(tocado));
+          }
           if (limiteDosItensAtingido(itensDoEvento, product.sku)) {
             const recusa: ErroDaCallable = Object.assign(new Error(FRASE_DO_LIMITE_DE_ITENS), { code: "invalid-argument" });
             void acoesDosProdutos.executar(product.key, "evento", () => {
@@ -1136,7 +1150,7 @@ export function ClienteEstoque() {
                 viewMode={viewMode}
                 groupVariants={groupVariants}
                 onGroupVariantsChange={setGroupVariants}
-                resultCount={filteredProducts.length}
+                resultCount={resultadoDoFiltro.length}
                 filterCounts={filterCounts}
                 activeFilterCount={activeFilters.length}
                 hasActiveFilters={hasActiveFilters}
@@ -3659,6 +3673,7 @@ function filterProducts({
   categoryFilters,
   stockFilter,
   noEvento = {},
+  naEspera,
 }: {
   products: StockProduct[];
   cart: Record<string, number>;
@@ -3667,6 +3682,8 @@ function filterProducts({
   stockFilter: StockFilter;
   /** A quantidade de cada SKU na lista em vigor do evento (montando o evento); sem o modo, vazia. */
   noEvento?: Readonly<Record<string, number>>;
+  /** Em "Fora do evento", o produto que já está no evento e fica na tela: o tocado, enquanto a ação dele não volta ao repouso. */
+  naEspera?: (product: StockProduct) => boolean;
 }) {
   const query = normalizeSlug(searchTerm);
 
@@ -3690,7 +3707,7 @@ function filterProducts({
     if (stockFilter === "zerado" && product.available > 0) return false;
     const estaNoEvento = (noEvento[product.sku] ?? 0) > 0;
     if (stockFilter === "no_evento" && !estaNoEvento) return false;
-    if (stockFilter === "fora_do_evento" && estaNoEvento) return false;
+    if (stockFilter === "fora_do_evento" && estaNoEvento && !naEspera?.(product)) return false;
 
     if (!query) return true;
     // O nome com o tamanho que a tela mostra também conta: depois da limpeza
@@ -3707,6 +3724,25 @@ function filterProducts({
         .join(" "),
     ).includes(query);
   });
+}
+
+/**
+ * O lugar do foco quando o produto tocado sai da tela com o botão ("Fora do evento", quando a ação do evento volta ao
+ * repouso): o primeiro controle do cartão que segue na tela (a família com outro tamanho fora do evento) ou, sem ele,
+ * o do cartão ou da linha que ficou no lugar, a seguinte e, sem ela, a anterior. Esse controle abre o detalhe e não
+ * grava: o Enter repetido não põe outro produto no evento. Lido quando ele sai; sem nenhum, ficam os vizinhos da vigia.
+ */
+function lugarDoProdutoQueSai(tocado: HTMLElement): () => HTMLElement | null {
+  const lugar = tocado.closest<HTMLElement>('[data-testid="stock-card"], tr');
+  const candidatos = [lugar, lugar?.nextElementSibling, lugar?.previousElementSibling];
+  return () => {
+    for (const candidato of candidatos) {
+      if (!(candidato instanceof HTMLElement) || !candidato.isConnected) continue;
+      const controle = candidato.querySelector<HTMLElement>("button, a[href]");
+      if (podeReceberFoco(controle)) return controle;
+    }
+    return null;
+  };
 }
 
 function sortProducts(

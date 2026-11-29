@@ -1458,6 +1458,74 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(linhaDoPainel(aColuna()!, terceira.product_name)!.contains(document.activeElement)).toBe(true);
   });
 
+  it("em 'Fora do evento', o cartão tocado fica na grade até a ação do evento voltar ao repouso: 'Gravando no evento…' e 'No evento' à vista, o resultado pela lista em vigor e o segundo clique sem gravar o cartão de baixo; quando ele sai, o foco vai ao cartão que ficou no lugar, nunca ao body (WCAG 2.4.3; relógio falso)", async () => {
+    await abrirNoEvento(EDICAO_98);
+    await escolher(oSaldoDaBarra(), "fora_do_evento");
+    const nomesDosCartoes = () =>
+      osCards().map((cartao) => [TOALHA.product_name, BRINDE_001.product_name, ULTIMO.product_name].find((nome) => cartao.textContent?.includes(nome)));
+    expect(oResultado()).toBe("3 itens fora do evento");
+    expect(nomesDosCartoes()).toEqual([TOALHA.product_name, BRINDE_001.product_name, ULTIMO.product_name]);
+    await comRelogioFalso(async () => {
+      const acao = acaoDoEvento(card(TOALHA.product_name))!;
+      await tocar(acao);
+      expect(estado.gravacoes).toHaveLength(1);
+      // A lista em vigor já leva a toalha, e o resultado conta por ela; o cartão tocado fica, com o foco no botão.
+      expect(oResultado()).toBe("2 itens fora do evento");
+      expect(nomesDosCartoes()).toEqual([TOALHA.product_name, BRINDE_001.product_name, ULTIMO.product_name]);
+      expect(document.activeElement).toBe(acao);
+      // O segundo clique do duplo clique cai no mesmo botão, que espera: o Brinde 001 não entra no evento.
+      await tocar(acaoDoEvento(osCards()[0]));
+      expect(textosVisiveis(aFaixa()!.outerHTML)).toContain("99 itens · 1.923 peças");
+      await avancar(300);
+      expect(rotuloDoBotao(acaoDoEvento(card(TOALHA.product_name))!)).toBe("Gravando no evento…");
+      await responder();
+      await avancar(500);
+      expect(rotuloDoBotao(acaoDoEvento(card(TOALHA.product_name))!)).toBe("No evento");
+      expect(document.activeElement).toBe(acaoDoEvento(card(TOALHA.product_name)));
+      // A ação volta ao repouso: a toalha sai da grade, e o foco vai ao cartão que subiu para o lugar dela.
+      await avancar(1_000);
+      await act(async () => undefined);
+      expect(card(TOALHA.product_name)).toBeUndefined();
+      expect(nomesDosCartoes()).toEqual([BRINDE_001.product_name, ULTIMO.product_name]);
+      expect(document.activeElement).toBe(botao(BRINDE_001.product_name, card(BRINDE_001.product_name)));
+    });
+    expect(oResultado()).toBe("2 itens fora do evento");
+    expect(estado.gravacoes).toHaveLength(1);
+    expect(estado.toasts).toEqual([]);
+  });
+
+  it("na Lista, em 'Fora do evento', a linha tocada também fica até a ação voltar ao repouso, e o segundo clique não grava a linha de baixo; quando ela sai, o foco vai ao nome da linha que ficou no lugar, que abre o detalhe e não grava, nunca ao body nem ao título (relógio falso)", async () => {
+    await abrirNoEvento(EDICAO_98);
+    await tocar(botao("Lista"));
+    await escolher(oSaldoDaBarra(), "fora_do_evento");
+    const linhas = () => [...container.querySelectorAll<HTMLElement>("tbody tr")];
+    const linha = (nome: string) => linhas().find((item) => item.textContent?.includes(nome));
+    expect(oResultado()).toBe("3 itens fora do evento");
+    await comRelogioFalso(async () => {
+      const acao = acaoDoEvento(linha(TOALHA.product_name)!)!;
+      await tocar(acao);
+      expect(estado.gravacoes).toHaveLength(1);
+      expect(oResultado()).toBe("2 itens fora do evento");
+      expect(linhas()[0]).toBe(linha(TOALHA.product_name));
+      expect(document.activeElement).toBe(acao);
+      // O segundo clique do duplo clique cai no mesmo botão, que espera: o Brinde 001 não entra no evento.
+      await tocar(acaoDoEvento(linhas()[0]));
+      expect(textosVisiveis(aFaixa()!.outerHTML)).toContain("99 itens · 1.923 peças");
+      await avancar(300);
+      expect(rotuloDoBotao(acaoDoEvento(linha(TOALHA.product_name)!)!)).toBe("Gravando no evento…");
+      await responder();
+      await avancar(500);
+      expect(rotuloDoBotao(acaoDoEvento(linha(TOALHA.product_name)!)!)).toBe("No evento");
+      await avancar(1_000);
+      await act(async () => undefined);
+      expect(linha(TOALHA.product_name)).toBeUndefined();
+      expect(document.activeElement).toBe(botao(BRINDE_001.product_name, linha(BRINDE_001.product_name)!));
+    });
+    expect(oResultado()).toBe("2 itens fora do evento");
+    expect(estado.gravacoes).toHaveLength(1);
+    expect(estado.toasts).toEqual([]);
+  });
+
   it("com seis itens ou menos, a coluna não tem a busca, e o 'Itens do evento' da janela larga leva o foco ao título dela", async () => {
     await abrirNoEvento(edicaoDaNecton({ itens: [POLO_P, POLO_M, POLO_G] }));
     expect(aColuna()!.querySelector('input[type="search"]')).toBeNull();
