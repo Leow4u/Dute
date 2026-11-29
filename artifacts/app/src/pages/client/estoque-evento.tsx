@@ -51,11 +51,18 @@ type Espera = { resolver: () => void; rejeitar: (erro: unknown) => void };
  * a gravação a caminho (`urgente`). `base` é o `edicao` de onde ela saiu;
  * `null` quando saiu da lista a caminho, e vale o que essa gravação devolver.
  */
-type ListaPendente = { id: string; itens: ItemLido[]; base: number | null; urgente: boolean; esperas: Espera[] };
+type ListaPendente = { itens: ItemLido[]; base: number | null; urgente: boolean; esperas: Espera[] };
 
-type ListaACaminho = { id: string; itens: ItemLido[]; esperas: Espera[] };
+type ListaACaminho = { itens: ItemLido[]; esperas: Espera[] };
 
-type Controle = {
+/**
+ * A fila de uma edição, pelo id dela: a lista que espera, a que está a
+ * caminho, a resposta, o relógio e quem espera são dela. O ?evento= que troca
+ * com o Estoque montado (o voltar do navegador) abre a fila de outra, e uma
+ * não leva nada da outra.
+ */
+type FilaDaEdicao = {
+  id: string;
   pendente: ListaPendente | null;
   aCaminho: ListaACaminho | null;
   /** A edição que a última gravação devolveu: vale enquanto a escuta não traz uma igual ou mais nova. */
@@ -64,15 +71,15 @@ type Controle = {
 };
 
 export type GravacaoDosItens = {
-  /** A lista em vigor: a que espera, a que está a caminho ou a do documento mais novo. Toda mudança se monta sobre ela. */
+  /** A lista em vigor da edição aberta: a que espera, a que está a caminho ou a do documento mais novo. Toda mudança se monta sobre ela. */
   itens: ItemLido[];
-  /** Grava na vez dela, logo depois da que está a caminho; a promessa relança a recusa. */
+  /** Grava na edição aberta, na vez dela, logo depois da que está a caminho; a promessa relança a recusa. */
   gravarAgora: (itens: readonly ItemLido[]) => Promise<void>;
-  /** Grava a última lista `GRAVAR_APOS_MS` depois da última mudança. */
+  /** Grava na edição aberta a última lista, `GRAVAR_APOS_MS` depois da última mudança. */
   gravarDepois: (itens: readonly ItemLido[]) => void;
-  /** Uma gravação está a caminho (a espera do `gravarDepois` não conta). */
+  /** Uma gravação da edição aberta está a caminho (a espera do `gravarDepois` não conta). */
   pendente: boolean;
-  /** Manda na hora a que espera o relógio e espera tudo chegar ao servidor; a promessa relança a recusa. */
+  /** Manda na hora a lista da edição aberta que espera o relógio e espera tudo chegar ao servidor; a promessa relança a recusa. */
   terminar: () => Promise<void>;
 };
 
@@ -81,82 +88,89 @@ export type GravacaoDosItens = {
  * `edicao`: a resposta e a escuta chegam em qualquer ordem, e a escuta pode
  * trazer, depois da resposta, a versão de antes dela.
  */
-function maisNova(viva: EdicaoView | null, resposta: EdicaoView | null): EdicaoView | null {
-  if (!viva) return null;
+function maisNova(viva: EdicaoView, resposta: EdicaoView | null): EdicaoView {
   return resposta && resposta.id === viva.id && resposta.edicao > viva.edicao ? resposta : viva;
 }
 
 /**
  * A gravação dos itens da edição no Estoque (o cartão, o painel e o diálogo
- * gravam por ela, e nada mais na tela chama `salvarEdicao`). A lista em vigor
- * é a que espera ou está a caminho, senão a do documento mais novo; cada
- * lista leva o `edicao` da base de onde saiu (a seguinte à que está a
- * caminho, o que ela devolver), e uma gravação vai por vez. A recusa chama o
+ * gravam por ela, e nada mais na tela chama `salvarEdicao`). Cada edição tem a
+ * sua fila, e a lista em vigor, o `pendente` e as gravações são os da edição
+ * aberta: a mudança feita numa nunca vai a outra. A lista em vigor é a que
+ * espera ou está a caminho, senão a do documento mais novo; cada lista leva o
+ * `edicao` da base de onde saiu (a seguinte à que está a caminho, o que ela
+ * devolver), e uma gravação vai por vez, em cada edição. A recusa chama o
  * `aoFalhar` uma vez, descarta a lista a caminho e a que esperava, e a lista
  * em vigor volta ao documento: a escuta já traz o do servidor, sem reler nem
- * invalidar nada. Saindo da tela, a que espera o relógio vai na hora.
+ * invalidar nada. Saindo da tela, ou abrindo outra edição com ela montada, a
+ * que espera o relógio vai na hora, e a que está a caminho termina sozinha. O
+ * modo que fecha não é troca: a lista da que fechou fica no relógio dela.
  */
 export function useGravacaoDosItens(edicao: EdicaoView | null, aoFalhar: (erro: ErroDaCallable) => void): GravacaoDosItens {
   const [, redesenhar] = useReducer((vez: number) => vez + 1, 0);
-  const controle = useRef<Controle>({ pendente: null, aCaminho: null, resposta: null, timer: null });
+  const filas = useRef(new Map<string, FilaDaEdicao>());
   const viva = useRef(edicao);
   viva.current = edicao;
   const falhar = useRef(aoFalhar);
   falhar.current = aoFalhar;
 
   const [acoes] = useState(() => {
-    const c = controle.current;
+    const porEdicao = filas.current;
 
-    function pararORelogio() {
-      if (c.timer) clearTimeout(c.timer);
-      c.timer = null;
+    function pararORelogio(fila: FilaDaEdicao) {
+      if (fila.timer) clearTimeout(fila.timer);
+      fila.timer = null;
     }
 
     /** A lista que espera deixa o relógio: vai assim que a que está a caminho voltar. */
-    function naVez(lista: ListaPendente) {
-      lista.urgente = true;
-      pararORelogio();
+    function naVez(fila: FilaDaEdicao) {
+      if (fila.pendente) fila.pendente.urgente = true;
+      pararORelogio(fila);
     }
 
-    /** A lista nova sai da lista em vigor: herda a base dela e quem a esperava. */
-    function novaLista(itens: readonly ItemLido[], urgente: boolean): ListaPendente | null {
-      const anterior = c.pendente;
-      if (anterior) {
-        c.pendente = { ...anterior, itens: [...itens] };
-      } else if (c.aCaminho) {
-        c.pendente = { id: c.aCaminho.id, itens: [...itens], base: null, urgente: false, esperas: [] };
-      } else {
-        const base = maisNova(viva.current, c.resposta);
-        if (!base) return null;
-        c.pendente = { id: base.id, itens: [...itens], base: base.edicao, urgente: false, esperas: [] };
+    /** A lista nova da edição aberta sai da lista em vigor dela: herda a base e quem a esperava. Sem edição aberta, nenhuma. */
+    function novaLista(itens: readonly ItemLido[], urgente: boolean): { fila: FilaDaEdicao; lista: ListaPendente } | null {
+      const aberta = viva.current;
+      if (!aberta) return null;
+      let fila = porEdicao.get(aberta.id);
+      if (!fila) {
+        fila = { id: aberta.id, pendente: null, aCaminho: null, resposta: null, timer: null };
+        porEdicao.set(aberta.id, fila);
       }
-      if (urgente) naVez(c.pendente);
-      return c.pendente;
+      if (fila.pendente) {
+        fila.pendente = { ...fila.pendente, itens: [...itens] };
+      } else if (fila.aCaminho) {
+        fila.pendente = { itens: [...itens], base: null, urgente: false, esperas: [] };
+      } else {
+        fila.pendente = { itens: [...itens], base: maisNova(aberta, fila.resposta).edicao, urgente: false, esperas: [] };
+      }
+      if (urgente) naVez(fila);
+      return { fila, lista: fila.pendente };
     }
 
-    function mandar() {
-      const lista = c.pendente;
-      if (c.aCaminho || !lista?.urgente || lista.base === null) return;
-      pararORelogio();
-      c.pendente = null;
-      const aCaminho: ListaACaminho = { id: lista.id, itens: lista.itens, esperas: lista.esperas };
-      c.aCaminho = aCaminho;
+    function mandar(fila: FilaDaEdicao) {
+      const lista = fila.pendente;
+      if (fila.aCaminho || !lista?.urgente || lista.base === null) return;
+      pararORelogio(fila);
+      fila.pendente = null;
+      const aCaminho: ListaACaminho = { itens: lista.itens, esperas: lista.esperas };
+      fila.aCaminho = aCaminho;
       redesenhar();
-      salvarEdicao({ id: lista.id, expected_edicao: lista.base, patch: { itens: lista.itens.map(itemDeEntrada) } }).then(
+      salvarEdicao({ id: fila.id, expected_edicao: lista.base, patch: { itens: lista.itens.map(itemDeEntrada) } }).then(
         (resposta) => {
-          c.aCaminho = null;
-          c.resposta = resposta.edition;
+          fila.aCaminho = null;
+          fila.resposta = resposta.edition;
           // A que esperava saiu desta: leva o edicao que ela devolveu.
-          if (c.pendente && c.pendente.base === null) c.pendente.base = resposta.edicao;
+          if (fila.pendente && fila.pendente.base === null) fila.pendente.base = resposta.edicao;
           for (const espera of aCaminho.esperas) espera.resolver();
-          mandar();
+          mandar(fila);
           redesenhar();
         },
         (erro: unknown) => {
-          const descartada = c.pendente;
-          c.aCaminho = null;
-          c.pendente = null;
-          pararORelogio();
+          const descartada = fila.pendente;
+          fila.aCaminho = null;
+          fila.pendente = null;
+          pararORelogio(fila);
           falhar.current(erro as ErroDaCallable);
           for (const espera of [...aCaminho.esperas, ...(descartada?.esperas ?? [])]) espera.rejeitar(erro);
           redesenhar();
@@ -166,59 +180,82 @@ export function useGravacaoDosItens(edicao: EdicaoView | null, aoFalhar: (erro: 
 
     function gravarAgora(itens: readonly ItemLido[]): Promise<void> {
       return new Promise<void>((resolver, rejeitar) => {
-        const lista = novaLista(itens, true);
-        if (!lista) {
+        const nova = novaLista(itens, true);
+        if (!nova) {
           rejeitar(new Error("A edição não está aberta."));
           return;
         }
-        lista.esperas.push({ resolver, rejeitar });
-        mandar();
+        nova.lista.esperas.push({ resolver, rejeitar });
+        mandar(nova.fila);
         redesenhar();
       });
     }
 
     function gravarDepois(itens: readonly ItemLido[]) {
-      const lista = novaLista(itens, false);
-      if (!lista) return;
+      const nova = novaLista(itens, false);
+      if (!nova) return;
+      const { fila, lista } = nova;
       // A que já está na vez (o toque do cartão, o terminar) leva esta junto, sem esperar o relógio.
       if (!lista.urgente) {
-        pararORelogio();
-        c.timer = setTimeout(() => {
-          c.timer = null;
-          if (c.pendente) naVez(c.pendente);
-          mandar();
+        pararORelogio(fila);
+        fila.timer = setTimeout(() => {
+          fila.timer = null;
+          naVez(fila);
+          mandar(fila);
         }, GRAVAR_APOS_MS);
       }
       redesenhar();
     }
 
     function terminar(): Promise<void> {
-      if (c.pendente) naVez(c.pendente);
-      const ultima = c.pendente ?? c.aCaminho;
+      const fila = viva.current ? porEdicao.get(viva.current.id) : undefined;
+      if (!fila) return Promise.resolve();
+      naVez(fila);
+      const ultima = fila.pendente ?? fila.aCaminho;
       if (!ultima) return Promise.resolve();
       const espera = new Promise<void>((resolver, rejeitar) => {
         ultima.esperas.push({ resolver, rejeitar });
       });
-      mandar();
-      redesenhar();
+      mandar(fila);
       return espera;
     }
 
-    /** Saindo da tela, a lista que espera o relógio vai agora. */
-    function sair() {
-      if (!c.pendente || c.pendente.urgente) return;
-      naVez(c.pendente);
-      mandar();
+    /** A lista da fila que espera o relógio vai agora; a que já está na vez vai sozinha, quando a que está a caminho voltar. */
+    function soltar(fila: FilaDaEdicao) {
+      if (!fila.pendente || fila.pendente.urgente) return;
+      naVez(fila);
+      mandar(fila);
     }
 
-    return { gravarAgora, gravarDepois, terminar, sair };
+    /** Outra edição abriu com a tela montada: a lista das outras que espera o relógio vai agora, como no desmonte. */
+    function abrir(id: string) {
+      for (const fila of porEdicao.values()) if (fila.id !== id) soltar(fila);
+    }
+
+    /** Saindo da tela, a lista que espera o relógio, de cada edição, vai agora. */
+    function sair() {
+      for (const fila of porEdicao.values()) soltar(fila);
+    }
+
+    return { gravarAgora, gravarDepois, terminar, abrir, sair };
   });
 
+  const idAberto = edicao?.id ?? null;
+  // Sem edição (o modo fechado), nada abre: a lista da que fechou segue no relógio dela.
+  useEffect(() => {
+    if (idAberto) acoes.abrir(idAberto);
+  }, [acoes, idAberto]);
   useEffect(() => acoes.sair, [acoes]);
 
-  const c = controle.current;
-  const itens = c.pendente?.itens ?? c.aCaminho?.itens ?? maisNova(edicao, c.resposta)?.itens ?? [];
-  return { itens, gravarAgora: acoes.gravarAgora, gravarDepois: acoes.gravarDepois, pendente: c.aCaminho !== null, terminar: acoes.terminar };
+  const fila = idAberto ? filas.current.get(idAberto) : undefined;
+  const itens = edicao ? (fila?.pendente?.itens ?? fila?.aCaminho?.itens ?? maisNova(edicao, fila?.resposta ?? null).itens) : [];
+  return {
+    itens,
+    gravarAgora: acoes.gravarAgora,
+    gravarDepois: acoes.gravarDepois,
+    pendente: Boolean(fila?.aCaminho),
+    terminar: acoes.terminar,
+  };
 }
 
 // ------------------------------------------------------------- a faixa

@@ -57,6 +57,18 @@ const CANECA: ProdutoDoCatalogo = { sku: "BTG-000102", clientItemCode: "B.0412.0
 /** O rascunho no servidor, na versão 3: a polo M (300) e a G (200). */
 const EDICAO: EdicaoView = edicao({ id: "ced_0123456789abcdef", event_name: "B2B Conference Necton", edicao: 3, itens: [POLO_M, POLO_G] });
 
+/**
+ * Outro rascunho do mesmo cliente, na versão 7, com a caneca (40): o que o
+ * voltar do navegador abre no Estoque ainda montado (o ?evento= troca, e a
+ * rota não).
+ */
+const OUTRA: EdicaoView = edicao({
+  id: "ced_fedcba9876543210",
+  event_name: "Feira de Varejo",
+  edicao: 7,
+  itens: [lida({ sku_code: "BTG-000102", client_item_code: "B.0412.001.U", product_name: "Caneca Necton", size: null, category: "Brindes", quantity: 40 })],
+});
+
 const SEIS_CHAVES = ["category", "client_item_code", "product_name", "quantity", "size", "sku_code"];
 const CAMPOS_DA_LEITURA = /"(?:foi|voltou|avariadas|nao_voltaram|observacao)"/;
 
@@ -106,10 +118,11 @@ function conferirEntrada(entrada: PatchDaEdicao) {
   expect(JSON.stringify(entrada)).not.toMatch(CAMPOS_DA_LEITURA);
 }
 
-/** O que o servidor grava com a entrada: os itens como a leitura os entrega, os totais refeitos e a versão dada (a seguinte, sem ela). */
+/** O que o servidor grava com a entrada, na edição dela: os itens como a leitura os entrega, os totais refeitos e a versão dada (a seguinte, sem ela). */
 function gravadaNoServidor(entrada: PatchDaEdicao, versao = entrada.expected_edicao + 1): EdicaoView {
+  const documento = entrada.id === OUTRA.id ? OUTRA : EDICAO;
   const itens = (entrada.patch.itens ?? []).map(lida);
-  return { ...EDICAO, itens, itens_total: itens.length, pecas_total: itens.reduce((soma, item) => soma + item.quantity, 0), edicao: versao };
+  return { ...documento, itens, itens_total: itens.length, pecas_total: itens.reduce((soma, item) => soma + item.quantity, 0), edicao: versao };
 }
 
 /** A gravação presa responde com a edição gravada (a escuta não vem junto). */
@@ -145,6 +158,22 @@ function gravarAgora(montarLista: (itens: readonly ItemLido[]) => ItemLido[]): P
 function gravarDepois(montarLista: (itens: readonly ItemLido[]) => ItemLido[]) {
   act(() => gravacao.gravarDepois(montarLista(gravacao.itens)));
 }
+
+/** O "Voltar ao evento": o terminar chamado agora, com o desfecho guardado e se ele já chegou. */
+function terminarAgora(): { fim: Promise<"gravou" | Error>; chegou: () => boolean } {
+  let chegou = false;
+  let fim!: Promise<"gravou" | Error>;
+  act(() => {
+    fim = desfecho(gravacao.terminar()).then((resultado) => {
+      chegou = true;
+      return resultado;
+    });
+  });
+  return { fim, chegou: () => chegou };
+}
+
+/** Deixa as promessas encadeadas andarem, sem relógio. */
+const microtarefas = () => act(async () => undefined);
 
 const comToalha = (itens: readonly ItemLido[]) => itensComProduto(itens, TOALHA, 1);
 const comCaneca = (itens: readonly ItemLido[]) => itensComProduto(itens, CANECA, 2);
@@ -415,6 +444,184 @@ describe("a gravação dos itens do evento no Estoque (useGravacaoDosItens)", ()
       await avancar(GRAVAR_APOS_MS * 3);
       expect(estado.gravacoes).toEqual([]);
       expect(falhas).toEqual([]);
+    });
+  });
+});
+
+/**
+ * O voltar do navegador (o menu dele, ou o history.go) troca o ?evento= de
+ * uma edição para outra na mesma rota, e o Estoque não remonta: as listas, a
+ * resposta e as esperas são de cada edição, pelo id.
+ */
+describe("a gravação por edição, com o ?evento= trocando no Estoque montado", () => {
+  it("a lista da anterior não aparece na nova, e a mudança feita na nova vai a ela, com a base dela, sem esperar a gravação da anterior, que termina sozinha", async () => {
+    montar();
+    const naAnterior = gravarAgora(comToalha);
+    expect(estado.gravacoes).toHaveLength(1);
+    montar(OUTRA);
+    expect(gravacao.itens).toEqual(OUTRA.itens);
+    expect(gravacao.pendente).toBe(false);
+    const naNova = gravarAgora(comToalha);
+    expect(estado.gravacoes).toHaveLength(2);
+    expect(estado.gravacoes[1].entrada).toStrictEqual({
+      id: OUTRA.id,
+      expected_edicao: 7,
+      patch: {
+        itens: [
+          { sku_code: "BTG-000102", client_item_code: "B.0412.001.U", product_name: "Caneca Necton", size: null, category: "Brindes", quantity: 40 },
+          { sku_code: "BTG-000101", client_item_code: "C.0659.001.U", product_name: "Toalha de Academia", size: null, category: "Toalha", quantity: 1 },
+        ],
+      },
+    });
+    expect(gravacao.pendente).toBe(true);
+    await responder(estado.gravacoes[0]);
+    expect(await naAnterior).toBe("gravou");
+    expect(skus(gravacao.itens)).toEqual(["BTG-000102", "BTG-000101"]);
+    expect(gravacao.pendente).toBe(true);
+    const daNova = await responder(estado.gravacoes[1]);
+    expect(await naNova).toBe("gravou");
+    expect(gravacao.itens).toEqual(daNova.itens);
+    expect(gravacao.pendente).toBe(false);
+    expect(estado.gravacoes.map((vez) => vez.entrada.id)).toEqual([EDICAO.id, OUTRA.id]);
+    expect(falhas).toEqual([]);
+  });
+
+  it("a lista da anterior que espera o relógio vai na hora quando a nova abre, com a base da anterior; a recusa dela avisa pelo aoFalhar e não mexe na lista da nova (relógio falso)", async () => {
+    await comRelogioFalso(async () => {
+      montar();
+      gravarDepois(poloM(250));
+      montar(OUTRA);
+      expect(estado.gravacoes).toHaveLength(1);
+      expect(estado.gravacoes[0].entrada).toMatchObject({ id: EDICAO.id, expected_edicao: 3 });
+      expect(quantidadeDe(estado.gravacoes[0].entrada.patch.itens ?? [], "BTG-000002")).toBe(250);
+      conferirEntrada(estado.gravacoes[0].entrada);
+      expect(gravacao.itens).toEqual(OUTRA.itens);
+      expect(gravacao.pendente).toBe(false);
+      await recusar(estado.gravacoes[0]);
+      expect(falhas).toEqual([expect.objectContaining({ code: "failed-precondition", message: "A edição mudou em outra aba" })]);
+      expect(gravacao.itens).toEqual(OUTRA.itens);
+      await avancar(GRAVAR_APOS_MS * 3);
+      expect(estado.gravacoes).toHaveLength(1);
+    });
+  });
+
+  it("a lista que a anterior tinha na vez, atrás da que estava a caminho, continua dela: vai à anterior quando a primeira volta, com o edicao que ela devolveu, e a nova segue com a dela", async () => {
+    montar();
+    const primeiro = gravarAgora(comToalha);
+    const segundo = gravarAgora(comCaneca);
+    montar(OUTRA);
+    expect(gravacao.itens).toEqual(OUTRA.itens);
+    expect(gravacao.pendente).toBe(false);
+    await responder(estado.gravacoes[0], 9);
+    expect(await primeiro).toBe("gravou");
+    expect(estado.gravacoes).toHaveLength(2);
+    expect(estado.gravacoes[1].entrada).toMatchObject({ id: EDICAO.id, expected_edicao: 9 });
+    expect(skus(estado.gravacoes[1].entrada.patch.itens ?? [])).toEqual(["BTG-000002", "BTG-000003", "BTG-000101", "BTG-000102"]);
+    await responder(estado.gravacoes[1]);
+    expect(await segundo).toBe("gravou");
+    expect(gravacao.itens).toEqual(OUTRA.itens);
+    expect(gravacao.pendente).toBe(false);
+  });
+
+  it("a mudança da nova no relógio, com a gravação da anterior a caminho, vai à nova um segundo depois, sem esperar a anterior (relógio falso)", async () => {
+    await comRelogioFalso(async () => {
+      montar();
+      void gravarAgora(comToalha);
+      montar(OUTRA);
+      gravarDepois((itens) => comQuantidade(itens, CANECA.sku, 41));
+      expect(quantidadeDe(gravacao.itens, CANECA.sku)).toBe(41);
+      await avancar(GRAVAR_APOS_MS);
+      expect(estado.gravacoes).toHaveLength(2);
+      expect(estado.gravacoes[1].entrada).toMatchObject({ id: OUTRA.id, expected_edicao: 7 });
+      expect(estado.gravacoes[1].entrada.patch.itens).toEqual([expect.objectContaining({ sku_code: CANECA.sku, quantity: 41 })]);
+    });
+  });
+
+  it("o terminar é o da edição aberta: na nova, resolve sem esperar a gravação da anterior", async () => {
+    montar();
+    void gravarAgora(comToalha);
+    montar(OUTRA);
+    const voltar = terminarAgora();
+    await microtarefas();
+    expect(voltar.chegou()).toBe(true);
+    expect(await voltar.fim).toBe("gravou");
+    expect(estado.gravacoes).toHaveLength(1);
+  });
+
+  it("voltando à anterior, a lista em vigor é a dela de novo, com a gravação dela a caminho, e a próxima leva o edicao que ela devolveu", async () => {
+    montar();
+    const primeiro = gravarAgora(comToalha);
+    montar(OUTRA);
+    montar(EDICAO);
+    expect(skus(gravacao.itens)).toEqual(["BTG-000002", "BTG-000003", "BTG-000101"]);
+    expect(gravacao.pendente).toBe(true);
+    const gravada = await responder(estado.gravacoes[0]);
+    expect(await primeiro).toBe("gravou");
+    expect(gravacao.itens).toEqual(gravada.itens);
+    void gravarAgora(poloM(250));
+    expect(estado.gravacoes).toHaveLength(2);
+    expect(estado.gravacoes[1].entrada).toMatchObject({ id: EDICAO.id, expected_edicao: 4 });
+  });
+
+  it("o modo que fecha não é troca: a lista da que fechou fica no relógio dela e não aparece sem edição, onde nada grava; reaberta, ela segue com a lista, que vai no segundo dela (relógio falso)", async () => {
+    await comRelogioFalso(async () => {
+      montar();
+      gravarDepois(poloM(250));
+      // A leitura falha e o modo fecha: a gravação ainda vale.
+      montar(null);
+      expect(gravacao.itens).toEqual([]);
+      expect(gravacao.pendente).toBe(false);
+      expect(estado.gravacoes).toEqual([]);
+      const semEdicao = gravarAgora(comToalha);
+      gravarDepois(comToalha);
+      expect(estado.gravacoes).toEqual([]);
+      expect(await semEdicao).toBeInstanceOf(Error);
+      // A nova tentativa lê: o modo abre de novo, com a lista que esperava.
+      montar(EDICAO);
+      expect(skus(gravacao.itens)).toEqual(["BTG-000002", "BTG-000003"]);
+      expect(quantidadeDe(gravacao.itens, "BTG-000002")).toBe(250);
+      await avancar(GRAVAR_APOS_MS);
+      expect(estado.gravacoes).toHaveLength(1);
+      expect(estado.gravacoes[0].entrada).toMatchObject({ id: EDICAO.id, expected_edicao: 3 });
+      expect(skus(estado.gravacoes[0].entrada.patch.itens ?? [])).toEqual(["BTG-000002", "BTG-000003"]);
+      expect(falhas).toEqual([]);
+    });
+  });
+
+  it("o desmonte manda a que espera o relógio de todas as edições: a da nova na hora, e a da anterior, que estava na vez, quando a gravação dela volta (relógio falso)", async () => {
+    await comRelogioFalso(async () => {
+      montar();
+      void gravarAgora(comToalha);
+      gravarDepois(poloM(250));
+      montar(OUTRA);
+      expect(estado.gravacoes).toHaveLength(1);
+      gravarDepois((itens) => comQuantidade(itens, CANECA.sku, 41));
+      act(() => raiz!.unmount());
+      raiz = null;
+      expect(estado.gravacoes).toHaveLength(2);
+      expect(estado.gravacoes[1].entrada).toMatchObject({ id: OUTRA.id, expected_edicao: 7 });
+      expect(estado.gravacoes[1].entrada.patch.itens).toEqual([expect.objectContaining({ sku_code: CANECA.sku, quantity: 41 })]);
+      await responder(estado.gravacoes[0]);
+      expect(estado.gravacoes).toHaveLength(3);
+      expect(estado.gravacoes[2].entrada).toMatchObject({ id: EDICAO.id, expected_edicao: 4 });
+      const itens = estado.gravacoes[2].entrada.patch.itens ?? [];
+      expect([quantidadeDe(itens, "BTG-000002"), quantidadeDe(itens, "BTG-000101"), quantidadeDe(itens, CANECA.sku)]).toEqual([250, 1, undefined]);
+      await avancar(GRAVAR_APOS_MS * 3);
+      expect(estado.gravacoes).toHaveLength(3);
+    });
+  });
+
+  it("o desmonte com o modo fechado manda na hora a que espera o relógio da que fechou", async () => {
+    await comRelogioFalso(async () => {
+      montar();
+      gravarDepois(poloM(250));
+      montar(null);
+      act(() => raiz!.unmount());
+      raiz = null;
+      expect(estado.gravacoes).toHaveLength(1);
+      expect(estado.gravacoes[0].entrada).toMatchObject({ id: EDICAO.id, expected_edicao: 3 });
+      await avancar(GRAVAR_APOS_MS * 3);
+      expect(estado.gravacoes).toHaveLength(1);
     });
   });
 });
