@@ -16,6 +16,7 @@ import { BotaoDeAcao, type EstadoDaAcao } from "@/components/ui/botao-de-acao";
 import { Button } from "@/components/ui/button";
 import { CLASSE_DO_ESMAECIDO, CLASSE_DO_TRAVADO, useDialogoEmAcao } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { toqueRepetido } from "@/lib/campo/toque-unico";
 import { periodoDaEdicao } from "@/lib/eventos/cronograma";
 import { ATRASO_DO_AUTOSAVE_MS } from "@/lib/eventos/formulario";
 import {
@@ -31,7 +32,7 @@ import {
 } from "@/lib/eventos/itens";
 import { ITENS_A_VISTA_NO_PAINEL, codigoDaFamilia, itensDoPainel, textoDoDisponivel, textoDoVerTodos } from "@/lib/eventos/itens-do-estoque";
 import type { EdicaoView } from "@/lib/eventos/tipos";
-import { vigiarFocoDeVolta } from "@/lib/foco-de-volta";
+import { podeReceberFoco, vigiarFocoDeVolta } from "@/lib/foco-de-volta";
 import { cn } from "@/lib/utils";
 import type { ErroDaCallable } from "@/lib/wms/erro-da-callable";
 import { salvarEdicao } from "@/lib/wms/eventos";
@@ -399,6 +400,26 @@ function RecolherParaAColuna({ onClose }: { onClose: () => void }) {
 }
 
 /**
+ * O lugar do foco quando a linha do X sai do painel: o campo da quantidade da
+ * linha que fica no lugar dela (a de baixo, que sobe) ou, quando a tirada era
+ * a última à vista, o da linha de cima. O Enter no campo não grava; no −, o
+ * segundo Enter tirava uma peça da outra linha. Lido quando a linha sai; sem
+ * linha vizinha, nenhum, e fica o vizinho do X ou o título da página.
+ */
+function campoDaLinhaQueFica(x: HTMLElement): () => HTMLElement | null {
+  const linha = x.closest("li");
+  const vizinhas = [linha?.nextElementSibling, linha?.previousElementSibling];
+  return () => {
+    for (const vizinha of vizinhas) {
+      if (!(vizinha instanceof HTMLElement) || !vizinha.isConnected) continue;
+      const campo = vizinha.querySelector<HTMLElement>('input[type="number"]');
+      if (podeReceberFoco(campo)) return campo;
+    }
+    return null;
+  };
+}
+
+/**
  * Uma linha do painel: a foto, o nome com o tamanho, o código da família e o
  * disponível de hoje (só o código quando o SKU não está no Estoque), o
  * contador de 1 a `LIMITES.quantidade` e o X. O campo vazio ou o 0 não tira a
@@ -413,7 +434,8 @@ function LinhaDoPainel({
   item: ItemLido;
   produtos: readonly ProdutoDoEstoque[];
   onQuantidade: (item: ItemLido, quantidade: number) => void;
-  onTirar: (item: ItemLido) => void;
+  /** O X tocado: o painel confere o toque duplo e cuida do foco antes de tirar. */
+  onTirar: (item: ItemLido, x: HTMLElement) => void;
 }) {
   const nome = nomeComTamanho({ nome: item.product_name, codigo: item.client_item_code, tamanho: item.size });
   const produto = produtoDoSku(item.sku_code, produtos);
@@ -447,13 +469,7 @@ function LinhaDoPainel({
         size="icon"
         className="h-8 w-8 shrink-0 text-muted-foreground max-md:h-11 max-md:w-11"
         aria-label={`Tirar ${nome} do evento`}
-        onClick={(evento) => {
-          // A linha sai na hora e leva o X com o foco: na coluna, ele vai à linha que fica no lugar dela, nunca ao
-          // body (WCAG 2.4.3). Na gaveta, quem segura o foco é ela, como no painel do pedido.
-          const x = evento.currentTarget;
-          if (document.activeElement === x && !x.closest('[role="dialog"]')) vigiarFocoDeVolta(x);
-          onTirar(item);
-        }}
+        onClick={(evento) => onTirar(item, evento.currentTarget)}
       >
         <X aria-hidden="true" />
       </Button>
@@ -518,6 +534,20 @@ export function PainelDoEvento({
   // Na coluna, o painel é a região complementar do catálogo, com o nome do título; na gaveta, o diálogo já tem o nome.
   const Raiz = onClose ? "div" : "aside";
 
+  // O X tira a linha na hora, e a de baixo sobe para o lugar dela, com o X no mesmo ponto: o segundo clique do duplo
+  // clique tirava outra linha, gravada sem aviso. Depois de uma retirada, todo X do painel espera a janela do toque
+  // duplo do BotaoDeAcao.
+  const ultimaRetirada = useRef<number | undefined>(undefined);
+  function tirarDaLinha(item: ItemLido, x: HTMLElement) {
+    const agora = Date.now();
+    if (toqueRepetido(ultimaRetirada.current, agora)) return;
+    ultimaRetirada.current = agora;
+    // A linha sai na hora e leva o X com o foco: na coluna, ele vai ao campo da linha que fica no lugar dela, nunca
+    // ao body (WCAG 2.4.3). Na gaveta, quem segura o foco é ela, como no painel do pedido.
+    if (document.activeElement === x && !x.closest('[role="dialog"]')) vigiarFocoDeVolta(x, campoDaLinhaQueFica(x));
+    onTirar(item);
+  }
+
   return (
     <Raiz
       data-testid="painel-do-evento"
@@ -564,7 +594,7 @@ export function PainelDoEvento({
           ) : null}
           <ul className="mt-1 min-h-0 flex-1 overflow-y-auto">
             {vistos.map((item) => (
-              <LinhaDoPainel key={item.sku_code} item={item} produtos={produtos} onQuantidade={onQuantidade} onTirar={onTirar} />
+              <LinhaDoPainel key={item.sku_code} item={item} produtos={produtos} onQuantidade={onQuantidade} onTirar={tirarDaLinha} />
             ))}
             {encontrados.length ? null : <li className="px-4 py-6 text-center text-sm text-muted-foreground">Nenhum item do evento com esse nome.</li>}
           </ul>

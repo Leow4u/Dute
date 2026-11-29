@@ -1231,8 +1231,13 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(estado.gravacoes).toHaveLength(1);
     await recusar(estado.gravacoes[0], "unavailable", "O servidor não respondeu.");
     expect(estado.toasts).toEqual([{ title: "O servidor não respondeu.", variant: "destructive" }]);
-    // A recusa descartou a lista: a linha voltou.
-    await tocar(tirar());
+    // A recusa descartou a lista: a linha voltou. O toque seguinte, depois da janela do toque duplo, é outro pedido.
+    const voltarORelogio = depoisDoToqueDuplo();
+    try {
+      await tocar(tirar());
+    } finally {
+      voltarORelogio();
+    }
     expect(estado.gravacoes).toHaveLength(2);
     await recusar(estado.gravacoes[1]);
     expect(estado.toasts[1]).toEqual({ title: "A edição mudou em outra aba", description: "Os itens na tela já são os gravados: confira e tente de novo.", variant: "destructive" });
@@ -1453,14 +1458,82 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     }
   });
 
-  it("o X da coluna tira a linha na hora e leva o foco à linha que ficou no lugar dela, nunca ao body (WCAG 2.4.3)", async () => {
+  it("o duplo clique no X da coluna e da gaveta tira uma linha só: a de baixo, que sobe para o lugar com o X no mesmo ponto, fica; depois da janela do toque duplo, o X dela a tira", async () => {
+    await abrirNoEvento();
+    const [primeira, segunda, terceira, quarta] = ENCHIMENTO.slice(-4).reverse();
+    const primeiroX = (painel: ParentNode) => painel.querySelector<HTMLElement>('li button[aria-label^="Tirar "]');
+    // Na coluna: o primeiro clique tira a primeira linha, e o segundo cai no X da que subiu para o lugar dela.
+    expect(primeiroX(aColuna()!)).toBe(tirar(aColuna()!, primeira.product_name));
+    await tocar(primeiroX(aColuna()!));
+    expect(primeiroX(aColuna()!)).toBe(tirar(aColuna()!, segunda.product_name));
+    await tocar(primeiroX(aColuna()!));
+    expect(estado.gravacoes).toHaveLength(1);
+    expect(estado.gravacoes[0].entrada.patch.itens).toHaveLength(99);
+    await responder();
+    emitir();
+    expect(estado.gravacoes).toHaveLength(1);
+    expect(linhaDoPainel(aColuna()!, segunda.product_name)).not.toBeNull();
+    const voltarORelogio = depoisDoToqueDuplo();
+    try {
+      await tocar(primeiroX(aColuna()!));
+    } finally {
+      voltarORelogio();
+    }
+    expect(estado.gravacoes).toHaveLength(2);
+    expect(estado.gravacoes[1].entrada.patch.itens).toHaveLength(98);
+    expect(estado.gravacoes[1].entrada.patch.itens?.some((item) => item.sku_code === segunda.sku_code)).toBe(false);
+    await responder();
+    emitir();
+
+    // Na gaveta, o mesmo: com a gravação a caminho, o segundo clique não tira a linha que subiu.
+    await tocar(botaoDaGaveta());
+    const gaveta = () => oPainelDaGaveta()!;
+    expect(primeiroX(gaveta())).toBe(tirar(gaveta(), terceira.product_name));
+    await tocar(primeiroX(gaveta()));
+    await tocar(primeiroX(gaveta()));
+    expect(estado.gravacoes).toHaveLength(3);
+    await responder();
+    emitir();
+    expect(estado.gravacoes).toHaveLength(3);
+    expect(estado.gravacoes[2].entrada.patch.itens).toHaveLength(97);
+    expect(linhaDoPainel(gaveta(), quarta.product_name)).not.toBeNull();
+    expect(estado.toasts).toEqual([]);
+  });
+
+  it("o X da coluna tira a linha na hora e leva o foco ao campo da quantidade da linha que ficou no lugar dela, nunca ao body (WCAG 2.4.3) nem ao −: o segundo Enter não grava uma peça a menos nela (relógio falso)", async () => {
     await abrirNoEvento();
     const [, segunda, terceira] = ENCHIMENTO.slice(-3).reverse();
     await tocar(tirar(aColuna()!, segunda.product_name));
     expect(estado.gravacoes).toHaveLength(1);
     expect(linhaDoPainel(aColuna()!, segunda.product_name)).toBeNull();
     await ate(() => document.activeElement !== document.body);
-    expect(linhaDoPainel(aColuna()!, terceira.product_name)!.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe(contador(linhaDoPainel(aColuna()!, terceira.product_name)!));
+    await responder();
+    emitir();
+    // O segundo Enter, ou a tecla segurada, cai no campo, que não grava.
+    await comRelogioFalso(async () => {
+      await act(async () => (document.activeElement as HTMLElement).click());
+      await avancar(GRAVAR_APOS_MS);
+    });
+    expect(estado.gravacoes).toHaveLength(1);
+    expect(contador(linhaDoPainel(aColuna()!, terceira.product_name)!)?.value).toBe(String(terceira.quantity));
+  });
+
+  it("o X da última linha à vista da coluna leva o foco ao campo da linha de cima, e a seguinte sobe para o lugar dela", async () => {
+    await abrirNoEvento();
+    const vistas = ENCHIMENTO.slice(-6).reverse();
+    await tocar(tirar(aColuna()!, vistas[5].product_name));
+    await ate(() => document.activeElement !== document.body);
+    expect(document.activeElement).toBe(contador(linhaDoPainel(aColuna()!, vistas[4].product_name)!));
+    expect(aColuna()!.querySelectorAll("li")).toHaveLength(6);
+  });
+
+  it("o X da única linha da coluna, sem linha vizinha, leva o foco ao lugar de antes: o título da página", async () => {
+    await abrirNoEvento(edicaoDaNecton({ itens: [POLO_M] }));
+    await tocar(tirar(aColuna()!, `${POLO_NOME} · M`));
+    await ate(() => document.activeElement !== document.body);
+    expect(document.activeElement).toBe(container.querySelector("main h1"));
+    expect(estado.gravacoes[0].entrada.patch.itens).toEqual([]);
   });
 
   it("em 'Fora do evento', o cartão tocado fica na grade até a ação do evento voltar ao repouso: 'Gravando no evento…' e 'No evento' à vista, o resultado pela lista em vigor e o segundo clique sem gravar o cartão de baixo; quando ele sai, o foco vai ao cartão que ficou no lugar, nunca ao body (WCAG 2.4.3; relógio falso)", async () => {

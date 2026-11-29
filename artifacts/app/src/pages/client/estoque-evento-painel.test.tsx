@@ -8,7 +8,7 @@ import { periodoDaEdicao } from "@/lib/eventos/cronograma";
 import { faltasDeSaldo, textoDasFaltas, type ProdutoDoEstoque } from "@/lib/eventos/itens";
 import type { EdicaoView, ItemDaEdicao, ItemView } from "@/lib/eventos/tipos";
 import { violacoesDeAcessibilidade } from "@/test/acessibilidade";
-import { botaoPeloRotulo, textosVisiveis } from "@/test/botoes";
+import { botaoPeloRotulo, depoisDoToqueDuplo, textosVisiveis } from "@/test/botoes";
 import { edicaoDaNecton } from "@/test/eventos-necton";
 import { textosForaDaLista } from "@/test/textos";
 
@@ -396,6 +396,22 @@ describe("o painel 'Itens do evento' (PainelDoEvento)", () => {
     expect(chamadas.tirar).toEqual([]);
     tocar(pelaEtiqueta(`Tirar ${nome} do evento`));
     expect(chamadas.tirar).toEqual([POLO_M.sku_code]);
+  });
+
+  it("o duplo clique no X tira uma linha só: o X da linha que sobe para o lugar, ou o mesmo, dentro da janela do toque duplo, não tira; depois dela, tira", () => {
+    montar(painel());
+    // A linha sai na tela, e a de baixo sobe com o X no mesmo ponto: o segundo clique cai nele.
+    tocar(pelaEtiqueta(`Tirar ${POLO} · M do evento`));
+    tocar(pelaEtiqueta(`Tirar ${POLO} · G do evento`));
+    tocar(pelaEtiqueta(`Tirar ${POLO} · M do evento`));
+    expect(chamadas.tirar).toEqual([POLO_M.sku_code]);
+    const voltarORelogio = depoisDoToqueDuplo();
+    try {
+      tocar(pelaEtiqueta(`Tirar ${POLO} · G do evento`));
+    } finally {
+      voltarORelogio();
+    }
+    expect(chamadas.tirar).toEqual([POLO_M.sku_code, POLO_G.sku_code]);
   });
 
   it("na gaveta, o X 'Fechar itens do evento' fecha; com a gravação segurando a gaveta (o diálogo em ação), fica aria-disabled e o toque não fecha; axe", async () => {
