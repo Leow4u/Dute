@@ -1047,6 +1047,27 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(linhaDoDisponivel(card("Arpoador"))).toBe("284 disponíveis neste tamanho · 300 no evento");
   });
 
+  it("a edição lida sem documento (null) depois do catálogo volta ao Estoque com 'Edição não encontrada' sem montar o catálogo de novo: depois do toast e do replace, a busca, o que foi digitado e o foco nela ficam", async () => {
+    estado.edicao = undefined;
+    await abrirOEstoque(hrefDoEstoqueDoEvento(EDICAO.id));
+    await tocar(tamanho(card("Arpoador"), "M"));
+    const busca = aBuscaDaBarra();
+    const cartao = card("Arpoador");
+    busca.focus();
+    await digitar(busca, "polo");
+    expect(document.activeElement).toBe(busca);
+    estado.edicao = null;
+    emitir();
+    await ate(() => estado.toasts.length > 0);
+    expect(estado.toasts).toEqual([{ title: "Edição não encontrada", description: "Ela pode ter sido excluída. Veja a lista em Eventos.", variant: "destructive" }]);
+    await ate(() => aUrl() === "/portal/estoque");
+    expect(aBuscaDaBarra()).toBe(busca);
+    expect(busca.value).toBe("polo");
+    expect(document.activeElement).toBe(busca);
+    expect(card("Arpoador")).toBe(cartao);
+    expect(linhaDoDisponivel(card("Arpoador"))).toBe("284 disponíveis neste tamanho");
+  });
+
   it("o modo que fecha com a tela aberta não monta o catálogo de novo: a busca, o cartão e o tamanho escolhido ficam, e o foco continua na busca", async () => {
     await abrirNoEvento();
     await tocar(tamanho(card("Arpoador"), "M"));

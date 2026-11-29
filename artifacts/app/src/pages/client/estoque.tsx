@@ -369,6 +369,11 @@ export function ClienteEstoque() {
   // da edição, lida ao vivo, abre o modo enquanto ela está em rascunho. Só o formato da edição vai à leitura.
   const idNaBusca = EVENTOS_LIBERADO ? eventoDaBusca(search) : null;
   const idDaEdicao = idNaBusca && ID_DA_EDICAO.test(idNaBusca) ? idNaBusca : null;
+  // O invólucro do catálogo (abaixo) liga no primeiro ?evento= de uma edição desta visita e só sai com a tela: o
+  // replace que tira o ?evento= ("Edição não encontrada") não monta o catálogo de novo. Montada sem ele, a tela segue
+  // sem invólucro; sem a liberação, sempre.
+  const [comInvolucro, setComInvolucro] = useState(idDaEdicao !== null);
+  if (idDaEdicao !== null && !comInvolucro) setComInvolucro(true);
   const leituraDaEdicao = useEdicaoDoEvento(idDaEdicao);
   const edicaoLida = idDaEdicao ? leituraDaEdicao.edicao : undefined;
   const edicaoEmRascunho = edicaoLida?.status === "rascunho" ? edicaoLida : null;
@@ -1359,12 +1364,12 @@ export function ClienteEstoque() {
               />
             ) : null}
             {draftLoader}
-            {idDaEdicao ? (
-              // Com o ?evento= de uma edição, a mesma árvore antes e depois de o modo abrir ou fechar (a edição que
-              // chega depois do catálogo, a leitura que falha) e da troca entre a Grade e a Lista: a busca, os cartões e
-              // o tamanho escolhido não nascem de novo, e o foco não cai no body. A prancha: no modo, na Grade, o
-              // catálogo e, ao lado dele no xl, a coluna "Itens do evento", presa no topo, sem o X; na Lista e abaixo do
-              // xl, o mesmo painel abre na gaveta.
+            {comInvolucro ? (
+              // Desde o ?evento= de uma edição, a mesma árvore antes e depois de o modo abrir ou fechar (a edição que
+              // chega depois do catálogo, a leitura que falha, a edição sem documento que volta ao Estoque com o
+              // replace) e da troca entre a Grade e a Lista: a busca, os cartões e o tamanho escolhido não nascem de
+              // novo, e o foco não cai no body. A prancha: no modo, na Grade, o catálogo e, ao lado dele no xl, a coluna
+              // "Itens do evento", presa no topo, sem o X; na Lista e abaixo do xl, o mesmo painel abre na gaveta.
               <div
                 className={cn(
                   "flex min-w-0 flex-col gap-5",
@@ -1392,7 +1397,8 @@ export function ClienteEstoque() {
                 ) : null}
               </div>
             ) : (
-              // Sem ela (e sempre, sem a liberação dos Eventos), a barra e o catálogo direto no conteúdo, como sempre.
+              // Sem o ?evento= de uma edição nesta visita (e sempre, sem a liberação dos Eventos), a barra e o catálogo
+              // direto no conteúdo, como sempre.
               catalogo
             )}
 
