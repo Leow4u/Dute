@@ -38,6 +38,9 @@ vi.mock("@/lib/auth", () => ({
   useAppUser: () => ({ user: { uid: "uid-ana", publicMetadata: { role: "cliente", customer_code: "ACME" } }, isLoaded: true }),
 }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: () => undefined }) }));
+// O .env.local da máquina pode ligar a liberação dos Eventos: o evento no pedido (?evento=) e o "Salvar como evento"
+// daqui são do legado, que só existe sem ela (spec dos Eventos, "Liberação por ambiente e o legado").
+vi.mock("@/lib/liberacao", async (original) => ({ ...(await original<typeof import("@/lib/liberacao")>()), EVENTOS_LIBERADO: false }));
 
 import { CartPanel, ClienteEstoque, MarketplaceToolbar, ProductDetailPanel, groupInventoryProducts, podeTerDatas } from "./estoque";
 
