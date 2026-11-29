@@ -93,8 +93,11 @@ export function QuantityStepper({
         aria-label={`Quantidade de ${label}`}
         // Sem as setas do campo numérico do navegador: o − e o + estão ao
         // lado, e as setas comiam o terceiro dígito ("10C" no lugar de 100).
+        // Sem a borda do campo, o foco do teclado é o anel cheio do --foco,
+        // por dentro da caixa do contador (WCAG 2.4.7), como no rascunho do
+        // pedido do Agent Dute.
         className={cn(
-          "border-0 bg-transparent px-1 text-center shadow-none focus-visible:ring-0",
+          "border-0 bg-transparent px-1 text-center shadow-none focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-foco",
           "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none",
           compact ? "h-8 w-14 text-xs" : "h-9 w-20",
         )}

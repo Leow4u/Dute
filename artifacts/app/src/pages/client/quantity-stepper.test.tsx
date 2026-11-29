@@ -122,6 +122,16 @@ describe("o contador de quantidade", () => {
     expect(campo().className).toContain("h-8 w-14 text-xs");
   });
 
+  it("o campo mostra o foco do teclado (WCAG 2.4.7): o anel cheio do --foco, por dentro da caixa, com o contorno das cores forçadas; nunca o anel apagado", () => {
+    for (const compact of [false, true]) {
+      montar({ compact });
+      const classes = campo().className.split(/\s+/);
+      expect(classes).toEqual(expect.arrayContaining(["focus-visible:outline-hidden", "focus-visible:ring-2", "focus-visible:ring-inset", "focus-visible:ring-foco"]));
+      expect(classes).not.toContain("focus-visible:ring-0");
+      expect(classes.filter((classe) => /^focus-visible:ring-ring/.test(classe))).toEqual([]);
+    }
+  });
+
   it("clampQuantity: o inteiro entre 0 e o máximo; sem máximo, 0", () => {
     expect(clampQuantity(3.7, 10)).toBe(3);
     expect(clampQuantity(300, 284)).toBe(284);
