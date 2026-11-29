@@ -512,6 +512,17 @@ function irPara(caminho: string) {
   act(() => window.history.pushState(null, "", caminho));
 }
 
+/**
+ * O voltar do navegador para outra edição com o Estoque montado: o ?evento= troca, e a leitura começa do zero, como a
+ * escuta ao vivo faz com a chave nova (o modo fecha enquanto ela lê), até entregar o documento da outra.
+ */
+function abrirPelaLeitura(edicao: EdicaoView) {
+  estado.edicao = undefined;
+  irPara(hrefDoEstoqueDoEvento(edicao.id));
+  estado.edicao = edicao;
+  emitir();
+}
+
 /** O caminho de agora, com a busca. */
 const aUrl = () => `${window.location.pathname}${window.location.search}`;
 
@@ -2311,6 +2322,46 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     await espera(0);
     expect(adicionado()).toBe("");
     expect(confirmacoesAnunciadas()).toEqual([]);
+  });
+
+  it("a ação do evento é por edição: com outra aberta no Estoque montado (o voltar do navegador, com a leitura no meio), a gravação a caminho da primeira não segura o cartão, a linha da Lista, o 'Fora do evento' nem o detalhe da outra, o sucesso dela não aparece na outra, e o toque na outra grava nela", async () => {
+    await abrirNoEvento(EDICAO_99);
+    const toalha = () => card(TOALHA.product_name);
+    await tocar(botao("Adicionar ao evento", toalha()));
+    expect(estado.gravacoes).toHaveLength(1);
+    expect(acaoDoEvento(toalha())!.getAttribute("data-estado")).toBe("andamento");
+    const vez = estado.gravacoes[0];
+    // O servidor grava na primeira; a escuta da tela já é a da outra, que tem 40 toalhas.
+    const gravada = gravadaNoServidor(vez.entrada);
+    abrirPelaLeitura(OUTRA);
+    expect(textosVisiveis(aFaixa()!.outerHTML)).toContain(OUTRA.event_name);
+    expect(acaoDoEvento(toalha())!.getAttribute("data-estado")).toBe("repouso");
+    expect(rotuloDoBotao(acaoDoEvento(toalha())!)).toBe("Alterar no evento");
+    await tocar(botao("Lista"));
+    const daToalha = [...container.querySelectorAll<HTMLElement>("tbody tr")].find((item) => item.querySelector("td")?.textContent === TOALHA.client_item_code)!;
+    expect(acaoDoEvento(daToalha)!.getAttribute("data-estado")).toBe("repouso");
+    await tocar(botao("Grade"));
+    // Em "Fora do evento", a toalha, que está na outra, não fica na tela pela espera da primeira.
+    await escolher(oSaldoDaBarra(), "fora_do_evento");
+    expect(oResultado()).toBe("100 itens fora do evento");
+    expect(toalha()).toBeUndefined();
+    await escolher(oSaldoDaBarra(), "todos");
+    await tocar(botao(TOALHA.product_name, toalha()));
+    const { rodape } = oDetalheDaToalha();
+    expect(dialogo(TOALHA.product_name)!.hasAttribute("data-ocupado")).toBe(false);
+    expect(acaoDoEvento(rodape())!.getAttribute("data-estado")).toBe("repouso");
+    // A primeira responde: o "No evento" dela não aparece na outra.
+    await act(async () => vez.resolver({ id: gravada.id, edicao: gravada.edicao, created: false, edition: gravada }));
+    await espera(0);
+    expect(acaoDoEvento(rodape())!.getAttribute("data-estado")).toBe("repouso");
+    expect(acaoDoEvento(toalha())!.getAttribute("data-estado")).toBe("repouso");
+    // O toque na outra grava nela, com o edicao dela.
+    await digitar(contador(rodape()), "41");
+    await tocar(botao("Alterar no evento", rodape()));
+    expect(estado.gravacoes).toHaveLength(2);
+    expect(estado.gravacoes[1].entrada).toMatchObject({ id: OUTRA.id, expected_edicao: 7 });
+    expect(quantidadeGravada(estado.gravacoes[1], TOALHA.sku_code)).toBe(41);
+    expect(acaoDoEvento(rodape())!.getAttribute("data-estado")).toBe("andamento");
   });
 });
 

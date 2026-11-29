@@ -202,9 +202,18 @@ const FRASE_DO_LIMITE_DE_ITENS = `A edição leva até ${LIMITES.itens} itens`;
 
 /**
  * O Estoque montando o evento (docs/mockups/EventosPortalEstoque.dc.html), nos cartões, na lista e no detalhe: a
- * quantidade de cada SKU na lista em vigor da edição. Sem ele, o Estoque do pedido avulso, como sempre.
+ * edição aberta e a quantidade de cada SKU na lista em vigor dela. Sem ele, o Estoque do pedido avulso, como sempre.
  */
-export type ModoEvento = { noEvento: Readonly<Record<string, number>> };
+export type ModoEvento = { idDaEdicao: string; noEvento: Readonly<Record<string, number>> };
+
+/**
+ * A chave da ação do evento de um produto (`AcoesDosProdutos`), por edição: a espera, o sucesso e a recusa da gravação
+ * de uma ficam com ela, e a outra que abre com o Estoque montado (o voltar do navegador) tem o produto livre. A
+ * reposição e o arquivo do zerado seguem pela chave do produto.
+ */
+function chaveDaAcaoDoEvento(idDaEdicao: string, product: Pick<StockProduct, "key">) {
+  return `${idDaEdicao}:${product.key}`;
+}
 
 /**
  * A gaveta "Itens do evento": abaixo do xl, pelo cabeçalho ou pela barra do celular; no xl, na Grade, pela "Tela
@@ -639,8 +648,11 @@ export function ClienteEstoque() {
         // A lista em vigor só no modo: a que esperava o relógio quando o modo fechou fica com a gravação.
         const itensDoEvento = modoEvento ? gravacao.itens : [];
         const noEvento = quantidadesNoEvento(itensDoEvento);
-        // Os cartões, a lista e o detalhe no modo: o contador, a linha do disponível, o selo e a ação do evento.
-        const modoDoEvento: ModoEvento | undefined = modoEvento ? { noEvento } : undefined;
+        // Os cartões, a lista e o detalhe no modo: o contador, a linha do disponível, o selo e a ação do evento, a da
+        // edição aberta.
+        const modoDoEvento: ModoEvento | undefined = edicaoAberta
+          ? { idDaEdicao: edicaoAberta.id, noEvento }
+          : undefined;
         const cartLines = getCartLines(cartDaTela, productByKey);
         const draftLoader = wantsDraft ? (
           <DraftLoader products={products} onLoad={applyDraft} />
@@ -685,11 +697,16 @@ export function ClienteEstoque() {
         };
         // O resultado ("2 itens fora do evento") conta pela lista em vigor.
         const resultadoDoFiltro = filterProducts(filtroDoCatalogo);
-        // Em "Fora do evento", o produto tocado fica na tela até a ação do evento dele voltar ao repouso: o "Gravando no
-        // evento…" e o "No evento" ficam à vista, e o segundo clique não cai no cartão que subiria para o lugar dele.
+        // Em "Fora do evento", o produto tocado fica na tela até a ação do evento dele, nesta edição, voltar ao
+        // repouso: o "Gravando no evento…" e o "No evento" ficam à vista, e o segundo clique não cai no cartão que
+        // subiria para o lugar dele.
         const filteredProducts =
-          modoEvento && stockFilter === "fora_do_evento"
-            ? filterProducts({ ...filtroDoCatalogo, naEspera: (product) => acoesDosProdutos.estado(product.key, "evento") !== "repouso" })
+          modoDoEvento && stockFilter === "fora_do_evento"
+            ? filterProducts({
+                ...filtroDoCatalogo,
+                naEspera: (product) =>
+                  acoesDosProdutos.estado(chaveDaAcaoDoEvento(modoDoEvento.idDaEdicao, product), "evento") !== "repouso",
+              })
             : resultadoDoFiltro;
         const sortedProducts = sortProducts(filteredProducts, cartDaTela, sortMode);
         const visibleProducts = sortedProducts.slice(0, visibleProductLimit);
@@ -802,11 +819,14 @@ export function ClienteEstoque() {
          * conflito (a lista na tela já é a do servidor); nas outras recusas, fica para a nova tentativa. A resposta
          * que chega com a pessoa fora do Estoque, com o modo fechado ou com outra edição aberta não mexe no contador
          * nem confirma: os dois modos, e duas edições, não se misturam. O número que a pessoa mudou no contador
-         * durante a gravação fica para o próximo toque, sem a confirmação do número gravado.
+         * durante a gravação fica para o próximo toque, sem a confirmação do número gravado. A espera do botão é a do
+         * produto nesta edição: com outra aberta, o produto dela está livre.
          */
         function gravarNoEvento(product: StockProduct, aoGravar?: (quantidade: number) => void) {
+          if (!modoDoEvento) return;
           const quantidade = getDraftQuantity(product);
-          const idDaGravacao = edicaoAberta?.id ?? null;
+          const idDaGravacao = modoDoEvento.idDaEdicao;
+          const chave = chaveDaAcaoDoEvento(idDaGravacao, product);
           // O produto que sai da lista depois da ação ("Fora do evento") leva o botão com o foco: ele vai ao cartão ou à
           // linha que fica no lugar, nunca ao body (WCAG 2.4.3). No painel do detalhe, quem cuida é o painel.
           const tocado = document.activeElement;
@@ -815,7 +835,7 @@ export function ClienteEstoque() {
           }
           if (limiteDosItensAtingido(itensDoEvento, product.sku)) {
             const recusa: ErroDaCallable = Object.assign(new Error(FRASE_DO_LIMITE_DE_ITENS), { code: "invalid-argument" });
-            void acoesDosProdutos.executar(product.key, "evento", () => {
+            void acoesDosProdutos.executar(chave, "evento", () => {
               avisarFalhaDaGravacao(recusa, idDaGravacao);
               return Promise.reject(recusa);
             });
@@ -826,7 +846,7 @@ export function ClienteEstoque() {
             quantidade === (noEvento[product.sku] ?? 0)
               ? () => Promise.resolve()
               : () => gravacao.gravarAgora(itensComProduto(itensDoEvento, product, quantidade));
-          void acoesDosProdutos.executar(product.key, "evento", () =>
+          void acoesDosProdutos.executar(chave, "evento", () =>
             gravar().then(
               () => {
                 if (!naEdicaoAberta(idDaGravacao)) return;
@@ -1427,8 +1447,13 @@ export function ClienteEstoque() {
                 title={tituloDaFamilia(selectedProduct, selectedFamily?.variants)}
                 onClose={closeDetails}
                 bottomSheetOnMobile
-                // No modo, o detalhe grava no evento: a gravação dele o segura, como a gaveta (parte 13a).
-                ocupado={modoEvento && acoesDosProdutos.estado(selectedProduct.key, "evento") === "andamento"}
+                // No modo, o detalhe grava no evento: a gravação dele, nesta edição, o segura, como a gaveta
+                // (parte 13a).
+                ocupado={
+                  modoDoEvento !== undefined &&
+                  acoesDosProdutos.estado(chaveDaAcaoDoEvento(modoDoEvento.idDaEdicao, selectedProduct), "evento") ===
+                    "andamento"
+                }
                 // O "Ver itens do evento" com a coluna à vista (no xl) leva o foco a ela, sem a volta ao cartão.
                 onCloseAutoFocus={(evento) => {
                   if (!focoNaColuna.current) return;
@@ -2115,8 +2140,10 @@ export function StockList({
                         />
                         {evento ? (
                           <AcaoDoEvento
+                            // Um botão por edição, como no cartão.
+                            key={chaveDaAcaoDoEvento(evento.idDaEdicao, product)}
                             product={product}
-                            noEvento={evento.noEvento}
+                            evento={evento}
                             size="sm"
                             className="cursor-pointer"
                             onClick={() => onAdd(product)}
@@ -2505,10 +2532,10 @@ export function FamilyCard({
                 />
                 <AcaoDoEvento
                   // Um botão por tamanho: o toque na G logo depois do da M não é o toque duplo da M, e a espera de
-                  // um tamanho não passa ao outro.
-                  key={product.key}
+                  // um tamanho não passa ao outro. E por edição: a espera de uma não passa à outra que abre no lugar.
+                  key={chaveDaAcaoDoEvento(evento.idDaEdicao, product)}
                   product={product}
-                  noEvento={evento.noEvento}
+                  evento={evento}
                   size="sm"
                   className="w-full min-w-0 cursor-pointer @min-[330px]:w-auto @min-[330px]:flex-1"
                   onClick={() => onAdd(product)}
@@ -3231,10 +3258,10 @@ export function ProductDetailPanel({
             />
             {evento ? (
               <AcaoDoEvento
-                // Um botão por tamanho, como no cartão.
-                key={product.key}
+                // Um botão por tamanho e por edição, como no cartão.
+                key={chaveDaAcaoDoEvento(evento.idDaEdicao, product)}
                 product={product}
-                noEvento={evento.noEvento}
+                evento={evento}
                 className="min-h-11 min-w-0 flex-1 cursor-pointer"
                 onClick={onAdd}
               />
@@ -3279,26 +3306,26 @@ function pecasNoEvento(quantidade: number) {
  * A ação do evento no cartão, na linha e no detalhe (docs/mockups/EventosPortalEstoque.dc.html): "Adicionar ao
  * evento" no SKU novo (o primário, com o +) e "Alterar no evento" no que já está (o contorno), sempre ativo, como na
  * prancha: com o contador igual ao do evento, o toque não grava e diz "No evento" (quem decide é o `onClick`). A
- * espera é a do produto (`AcoesDosProdutos`, ação "evento"), com "Gravando no evento…" e "No evento". A lista em
- * vigor já leva o SKU no toque: o rótulo e a cor do toque ficam até a ação voltar ao repouso, e "Adicionar ao evento"
- * não vira "Alterar no evento" no meio da espera. Tirar do evento é só no painel.
+ * espera é a do produto na edição aberta (`AcoesDosProdutos`, ação "evento", `chaveDaAcaoDoEvento`), com "Gravando no
+ * evento…" e "No evento". A lista em vigor já leva o SKU no toque: o rótulo e a cor do toque ficam até a ação voltar
+ * ao repouso, e "Adicionar ao evento" não vira "Alterar no evento" no meio da espera. Tirar do evento é só no painel.
  */
 function AcaoDoEvento({
   product,
-  noEvento,
+  evento,
   size,
   className,
   onClick,
 }: {
   product: StockProduct;
-  noEvento: ModoEvento["noEvento"];
+  evento: ModoEvento;
   size?: "sm";
   className?: string;
   onClick: () => void;
 }) {
   const acoes = useContext(AcoesDosProdutos);
-  const estado = acoes?.estado(product.key, "evento") ?? "repouso";
-  const noEventoAgora = noEvento[product.sku] ?? 0;
+  const estado = acoes?.estado(chaveDaAcaoDoEvento(evento.idDaEdicao, product), "evento") ?? "repouso";
+  const noEventoAgora = evento.noEvento[product.sku] ?? 0;
   const doToque = useRef(noEventoAgora > 0);
   if (estado === "repouso") doToque.current = noEventoAgora > 0;
   const alterar = doToque.current;
