@@ -76,9 +76,14 @@ let raiz: Root | null = null;
 let container: HTMLDivElement;
 let gravacao: GravacaoDosItens;
 let falhas: ErroDaCallable[] = [];
+/** A edição de cada recusa, na ordem do aoFalhar. */
+let edicoesDasFalhas: string[] = [];
 
 function Sonda({ viva }: { viva: EdicaoView | null }) {
-  gravacao = useGravacaoDosItens(viva, (erro) => falhas.push(erro));
+  gravacao = useGravacaoDosItens(viva, (erro, id) => {
+    falhas.push(erro);
+    edicoesDasFalhas.push(id);
+  });
   return null;
 }
 
@@ -91,6 +96,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   estado.gravacoes = [];
   falhas = [];
+  edicoesDasFalhas = [];
   container = document.createElement("div");
   document.body.append(container);
   raiz = createRoot(container);
@@ -615,6 +621,21 @@ describe("a gravação por edição, com o ?evento= trocando no Estoque montado"
       expect(gravacao.itens).toEqual(OUTRA.itens);
       await avancar(GRAVAR_APOS_MS * 3);
       expect(estado.gravacoes).toHaveLength(1);
+    });
+  });
+
+  it("o aoFalhar diz de que edição é a gravação recusada: a da anterior, que a nova abriu e mandou, e depois a da nova (relógio falso)", async () => {
+    await comRelogioFalso(async () => {
+      montar();
+      gravarDepois(poloM(250));
+      montar(OUTRA);
+      expect(estado.gravacoes).toHaveLength(1);
+      await recusar(estado.gravacoes[0]);
+      void gravarAgora(comToalha);
+      expect(estado.gravacoes[1].entrada.id).toBe(OUTRA.id);
+      await recusar(estado.gravacoes[1], "unavailable", "O servidor não respondeu.");
+      expect(falhas).toHaveLength(2);
+      expect(edicoesDasFalhas).toEqual([EDICAO.id, OUTRA.id]);
     });
   });
 

@@ -326,11 +326,36 @@ export function ClienteEstoque() {
   // fica na região antes da barra, com a nova tentativa, sem toast; o catálogo segue sem o modo.
   const lendoAEdicao = idDaEdicao !== null && edicaoLida === undefined && !leituraDaEdicao.erro;
   const falhouAEdicao = idDaEdicao !== null && edicaoLida === undefined && leituraDaEdicao.erro;
-  /** A recusa da gravação vira toast; a do conflito diz que a tela já mostra a outra aba (a escuta trouxe o documento). */
-  function avisarFalhaDaGravacao(erro: ErroDaCallable) {
+  // O que responde depois do toque (a gravação, o "Voltar ao evento") confere se a pessoa ainda está no Estoque, no
+  // modo da mesma edição: a resposta que chega depois de ela sair, com o modo fechado ou com outra edição aberta (o
+  // voltar do navegador) não fala da tela de agora nem mexe nela.
+  const montado = useRef(true);
+  useEffect(() => {
+    montado.current = true;
+    return () => {
+      montado.current = false;
+    };
+  }, []);
+  const idAberto = useRef<string | null>(null);
+  idAberto.current = edicaoAberta?.id ?? null;
+  /** O Estoque está na tela, no modo da edição dada. */
+  function naEdicaoAberta(id: string | null) {
+    return montado.current && id !== null && idAberto.current === id;
+  }
+  /**
+   * A recusa da gravação vira toast. No modo da edição recusada, o conflito diz que a tela já mostra a outra aba (a
+   * escuta trouxe o documento); fora dele (outra tela, o modo fechado, outra edição aberta), o toast diz o que não foi
+   * gravado.
+   */
+  function avisarFalhaDaGravacao(erro: ErroDaCallable, idDaGravacao: string | null) {
+    const descricao = !naEdicaoAberta(idDaGravacao)
+      ? "A mudança nos itens do evento não foi gravada."
+      : ehConflitoDaEdicao(erro)
+        ? "Os itens na tela já são os gravados: confira e tente de novo."
+        : null;
     toast({
       title: erro.message || "Não foi possível gravar no evento",
-      ...(ehConflitoDaEdicao(erro) ? { description: "Os itens na tela já são os gravados: confira e tente de novo." } : {}),
+      ...(descricao ? { description: descricao } : {}),
       variant: "destructive",
     });
   }
@@ -365,7 +390,8 @@ export function ClienteEstoque() {
   }
 
   // O ?evento= que não abre o modo: o id que não é de edição e a edição sem documento lido avisam e voltam ao
-  // Estoque; a já enviada vai à página dela (até a parte 11, a lista). O aviso é um por ?evento=.
+  // Estoque; a já enviada vai à página dela (até a parte 11, a lista). O aviso é um por ?evento=. A lista da enviada
+  // que esperava o segundo do painel não vai: o servidor a recusaria, e o aviso do envio já diz por quê.
   const recusaDoEvento: "nao-encontrada" | "enviada" | null =
     idNaBusca === null
       ? null
@@ -377,6 +403,8 @@ export function ClienteEstoque() {
   useEffect(() => {
     if (!recusaDoEvento || !idNaBusca) return;
     if (recusaDoEvento === "enviada") {
+      // Com o modo fechado, a edição já não chega aberta à gravação: o id é o da busca.
+      gravacao.descartar(idNaBusca);
       toast({ title: "A edição já foi enviada", description: "Os itens não mudam depois do envio." });
       navigate(hrefDaEdicao(idNaBusca), { replace: true });
       return;
@@ -738,10 +766,11 @@ export function ClienteEstoque() {
          */
         function gravarNoEvento(product: StockProduct, aoGravar?: (quantidade: number) => void) {
           const quantidade = getDraftQuantity(product);
+          const idDaGravacao = edicaoAberta?.id ?? null;
           if (limiteDosItensAtingido(itensDoEvento, product.sku)) {
             const recusa: ErroDaCallable = Object.assign(new Error(FRASE_DO_LIMITE_DE_ITENS), { code: "invalid-argument" });
             void acoesDosProdutos.executar(product.key, "evento", () => {
-              avisarFalhaDaGravacao(recusa);
+              avisarFalhaDaGravacao(recusa, idDaGravacao);
               return Promise.reject(recusa);
             });
             return;

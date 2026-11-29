@@ -207,6 +207,17 @@ const EDICAO_M_250: EdicaoView = edicaoDaNecton({ itens: comQuantidade([...POLO,
 const BRINDE_001 = ENCHIMENTO[0];
 /** A EDICAO sem o primeiro e o último do enchimento (98 itens): a toalha e o "Brinde Necton 001" entram um depois do outro. */
 const EDICAO_98: EdicaoView = edicaoDaNecton({ itens: [...POLO, ...ENCHIMENTO.slice(1, 95)] });
+/**
+ * Outro rascunho do cliente, na versão 7, com 40 toalhas: o que o voltar do navegador abre no Estoque ainda montado
+ * (o ?evento= troca, e a rota não).
+ */
+const OUTRA: EdicaoView = edicaoDaNecton({
+  id: "ced_fedcba9876543210",
+  event_id: "cve_fedcba9876543210",
+  event_name: "Feira de Varejo",
+  edicao: 7,
+  itens: [lida({ sku_code: TOALHA.sku_code, client_item_code: TOALHA.client_item_code, product_name: TOALHA.product_name, size: null, category: TOALHA.category, quantity: 40 })],
+});
 
 function itemDoPortal(item: { sku_code: string; client_item_code: string | null; product_name: string; category: string | null; size?: string | null }, livre: number): ItemDoPortal {
   return {
@@ -1097,6 +1108,63 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     } finally {
       semTratamento.parar();
     }
+  });
+
+  it("a recusa que chega com a pessoa fora do Estoque não fala da tela: o toast diz que a mudança nos itens do evento não foi gravada", async () => {
+    await abrirNoEvento();
+    await tocar(mais(aColuna()!, ULTIMO.product_name));
+    // Saindo da tela, a lista que esperava o segundo do painel vai na hora; a recusa chega na tela seguinte.
+    act(() => raiz!.unmount());
+    raiz = null;
+    expect(estado.gravacoes).toHaveLength(1);
+    await recusar();
+    expect(estado.toasts).toEqual([{ title: "A edição mudou em outra aba", description: "A mudança nos itens do evento não foi gravada.", variant: "destructive" }]);
+  });
+
+  it("a recusa que chega com o modo fechado, ou com outra edição aberta, diz que a mudança nos itens do evento não foi gravada, sem a frase da tela", async () => {
+    await abrirNoEvento();
+    // O X grava na hora; a leitura falha e o modo fecha com a gravação a caminho.
+    await tocar(tirar(aColuna()!, ULTIMO.product_name));
+    expect(estado.gravacoes).toHaveLength(1);
+    estado.erro = true;
+    estado.edicao = undefined;
+    emitir();
+    expect(aFaixa()).toBeNull();
+    await recusar(estado.gravacoes[0], "unavailable", "O servidor não respondeu.");
+    expect(estado.toasts).toEqual([{ title: "O servidor não respondeu.", description: "A mudança nos itens do evento não foi gravada.", variant: "destructive" }]);
+
+    // A leitura volta; depois, a outra edição abre com o Estoque montado (o voltar do navegador): a lista da primeira
+    // que esperava o segundo do painel vai na hora, e a recusa dela não fala da tela da outra.
+    estado.erro = false;
+    estado.edicao = EDICAO;
+    emitir();
+    await tocar(mais(aColuna()!, ULTIMO.product_name));
+    estado.edicao = OUTRA;
+    irPara(hrefDoEstoqueDoEvento(OUTRA.id));
+    expect(textosVisiveis(aFaixa()!.outerHTML)).toContain(OUTRA.event_name);
+    expect(estado.gravacoes).toHaveLength(2);
+    expect(estado.gravacoes[1].entrada).toMatchObject({ id: EDICAO.id, expected_edicao: 3 });
+    await recusar(estado.gravacoes[1]);
+    expect(estado.toasts[1]).toEqual({ title: "A edição mudou em outra aba", description: "A mudança nos itens do evento não foi gravada.", variant: "destructive" });
+    expect(estado.toasts).toHaveLength(2);
+  });
+
+  it("a edição enviada pela outra aba solta a lista que esperava o segundo do painel, sem mandá-la: um toast só, 'A edição já foi enviada', e nada vai ao servidor, nem no desmonte (relógio falso)", async () => {
+    await abrirNoEvento();
+    await comRelogioFalso(async () => {
+      await tocar(mais(aColuna()!, ULTIMO.product_name));
+      expect(estado.gravacoes).toEqual([]);
+      estado.edicao = { ...EDICAO, status: "enviado", edicao: 4 };
+      emitir();
+      expect(estado.toasts).toEqual([{ title: "A edição já foi enviada", description: "Os itens não mudam depois do envio." }]);
+      expect(aUrl()).toBe(hrefDaEdicao(EDICAO.id));
+      await avancar(GRAVAR_APOS_MS * 3);
+      expect(estado.gravacoes).toEqual([]);
+    });
+    act(() => raiz!.unmount());
+    raiz = null;
+    expect(estado.gravacoes).toEqual([]);
+    expect(estado.toasts).toHaveLength(1);
   });
 
   it("dois '+' no painel em 600 ms: uma gravação só, um segundo depois do segundo, com a soma (relógio falso)", async () => {

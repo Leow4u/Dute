@@ -111,14 +111,15 @@ function maisNova(viva: EdicaoView, resposta: EdicaoView | null): EdicaoView {
  * espera ou está a caminho, senão a do documento mais novo; cada lista leva o
  * `edicao` da base de onde saiu (a seguinte à que está a caminho, o que ela
  * devolver), e uma gravação vai por vez, em cada edição. A recusa chama o
- * `aoFalhar` uma vez, descarta a lista a caminho e a que esperava, e a lista
+ * `aoFalhar` uma vez, com o id da edição recusada (a tela só fala dela quando
+ * ela é a aberta), descarta a lista a caminho e a que esperava, e a lista
  * em vigor volta ao documento: a escuta já traz o do servidor, sem reler nem
  * invalidar nada. Saindo da tela, ou abrindo outra edição com ela montada, a
  * que espera o relógio vai na hora, e a que está a caminho termina sozinha. O
  * modo que fecha não é troca: a lista da que fechou fica no relógio dela, e a
  * tela decide (o `descartar` do envio por outra aba).
  */
-export function useGravacaoDosItens(edicao: EdicaoView | null, aoFalhar: (erro: ErroDaCallable) => void): GravacaoDosItens {
+export function useGravacaoDosItens(edicao: EdicaoView | null, aoFalhar: (erro: ErroDaCallable, id: string) => void): GravacaoDosItens {
   const [, redesenhar] = useReducer((vez: number) => vez + 1, 0);
   const filas = useRef(new Map<string, FilaDaEdicao>());
   const viva = useRef(edicao);
@@ -183,7 +184,7 @@ export function useGravacaoDosItens(edicao: EdicaoView | null, aoFalhar: (erro: 
           fila.aCaminho = null;
           fila.pendente = null;
           pararORelogio(fila);
-          falhar.current(erro as ErroDaCallable);
+          falhar.current(erro as ErroDaCallable, fila.id);
           for (const espera of [...aCaminho.esperas, ...(descartada?.esperas ?? [])]) espera.rejeitar(erro);
           redesenhar();
         },
