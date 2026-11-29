@@ -610,6 +610,15 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(botoesDoCabecalho().map((item) => item.getAttribute("aria-label"))).toEqual(["Abrir os itens do evento, 100 itens", "Abrir os itens do evento, 100 itens"]);
     expect(botaoDaGaveta().getAttribute("aria-expanded")).toBe("false");
     expect(textosDaTela(oCabecalho().outerHTML)).toEqual(["Estoque", "10.919 peças em 101 itens", "Itens do evento", "100"]);
+    // A pílula do número: o branco do botão direto no primário (6,0:1 no claro e 4,9:1 no escuro, tokens.test.ts; o véu
+    // de 20% dava 4,0 e 3,5:1), marcada pela borda clara.
+    for (const doCabecalho of botoesDoCabecalho()) {
+      const pilula = doCabecalho.querySelector<HTMLElement>('span[aria-hidden="true"]')!;
+      expect(pilula.textContent).toBe("100");
+      const classes = pilula.className.split(/\s+/);
+      expect(classes.filter((classe) => classe.startsWith("bg-"))).toEqual([]);
+      expect(classes).toEqual(expect.arrayContaining(["border", "border-primary-foreground/70"]));
+    }
     expect(oCabecalho().querySelector("svg.lucide-calendar-days")?.getAttribute("aria-hidden")).toBe("true");
     expect(await violacoesDeAcessibilidade(oCabecalho().outerHTML + faixa.outerHTML)).toEqual([]);
     expect(estado.toasts).toEqual([]);

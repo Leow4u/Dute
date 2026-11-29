@@ -1109,9 +1109,11 @@ export function ClienteEstoque() {
           <>
             <CalendarDays aria-hidden="true" />
             Itens do evento
+            {/* O número no branco do botão, direto no primário (4,5:1 ou mais nos dois temas; o véu claro de 20% o
+                deixava abaixo, com 4,0 e 3,5:1): a borda clara marca a pílula. */}
             <span
               aria-hidden="true"
-              className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary-foreground/20 px-1.5 text-xs font-semibold tabular-nums"
+              className="flex h-5 min-w-5 items-center justify-center rounded-full border border-primary-foreground/70 px-1.5 text-xs font-semibold tabular-nums"
             >
               {formatNumber(itensDoEvento.length)}
             </span>
