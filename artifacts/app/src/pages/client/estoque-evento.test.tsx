@@ -2392,6 +2392,52 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(quantidadeGravada(estado.gravacoes[1], TOALHA.sku_code)).toBe(41);
     expect(acaoDoEvento(rodape())!.getAttribute("data-estado")).toBe("andamento");
   });
+
+  it("a edição aberta que troca com o Estoque montado recomeça o modo, também sem a leitura no meio: o número digitado nos contadores, a gaveta, o diálogo e a confirmação do detalhe ficam com a edição de antes", async () => {
+    await abrirNoEvento(EDICAO_99);
+    const polo = () => card("Arpoador");
+    // Na primeira, 7 no contador da polo P (120 no evento), e a gaveta aberta.
+    await digitar(contador(polo()), "7");
+    await tocar(botaoDaGaveta());
+    expect(oPainelDaGaveta()).not.toBeNull();
+    // A outra abre direto, sem a leitura no meio (o documento dela já lido): a gaveta fecha, e o contador da polo é o
+    // da outra, que não a tem.
+    estado.edicao = OUTRA;
+    irPara(hrefDoEstoqueDoEvento(OUTRA.id));
+    expect(textosVisiveis(aFaixa()!.outerHTML)).toContain(OUTRA.event_name);
+    expect(aGaveta()).toBeUndefined();
+    expect(contador(polo())?.value).toBe("1");
+    // O diálogo da lista inteira da outra fecha quando a primeira volta, também direto.
+    await tocar(botao("Ver o item", aFaixa()!));
+    const oDialogoDaOutra = () => dialogo(`Itens do evento · ${OUTRA.event_name}`);
+    expect(oDialogoDaOutra()).toBeDefined();
+    estado.edicao = EDICAO_99;
+    irPara(hrefDoEstoqueDoEvento(EDICAO_99.id));
+    expect(textosVisiveis(aFaixa()!.outerHTML)).toContain(EDICAO_99.event_name);
+    expect(oDialogoDaOutra()).toBeUndefined();
+    expect(oDialogoDosItens()).toBeUndefined();
+    expect(contador(polo())?.value).toBe("120");
+    // Com a leitura no meio, o mesmo: o número digitado na primeira não chega à outra.
+    await digitar(contador(polo()), "9");
+    abrirPelaLeitura(OUTRA);
+    expect(contador(polo())?.value).toBe("1");
+    // A confirmação do detalhe na outra não volta depois da ida direta à primeira e da volta.
+    await tocar(botao(TOALHA.product_name, card(TOALHA.product_name)));
+    const { rodape, adicionado } = oDetalheDaToalha();
+    await digitar(contador(rodape()), "41");
+    await tocar(botao("Alterar no evento", rodape()));
+    await responder();
+    expect(adicionado()).toBe("41 peças no evento");
+    const gravada = estado.edicao!;
+    estado.edicao = EDICAO_99;
+    irPara(hrefDoEstoqueDoEvento(EDICAO_99.id));
+    expect(adicionado()).toBe("");
+    estado.edicao = gravada;
+    irPara(hrefDoEstoqueDoEvento(OUTRA.id));
+    expect(fato(dialogo(TOALHA.product_name)!, "No evento")).toBe("41");
+    expect(adicionado()).toBe("");
+    expect(confirmacoesAnunciadas()).toEqual(["41 peças no evento"]);
+  });
 });
 
 /** O painel "Seu pedido" com duas toalhas, como a pessoa o lê: o cabeçalho, a linha, o formulário e o envio, sem o "Salvar como evento". */

@@ -430,14 +430,17 @@ export function ClienteEstoque() {
   // O detalhe fechou pelo "Ver itens do evento" com a coluna à vista: o foco vai a ela, e não volta ao cartão.
   const focoNaColuna = useRef(false);
 
-  // O modo que abre ou fecha com a tela aberta (a leitura que falha, o envio por outra aba): o filtro que o
-  // select do outro lado não oferece volta a "Todos"; o modo que abre fecha o pedido avulso, e o que fecha leva
-  // a gaveta e o diálogo. Os contadores dos cartões recomeçam: o número digitado para o pedido não vira o do
-  // evento, nem o do evento o do pedido. A confirmação do detalhe sai: é do toque, no modo de antes, e não volta a
-  // ser dita. Na renderização, como o React pede para o estado que segue outro.
-  const [modoDaTela, setModoDaTela] = useState(modoEvento);
-  if (modoDaTela !== modoEvento) {
-    setModoDaTela(modoEvento);
+  // A edição aberta que muda com a tela aberta: o modo que abre ou fecha (a leitura que falha, o envio por outra aba)
+  // e o ?evento= que troca de uma edição a outra (o voltar do navegador, com a leitura no meio ou não). O filtro que o
+  // select do outro lado não oferece volta a "Todos"; o modo que abre fecha o pedido avulso, e a edição que sai leva a
+  // gaveta e o diálogo. Os contadores dos cartões recomeçam: o número digitado para o pedido não vira o do evento, nem
+  // o do evento o do pedido, nem o de uma edição o da outra. A confirmação do detalhe sai: é do toque, na edição de
+  // antes, e não volta a ser dita. A gravação a caminho termina sozinha. Na renderização, como o React pede para o
+  // estado que segue outro.
+  const idNaTela = edicaoAberta?.id ?? null;
+  const [edicaoDaTela, setEdicaoDaTela] = useState(idNaTela);
+  if (edicaoDaTela !== idNaTela) {
+    setEdicaoDaTela(idNaTela);
     setDraftQuantities({});
     setAdicionadoNoDetalhe(null);
     const semOpcao: readonly StockFilter[] = modoEvento ? ["baixo", "zerado"] : ["no_evento", "fora_do_evento"];
@@ -445,9 +448,8 @@ export function ClienteEstoque() {
       setStockFilter("todos");
       setVisibleProductLimit(STOCK_PAGE_SIZE);
     }
-    if (modoEvento) {
-      setCartOpen(false);
-    } else {
+    if (modoEvento) setCartOpen(false);
+    if (edicaoDaTela !== null) {
       setGaveta(null);
       setVendoItensDoEvento(false);
     }
