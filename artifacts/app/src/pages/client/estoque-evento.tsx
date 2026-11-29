@@ -79,7 +79,11 @@ export type GravacaoDosItens = {
   gravarDepois: (itens: readonly ItemLido[]) => void;
   /** Uma gravação da edição aberta está a caminho (a espera do `gravarDepois` não conta). */
   pendente: boolean;
-  /** Manda na hora a lista da edição aberta que espera o relógio e espera tudo chegar ao servidor; a promessa relança a recusa. */
+  /**
+   * Manda na hora a lista da edição aberta que espera o relógio e só resolve
+   * com a fila dela vazia: o que se grava durante a espera entra nela. A
+   * promessa relança a recusa.
+   */
   terminar: () => Promise<void>;
 };
 
@@ -207,9 +211,8 @@ export function useGravacaoDosItens(edicao: EdicaoView | null, aoFalhar: (erro: 
       redesenhar();
     }
 
-    function terminar(): Promise<void> {
-      const fila = viva.current ? porEdicao.get(viva.current.id) : undefined;
-      if (!fila) return Promise.resolve();
+    /** Espera a fila esvaziar: quando a última lista chega, confere se outra entrou na espera (o toque no "Gravando no evento…"). */
+    function esvaziar(fila: FilaDaEdicao): Promise<void> {
       naVez(fila);
       const ultima = fila.pendente ?? fila.aCaminho;
       if (!ultima) return Promise.resolve();
@@ -217,7 +220,12 @@ export function useGravacaoDosItens(edicao: EdicaoView | null, aoFalhar: (erro: 
         ultima.esperas.push({ resolver, rejeitar });
       });
       mandar(fila);
-      return espera;
+      return espera.then(() => esvaziar(fila));
+    }
+
+    function terminar(): Promise<void> {
+      const fila = viva.current ? porEdicao.get(viva.current.id) : undefined;
+      return fila ? esvaziar(fila) : Promise.resolve();
     }
 
     /** A lista da fila que espera o relógio vai agora; a que já está na vez vai sozinha, quando a que está a caminho voltar. */

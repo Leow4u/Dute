@@ -419,6 +419,57 @@ describe("a gravação dos itens do evento no Estoque (useGravacaoDosItens)", ()
     });
   });
 
+  it("terminar espera também o que se grava durante a espera: o toque que entra depois do 'Voltar ao evento' vai logo depois do que estava a caminho, e o terminar só resolve quando ele chega", async () => {
+    montar();
+    void gravarAgora(comToalha);
+    const voltar = terminarAgora();
+    // Durante o "Gravando no evento…", o catálogo segue ativo: outro toque entra na fila.
+    const brinde = gravarAgora(comCaneca);
+    expect(estado.gravacoes).toHaveLength(1);
+    await responder(estado.gravacoes[0]);
+    expect(estado.gravacoes).toHaveLength(2);
+    expect(estado.gravacoes[1].entrada.expected_edicao).toBe(4);
+    expect(skus(estado.gravacoes[1].entrada.patch.itens ?? [])).toEqual(["BTG-000002", "BTG-000003", "BTG-000101", "BTG-000102"]);
+    await microtarefas();
+    expect(voltar.chegou()).toBe(false);
+    await responder(estado.gravacoes[1]);
+    expect(await voltar.fim).toBe("gravou");
+    expect(await brinde).toBe("gravou");
+    expect(estado.gravacoes).toHaveLength(2);
+  });
+
+  it("terminar com o contador do painel mudando durante a espera: a lista vai logo depois da que estava a caminho, sem esperar o relógio, e o terminar espera por ela (relógio falso)", async () => {
+    await comRelogioFalso(async () => {
+      montar();
+      void gravarAgora(comToalha);
+      const voltar = terminarAgora();
+      gravarDepois(poloM(250));
+      await responder(estado.gravacoes[0]);
+      await avancar(0);
+      expect(estado.gravacoes).toHaveLength(2);
+      expect(estado.gravacoes[1].entrada.expected_edicao).toBe(4);
+      const itens = estado.gravacoes[1].entrada.patch.itens ?? [];
+      expect([quantidadeDe(itens, "BTG-000002"), quantidadeDe(itens, "BTG-000101")]).toEqual([250, 1]);
+      expect(voltar.chegou()).toBe(false);
+      await responder(estado.gravacoes[1]);
+      expect(await voltar.fim).toBe("gravou");
+      await avancar(GRAVAR_APOS_MS * 3);
+      expect(estado.gravacoes).toHaveLength(2);
+    });
+  });
+
+  it("terminar relança a recusa do que se gravou durante a espera", async () => {
+    montar();
+    void gravarAgora(comToalha);
+    const voltar = terminarAgora();
+    void gravarAgora(comCaneca);
+    await responder(estado.gravacoes[0]);
+    expect(estado.gravacoes).toHaveLength(2);
+    await recusar(estado.gravacoes[1]);
+    expect(await voltar.fim).toMatchObject({ message: "A edição mudou em outra aba" });
+    expect(falhas).toHaveLength(1);
+  });
+
   it("saindo da tela, a que espera o relógio vai na hora", async () => {
     await comRelogioFalso(async () => {
       montar();
