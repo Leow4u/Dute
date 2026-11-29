@@ -347,10 +347,19 @@ afterEach(() => {
 
 const espera = (ms: number) => act(async () => new Promise((pronto) => setTimeout(pronto, ms)));
 
-async function ate(condicao: () => unknown, limiteMs = 3_000) {
+/**
+ * O prazo de cada caso de tela. Todos montam o catálogo de 101 produtos, e o
+ * arnês guarda o estado no módulo: o caso que estoura o prazo não para, e o
+ * resto dele roda dentro do caso seguinte (responde a gravação dele, mexe na
+ * tela dele). Com 30 s, o runner lento termina o caso numa conferência ou no
+ * limite do `ate` (10 s), que fica abaixo do prazo.
+ */
+const PRAZO_DO_CASO = { timeout: 30_000 };
+
+async function ate(condicao: () => unknown, limiteMs = 10_000) {
   const fim = Date.now() + limiteMs;
   while (!condicao()) {
-    if (Date.now() > fim) throw new Error("A tela não chegou ao estado esperado em 3 s.");
+    if (Date.now() > fim) throw new Error(`A tela não chegou ao estado esperado em ${limiteMs / 1000} s.`);
     await espera(20);
   }
 }
@@ -597,7 +606,7 @@ function vigiarRecusasSemTratamento() {
   };
 }
 
-describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)", () => {
+describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)", PRAZO_DO_CASO, () => {
   it("1. com ?evento= de um rascunho, a faixa diz o evento, as datas e o total, com 'Ver os 100 itens' e 'Voltar ao evento', antes da barra; o cabeçalho troca 'Ver pedido' por 'Itens do evento'; textos e axe", async () => {
     await abrirNoEvento();
     const faixa = aFaixa()!;
@@ -1212,7 +1221,8 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     await tocar(recolher());
     expect(aGaveta()).toBeDefined();
     await responder();
-    expect(recolher().getAttribute("aria-disabled")).toBeNull();
+    // A resposta solta o Recolher; se ela chegou depois dos 300 ms, o travado fica o mínimo de 500 ms na tela.
+    await ate(() => recolher().getAttribute("aria-disabled") === null);
     await tocar(recolher());
     expect(aGaveta()).toBeUndefined();
     await ate(() => document.activeElement === botao("Tela cheia", aColuna()!));
@@ -2241,7 +2251,7 @@ const TEXTOS_DO_PEDIDO = [
 /** As camadas do envio que não estão à vista no repouso (o erro repete o rótulo). */
 const CAMADAS_DO_ENVIO = ["Enviando o pedido…", "Conferir"];
 
-describe("com a liberação, o legado do carrinho sai (spec, 'Liberação por ambiente e o legado')", () => {
+describe("com a liberação, o legado do carrinho sai (spec, 'Liberação por ambiente e o legado')", PRAZO_DO_CASO, () => {
   it("o painel 'Seu pedido' não tem 'Salvar como evento', e o resto do painel é o de sempre; textos e axe", async () => {
     await abrirOEstoque();
     const toalha = () => card(TOALHA.product_name);
