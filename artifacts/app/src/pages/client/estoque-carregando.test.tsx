@@ -297,7 +297,7 @@ describe("a contagem do resultado", () => {
       groupVariants
       onGroupVariantsChange={() => undefined}
       resultCount={resultCount}
-      filterCounts={{ todos: 3, disponiveis: 1, baixo: 0, zerado: 2, arquivados: 0 }}
+      filterCounts={{ todos: 3, disponiveis: 1, baixo: 0, zerado: 2, arquivados: 0, no_evento: 0, fora_do_evento: 3 }}
       activeFilterCount={0}
       hasActiveFilters={false}
       onSearchChange={() => undefined}

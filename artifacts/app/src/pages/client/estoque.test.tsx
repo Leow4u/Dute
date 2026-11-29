@@ -557,7 +557,7 @@ describe("o detalhe do produto que rola (docs/mockups/PortalDetalhe*.dc.html, 04
 });
 
 const categorias = typeOptions(groupInventoryProducts(estoque));
-const contagens = { todos: 3, disponiveis: 3, baixo: 0, zerado: 0, arquivados: 0 };
+const contagens = { todos: 3, disponiveis: 3, baixo: 0, zerado: 0, arquivados: 0, no_evento: 0, fora_do_evento: 3 };
 
 function renderToolbar(props: Partial<ComponentProps<typeof MarketplaceToolbar>> = {}) {
   return renderToStaticMarkup(
@@ -707,6 +707,16 @@ describe("filtros ativos do estoque", () => {
   it("arquivados é um filtro de cadastro, sem saldo contraditório", () => {
     expect(activeCatalogFilters({ stockFilter: "arquivados", categoryFilters: [], categories: categorias })).toEqual([
       { key: "cadastro", label: "Arquivados" },
+    ]);
+  });
+
+  it("No evento e Fora do evento, do Estoque montando o evento, são filtros de saldo com o rótulo da opção", () => {
+    expect(activeCatalogFilters({ stockFilter: "no_evento", categoryFilters: [], categories: categorias })).toEqual([
+      { key: "situacao", label: "No evento" },
+    ]);
+    expect(activeCatalogFilters({ stockFilter: "fora_do_evento", categoryFilters: ["polo"], categories: categorias })).toEqual([
+      { key: "situacao", label: "Fora do evento" },
+      { key: "tipo:polo", label: "Polo" },
     ]);
   });
 

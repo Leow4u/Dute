@@ -67,6 +67,7 @@ import {
 } from "@/lib/client-cart";
 import { cartFromEvent, eventDateFromDueAt, eventDestination, eventDueAt, eventNotes } from "@/lib/client-events";
 import { vigiarFocoDeVolta } from "@/lib/foco-de-volta";
+import { EVENTOS_LIBERADO } from "@/lib/liberacao";
 import {
   overviewLine,
   productGender,
@@ -111,7 +112,7 @@ import {
 } from "./shared";
 
 type StockViewMode = "lista" | "cards";
-type StockFilter = "todos" | "disponiveis" | "baixo" | "zerado" | "arquivados";
+type StockFilter = "todos" | "disponiveis" | "baixo" | "zerado" | "arquivados" | "no_evento" | "fora_do_evento";
 type StockSort = "maior-saldo" | "menor-saldo" | "nome";
 type ProductAction = "restock" | "archive" | "restore";
 
@@ -158,7 +159,15 @@ const stockFilterOptions: Array<{
   { value: "baixo", label: "Abaixo do mínimo", icon: AlertTriangle },
   { value: "zerado", label: "Sem saldo", icon: Archive },
   { value: "arquivados", label: "Arquivados", icon: Archive },
+  { value: "no_evento", label: "No evento", icon: CalendarDays },
+  { value: "fora_do_evento", label: "Fora do evento", icon: Package },
 ];
+
+/** O saldo do select, fora do modo do evento: Arquivados é do Cadastro, e o evento só existe no modo. */
+const OPCOES_DE_SALDO: readonly StockFilter[] = ["todos", "disponiveis", "baixo", "zerado"];
+
+/** O saldo do select no Estoque montando o evento (docs/mockups/EventosPortalEstoque.dc.html). */
+const OPCOES_DE_SALDO_DO_EVENTO: readonly StockFilter[] = ["todos", "disponiveis", "no_evento", "fora_do_evento"];
 
 const STOCK_PAGE_SIZE = 48;
 const GROUP_STORAGE_KEY = "dute.portal.agrupar-tamanhos";
@@ -258,7 +267,10 @@ export function ClienteEstoque() {
   const wantsDraft = searchParams.get("rascunho") === "1";
   // "Usar no pedido" da tela Eventos.
   const wantsEvent = searchParams.get("evento");
-  const eventsQuery = useClientEvents({ enabled: Boolean(wantsEvent) });
+  // Com os Eventos novos liberados, o ?evento= é a edição que se monta no Estoque: o evento de
+  // hoje não é lido nem vira pedido (spec, "Liberação por ambiente e o legado"). Sai na parte 12.
+  const legado = !EVENTOS_LIBERADO;
+  const eventsQuery = useClientEvents({ enabled: legado && Boolean(wantsEvent) });
   const saveEvent = useSaveClientEvent();
 
   /** Rascunho do Agent Dute: preenche o pedido; quem envia é a pessoa. */
@@ -426,9 +438,9 @@ export function ClienteEstoque() {
         const cartLines = getCartLines(cart, productByKey);
         const draftLoader = wantsDraft ? (
           <DraftLoader products={products} onLoad={applyDraft} />
-        ) : wantsEvent && (eventsQuery.data || eventsQuery.isError) ? (
+        ) : legado && wantsEvent && (eventsQuery.data || eventsQuery.isError) ? (
           <DraftLoader key="evento" products={products} onLoad={applyEvent} />
-        ) : wantsEvent && eventsQuery.isLoading ? (
+        ) : legado && wantsEvent && eventsQuery.isLoading ? (
           // "Usar no pedido" espera o evento: aos 300 ms, a caixa e o rótulo, nunca nada (parte 13f).
           <CarregandoNaRegiao
             rotulo="Abrindo o evento…"
@@ -451,6 +463,9 @@ export function ClienteEstoque() {
           baixo: summary.low,
           zerado: summary.zero,
           arquivados: summary.archived,
+          // Sem o modo do evento, nenhum produto está no evento (e as duas opções nem aparecem).
+          no_evento: 0,
+          fora_do_evento: summary.items,
         };
         const filteredProducts = filterProducts({
           products,
@@ -1250,9 +1265,17 @@ function StockStatusSelect({ stockFilter, filterCounts, onChange }: { stockFilte
       value={stockFilter}
       disabled={archived}
       onChange={(value) => onChange(value as StockFilter)}
-      options={archived ? [{ value: "arquivados", label: "Todos os saldos" }] : stockFilterOptions.filter((option) => option.value !== "arquivados").map((option) => ({ value: option.value, label: `${option.label} · ${formatNumber(filterCounts[option.value])}` }))}
+      options={archived ? [{ value: "arquivados", label: "Todos os saldos" }] : opcoesDoSaldo(OPCOES_DE_SALDO, filterCounts)}
     />
   );
+}
+
+/** As opções do select do saldo, na ordem da lista, cada uma com a contagem. */
+function opcoesDoSaldo(valores: readonly StockFilter[], filterCounts: Record<StockFilter, number>) {
+  return valores.map((value) => ({
+    value,
+    label: `${stockFilterOptions.find((option) => option.value === value)?.label ?? value} · ${formatNumber(filterCounts[value])}`,
+  }));
 }
 
 /** No celular, o painel inferior inclui também saldo, ordem e preferências de exibição. */
