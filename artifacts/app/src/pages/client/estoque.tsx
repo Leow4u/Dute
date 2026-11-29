@@ -1248,7 +1248,8 @@ export function ClienteEstoque() {
                 title="Seu pedido"
                 onClose={() => setCartOpen(false)}
                 wide={cartExpanded}
-                ocupado={requestMutation.isPending || saveEvent.isPending}
+                // O "Salvar como evento" é do legado: com os Eventos liberados, só o envio segura o painel.
+                ocupado={requestMutation.isPending || (legado && saveEvent.isPending)}
                 // O pedido enviado esvazia o pedido, e o "Pedido ·" do celular sai da tela: o foco vai ao título.
                 focoAoFechar={() => document.querySelector<HTMLElement>("main h1")}
               >
@@ -1259,9 +1260,10 @@ export function ClienteEstoque() {
                   onToggleExpanded={() => setCartExpanded((current) => !current)}
                   lines={cartLines}
                   isSubmitting={requestMutation.isPending}
-                  isSavingEvent={saveEvent.isPending}
+                  isSavingEvent={legado && saveEvent.isPending}
                   outboundBlocked={overview.inventory?.outbound_blocked === true}
-                  onSaveEvent={saveCartAsEvent}
+                  // Com os Eventos liberados, o pedido não vira evento: a edição se monta no Estoque, pelo ?evento=.
+                  onSaveEvent={legado ? saveCartAsEvent : undefined}
                   onClose={() => setCartOpen(false)}
                   onIncrement={(product) => addSingleToCart(product)}
                   onDecrement={(product) =>
@@ -2501,7 +2503,7 @@ export function CartPanel({
   seed,
   lines,
   isSubmitting,
-  isSavingEvent,
+  isSavingEvent = false,
   outboundBlocked = false,
   expanded,
   onToggleExpanded,
@@ -2517,12 +2519,16 @@ export function CartPanel({
   seed: number;
   lines: CartLine[];
   isSubmitting: boolean;
-  isSavingEvent: boolean;
+  isSavingEvent?: boolean;
   outboundBlocked?: boolean;
   expanded: boolean;
   onToggleExpanded: () => void;
   onClose: () => void;
-  onSaveEvent: (
+  /**
+   * O "Salvar como evento" do Eventos de hoje. Sem ele, o painel não o oferece: com os Eventos novos liberados, a
+   * edição se monta no Estoque (spec, "Liberação por ambiente e o legado"). Sai na parte 12.
+   */
+  onSaveEvent?: (
     fields: Pick<StoredCart, "destination" | "notes">,
     input: { name: string; nextDate: string; key: string },
     onSaved: () => void,
@@ -2703,7 +2709,7 @@ export function CartPanel({
         bloqueado={!isSubmitting && (lines.length === 0 || outboundBlocked)}
         onClick={() => onSubmit({ orderName, destination, dueAt, notes })}
       />
-      {eventDraft ? (
+      {!onSaveEvent ? null : eventDraft ? (
         <form
           className="flex flex-col gap-3 rounded-lg border border-border p-3"
           onSubmit={(event) => {

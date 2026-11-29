@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
 
 import { Anunciador } from "@/lib/carregando/anunciador";
-import { browserCartStorage, cartStorageKey, readStoredCart } from "@/lib/client-cart";
+import { browserCartStorage, cartStorageKey, patchStoredCart, readStoredCart } from "@/lib/client-cart";
 import type { ClientEvent } from "@/lib/client-events";
 import { periodoDaEdicao } from "@/lib/eventos/cronograma";
 import { comQuantidade, faltasDeSaldo, itemDeEntrada, textoDasFaltas, type ProdutoDoEstoque } from "@/lib/eventos/itens";
@@ -143,7 +143,7 @@ vi.mock("@/pages/client/evento-itens-dialogo", async () => {
   };
 });
 
-import { ClienteEstoque } from "./estoque";
+import { ClienteEstoque, groupInventoryProducts } from "./estoque";
 
 // Os dados (docs/superpowers/plans/2026-11-26-eventos-parte-05.md, item 31).
 
@@ -1531,7 +1531,44 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
   });
 });
 
-describe("com a liberação, o legado do 'Usar no pedido' não lê o ?evento=", () => {
+/** O painel "Seu pedido" com duas toalhas, como a pessoa o lê: o cabeçalho, a linha, o formulário e o envio, sem o "Salvar como evento". */
+const TEXTOS_DO_PEDIDO = [
+  "Seu pedido",
+  "Salvo neste aparelho",
+  "1 item · 2 peças",
+  "Tela cheia",
+  TOALHA.product_name,
+  `${TOALHA.client_item_code} · 670 disponíveis`,
+  "Nome do pedido (opcional)",
+  "Entregar em",
+  "*",
+  "Para quando",
+  "Observações",
+  "1 item",
+  "2 peças",
+  "Enviar pedido para a Dutelog",
+];
+/** As camadas do envio que não estão à vista no repouso (o erro repete o rótulo). */
+const CAMADAS_DO_ENVIO = ["Enviando o pedido…", "Conferir"];
+
+describe("com a liberação, o legado do carrinho sai (spec, 'Liberação por ambiente e o legado')", () => {
+  it("o painel 'Seu pedido' não tem 'Salvar como evento', e o resto do painel é o de sempre; textos e axe", async () => {
+    await abrirOEstoque();
+    const toalha = () => card(TOALHA.product_name);
+    await tocar(mais(toalha(), TOALHA.product_name));
+    await tocar(botao("Adicionar", toalha()));
+    await tocar(container.querySelector<HTMLElement>('[aria-label^="Abrir pedido"]'));
+    // A gaveta fica num portal, fora do container.
+    const painel = dialogo("Seu pedido")!;
+    expect(painel).toBeDefined();
+    expect(botao("Salvar como evento", painel)).toBeUndefined();
+    expect(painel.querySelector("#cart-event-name")).toBeNull();
+    expect(textosDaTela(painel.outerHTML)).toContain("Enviar pedido para a Dutelog");
+    expect(textosVisiveis(painel.outerHTML)).toEqual(TEXTOS_DO_PEDIDO);
+    expect(textosForaDaLista(painel.outerHTML, [...TEXTOS_DO_PEDIDO, ...CAMADAS_DO_ENVIO])).toEqual([]);
+    expect(await violacoesDeAcessibilidade(painel.outerHTML)).toEqual([]);
+  });
+
   it("com ?evento= de uma edição em rascunho, nada é pedido a /api/client/events, o ?evento= fica na URL e o pedido guardado não ganha a polo", async () => {
     await abrirNoEvento(EDICAO);
     expect(pedidosA("/api/client/overview")).toBeGreaterThan(0);
@@ -1539,5 +1576,21 @@ describe("com a liberação, o legado do 'Usar no pedido' não lê o ?evento=", 
     expect(new URLSearchParams(window.location.search).get("evento")).toBe(EDICAO.id);
     expect(poloNoPedido()).toEqual([]);
     expect(estado.toasts).toEqual([]);
+  });
+
+  it("o ?evento= de um id que não é edição (o 'Usar no pedido' antigo) abre o Estoque sem o modo e sem o pedido montado: o pedido guardado neste aparelho fica como estava, e o painel dele não abre sozinho", async () => {
+    const [daToalha] = groupInventoryProducts([itemDoPortal(TOALHA, TOALHA.livre)]);
+    patchStoredCart(browserCartStorage(), cartStorageKey("BTG", "uid-ana"), { cart: { [daToalha!.key]: 2 } });
+    await abrirOEstoque(`/portal/estoque?evento=${MODELO_ANTIGO}`);
+    await ate(() => aUrl() === "/portal/estoque");
+    // Só o aviso do id que não é edição: nenhum "… no pedido" do evento antigo.
+    expect(estado.toasts).toEqual([{ title: "Edição não encontrada", description: "Ela pode ter sido excluída. Veja a lista em Eventos.", variant: "destructive" }]);
+    expect(pedidosA("/api/client/events")).toBe(0);
+    expect(pedidoGuardado()).toEqual({ [daToalha!.key]: 2 });
+    expect(dialogo("Seu pedido")).toBeUndefined();
+    expect(container.querySelector('[aria-label^="Abrir pedido"]')?.getAttribute("aria-label")).toBe("Abrir pedido de abastecimento com 2 peças");
+    expect(aFaixa()).toBeNull();
+    expect(botoesDoCabecalho()).toEqual([]);
+    expect(opcoes(oSaldoDaBarra()).map(([valor]) => valor)).toEqual(SALDO_FORA_DO_MODO);
   });
 });
