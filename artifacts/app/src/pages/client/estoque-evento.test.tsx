@@ -995,6 +995,10 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(aBarraDoCelular()).toBeUndefined();
     expect(botoesDoCabecalho()).toEqual([]);
     expect(estado.toasts).toEqual([]);
+    // Na Lista, o contador do pedido é o de sempre, não o compacto do evento.
+    await tocar(botao("Lista"));
+    const daM = [...container.querySelectorAll<HTMLElement>("tbody tr")].find((item) => item.querySelector("td")?.textContent === POLO_M.client_item_code)!;
+    expect(contador(daM)?.className).toContain("h-9 w-20");
   });
 
   it("a edição que chega depois do catálogo não o monta de novo: a busca, o cartão e o tamanho escolhido ficam, e o foco continua na busca", async () => {
@@ -1989,6 +1993,32 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     await digitar(contador(m), "250");
     await tocar(botao("Alterar no evento", m));
     expect(quantidadeGravada(estado.gravacoes[0], POLO_M.sku_code)).toBe(250);
+  });
+
+  it("na Lista, montando o evento, a tela fica sem a coluna 'Itens do evento' também na janela larga: o 'Itens do evento' do cabeçalho abre a gaveta em toda largura, e o contador da célula 'Evento' é o compacto; de volta à Grade, a coluna volta", async () => {
+    await abrirNoEvento();
+    expect(aColuna()).not.toBeNull();
+    await tocar(botao("Lista"));
+    expect(aColuna()).toBeNull();
+    // Um "Itens do evento" só no cabeçalho, o da gaveta, sem o xl:hidden: no xl, ele também abre a gaveta.
+    expect(botoesDoCabecalho()).toHaveLength(1);
+    const doCabecalho = botoesDoCabecalho()[0];
+    expect(doCabecalho.getAttribute("aria-expanded")).toBe("false");
+    expect(doCabecalho.className.split(/\s+/)).toEqual(expect.arrayContaining(["hidden", "md:inline-flex"]));
+    expect(doCabecalho.className.split(/\s+/)).not.toContain("xl:hidden");
+    const linha = (codigo: string) => [...container.querySelectorAll<HTMLElement>("tbody tr")].find((item) => item.querySelector("td")?.textContent === codigo)!;
+    for (const codigo of [POLO_M.client_item_code!, TOALHA.client_item_code]) expect(contador(linha(codigo))?.className).toContain("h-8 w-14");
+    await tocar(doCabecalho);
+    expect(doCabecalho.getAttribute("aria-expanded")).toBe("true");
+    expect(oPainelDaGaveta()).not.toBeNull();
+    expect(aGaveta()?.className).toContain("max-w-[440px]");
+    await tocar(oPainelDaGaveta()!.querySelector<HTMLElement>('[aria-label="Fechar itens do evento"]'));
+    expect(aGaveta()).toBeUndefined();
+    await ate(() => document.activeElement === doCabecalho);
+    // De volta à Grade, a coluna volta ao lado do catálogo, com os dois "Itens do evento", um de cada largura.
+    await tocar(botao("Grade"));
+    expect(aColuna()).not.toBeNull();
+    expect(botoesDoCabecalho()).toHaveLength(2);
   });
 
   it("o detalhe no modo: 'No evento' no lugar de 'No pedido', o contador e 'Adicionar ao evento'; a gravação segura o detalhe; a confirmação '1 peça no evento' com 'Ver itens do evento' só depois de gravar, também no Anunciador; 'Ver itens do evento' abre o painel", async () => {

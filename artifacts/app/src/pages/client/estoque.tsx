@@ -206,7 +206,10 @@ const FRASE_DO_LIMITE_DE_ITENS = `A edição leva até ${LIMITES.itens} itens`;
  */
 export type ModoEvento = { noEvento: Readonly<Record<string, number>> };
 
-/** A gaveta "Itens do evento": abaixo do xl, pelo cabeçalho ou pela barra do celular; no xl, pela "Tela cheia" da coluna. */
+/**
+ * A gaveta "Itens do evento": abaixo do xl, pelo cabeçalho ou pela barra do celular; no xl, na Grade, pela "Tela
+ * cheia" da coluna, e na Lista, que não tem a coluna, pelo cabeçalho.
+ */
 type GavetaDoEvento = { cheia: boolean; daColuna: boolean };
 
 const STOCK_PAGE_SIZE = 48;
@@ -881,7 +884,10 @@ export function ClienteEstoque() {
           closeDetails();
         }
 
-        /** A gaveta "Itens do evento": abaixo do xl, pelo cabeçalho e pela barra do celular; no xl, pela "Tela cheia" da coluna. */
+        /**
+         * A gaveta "Itens do evento": abaixo do xl, pelo cabeçalho e pela barra do celular; no xl, na Grade, pela "Tela
+         * cheia" da coluna, e na Lista, pelo cabeçalho.
+         */
         function abrirAGaveta(daColuna = false) {
           closeDetails();
           setGaveta({ cheia: daColuna, daColuna });
@@ -1102,8 +1108,12 @@ export function ClienteEstoque() {
           requestMutation.mutate({ ...pedido, idempotency_key: envio.chave });
         }
 
-        // O "Itens do evento" do cabeçalho, no lugar do "Ver pedido": no xl, a coluna está à vista e o botão leva o
-        // foco a ela; abaixo do xl, ele abre a gaveta (o celular tem a barra fixa).
+        // A coluna "Itens do evento" fica ao lado do catálogo no xl só na Grade: a tabela da Lista precisa da largura
+        // inteira (com a coluna, a célula "Evento" ficava fora da tela até rolar a tabela de lado), e o painel abre na
+        // gaveta em toda largura.
+        const comColuna = edicaoAberta !== null && viewMode === "cards";
+        // O "Itens do evento" do cabeçalho, no lugar do "Ver pedido": na Grade, no xl, a coluna está à vista e o botão
+        // leva o foco a ela; na Lista e abaixo do xl, ele abre a gaveta (o celular tem a barra fixa).
         const itensNoRotulo = `${formatNumber(itensDoEvento.length)} ${itensDoEvento.length === 1 ? "item" : "itens"}`;
         const conteudoDoBotaoDoEvento = (
           <>
@@ -1121,19 +1131,21 @@ export function ClienteEstoque() {
         );
         const botoesDoEvento = modoEvento ? (
           <>
-            <Button
-              ref={botaoDaColuna}
-              type="button"
-              className="hidden h-10 shrink-0 gap-2 rounded-lg px-3 font-semibold xl:inline-flex"
-              aria-label={`Abrir os itens do evento, ${itensNoRotulo}`}
-              onClick={irParaAColuna}
-            >
-              {conteudoDoBotaoDoEvento}
-            </Button>
+            {comColuna ? (
+              <Button
+                ref={botaoDaColuna}
+                type="button"
+                className="hidden h-10 shrink-0 gap-2 rounded-lg px-3 font-semibold xl:inline-flex"
+                aria-label={`Abrir os itens do evento, ${itensNoRotulo}`}
+                onClick={irParaAColuna}
+              >
+                {conteudoDoBotaoDoEvento}
+              </Button>
+            ) : null}
             <Button
               ref={botaoDaGaveta}
               type="button"
-              className="hidden h-10 shrink-0 gap-2 rounded-lg px-3 font-semibold md:inline-flex xl:hidden"
+              className={cn("hidden h-10 shrink-0 gap-2 rounded-lg px-3 font-semibold md:inline-flex", comColuna && "xl:hidden")}
               aria-expanded={gaveta !== null}
               aria-label={`Abrir os itens do evento, ${itensNoRotulo}`}
               onClick={() => abrirAGaveta()}
@@ -1292,17 +1304,18 @@ export function ClienteEstoque() {
             {draftLoader}
             {idDaEdicao ? (
               // Com o ?evento= de uma edição, a mesma árvore antes e depois de o modo abrir ou fechar (a edição que
-              // chega depois do catálogo, a leitura que falha): a busca, os cartões e o tamanho escolhido não nascem de
-              // novo, e o foco não cai no body. A prancha: no modo, o catálogo e, ao lado dele no xl, a coluna "Itens do
-              // evento", presa no topo, sem o X; abaixo do xl, o mesmo painel abre na gaveta.
+              // chega depois do catálogo, a leitura que falha) e da troca entre a Grade e a Lista: a busca, os cartões e
+              // o tamanho escolhido não nascem de novo, e o foco não cai no body. A prancha: no modo, na Grade, o
+              // catálogo e, ao lado dele no xl, a coluna "Itens do evento", presa no topo, sem o X; na Lista e abaixo do
+              // xl, o mesmo painel abre na gaveta.
               <div
                 className={cn(
                   "flex min-w-0 flex-col gap-5",
-                  edicaoAberta && "xl:grid xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start xl:gap-4",
+                  comColuna && "xl:grid xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start xl:gap-4",
                 )}
               >
                 <div className="flex min-w-0 flex-col gap-5">{catalogo}</div>
-                {edicaoAberta ? (
+                {edicaoAberta && comColuna ? (
                   <div ref={coluna} className="sticky top-0 hidden xl:block">
                     <PainelDoEvento
                       edicao={edicaoAberta}
@@ -2057,6 +2070,9 @@ export function StockList({
                     {product.available > 0 || noEvento > 0 ? (
                       <>
                         <QuantityStepper
+                          // No evento, o compacto: a ação do evento é mais larga que o "Adicionar" do pedido, e a célula
+                          // cabe na tabela que tem a largura inteira (a coluna "Itens do evento" fica na gaveta).
+                          compact={Boolean(evento)}
                           label={title}
                           value={draftQuantity}
                           {...limitesDoContador(evento, liveAvailable)}
