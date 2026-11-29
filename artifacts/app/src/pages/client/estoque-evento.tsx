@@ -31,6 +31,7 @@ import {
 } from "@/lib/eventos/itens";
 import { ITENS_A_VISTA_NO_PAINEL, codigoDaFamilia, itensDoPainel, textoDoDisponivel, textoDoVerTodos } from "@/lib/eventos/itens-do-estoque";
 import type { EdicaoView } from "@/lib/eventos/tipos";
+import { vigiarFocoDeVolta } from "@/lib/foco-de-volta";
 import { cn } from "@/lib/utils";
 import type { ErroDaCallable } from "@/lib/wms/erro-da-callable";
 import { salvarEdicao } from "@/lib/wms/eventos";
@@ -378,7 +379,13 @@ function LinhaDoPainel({
         size="icon"
         className="h-8 w-8 shrink-0 text-muted-foreground max-md:h-11 max-md:w-11"
         aria-label={`Tirar ${nome} do evento`}
-        onClick={() => onTirar(item)}
+        onClick={(evento) => {
+          // A linha sai na hora e leva o X com o foco: na coluna, ele vai à linha que fica no lugar dela, nunca ao
+          // body (WCAG 2.4.3). Na gaveta, quem segura o foco é ela, como no painel do pedido.
+          const x = evento.currentTarget;
+          if (document.activeElement === x && !x.closest('[role="dialog"]')) vigiarFocoDeVolta(x);
+          onTirar(item);
+        }}
       >
         <X aria-hidden="true" />
       </Button>

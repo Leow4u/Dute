@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { LIMITES } from "@workspace/dominio";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,7 +10,7 @@ import { Anunciador } from "@/lib/carregando/anunciador";
 import { browserCartStorage, cartStorageKey, readStoredCart } from "@/lib/client-cart";
 import type { ClientEvent } from "@/lib/client-events";
 import { periodoDaEdicao } from "@/lib/eventos/cronograma";
-import { comQuantidade, itemDeEntrada, type ProdutoDoEstoque } from "@/lib/eventos/itens";
+import { comQuantidade, faltasDeSaldo, itemDeEntrada, textoDasFaltas, type ProdutoDoEstoque } from "@/lib/eventos/itens";
 import { hrefDaEdicao, hrefDoEstoqueDoEvento } from "@/lib/eventos/navegacao";
 import type { EdicaoView, ItemDaEdicao, ItemView, PatchDaEdicao, ResultadoDoSalvar } from "@/lib/eventos/tipos";
 import type { FaltaDaLeitura } from "@/lib/operacao/leitura";
@@ -18,6 +19,7 @@ import { depoisDoToqueDuplo, rotuloDoBotao, textosVisiveis, travado } from "@/te
 import { edicaoDaNecton } from "@/test/eventos-necton";
 import { textosDaTela, textosForaDaLista } from "@/test/textos";
 
+import { GRAVAR_APOS_MS } from "./estoque-evento";
 import type { ItensDoEventoDialogo } from "./evento-itens-dialogo";
 
 /**
@@ -513,6 +515,41 @@ async function digitar(campo: HTMLInputElement | null | undefined, valor: string
   });
 }
 
+// O painel e o diálogo ligados na tela (itens 19 a 23 do plano).
+
+/** A linha do painel pelo nome que ela diz ("Brinde Necton 096", "Polo … · M"), pelo contador dela. */
+const linhaDoPainel = (painel: ParentNode, nome: string) => painel.querySelector<HTMLElement>(`[aria-label="Quantidade de ${nome}"]`)?.closest("li") ?? null;
+/** O X da linha do painel. */
+const tirar = (painel: ParentNode, nome: string) => painel.querySelector<HTMLElement>(`[aria-label="Tirar ${nome} do evento"]`);
+/** Os produtos que o diálogo recebeu, pelo SKU e pelo disponível, em ordem. */
+const oSaldoDosProdutos = (produtos: readonly ProdutoDoEstoque[]) => produtos.map((produto) => [produto.sku, produto.available]).sort();
+
+/** O Esc da pessoa, no controle que tem o foco. */
+async function apertarEsc() {
+  await act(async () => {
+    (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  });
+}
+
+/**
+ * As promessas recusadas sem tratamento enquanto o caso roda. O Node as avisa
+ * no fim da volta do relógio em que ficaram sem quem as trate, e o vitest as
+ * conta como erro da rodada inteira; aqui elas ficam no caso que as fez.
+ */
+function vigiarRecusasSemTratamento() {
+  const recusas: unknown[] = [];
+  const ouvir = (motivo: unknown) => {
+    recusas.push(motivo);
+  };
+  process.on("unhandledRejection", ouvir);
+  return {
+    recusas,
+    parar: () => {
+      process.off("unhandledRejection", ouvir);
+    },
+  };
+}
+
 describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)", () => {
   it("1. com ?evento= de um rascunho, a faixa diz o evento, as datas e o total, com 'Ver os 100 itens' e 'Voltar ao evento', antes da barra; o cabeçalho troca 'Ver pedido' por 'Itens do evento'; textos e axe", async () => {
     await abrirNoEvento();
@@ -675,6 +712,115 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(doCelular).toHaveLength(1);
     expect(opcoes(doCelular[0])).toEqual(noModo);
     expect(doCelular[0].value).toBe("fora_do_evento");
+  });
+
+  it("7. o painel 'Itens do evento' na coluna: o total, a falta de saldo pela textoDasFaltas(faltasDeSaldo(...)) da parte 4, a busca, as seis linhas da mais recente para a mais antiga com o nome e o tamanho, o código da família e o disponível do Estoque, o contador e o X, 'Mostrando 6 de 100 itens', 'Ver os 100 itens' e o rodapé com 'Voltar ao evento'; textos e axe", async () => {
+    estado.estoque = ESTOQUE.map((item) => (POLO.some((daPolo) => daPolo.sku_code === item.sku_code) ? { ...item, primary_photo_url: FOTO_DA_POLO } : item));
+    await abrirNoEvento();
+    const coluna = aColuna()!;
+    // A linha da falta é a da parte 4, com os produtos do Estoque: a polo P e a M passam do disponível.
+    const falta = textoDasFaltas(faltasDeSaldo(EDICAO.itens, produtosDe(estado.estoque)));
+    expect(falta).toBe(`Falta saldo em 2 itens: ${POLO_NOME} · P (no evento 120, disponível 68), ${POLO_NOME} · M (no evento 300, disponível 284)`);
+    // As seis mais recentes: o fim da lista da edição, de trás para a frente.
+    const recentes = ENCHIMENTO.slice(-6).reverse();
+    const textos = [
+      "Itens do evento",
+      "B2B Conference Necton · 100 itens · 2.000 peças",
+      falta!,
+      "Tela cheia",
+      ...recentes.flatMap((item) => [item.product_name, `${item.client_item_code} · 100 disponíveis`]),
+      "Mostrando 6 de 100 itens",
+      "Ver os 100 itens",
+      "100 itens",
+      "2.000 peças",
+      "Voltar ao evento",
+    ];
+    expect(textosVisiveis(coluna.outerHTML)).toEqual(textos);
+    expect(textosForaDaLista(coluna.outerHTML, [...textos, "Gravando no evento…", "Conferir"])).toEqual([]);
+    expect(coluna.querySelectorAll("li")).toHaveLength(6);
+    const busca = coluna.querySelector<HTMLInputElement>('input[type="search"]')!;
+    expect([busca.placeholder, busca.getAttribute("aria-label")]).toEqual(["Buscar entre os 100 itens do evento", "Buscar entre os 100 itens do evento"]);
+    const ultima = linhaDoPainel(coluna, ULTIMO.product_name)!;
+    expect(coluna.querySelector("li")).toBe(ultima);
+    expect([contador(ultima)?.value, contador(ultima)?.min, contador(ultima)?.max]).toEqual(["65", "1", String(LIMITES.quantidade)]);
+    expect(tirar(ultima, ULTIMO.product_name)).not.toBeNull();
+    expect(ultima.querySelector("img")).toBeNull();
+    expect(await violacoesDeAcessibilidade(coluna.outerHTML)).toEqual([]);
+
+    // A busca acha a polo, na ordem do painel (a mais recente primeiro), com o código da família, o disponível e a foto.
+    await digitar(busca, "arpoador");
+    const daPolo = textosVisiveis(aColuna()!.outerHTML).filter((texto) => texto.startsWith(POLO_NOME) || texto.startsWith("A.01.0809.002") || texto.startsWith("Mostrando"));
+    expect(daPolo).toEqual([
+      `${POLO_NOME} · GG`,
+      "A.01.0809.002 · 86 disponíveis",
+      `${POLO_NOME} · G`,
+      "A.01.0809.002 · 209 disponíveis",
+      `${POLO_NOME} · M`,
+      "A.01.0809.002 · 284 disponíveis",
+      `${POLO_NOME} · P`,
+      "A.01.0809.002 · 68 disponíveis",
+      "Mostrando 4 de 4 itens",
+    ]);
+    const m = linhaDoPainel(aColuna()!, `${POLO_NOME} · M`)!;
+    expect(m.querySelector("img")?.getAttribute("src")).toBe(FOTO_DA_POLO);
+    expect(m.querySelector("img")?.getAttribute("alt")).toBe("");
+    expect(await violacoesDeAcessibilidade(aColuna()!.outerHTML)).toEqual([]);
+  });
+
+  it("8. o contador do painel grava uma vez, um segundo depois da mudança (relógio falso); o X grava na hora, sem a linha; 'Ver os N itens' do painel abre o diálogo com a lista em vigor e os produtos do Estoque, com o foco no botão tocado, e o onMudar dele grava na hora", async () => {
+    await abrirNoEvento();
+    const nome = ULTIMO.product_name;
+    await comRelogioFalso(async () => {
+      await tocar(mais(aColuna()!, nome));
+      // A lista em vigor já tem a mudança; nada foi ao servidor.
+      expect(contador(linhaDoPainel(aColuna()!, nome)!)?.value).toBe("66");
+      expect(textosVisiveis(aFaixa()!.outerHTML)).toContain("100 itens · 2.001 peças");
+      await avancar(GRAVAR_APOS_MS - 1);
+      expect(estado.gravacoes).toEqual([]);
+      await avancar(1);
+      expect(estado.gravacoes).toHaveLength(1);
+    });
+    expect(estado.gravacoes[0].entrada).toStrictEqual({
+      id: EDICAO.id,
+      expected_edicao: 3,
+      patch: { itens: comQuantidade(EDICAO.itens, ULTIMO.sku_code, 66).map(itemDeEntrada) },
+    });
+    await responder();
+    emitir();
+
+    // O X grava na hora, com a lista sem a linha, que sai do painel.
+    const penultimo = ENCHIMENTO[94];
+    await tocar(tirar(aColuna()!, penultimo.product_name));
+    expect(estado.gravacoes).toHaveLength(2);
+    expect(estado.gravacoes[1].entrada).toStrictEqual({
+      id: EDICAO.id,
+      expected_edicao: 4,
+      patch: { itens: comQuantidade(estado.edicao!.itens, penultimo.sku_code, 0).map(itemDeEntrada) },
+    });
+    expect(estado.gravacoes[1].entrada.patch.itens).toHaveLength(99);
+    expect(linhaDoPainel(aColuna()!, penultimo.product_name)).toBeNull();
+    expect(textosVisiveis(aColuna()!.outerHTML)).toContain("B2B Conference Necton · 99 itens · 1.988 peças");
+    await responder();
+    emitir();
+
+    // "Ver os 99 itens" do painel: o diálogo da parte 4 com a lista em vigor e os produtos do Estoque. O foco fica no
+    // botão tocado, a quem o diálogo o devolve ao fechar.
+    const verTodos = botao("Ver os 99 itens", aColuna()!)!;
+    await tocar(verTodos);
+    expect(oDialogoDosItens()).toBeDefined();
+    expect(document.activeElement).toBe(verTodos);
+    expect(estado.dialogo!.edicao.itens).toEqual(estado.edicao!.itens);
+    expect(oSaldoDosProdutos(estado.dialogo!.produtos ?? [])).toEqual(oSaldoDosProdutos(produtosDe(ESTOQUE)));
+    act(() => estado.dialogo!.onMudar(comQuantidade(estado.dialogo!.edicao.itens, POLO_G.sku_code, 199)));
+    expect(estado.gravacoes).toHaveLength(3);
+    expect(estado.gravacoes[2].entrada).toStrictEqual({
+      id: EDICAO.id,
+      expected_edicao: 5,
+      patch: { itens: comQuantidade(estado.edicao!.itens, POLO_G.sku_code, 199).map(itemDeEntrada) },
+    });
+    await responder();
+    expect(estado.dialogo!.edicao.itens.find((item) => item.sku_code === POLO_G.sku_code)?.quantity).toBe(199);
+    expect(estado.toasts).toEqual([]);
   });
 
   it("10. a leitura que falha (a edição apagada ou de outro cliente: a regra nega) fica na região, sem toast e com o ?evento= na URL", async () => {
@@ -920,6 +1066,183 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(estado.gravacoes).toHaveLength(2);
     await recusar(estado.gravacoes[1]);
     expect(estado.toasts[1]).toEqual({ title: "A edição mudou em outra aba", description: "Os itens na tela já são os gravados: confira e tente de novo.", variant: "destructive" });
+  });
+
+  it("a recusa pelo X do painel e pelo onMudar do diálogo só dá o toast: nenhuma promessa recusada fica sem tratamento, e a lista volta à do servidor", async () => {
+    const semTratamento = vigiarRecusasSemTratamento();
+    try {
+      await abrirNoEvento();
+      await tocar(tirar(aColuna()!, ULTIMO.product_name));
+      expect(linhaDoPainel(aColuna()!, ULTIMO.product_name)).toBeNull();
+      await recusar(estado.gravacoes[0]);
+      await tocar(botao("Ver os 100 itens", aFaixa()!));
+      act(() => estado.dialogo!.onMudar(comQuantidade(estado.dialogo!.edicao.itens, POLO_G.sku_code, 199)));
+      expect(estado.gravacoes).toHaveLength(2);
+      await recusar(estado.gravacoes[1], "unavailable", "O servidor não respondeu.");
+      // Uma volta do relógio: é no fim dela que o Node avisa a promessa recusada sem tratamento.
+      await espera(0);
+      expect(semTratamento.recusas).toEqual([]);
+      expect(estado.toasts).toEqual([
+        { title: "A edição mudou em outra aba", description: "Os itens na tela já são os gravados: confira e tente de novo.", variant: "destructive" },
+        { title: "O servidor não respondeu.", variant: "destructive" },
+      ]);
+      // A lista em vigor voltou ao documento: a linha tirada voltou, e o diálogo mostra a polo G de antes.
+      expect(linhaDoPainel(aColuna()!, ULTIMO.product_name)).not.toBeNull();
+      expect(estado.dialogo!.edicao.itens.find((item) => item.sku_code === POLO_G.sku_code)?.quantity).toBe(200);
+    } finally {
+      semTratamento.parar();
+    }
+  });
+
+  it("dois '+' no painel em 600 ms: uma gravação só, um segundo depois do segundo, com a soma (relógio falso)", async () => {
+    await abrirNoEvento();
+    const nome = ULTIMO.product_name;
+    await comRelogioFalso(async () => {
+      await tocar(mais(aColuna()!, nome));
+      await avancar(600);
+      await tocar(mais(aColuna()!, nome));
+      expect(contador(linhaDoPainel(aColuna()!, nome)!)?.value).toBe("67");
+      expect(textosVisiveis(aFaixa()!.outerHTML)).toContain("100 itens · 2.002 peças");
+      // O relógio recomeça no segundo toque: aos 1.599 ms do primeiro, nada.
+      await avancar(GRAVAR_APOS_MS - 1);
+      expect(estado.gravacoes).toEqual([]);
+      await avancar(1);
+      expect(estado.gravacoes).toHaveLength(1);
+      expect(estado.gravacoes[0].entrada).toStrictEqual({
+        id: EDICAO.id,
+        expected_edicao: 3,
+        patch: { itens: comQuantidade(EDICAO.itens, ULTIMO.sku_code, 67).map(itemDeEntrada) },
+      });
+      await avancar(GRAVAR_APOS_MS * 5);
+      expect(estado.gravacoes).toHaveLength(1);
+    });
+  });
+
+  it("o campo vazio no painel não tira a linha nem grava; digitar 250 grava uma vez, um segundo depois do último dígito (relógio falso)", async () => {
+    await abrirNoEvento();
+    const nome = ULTIMO.product_name;
+    const campo = () => contador(linhaDoPainel(aColuna()!, nome)!)!;
+    await comRelogioFalso(async () => {
+      await digitar(campo(), "");
+      expect(campo().value).toBe("");
+      await avancar(GRAVAR_APOS_MS * 2);
+      expect(estado.gravacoes).toEqual([]);
+      expect(linhaDoPainel(aColuna()!, nome)).not.toBeNull();
+      expect(textosVisiveis(aColuna()!.outerHTML)).toContain("B2B Conference Necton · 100 itens · 2.000 peças");
+      for (const digitado of ["2", "25", "250"]) {
+        await digitar(campo(), digitado);
+        await avancar(100);
+      }
+      expect(campo().value).toBe("250");
+      expect(textosVisiveis(aFaixa()!.outerHTML)).toContain("100 itens · 2.185 peças");
+      await avancar(GRAVAR_APOS_MS - 101);
+      expect(estado.gravacoes).toEqual([]);
+      await avancar(1);
+      expect(estado.gravacoes).toHaveLength(1);
+      expect(quantidadeGravada(estado.gravacoes[0], ULTIMO.sku_code)).toBe(250);
+      expect(estado.gravacoes[0].entrada.patch.itens).toHaveLength(100);
+    });
+    expect(contador(linhaDoPainel(aColuna()!, nome)!)?.value).toBe("250");
+  });
+
+  it("duas mudanças no diálogo antes da primeira resposta: a segunda espera a primeira e leva as duas, com o edicao que ela devolveu", async () => {
+    await abrirNoEvento();
+    await tocar(botao("Ver os 100 itens", aFaixa()!));
+    const noDialogo = (sku: string) => estado.dialogo!.edicao.itens.find((item) => item.sku_code === sku)?.quantity;
+    act(() => estado.dialogo!.onMudar(comQuantidade(estado.dialogo!.edicao.itens, POLO_G.sku_code, 199)));
+    expect(estado.gravacoes).toHaveLength(1);
+    // O diálogo já mostra a lista a caminho: a segunda mudança se monta sobre ela.
+    expect(noDialogo(POLO_G.sku_code)).toBe(199);
+    act(() => estado.dialogo!.onMudar(comQuantidade(estado.dialogo!.edicao.itens, POLO_GG.sku_code, 79)));
+    expect(estado.gravacoes).toHaveLength(1);
+    expect([noDialogo(POLO_G.sku_code), noDialogo(POLO_GG.sku_code)]).toEqual([199, 79]);
+    await responder(estado.gravacoes[0]);
+    expect(estado.gravacoes).toHaveLength(2);
+    expect(estado.gravacoes[1].entrada).toStrictEqual({
+      id: EDICAO.id,
+      expected_edicao: 4,
+      patch: { itens: comQuantidade(comQuantidade(EDICAO.itens, POLO_G.sku_code, 199), POLO_GG.sku_code, 79).map(itemDeEntrada) },
+    });
+    await responder(estado.gravacoes[1]);
+    emitir();
+    expect([noDialogo(POLO_G.sku_code), noDialogo(POLO_GG.sku_code)]).toEqual([199, 79]);
+    expect(textosVisiveis(aFaixa()!.outerHTML)).toContain("100 itens · 1.998 peças");
+    expect(estado.toasts).toEqual([]);
+  });
+
+  it("na gaveta de baixo do xl, 'Tela cheia' a alarga com todas as linhas, sem 'Mostrando…', e 'Recolher' volta às seis, com a gaveta aberta e o foco no mesmo botão", async () => {
+    await abrirNoEvento();
+    await tocar(botaoDaGaveta());
+    const painel = () => oPainelDaGaveta()!;
+    const mostrando = () => textosVisiveis(painel().outerHTML).filter((texto) => texto.startsWith("Mostrando"));
+    expect(aGaveta()?.className).toContain("max-w-[440px]");
+    expect(painel().querySelectorAll("li")).toHaveLength(6);
+    expect(mostrando()).toEqual(["Mostrando 6 de 100 itens"]);
+    await tocar(botao("Tela cheia", painel()));
+    expect(aGaveta()?.className).toContain("max-w-[1200px]");
+    const linhas = [...painel().querySelectorAll("li")];
+    expect(linhas).toHaveLength(100);
+    // Da mais recente para a mais antiga: o último do enchimento primeiro, a polo P por último.
+    expect(linhas[0]).toBe(linhaDoPainel(painel(), ULTIMO.product_name));
+    expect(linhas[99]).toBe(linhaDoPainel(painel(), `${POLO_NOME} · P`));
+    expect(mostrando()).toEqual([]);
+    expect(document.activeElement).toBe(botao("Recolher", painel()));
+    await tocar(botao("Recolher", painel()));
+    expect(aGaveta()).toBeDefined();
+    expect(aGaveta()?.className).toContain("max-w-[440px]");
+    expect(painel().querySelectorAll("li")).toHaveLength(6);
+    expect(mostrando()).toEqual(["Mostrando 6 de 100 itens"]);
+    expect(document.activeElement).toBe(botao("Tela cheia", painel()));
+  });
+
+  it("a gaveta aberta pela barra do celular: com a gravação a caminho, o Esc não fecha; depois fecha, e o foco vai ao 'Itens do evento' do cabeçalho à vista, porque a barra saiu com a gaveta; no celular, sem ele à vista, ao título da página", async () => {
+    await abrirNoEvento();
+    await tocar(aBarraDoCelular());
+    expect(oPainelDaGaveta()).not.toBeNull();
+    await tocar(tirar(oPainelDaGaveta()!, ULTIMO.product_name));
+    expect(estado.gravacoes).toHaveLength(1);
+    expect(aGaveta()?.hasAttribute("data-ocupado")).toBe(true);
+    await apertarEsc();
+    expect(aGaveta()).toBeDefined();
+    await responder();
+    await ate(() => !aGaveta()?.hasAttribute("data-ocupado"));
+    await apertarEsc();
+    expect(aGaveta()).toBeUndefined();
+    await ate(() => document.activeElement === botaoDaGaveta());
+    expect(aBarraDoCelular()).toBeDefined();
+
+    // No celular, os dois "Itens do evento" do cabeçalho ficam escondidos: o foco vai ao título da página.
+    const celular = document.createElement("style");
+    celular.textContent = 'main header button[aria-label^="Abrir os itens do evento"] { display: none; }';
+    document.head.append(celular);
+    try {
+      await tocar(aBarraDoCelular());
+      expect(oPainelDaGaveta()).not.toBeNull();
+      await tocar(oPainelDaGaveta()!.querySelector<HTMLElement>('[aria-label="Fechar itens do evento"]'));
+      expect(aGaveta()).toBeUndefined();
+      await ate(() => document.activeElement === container.querySelector("main h1"));
+    } finally {
+      celular.remove();
+    }
+  });
+
+  it("o X da coluna tira a linha na hora e leva o foco à linha que ficou no lugar dela, nunca ao body (WCAG 2.4.3)", async () => {
+    await abrirNoEvento();
+    const [, segunda, terceira] = ENCHIMENTO.slice(-3).reverse();
+    await tocar(tirar(aColuna()!, segunda.product_name));
+    expect(estado.gravacoes).toHaveLength(1);
+    expect(linhaDoPainel(aColuna()!, segunda.product_name)).toBeNull();
+    await ate(() => document.activeElement !== document.body);
+    expect(linhaDoPainel(aColuna()!, terceira.product_name)!.contains(document.activeElement)).toBe(true);
+  });
+
+  it("com seis itens ou menos, a coluna não tem a busca, e o 'Itens do evento' da janela larga leva o foco ao título dela", async () => {
+    await abrirNoEvento(edicaoDaNecton({ itens: [POLO_P, POLO_M, POLO_G] }));
+    expect(aColuna()!.querySelector('input[type="search"]')).toBeNull();
+    expect(aColuna()!.querySelectorAll("li")).toHaveLength(3);
+    await tocar(botaoDaColuna());
+    expect(document.activeElement).toBe(aColuna()!.querySelector("h2"));
+    expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
   });
 
   it("9. a recusa 'A edição mudou em outra aba' pelo cartão só avisa: a escuta já trouxe a outra aba, o cartão mostra os 250 dela, nada é relido, e o próximo 'Alterar no evento' grava com expected_edicao 4; a mesma recusa pelo diálogo só dá o toast", async () => {
