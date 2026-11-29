@@ -487,6 +487,64 @@ describe("o painel 'Itens do evento' (PainelDoEvento)", () => {
     }
   });
 
+  it("na gaveta, com a gravação a caminho (gravando), o rodapé diz 'Gravando no evento…' aos 300 ms, numa linha em cima do aviso e do 'Voltar ao evento', que fica livre; a linha fica pelo menos 500 ms; textos e axe (relógio falso)", async () => {
+    // O axe roda depois, no relógio real, sobre o HTML com a linha à vista.
+    let comALinha = "";
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance", "Date"] });
+    try {
+      const naGaveta = (gravando: boolean) => <Dialog open ocupado={gravando}>{painel({ onClose: () => undefined, gravando })}</Dialog>;
+      montar(naGaveta(true));
+      const voltar = () => botaoPeloRotulo(oPainel(), "Voltar ao evento")!;
+      const rodape = () => voltar().parentElement!;
+      const linha = () => oPainel().querySelector<HTMLElement>("[data-gravando-no-evento]");
+      const vemAntes = (antes: Node, depois: Node) => Boolean(antes.compareDocumentPosition(depois) & Node.DOCUMENT_POSITION_FOLLOWING);
+      const textosDoRodape = ["100 itens", "2.000 peças", "Gravando no evento…", "Demorando mais que o normal", /^\d+:\d{2}$/, "Sem confirmação do servidor", "Voltar ao evento", ...CAMADAS_DO_VOLTAR];
+      await act(() => vi.advanceTimersByTimeAsync(299));
+      expect(linha()).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(linha()?.textContent).toBe("Gravando no evento…");
+      expect(rodape().contains(linha())).toBe(true);
+      expect(vemAntes(linha()!, voltar())).toBe(true);
+      expect(linha()!.querySelector("[data-spinner]")?.getAttribute("aria-hidden")).toBe("true");
+      expect(textosVisiveis(rodape().outerHTML)).toEqual(["100 itens", "2.000 peças", "Gravando no evento…", "Voltar ao evento"]);
+      expect(textosForaDaLista(rodape().outerHTML, textosDoRodape)).toEqual([]);
+      comALinha = container.innerHTML;
+      // O "Voltar ao evento" fica no repouso: o toque chega a quem espera a gravação e navega.
+      expect(voltar().getAttribute("aria-disabled")).toBeNull();
+      tocar(voltar());
+      expect(chamadas.voltar).toBe(1);
+      // Aos 10 s, a linha fica, e o aviso entra entre ela e o botão.
+      await act(() => vi.advanceTimersByTimeAsync(9_700));
+      const aviso = oPainel().querySelector<HTMLElement>("[data-aviso-de-espera]")!;
+      expect(vemAntes(linha()!, aviso)).toBe(true);
+      expect(vemAntes(aviso, voltar())).toBe(true);
+      expect(textosVisiveis(rodape().outerHTML)).toEqual(["100 itens", "2.000 peças", "Gravando no evento…", "Demorando mais que o normal", "0:10", "Voltar ao evento"]);
+      expect(textosForaDaLista(rodape().outerHTML, textosDoRodape)).toEqual([]);
+      // A gravação que responde depois do mínimo leva a linha na hora.
+      montar(naGaveta(false));
+      expect(linha()).toBeNull();
+      // A que responde antes do mínimo: a linha que apareceu aos 300 ms fica até completar 500 ms na tela.
+      montar(naGaveta(true));
+      await act(() => vi.advanceTimersByTimeAsync(300));
+      expect(linha()?.textContent).toBe("Gravando no evento…");
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      montar(naGaveta(false));
+      expect(linha()?.textContent).toBe("Gravando no evento…");
+      await act(() => vi.advanceTimersByTimeAsync(399));
+      expect(linha()).not.toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(linha()).toBeNull();
+      // Sem a gravação, nunca.
+      montar(painel({ onClose: () => undefined }));
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(linha()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(comALinha).toContain("data-gravando-no-evento");
+    expect(await violacoesDeAcessibilidade(comALinha)).toEqual([]);
+  });
+
   it("na gaveta que a 'Tela cheia' da coluna abriu, 'Recolher' volta à coluna fechando a gaveta, com a trava do X; recolhido, 'Tela cheia' não trava; axe", async () => {
     const naGaveta = (ocupado: boolean, expanded = true) => (
       <Dialog open ocupado={ocupado}>

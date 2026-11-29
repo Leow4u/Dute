@@ -16,7 +16,10 @@ import { BotaoDeAcao, type EstadoDaAcao } from "@/components/ui/botao-de-acao";
 import { Button } from "@/components/ui/button";
 import { AvisoDaAcaoDoDialogo, CLASSE_DO_ESMAECIDO, CLASSE_DO_TRAVADO, useDialogoEmAcao } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
 import { toqueRepetido } from "@/lib/campo/toque-unico";
+import { useAnuncio } from "@/lib/carregando/anunciador";
+import { useEspera } from "@/lib/carregando/use-espera";
 import { periodoDaEdicao } from "@/lib/eventos/cronograma";
 import { ATRASO_DO_AUTOSAVE_MS } from "@/lib/eventos/formulario";
 import {
@@ -297,6 +300,9 @@ function contagem(quantos: number, um: string, muitos: string): string {
   return `${quantos.toLocaleString("pt-BR")} ${quantos === 1 ? um : muitos}`;
 }
 
+/** O gerúndio da gravação dos itens: o do "Voltar ao evento" que espera e o da linha da gravação na gaveta. */
+const GRAVANDO_NO_EVENTO = "Gravando no evento…";
+
 function BotaoVoltar({ estado, grande = false, onVoltar }: { estado: EstadoDaAcao; grande?: boolean; onVoltar: () => void }) {
   return (
     <BotaoDeAcao
@@ -306,9 +312,27 @@ function BotaoVoltar({ estado, grande = false, onVoltar }: { estado: EstadoDaAca
       estado={estado}
       icone={<Check aria-hidden="true" />}
       rotulo="Voltar ao evento"
-      andamento="Gravando no evento…"
+      andamento={GRAVANDO_NO_EVENTO}
       onClick={onVoltar}
     />
+  );
+}
+
+/**
+ * A gravação do painel a caminho, na gaveta que ela segura: no relógio da espera, aos 300 ms, a caixa e "Gravando no
+ * evento…", com o anúncio, e pelo menos 500 ms na tela. A espera que acaba antes da vez do anúncio o tira da fila do
+ * Anunciador. O "Voltar ao evento" fica no próprio estado, livre: o toque espera a fila e navega, como na faixa.
+ */
+function GravandoNoEvento({ ativa }: { ativa: boolean }) {
+  const espera = useEspera(ativa, { segurarMinimo: true });
+  const anunciar = useAnuncio();
+  useEffect(() => (espera.visivel ? anunciar(GRAVANDO_NO_EVENTO.replace(/…$/, "")) : undefined), [espera.visivel, anunciar]);
+  if (!espera.visivel) return null;
+  return (
+    <p data-gravando-no-evento="" className="flex items-center gap-2 text-sm font-semibold">
+      <Spinner calmo={espera.calmo} />
+      {GRAVANDO_NO_EVENTO}
+    </p>
   );
 }
 
@@ -488,7 +512,8 @@ function LinhaDoPainel({
  * passa do que o painel mostra, as linhas da mais recente para a mais antiga
  * (até `ITENS_A_VISTA_NO_PAINEL`; na tela cheia, todas), "Mostrando…", "Ver
  * os N itens" e o rodapé com o total e "Voltar ao evento". Na gaveta
- * (`onClose`), o X; na coluna, sem ele.
+ * (`onClose`), o X e, com a gravação a caminho (`gravando`), a espera dela no
+ * rodapé; na coluna, sem eles.
  */
 export function PainelDoEvento({
   edicao,
@@ -503,6 +528,7 @@ export function PainelDoEvento({
   onVerTodos,
   onVoltar,
   estadoDoVoltar = "repouso",
+  gravando = false,
   refDaBusca,
   className,
 }: {
@@ -521,7 +547,10 @@ export function PainelDoEvento({
   onTirar: (item: ItemLido) => void;
   onVerTodos: () => void;
   onVoltar: () => void;
+  /** O do toque no "Voltar ao evento" (o mesmo da faixa): a gravação do painel não o trava. */
   estadoDoVoltar?: EstadoDaAcao;
+  /** Na gaveta que a gravação segura, a gravação a caminho: a linha "Gravando no evento…" no rodapé. Na coluna, nada trava, e ela não entra. */
+  gravando?: boolean;
   /** O campo da busca, para o "Itens do evento" do cabeçalho levar o foco a ele. */
   refDaBusca?: Ref<HTMLInputElement>;
   className?: string;
@@ -622,7 +651,9 @@ export function PainelDoEvento({
           <span className="text-muted-foreground">{contagem(itens.length, "item", "itens")}</span>
           <strong>{contagem(pecas, "peça", "peças")}</strong>
         </div>
-        {/* Na gaveta que a gravação segura, a espera dela, em cima do "Voltar ao evento": aos 10 s e aos 70 s. Na coluna, nunca. */}
+        {/* Na gaveta que a gravação segura, a espera dela, em cima do "Voltar ao evento": o gerúndio aos 300 ms e os
+            avisos dos 10 s e dos 70 s. Na coluna, nunca. */}
+        <GravandoNoEvento ativa={gravando} />
         <AvisoDaAcaoDoDialogo className="w-full" />
         <BotaoVoltar estado={estadoDoVoltar} grande onVoltar={onVoltar} />
       </div>

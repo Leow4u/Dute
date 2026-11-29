@@ -1415,9 +1415,11 @@ export function ClienteEstoque() {
                   onTirar={tirarDoPainel}
                   onVerTodos={verItensDoEventoDaGaveta}
                   onVoltar={voltarAoEvento}
-                  // A gaveta que a gravação segura diz por quê: o "Voltar ao evento" dela, o confirmar da gaveta, espera
-                  // com o gerúndio (o diálogo em ação, parte 13a). Na coluna e na faixa, só o próprio "Voltar ao evento".
-                  estadoDoVoltar={voltandoAoEvento || gravacao.pendente ? "andamento" : "repouso"}
+                  // O "Voltar ao evento" tem o próprio estado, como na faixa e na coluna: tocado durante a gravação do
+                  // painel, espera a fila e navega (item 9). A gaveta que a gravação segura diz por quê na linha
+                  // "Gravando no evento…" do rodapé, com os avisos dos 10 s e dos 70 s (o diálogo em ação, parte 13a).
+                  estadoDoVoltar={estadoDoVoltar}
+                  gravando={gravacao.pendente}
                 />
               </SideDrawer>
             ) : selectedProduct ? (
