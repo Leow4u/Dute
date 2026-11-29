@@ -538,12 +538,15 @@ export function ClienteEstoque() {
 
   /**
    * O lugar do foco quando o último produto da lista sai com o botão (lugarDoProdutoQueSai): o "Filtrar por saldo" da
-   * barra; sem a barra, o título da página. Nunca os vizinhos do botão, que podem estar na coluna escondida abaixo do
-   * xl: o foco num elemento sem caixa fica no body.
+   * barra, do md para cima; abaixo do md, onde ele fica escondido, o "Filtros" do celular, que abre o mesmo filtro no
+   * painel de baixo (um botão: o campo da busca abriria o teclado do celular); sem a barra, o título da página. Sempre
+   * um lugar desenhado: os vizinhos do botão podem estar na coluna escondida abaixo do xl, e o foco num elemento sem
+   * caixa fica no body.
    */
   function lugarNaBarra(): HTMLElement | null {
     const saldo = saldoDaBarra.current;
-    return podeReceberFoco(saldo) ? saldo : lugarPadraoDoFoco();
+    const filtros = saldo?.closest("section")?.querySelectorAll<HTMLElement>('button[aria-label^="Filtros"]') ?? [];
+    return [saldo, ...filtros].find(estaAVista) ?? lugarPadraoDoFoco();
   }
 
   /** Rascunho do Agent Dute: preenche o pedido; quem envia é a pessoa. */
@@ -3922,6 +3925,20 @@ function lugarDoProdutoQueSai(tocado: HTMLElement, semVizinho: () => HTMLElement
     }
     return semVizinho();
   };
+}
+
+/**
+ * Na tela e desenhado: pode receber o foco (podeReceberFoco) e nem ele nem quem o contém tem `display: none` (o "hidden
+ * md:block" do "Filtrar por saldo" da barra e o "md:hidden" do "Filtros" do celular, cada um do seu lado do md). O
+ * `focus()` num elemento sem caixa não faz nada, e o foco fica no body.
+ */
+function estaAVista(elemento: HTMLElement | null | undefined): elemento is HTMLElement {
+  if (!podeReceberFoco(elemento)) return false;
+  const janela = elemento.ownerDocument.defaultView;
+  for (let no: Element | null = elemento; no && janela; no = no.parentElement) {
+    if (janela.getComputedStyle(no).display === "none") return false;
+  }
+  return true;
 }
 
 function sortProducts(

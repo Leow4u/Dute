@@ -603,13 +603,20 @@ const ESTOQUE_SO_A_TOALHA_FORA = ESTOQUE.filter((item) => item.sku_code !== ULTI
 
 /**
  * Esconde o que o CSS esconde na janela estreita, que o jsdom só vê no estilo da linha: abaixo do xl, a coluna "Itens
- * do evento" fica no DOM com o "hidden xl:block". Devolve o que escondeu.
+ * do evento" fica no DOM com o "hidden xl:block"; abaixo do md, o "Filtrar por saldo" da barra, com o "hidden
+ * md:block", e o "Filtros" da janela larga, com o "hidden md:inline-flex" (o celular filtra pelo "Filtros" dele, o
+ * "md:hidden", que abre o painel de baixo). Devolve o que escondeu.
  */
 function esconderComoOCss(elemento: HTMLElement) {
   elemento.style.display = "none";
   return elemento;
 }
 const oInvolucroDaColuna = () => aColuna()!.parentElement!;
+const oInvolucroDoSaldoDaBarra = () => oSaldoDaBarra().closest("label")!.parentElement!;
+/** Os dois "Filtros" da barra: o da janela larga (o popover) e o do celular (o painel de baixo). */
+const osFiltrosDaBarra = () => [...aBarra().querySelectorAll<HTMLButtonElement>('button[aria-label^="Filtros"]')];
+const oFiltrosDaJanelaLarga = () => osFiltrosDaBarra().find((item) => item.classList.contains("md:inline-flex"))!;
+const oFiltrosDoCelular = () => osFiltrosDaBarra().find((item) => item.classList.contains("md:hidden"))!;
 
 /**
  * "Adicionar ao evento" no produto da raiz, a resposta e a volta da ação ao repouso, como no caso do cartão tocado
@@ -1931,6 +1938,22 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(linhas()).toEqual([]);
     expect(document.activeElement).toBe(oSaldoDaBarra());
     expect(estado.toasts).toEqual([]);
+  });
+
+  it("abaixo do md, onde o 'Filtrar por saldo' da barra fica escondido, o último cartão que sai de 'Fora do evento' leva o foco ao 'Filtros' do celular, que abre o mesmo filtro, e não à busca, que abriria o teclado (relógio falso)", async () => {
+    estado.estoque = ESTOQUE_SO_A_TOALHA_FORA;
+    await abrirNoEvento(EDICAO_99);
+    const involucro = esconderComoOCss(oInvolucroDaColuna());
+    await escolher(oSaldoDaBarra(), "fora_do_evento");
+    // Abaixo do md: o select do saldo e o "Filtros" da janela larga ficam escondidos; o do celular, à vista.
+    esconderComoOCss(oInvolucroDoSaldoDaBarra());
+    esconderComoOCss(oFiltrosDaJanelaLarga());
+    expect(oFiltrosDoCelular()).toBeDefined();
+    await adicionarAteORepouso(() => card(TOALHA.product_name));
+    expect(osCards()).toEqual([]);
+    expect(involucro.contains(document.activeElement)).toBe(false);
+    expect(document.activeElement).toBe(oFiltrosDoCelular());
+    expect(document.activeElement).not.toBe(aBuscaDaBarra());
   });
 
   it("em 'No evento', o último cartão que a recusa por conflito tira do evento leva o foco ao 'Filtrar por saldo' da barra, com a coluna escondida, e não ao body", async () => {
