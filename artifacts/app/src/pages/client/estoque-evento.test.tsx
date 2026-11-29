@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
 
 import { Anunciador } from "@/lib/carregando/anunciador";
+import { CARREGANDO } from "@/lib/carregando/tempo";
 import { browserCartStorage, cartStorageKey, patchStoredCart, readStoredCart } from "@/lib/client-cart";
 import type { ClientEvent } from "@/lib/client-events";
 import { periodoDaEdicao } from "@/lib/eventos/cronograma";
@@ -1456,6 +1457,35 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     } finally {
       celular.remove();
     }
+  });
+
+  it("na gaveta, com a gravação a caminho, o 'Voltar ao evento' do rodapé diz 'Gravando no evento…' aos 300 ms, e o rodapé diz 'Demorando mais que o normal' aos 10 s e 'Sem confirmação do servidor' aos 70 s; na coluna e na faixa, nada muda (relógio falso)", async () => {
+    await abrirNoEvento();
+    await tocar(botaoDaGaveta());
+    const painel = () => oPainelDaGaveta()!;
+    const voltar = (raiz: ParentNode) => [...raiz.querySelectorAll<HTMLButtonElement>("button.botao-acao")].find((item) => item.textContent?.includes("Voltar ao evento"))!;
+    const aviso = (raiz: ParentNode) => raiz.querySelector<HTMLElement>("[data-aviso-de-espera]");
+    await comRelogioFalso(async () => {
+      await tocar(tirar(painel(), ULTIMO.product_name));
+      expect(estado.gravacoes).toHaveLength(1);
+      await avancar(CARREGANDO.atrasoMs);
+      expect(rotuloDoBotao(voltar(painel()))).toBe("Gravando no evento…");
+      expect(rotuloDoBotao(voltar(aColuna()!))).toBe("Voltar ao evento");
+      expect(rotuloDoBotao(voltar(aFaixa()!))).toBe("Voltar ao evento");
+      expect(aviso(painel())).toBeNull();
+      await avancar(CARREGANDO.demoraMs - CARREGANDO.atrasoMs);
+      expect(aviso(painel())?.textContent).toContain("Demorando mais que o normal");
+      expect(rotuloDoBotao(voltar(painel()))).toBe("Gravando no evento…");
+      await avancar(CARREGANDO.desisteMs - CARREGANDO.demoraMs);
+      expect(aviso(painel())?.textContent).toContain("Sem confirmação do servidor");
+      expect(aviso(aColuna()!)).toBeNull();
+      expect(estado.anuncios).toEqual(expect.arrayContaining(["Demorando mais que o normal", "Sem confirmação do servidor"]));
+      await responder();
+      await avancar(CARREGANDO.minimoMs);
+      expect(rotuloDoBotao(voltar(painel()))).toBe("Voltar ao evento");
+      expect(aviso(painel())).toBeNull();
+    });
+    expect(aUrl()).toBe(hrefDoEstoqueDoEvento(EDICAO.id));
   });
 
   it("o duplo clique no X da coluna e da gaveta tira uma linha só: a de baixo, que sobe para o lugar com o X no mesmo ponto, fica; depois da janela do toque duplo, o X dela a tira", async () => {

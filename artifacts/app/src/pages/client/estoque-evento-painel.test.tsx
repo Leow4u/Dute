@@ -441,6 +441,35 @@ describe("o painel 'Itens do evento' (PainelDoEvento)", () => {
     expect(chamadas.fechar).toBe(1);
   });
 
+  it("na gaveta, com a gravação segurando a gaveta, o rodapé diz a espera em cima do 'Voltar ao evento': aos 10 s, 'Demorando mais que o normal', e aos 70 s, 'Sem confirmação do servidor'; na coluna, nunca (relógio falso)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance", "Date"] });
+    try {
+      montar(<Dialog open ocupado>{painel({ onClose: () => undefined })}</Dialog>);
+      const voltar = () => botaoPeloRotulo(oPainel(), "Voltar ao evento")!;
+      const rodape = () => voltar().parentElement!;
+      const aviso = () => oPainel().querySelector<HTMLElement>("[data-aviso-de-espera]");
+      const textosDoRodape = ["100 itens", "2.000 peças", "Demorando mais que o normal", /^\d+:\d{2}$/, "Sem confirmação do servidor", "Voltar ao evento", ...CAMADAS_DO_VOLTAR];
+      await act(() => vi.advanceTimersByTimeAsync(9_900));
+      expect(aviso()).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      expect(aviso()?.getAttribute("data-aviso-de-espera")).toBe("demorando");
+      expect(rodape().contains(aviso())).toBe(true);
+      expect(Boolean(aviso()!.compareDocumentPosition(voltar()) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+      expect(textosVisiveis(rodape().outerHTML)).toEqual(["100 itens", "2.000 peças", "Demorando mais que o normal", "0:10", "Voltar ao evento"]);
+      expect(textosForaDaLista(rodape().outerHTML, textosDoRodape)).toEqual([]);
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(aviso()?.getAttribute("data-aviso-de-espera")).toBe("sem-resposta");
+      expect(textosVisiveis(rodape().outerHTML)).toEqual(["100 itens", "2.000 peças", "Sem confirmação do servidor", "Voltar ao evento"]);
+      expect(textosForaDaLista(rodape().outerHTML, textosDoRodape)).toEqual([]);
+      // Na coluna, sem a gaveta, o rodapé é sempre o do repouso.
+      montar(painel());
+      await act(() => vi.advanceTimersByTimeAsync(70_000));
+      expect(aviso()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("na gaveta que a 'Tela cheia' da coluna abriu, 'Recolher' volta à coluna fechando a gaveta, com a trava do X; recolhido, 'Tela cheia' não trava; axe", async () => {
     const naGaveta = (ocupado: boolean, expanded = true) => (
       <Dialog open ocupado={ocupado}>

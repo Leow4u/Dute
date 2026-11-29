@@ -292,26 +292,25 @@ const DialogHeader = ({
 DialogHeader.displayName = 'DialogHeader';
 
 /**
+ * O lugar do aviso no `DialogFooter`: na coluna do celular (de baixo para
+ * cima), em cima dos botões; na linha do computador, a linha de cima inteira.
+ */
+const AVISO_NO_RODAPE_DO_DIALOGO = 'order-last w-full sm:order-first sm:me-0 sm:basis-full sm:justify-end';
+
+/**
  * O aviso da espera da ação do diálogo, no rodapé, em cima dos botões: aos
  * 10 s, "Demorando mais que o normal · 0:12"; aos 70 s, "Sem confirmação do
  * servidor", quando o diálogo volta a fechar. O diálogo que já tem o aviso
- * dele (a operação longa) não repete.
+ * dele (a operação longa) não repete. O rodapé que não é o `DialogFooter` (o
+ * do painel "Itens do evento" na gaveta, de cima para baixo) diz o lugar dele
+ * (`className`, no lugar do do `DialogFooter`).
  */
-export function AvisoDaAcaoDoDialogo() {
+export function AvisoDaAcaoDoDialogo({ className = AVISO_NO_RODAPE_DO_DIALOGO }: { className?: string }) {
   const dialogo = useDialogoEmAcao();
   const espera = dialogo?.espera;
   if (!espera || dialogo.avisoProprio) return null;
   if (espera.fase !== 'demorando' && espera.fase !== 'sem-resposta') return null;
-  return (
-    <AvisoDeEspera
-      fase={espera.fase}
-      tipo="escrita"
-      desdeMs={espera.decorridoMs}
-      doRodapeDoDialogo
-      // Na coluna do celular (de baixo para cima), em cima dos botões; na linha do computador, a linha de cima inteira.
-      className="order-last w-full sm:order-first sm:me-0 sm:basis-full sm:justify-end"
-    />
-  );
+  return <AvisoDeEspera fase={espera.fase} tipo="escrita" desdeMs={espera.decorridoMs} doRodapeDoDialogo className={className} />;
 }
 
 /** A altura do rodapé preso, para o campo com o foco não ficar atrás dele (`--altura-do-rodape`). */

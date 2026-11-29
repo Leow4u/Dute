@@ -14,7 +14,7 @@ import { CalendarDays, Check, Package, Search, X } from "lucide-react";
 
 import { BotaoDeAcao, type EstadoDaAcao } from "@/components/ui/botao-de-acao";
 import { Button } from "@/components/ui/button";
-import { CLASSE_DO_ESMAECIDO, CLASSE_DO_TRAVADO, useDialogoEmAcao } from "@/components/ui/dialog";
+import { AvisoDaAcaoDoDialogo, CLASSE_DO_ESMAECIDO, CLASSE_DO_TRAVADO, useDialogoEmAcao } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { toqueRepetido } from "@/lib/campo/toque-unico";
 import { periodoDaEdicao } from "@/lib/eventos/cronograma";
@@ -617,6 +617,8 @@ export function PainelDoEvento({
           <span className="text-muted-foreground">{contagem(itens.length, "item", "itens")}</span>
           <strong>{contagem(pecas, "peça", "peças")}</strong>
         </div>
+        {/* Na gaveta que a gravação segura, a espera dela, em cima do "Voltar ao evento": aos 10 s e aos 70 s. Na coluna, nunca. */}
+        <AvisoDaAcaoDoDialogo className="w-full" />
         <BotaoVoltar estado={estadoDoVoltar} grande onVoltar={onVoltar} />
       </div>
     </Raiz>

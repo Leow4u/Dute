@@ -1377,7 +1377,9 @@ export function ClienteEstoque() {
                   onTirar={tirarDoPainel}
                   onVerTodos={verItensDoEventoDaGaveta}
                   onVoltar={voltarAoEvento}
-                  estadoDoVoltar={estadoDoVoltar}
+                  // A gaveta que a gravação segura diz por quê: o "Voltar ao evento" dela, o confirmar da gaveta, espera
+                  // com o gerúndio (o diálogo em ação, parte 13a). Na coluna e na faixa, só o próprio "Voltar ao evento".
+                  estadoDoVoltar={voltandoAoEvento || gravacao.pendente ? "andamento" : "repouso"}
                 />
               </SideDrawer>
             ) : selectedProduct ? (
