@@ -976,20 +976,25 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(oResultado()).toBe("101 itens encontrados");
   });
 
-  it("'Voltar ao evento' com a gravação pendente grava na hora e só então navega para a edição, sem replace", async () => {
+  it("'Voltar ao evento' com a gravação pendente grava na hora e só então navega para a edição, sem replace (relógio falso)", async () => {
     await abrirNoEvento();
     const nome = ULTIMO.product_name;
-    await tocar(aColuna()!.querySelector<HTMLElement>(`[aria-label="Aumentar quantidade de ${nome}"]`));
-    // O painel junta as mudanças de um segundo: nada gravado ainda.
-    expect(estado.gravacoes).toHaveLength(0);
-    const antes = window.history.length;
-    await tocar(botao("Voltar ao evento", aFaixa()!));
-    expect(estado.gravacoes).toHaveLength(1);
-    expect(estado.gravacoes[0].entrada.expected_edicao).toBe(3);
-    expect(estado.gravacoes[0].entrada.patch.itens?.find((item) => item.sku_code === ULTIMO.sku_code)?.quantity).toBe(66);
-    await ate(() => botao("Gravando no evento…", aFaixa()!));
-    expect(aUrl()).toBe(hrefDoEstoqueDoEvento(EDICAO.id));
-    await responder();
+    let antes = 0;
+    // No relógio real, a máquina lenta deixa passar o segundo do painel antes da conferência do "nada gravado".
+    await comRelogioFalso(async () => {
+      await tocar(aColuna()!.querySelector<HTMLElement>(`[aria-label="Aumentar quantidade de ${nome}"]`));
+      // O painel junta as mudanças de um segundo: nada gravado ainda.
+      expect(estado.gravacoes).toHaveLength(0);
+      antes = window.history.length;
+      await tocar(botao("Voltar ao evento", aFaixa()!));
+      expect(estado.gravacoes).toHaveLength(1);
+      expect(estado.gravacoes[0].entrada.expected_edicao).toBe(3);
+      expect(estado.gravacoes[0].entrada.patch.itens?.find((item) => item.sku_code === ULTIMO.sku_code)?.quantity).toBe(66);
+      await avancar(300);
+      expect(botao("Gravando no evento…", aFaixa()!)).toBeDefined();
+      expect(aUrl()).toBe(hrefDoEstoqueDoEvento(EDICAO.id));
+      await responder();
+    });
     await ate(() => aUrl() === hrefDaEdicao(EDICAO.id));
     expect(window.history.length).toBe(antes + 1);
   });
