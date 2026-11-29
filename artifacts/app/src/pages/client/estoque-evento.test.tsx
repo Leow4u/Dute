@@ -586,6 +586,9 @@ async function digitar(campo: HTMLInputElement | null | undefined, valor: string
 
 /** A linha do painel pelo nome que ela diz ("Brinde Necton 096", "Polo … · M"), pelo contador dela. */
 const linhaDoPainel = (painel: ParentNode, nome: string) => painel.querySelector<HTMLElement>(`[aria-label="Quantidade de ${nome}"]`)?.closest("li") ?? null;
+/** O nome escrito na linha do painel, pelo texto dele (não o rótulo do contador nem o do X). */
+const nomeDaLinha = (painel: ParentNode, nome: string) =>
+  [...(linhaDoPainel(painel, nome)?.querySelectorAll<HTMLElement>("span") ?? [])].find((item) => item.childElementCount === 0 && item.textContent === nome) ?? null;
 /** O X da linha do painel. */
 const tirar = (painel: ParentNode, nome: string) => painel.querySelector<HTMLElement>(`[aria-label="Tirar ${nome} do evento"]`);
 /** O "Voltar ao evento" da faixa, da coluna ou da gaveta, em qualquer camada (também no gerúndio). */
@@ -1704,35 +1707,48 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(estado.toasts).toEqual([]);
   });
 
-  it("o X da coluna tira a linha na hora e leva o foco ao campo da quantidade da linha que ficou no lugar dela, nunca ao body (WCAG 2.4.3) nem ao −: o segundo Enter não grava uma peça a menos nela (relógio falso)", async () => {
+  it("o X da coluna tira a linha na hora e leva o foco ao nome da linha que ficou no lugar dela, com o tabindex -1 e o anel do foco, nunca ao body (WCAG 2.4.3) nem a um campo ou botão: as setas e o segundo Enter não mudam o número dela nem gravam (relógio falso)", async () => {
     await abrirNoEvento();
     const [, segunda, terceira] = ENCHIMENTO.slice(-3).reverse();
     await tocar(tirar(aColuna()!, segunda.product_name));
     expect(estado.gravacoes).toHaveLength(1);
     expect(linhaDoPainel(aColuna()!, segunda.product_name)).toBeNull();
     await ate(() => document.activeElement !== document.body);
-    expect(document.activeElement).toBe(contador(linhaDoPainel(aColuna()!, terceira.product_name)!));
+    const nome = nomeDaLinha(aColuna()!, terceira.product_name);
+    expect(nome).not.toBeNull();
+    expect(document.activeElement).toBe(nome);
+    // Como o título da coluna: fora do Tab, sem mudar valor com as setas, e com o sinal do foco do sistema.
+    expect(nome!.getAttribute("tabindex")).toBe("-1");
+    expect(nome!.matches("input, button, select, textarea, a[href]")).toBe(false);
+    expect(nome!.className.split(/\s+/)).toEqual(expect.arrayContaining(["focus-visible:outline-hidden", "focus-visible:ring-2", "focus-visible:ring-foco"]));
     await responder();
     emitir();
-    // O segundo Enter, ou a tecla segurada, cai no campo, que não grava.
+    // As setas do leitor de tela que segue lendo, o segundo Enter ou a tecla segurada caem no nome, que não grava.
     await comRelogioFalso(async () => {
+      for (const key of ["ArrowDown", "ArrowUp", "Enter"]) {
+        await act(async () => {
+          document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+        });
+      }
       await act(async () => (document.activeElement as HTMLElement).click());
       await avancar(GRAVAR_APOS_MS);
     });
+    expect(document.activeElement).toBe(nomeDaLinha(aColuna()!, terceira.product_name));
     expect(estado.gravacoes).toHaveLength(1);
     expect(contador(linhaDoPainel(aColuna()!, terceira.product_name)!)?.value).toBe(String(terceira.quantity));
   });
 
-  it("o X da última linha à vista da coluna leva o foco ao campo da linha de cima, e a seguinte sobe para o lugar dela", async () => {
+  it("o X da última linha à vista da coluna leva o foco ao nome da linha de cima, e a seguinte sobe para o lugar dela", async () => {
     await abrirNoEvento();
     const vistas = ENCHIMENTO.slice(-6).reverse();
     await tocar(tirar(aColuna()!, vistas[5].product_name));
     await ate(() => document.activeElement !== document.body);
-    expect(document.activeElement).toBe(contador(linhaDoPainel(aColuna()!, vistas[4].product_name)!));
+    expect(document.activeElement).toBe(nomeDaLinha(aColuna()!, vistas[4].product_name));
+    expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
     expect(aColuna()!.querySelectorAll("li")).toHaveLength(6);
   });
 
-  it("o X da única linha da coluna, sem linha vizinha, leva o foco ao lugar de antes: o título da página", async () => {
+  it("o X da única linha da coluna, sem linha vizinha nem nome a focar, leva o foco ao lugar de antes: o título da página, nem campo nem botão", async () => {
     await abrirNoEvento(edicaoDaNecton({ itens: [POLO_M] }));
     await tocar(tirar(aColuna()!, `${POLO_NOME} · M`));
     await ate(() => document.activeElement !== document.body);

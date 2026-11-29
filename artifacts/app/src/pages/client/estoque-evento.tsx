@@ -429,20 +429,23 @@ function RecolherParaAColuna({ onClose }: { onClose: () => void }) {
 }
 
 /**
- * O lugar do foco quando a linha do X sai do painel: o campo da quantidade da
- * linha que fica no lugar dela (a de baixo, que sobe) ou, quando a tirada era
- * a última à vista, o da linha de cima. O Enter no campo não grava; no −, o
- * segundo Enter tirava uma peça da outra linha. Lido quando a linha sai; sem
- * linha vizinha, nenhum, e fica o vizinho do X ou o título da página.
+ * O lugar do foco quando a linha do X sai do painel: o nome da linha que fica
+ * no lugar dela (a de baixo, que sobe) ou, quando a tirada era a última à
+ * vista, o da linha de cima. O nome recebe o foco com o tabindex -1, como o
+ * título da coluna, e não muda nada: no −, o segundo Enter tirava uma peça da
+ * outra linha; no campo da quantidade, as setas (o leitor de tela que segue
+ * lendo, quem rola a página pelo teclado) mudavam o número dela, gravado um
+ * segundo depois. Lido quando a linha sai; sem linha vizinha, nenhum, e fica o
+ * vizinho do X ou o título da página.
  */
-function campoDaLinhaQueFica(x: HTMLElement): () => HTMLElement | null {
+function nomeDaLinhaQueFica(x: HTMLElement): () => HTMLElement | null {
   const linha = x.closest("li");
   const vizinhas = [linha?.nextElementSibling, linha?.previousElementSibling];
   return () => {
     for (const vizinha of vizinhas) {
       if (!(vizinha instanceof HTMLElement) || !vizinha.isConnected) continue;
-      const campo = vizinha.querySelector<HTMLElement>('input[type="number"]');
-      if (podeReceberFoco(campo)) return campo;
+      const nome = vizinha.querySelector<HTMLElement>("[data-nome-da-linha]");
+      if (podeReceberFoco(nome)) return nome;
     }
     return null;
   };
@@ -476,7 +479,10 @@ function LinhaDoPainel({
         {foto ? <img src={foto} alt="" loading="lazy" className="size-full object-cover" /> : <Package aria-hidden="true" className="size-4" />}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-semibold">{nome}</span>
+        {/* O nome recebe o foco quando a linha do X sai (nomeDaLinhaQueFica), com o anel do foco do sistema. */}
+        <span data-nome-da-linha="" className="block truncate rounded-sm text-sm font-semibold focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-foco">
+          {nome}
+        </span>
         <span className="block truncate text-xs text-muted-foreground">
           {produto ? `${codigo} · ${textoDoDisponivel(Math.max(0, produto.available))}` : codigo}
         </span>
@@ -576,9 +582,9 @@ export function PainelDoEvento({
     const agora = Date.now();
     if (toqueRepetido(ultimaRetirada.current, agora)) return;
     ultimaRetirada.current = agora;
-    // A linha sai na hora e leva o X com o foco: na coluna, ele vai ao campo da linha que fica no lugar dela, nunca
+    // A linha sai na hora e leva o X com o foco: na coluna, ele vai ao nome da linha que fica no lugar dela, nunca
     // ao body (WCAG 2.4.3). Na gaveta, quem segura o foco é ela, como no painel do pedido.
-    if (document.activeElement === x && !x.closest('[role="dialog"]')) vigiarFocoDeVolta(x, campoDaLinhaQueFica(x));
+    if (document.activeElement === x && !x.closest('[role="dialog"]')) vigiarFocoDeVolta(x, nomeDaLinhaQueFica(x));
     onTirar(item);
   }
 
