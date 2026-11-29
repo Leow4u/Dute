@@ -381,6 +381,9 @@ export function ClienteEstoque() {
   }, []);
   const idAberto = useRef<string | null>(null);
   idAberto.current = edicaoAberta?.id ?? null;
+  // Os contadores de agora, para a gravação que responde não trocar pelo gravado o número mudado durante a espera.
+  const rascunhos = useRef(draftQuantities);
+  rascunhos.current = draftQuantities;
   /** O Estoque está na tela, no modo da edição dada. */
   function naEdicaoAberta(id: string | null) {
     return montado.current && id !== null && idAberto.current === id;
@@ -777,7 +780,8 @@ export function ClienteEstoque() {
          * cheia recusa antes, com a frase do servidor, sem gravar. O rascunho sai quando grava e na recusa por
          * conflito (a lista na tela já é a do servidor); nas outras recusas, fica para a nova tentativa. A resposta
          * que chega com a pessoa fora do Estoque, com o modo fechado ou com outra edição aberta não mexe no contador
-         * nem confirma: os dois modos, e duas edições, não se misturam.
+         * nem confirma: os dois modos, e duas edições, não se misturam. O número que a pessoa mudou no contador
+         * durante a gravação fica para o próximo toque, sem a confirmação do número gravado.
          */
         function gravarNoEvento(product: StockProduct, aoGravar?: (quantidade: number) => void) {
           const quantidade = getDraftQuantity(product);
@@ -795,6 +799,8 @@ export function ClienteEstoque() {
             gravacao.gravarAgora(itens).then(
               () => {
                 if (!naEdicaoAberta(idDaGravacao)) return;
+                const agora = rascunhos.current[product.key];
+                if (agora !== undefined && agora !== quantidade) return;
                 tirarORascunho(product.key);
                 aoGravar?.(quantidade);
               },

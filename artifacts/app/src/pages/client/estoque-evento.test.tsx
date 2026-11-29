@@ -1606,6 +1606,47 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(linhaDoDisponivel(polo())).toBe("284 disponíveis neste tamanho · 250 no evento");
   });
 
+  it("o número mudado no contador do cartão durante a gravação fica: a resposta não o troca pelo gravado, 'Alterar no evento' fica livre e o toque seguinte grava o novo", async () => {
+    await abrirNoEvento();
+    const polo = () => card("Arpoador");
+    await tocar(tamanho(polo(), "M"));
+    await digitar(contador(polo()), "250");
+    await tocar(botao("Alterar no evento", polo()));
+    expect(estado.gravacoes).toHaveLength(1);
+    // Com a gravação a caminho, a pessoa corrige o número.
+    await digitar(contador(polo()), "260");
+    expect(contador(polo())?.value).toBe("260");
+    await responder();
+    expect(contador(polo())?.value).toBe("260");
+    expect(linhaDoDisponivel(polo())).toBe("284 disponíveis neste tamanho · 250 no evento");
+    await ate(() => rotuloDoBotao(acaoDoEvento(polo())!) === "Alterar no evento");
+    expect(travado(acaoDoEvento(polo())!)).toBe(false);
+    const voltarORelogio = depoisDoToqueDuplo();
+    try {
+      await tocar(botao("Alterar no evento", polo()));
+    } finally {
+      voltarORelogio();
+    }
+    expect(estado.gravacoes).toHaveLength(2);
+    expect(estado.gravacoes[1].entrada.expected_edicao).toBe(4);
+    expect(quantidadeGravada(estado.gravacoes[1], POLO_M.sku_code)).toBe(260);
+  });
+
+  it("no detalhe, o número mudado durante a gravação também fica, e a confirmação do número antigo não aparece, nem no Anunciador", async () => {
+    await abrirNoEvento(EDICAO_99);
+    await tocar(botao(TOALHA.product_name, card(TOALHA.product_name)));
+    const { rodape, adicionado } = oDetalheDaToalha();
+    await digitar(contador(rodape()), "250");
+    await tocar(botao("Adicionar ao evento", rodape()));
+    expect(quantidadeGravada(estado.gravacoes[0], TOALHA.sku_code)).toBe(250);
+    await digitar(contador(rodape()), "260");
+    await responder();
+    expect(contador(rodape())?.value).toBe("260");
+    expect(fato(dialogo(TOALHA.product_name)!, "No evento")).toBe("250");
+    expect(adicionado()).toBe("");
+    expect(confirmacoesAnunciadas()).toEqual([]);
+  });
+
   it("'Alterar no evento' com o contador igual ao do evento fica bloqueado (aria-disabled, nunca disabled) e o toque não grava; o contador que muda solta", async () => {
     await abrirNoEvento();
     const polo = () => card("Arpoador");
