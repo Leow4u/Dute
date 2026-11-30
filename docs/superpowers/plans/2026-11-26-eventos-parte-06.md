@@ -131,7 +131,11 @@ por cima do texto das tarefas, do Review Focus e do "Pronto quando".
     `status` "open" como `string`, e a anotação do plano não compila (TS2740 e
     TS2322). A assinatura é
     `createCustomerRequestInTransaction(transaction, db, pedido, actor): Promise<Record<string, unknown>>`,
-    com o tipo inferido. `criarSolicitacaoDaEdicao` devolve
+    com o tipo inferido. O inferido, porém, é a união do recibo repetido
+    com o resultado novo, como o índice traz:
+    `Promise<Record<string, unknown> | { id: string; request_number: string; status: string; item_count: number; quantity_total: number; reserved_quantity: number; events: OperationalEventSummary[] }>`
+    (conferido no `.d.ts` do `tsc` em 30/11/2026). Quem lê converte:
+    `criarSolicitacaoDaEdicao` devolve
     `{ request_id: String(criada.id), request_number: String(criada.request_number) }`.
 11. O item da solicitação só leva `client_item_code` quando ele existe:
     `{ sku_code: item.sku_code, ...(item.client_item_code ? { client_item_code: item.client_item_code } : {}), product_name: item.product_name, quantity: item.quantity }`,
@@ -256,7 +260,8 @@ por cima do texto das tarefas, do Review Focus e do "Pronto quando".
     - em "Funções do domínio", na parte 6, entram `criarSolicitacaoDaEdicao(db, actor)`
       (`envio.ts`; é o `deps.criarSolicitacao` de `sendEventEditionTransaction`,
       que as partes 7, 9 e 10 usam nos testes) e a assinatura real
-      `createCustomerRequestInTransaction(transaction, db, pedido, actor): Promise<Record<string, unknown>>`;
+      `createCustomerRequestInTransaction(transaction, db, pedido, actor): Promise<Record<string, unknown>>`
+      (o inferido é a união do item 10, que é a que o índice traz);
     - o id da solicitação passa a ser `creq_` + `digest({ customer, nonce: "evento:<id>" })`;
     - a frase da parte 7 passa a ser "a parte 7 a estende à coordenação em
       `confirmado` e `separado`";
