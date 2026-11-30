@@ -15,6 +15,11 @@ describe("o retorno a receber", () => {
     expect(retornoAReceber("ord_118", { customer_code: "BTG Pactual" })).toBeNull();
   });
 
+  it("o pedido de um evento fica de fora: ele volta pela edição (eventos, parte 6)", () => {
+    expect(retornoAReceber("ord_118", { ...RETORNO, event_edition_id: "ced_0123456789abcdef" })).toBeNull();
+    expect(retornoAReceber("ord_118", { ...RETORNO, event_edition_id: "" })?.numero).toBe("PED-0118");
+  });
+
   it("as linhas começam com o que saiu; voltar a mais, quebrado ou nada recusa; o pedido leva só o que voltou", () => {
     const estande = linhaDoRetorno("oit_1", { sku_code: "BTG-EST-1", client_item_code: "EST-1", product_name: "Estande modular", picked_qty: 12 })!;
     const banner = linhaDoRetorno("oit_2", { sku_code: "BTG-BAN-1", product_name: "Banner", allocated_qty: 6 })!;

@@ -18,6 +18,8 @@ function texto(valor: unknown): string {
 
 /** O pedido com o retorno a receber (`orders/{id}.retorno`), ou null. */
 export function retornoAReceber(id: string, dados: Record<string, unknown>): RetornoAReceber | null {
+  // O pedido de um evento volta pela edição (eventos, parte 6).
+  if (texto(dados.event_edition_id)) return null;
   const retorno = dados.retorno && typeof dados.retorno === "object" ? (dados.retorno as Record<string, unknown>) : null;
   if (!retorno || texto(retorno.status) !== "a_receber") return null;
   return {
