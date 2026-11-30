@@ -1,9 +1,23 @@
 import type { Firestore, Transaction } from "firebase-admin/firestore";
+import { HttpsError } from "firebase-functions/https";
 
-import { createCustomerRequestInTransaction, type CreateOperationalRequestInput, type OperationalActor } from "../operations.js";
+import {
+  createCustomerRequestInTransaction,
+  decideCustomerRequestTransaction,
+  type CreateOperationalRequestInput,
+  type OperationalActor,
+} from "../operations.js";
 
-import type { EdicaoView, MomentoView } from "./edicao.js";
-import { descricaoDaEdicao } from "./edicao-gravacao.js";
+import { viewDaEdicao, type CancelarEdicao, type EdicaoView, type MomentoView } from "./edicao.js";
+import {
+  COORDENACAO,
+  cancelEventEditionTransaction,
+  descricaoDaEdicao,
+  lerEdicaoDoCliente,
+  type AtorDoCliente,
+  type NoCliente,
+  type ResultadoDoCancelamento,
+} from "./edicao-gravacao.js";
 
 /**
  * O envio da edição do evento com o pedido (docs/superpowers/specs/2026-11-26-eventos-design.md,
@@ -12,8 +26,12 @@ import { descricaoDaEdicao } from "./edicao-gravacao.js";
  * chave evento:<id> dá à solicitação um id determinístico (creq_ e o digest
  * do cliente e da chave, em operations.ts): repetir o envio devolve a mesma,
  * sem segunda reserva. O saldo é o da conta de sempre, e a falta recusa o
- * envio inteiro, com a frase de createCustomerRequestTransaction.
+ * envio inteiro, com a frase de createCustomerRequestTransaction. O
+ * cancelamento da enviada decide a solicitação antes da transação da edição
+ * (cancelarEdicaoComSolicitacao, a porta de cancelEventEdition).
  */
+
+const SOLICITACOES_COLLECTION = "customer_requests";
 
 /** A chave de idempotência da solicitação da edição. */
 export function chaveDaSolicitacaoDaEdicao(editionId: string): string {
@@ -77,4 +95,78 @@ export function criarSolicitacaoDaEdicao(
     const criada = await createCustomerRequestInTransaction(transaction, db, solicitacaoDaEdicao(edicao), actor);
     return { request_id: String(criada.id), request_number: String(criada.request_number) };
   };
+}
+
+// ---------------------------------------------------------------- cancelar
+
+/**
+ * A edição que decide o caminho do cancelamento, lida numa transação só de
+ * leitura. A que não existe para o cliente (o rascunho já excluído, na
+ * repetição com a mesma chave) fica com a transação da parte 2, que devolve o
+ * recibo da exclusão ou recusa "Edição não encontrada.".
+ */
+async function edicaoParaCancelar(db: Firestore, input: NoCliente<CancelarEdicao>): Promise<EdicaoView | null> {
+  try {
+    return await db.runTransaction(
+      async (transaction) => {
+        const { ref, data } = await lerEdicaoDoCliente(transaction, db, input.id, input.customer_code);
+        return viewDaEdicao(ref.id, data);
+      },
+      { readOnly: true },
+    );
+  } catch (erro) {
+    if (erro instanceof HttpsError && erro.code === "not-found") return null;
+    throw erro;
+  }
+}
+
+/**
+ * O cancelEventEdition (spec, "Os status e quem move cada um", `cancelado`):
+ * a enviada com pedido decide antes a solicitação aberta, pela
+ * decideCustomerRequestTransaction de cancelCustomerOrder (o cliente a
+ * cancela; a coordenação, com o motivo, a recusa), e só então a transação da
+ * edição (parte 2) a cancela, com pedido.cancelado_em. A ordem é de
+ * propósito: se a transação da edição falhar, a edição continua enviada e a
+ * repetição a cancela, com a solicitação já decidida; na ordem inversa, o
+ * armazém poderia aprovar a solicitação de uma edição já cancelada. A
+ * solicitação já cancelada em Portal › Pedidos, ou recusada em Pedidos, não
+ * trava; a aprovada recusa sem decidir nada, com a frase de cada papel. O
+ * rascunho, a enviada sem pedido e os outros status são só a transação da
+ * parte 2.
+ */
+export async function cancelarEdicaoComSolicitacao(
+  db: Firestore,
+  input: NoCliente<CancelarEdicao>,
+  actor: AtorDoCliente,
+): Promise<ResultadoDoCancelamento> {
+  const edicao = await edicaoParaCancelar(db, input);
+  const requestId = edicao?.status === "enviado" ? edicao.pedido?.request_id ?? null : null;
+  if (requestId) {
+    // O motivo antes da decisão: sem ele, a solicitação seria recusada e a edição ficaria enviada.
+    if (COORDENACAO.includes(actor.role) && !input.motivo) throw new HttpsError("invalid-argument", "Informe o motivo");
+    const solicitacao = await db.collection(SOLICITACOES_COLLECTION).doc(requestId).get();
+    // O status como o decide o lê: a solicitação que não existe vai a ele, que recusa "Solicitação não encontrada.".
+    const status = String(solicitacao.get("status") || "open").trim().toLowerCase();
+    if (status === "open") {
+      await decideCustomerRequestTransaction(
+        db,
+        {
+          request_id: requestId,
+          action: actor.role === "cliente" ? "cancel" : "reject",
+          reason: input.motivo ?? undefined,
+          expected_status: "open",
+          idempotency_key: `evento-cancel:${input.id}`,
+        },
+        actor,
+      );
+    } else if (status !== "cancelled" && status !== "rejected") {
+      throw new HttpsError(
+        "failed-precondition",
+        actor.role === "cliente"
+          ? "A Dutelog já confirmou esta solicitação. Para mudar, fale com a equipe."
+          : `Solicitação em ${status} não pode ser rejeitada.`,
+      );
+    }
+  }
+  return cancelEventEditionTransaction(db, input, actor);
 }

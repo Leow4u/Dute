@@ -7,15 +7,18 @@ import { getFirestore, type Firestore } from "firebase-admin/firestore";
 
 import { createCustomerRequestTransaction, decideCustomerRequestTransaction } from "../operations.js";
 import type { CreateOperationalRequestInput } from "../operations.js";
-import { entradaDoSalvar } from "./edicao.js";
+import { CancelarEdicaoSchema, entradaDe, entradaDoSalvar } from "./edicao.js";
 import { EDICOES_COLLECTION, OPERATIONS_COLLECTION, saveEventEditionTransaction, sendEventEditionTransaction } from "./edicao-gravacao.js";
-import { criarSolicitacaoDaEdicao } from "./envio.js";
+import { cancelarEdicaoComSolicitacao, criarSolicitacaoDaEdicao } from "./envio.js";
 
 /**
  * O envio da edição do evento com o pedido (eventos, parte 6): a solicitação,
  * o pedido e as projeções do portal levam o id da edição; o pedido comum
  * continua sem o campo, nem null. O envio com itens cria a solicitação na
- * mesma transação, com a reserva, e a edição guarda o número dela.
+ * mesma transação, com a reserva, e a edição guarda o número dela. Cancelar
+ * a enviada decide a solicitação aberta antes: o cliente a cancela, a
+ * coordenação a recusa com o motivo; a já cancelada ou recusada em Pedidos
+ * não trava, e a aprovada recusa.
  */
 
 const PROJECT_ID = "demo-dute-operations";
@@ -94,6 +97,24 @@ async function enviar(id: string, chave: string) {
   return sendEventEditionTransaction(db, { id, expected_edicao: 1, idempotency_key: chave, customer_code: BTG }, cristiane, {
     criarSolicitacao: criarSolicitacaoDaEdicao(db, cristiane),
   });
+}
+
+/** A Necton enviada com a Polo: a solicitação aberta e a reserva de 1.200. */
+async function enviadaComPedido(sufixo: string) {
+  const r = await necton(`necton-envio-${sufixo}`, 1200);
+  const enviado = await enviar(r.id, `enviar-envio-${sufixo}`);
+  return { id: r.id, requestId: String(enviado.request_id) };
+}
+
+/** O cancelamento como a callable o faz: a entrada validada e a solicitação decidida antes da transação da edição. */
+async function cancelarComSolicitacao(id: string, chave: string, ator: Ator = cristiane, motivo?: string) {
+  const input = entradaDe(CancelarEdicaoSchema, { id, idempotency_key: chave, ...(motivo ? { motivo } : {}) });
+  return cancelarEdicaoComSolicitacao(db, { ...input, customer_code: ator.customer_code }, ator);
+}
+
+/** Os eventos de um tipo de uma entidade. */
+async function eventosDoTipo(entityId: string, tipo: string) {
+  return (await eventsFor(entityId)).filter((evento) => evento.type === tipo);
 }
 
 /** O id da solicitação da edição: creq_ e o digest do cliente e da chave evento:<id>, como operations.ts. */
@@ -262,5 +283,143 @@ describe("o envio da edição do evento e o pedido", () => {
     const enviada = (await eventsFor(r.id)).filter((evento) => evento.type === "evento.edicao_enviada");
     assert.equal(enviada.length, 1);
     assert.equal(enviada[0].payload.request_id, null);
+  });
+
+  it("7. o cliente cancela a enviada: a solicitação vai a cancelled, a reserva volta, o portal diz cancelled e a edição guarda pedido.cancelado_em", async () => {
+    const { id, requestId } = await enviadaComPedido("0007");
+    assert.equal((await dados("stock_balances/bal-evento")).qty_reserved, 1200);
+
+    assert.deepEqual(await cancelarComSolicitacao(id, "cancela-1"), { id, resultado: "cancelada" });
+    assert.equal((await dados(`customer_requests/${requestId}`)).status, "cancelled");
+    assert.equal((await dados(`client_request_status/${requestId}`)).status, "cancelled");
+    assert.equal((await dados("stock_balances/bal-evento")).qty_reserved, 0);
+
+    const edicao = await gravada(id);
+    assert.equal(edicao.status, "cancelado");
+    assert.equal(typeof edicao.pedido.cancelado_em, "string");
+    assert.match(edicao.pedido.cancelado_em, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    assert.equal(edicao.pedido.request_id, requestId);
+    assert.equal(edicao.pedido.request_number, "PED-0001");
+
+    // A repetição com a mesma chave devolve o recibo: nenhuma segunda decisão nem segundo cancelamento.
+    assert.deepEqual(await cancelarComSolicitacao(id, "cancela-1"), { id, resultado: "cancelada" });
+    assert.equal((await eventosDoTipo(requestId, "customer_request.cancelled")).length, 1);
+    assert.equal((await eventosDoTipo(id, "evento.edicao_cancelada")).length, 1);
+  });
+
+  it("8. a coordenação cancela a enviada com motivo: a solicitação é recusada com o motivo", async () => {
+    const { id, requestId } = await enviadaComPedido("0008");
+
+    // Sem o motivo, a recusa vem antes da decisão: a solicitação, a reserva e a edição ficam como estavam.
+    await recusa(cancelarComSolicitacao(id, "cancelar-envio-0008a", manoel), "invalid-argument", "Informe o motivo");
+    const aberta = await dados(`customer_requests/${requestId}`);
+    assert.equal(aberta.status, "open");
+    assert.equal("decision_reason" in aberta, false);
+    assert.equal((await dados("stock_balances/bal-evento")).qty_reserved, 1200);
+    assert.equal((await gravada(id)).status, "enviado");
+
+    assert.deepEqual(await cancelarComSolicitacao(id, "cancelar-envio-0008b", manoel, "Cliente adiou o evento"), { id, resultado: "cancelada" });
+    const recusada = await dados(`customer_requests/${requestId}`);
+    assert.equal(recusada.status, "rejected");
+    assert.equal(recusada.decision_reason, "Cliente adiou o evento");
+    assert.equal((await dados(`client_request_status/${requestId}`)).status, "rejected");
+    assert.equal((await dados("stock_balances/bal-evento")).qty_reserved, 0);
+
+    const edicao = await gravada(id);
+    assert.equal(edicao.status, "cancelado");
+    assert.equal(edicao.cancelamento_motivo, "Cliente adiou o evento");
+    assert.equal(typeof edicao.pedido.cancelado_em, "string");
+  });
+
+  it("9. a solicitação já cancelada em Portal › Pedidos não trava o cancelamento da edição", async () => {
+    const { id, requestId } = await enviadaComPedido("0009");
+    // Como cancelCustomerOrder.
+    await decideCustomerRequestTransaction(
+      db,
+      { request_id: requestId, action: "cancel", expected_status: "open", idempotency_key: `cancel:${requestId}` },
+      cristiane,
+    );
+    assert.equal((await dados("stock_balances/bal-evento")).qty_reserved, 0);
+
+    assert.deepEqual(await cancelarComSolicitacao(id, "cancelar-envio-0009"), { id, resultado: "cancelada" });
+    assert.equal((await dados(`customer_requests/${requestId}`)).status, "cancelled");
+    assert.equal((await eventosDoTipo(requestId, "customer_request.cancelled")).length, 1);
+    assert.equal((await dados("stock_balances/bal-evento")).qty_reserved, 0);
+
+    const edicao = await gravada(id);
+    assert.equal(edicao.status, "cancelado");
+    assert.equal(typeof edicao.pedido.cancelado_em, "string");
+  });
+
+  it("10. a solicitação já aprovada em Pedidos recusa, e a edição continua enviada", async () => {
+    const { id, requestId } = await enviadaComPedido("0010");
+    await decideCustomerRequestTransaction(
+      db,
+      { request_id: requestId, action: "approve", expected_status: "open", idempotency_key: "aprova-envio-0010" },
+      manoel,
+    );
+
+    await recusa(
+      cancelarComSolicitacao(id, "cancelar-envio-0010a"),
+      "failed-precondition",
+      "A Dutelog já confirmou esta solicitação. Para mudar, fale com a equipe.",
+    );
+    assert.equal((await gravada(id)).status, "enviado");
+    await recusa(
+      cancelarComSolicitacao(id, "cancelar-envio-0010b", manoel, "Cliente adiou o evento"),
+      "failed-precondition",
+      "Solicitação em approved não pode ser rejeitada.",
+    );
+
+    const edicao = await gravada(id);
+    assert.equal(edicao.status, "enviado");
+    assert.equal(edicao.pedido.cancelado_em, null);
+    assert.equal((await dados(`customer_requests/${requestId}`)).status, "approved");
+    assert.equal((await eventosDoTipo(id, "evento.edicao_cancelada")).length, 0);
+  });
+
+  it("11. o rascunho é excluído e some, e a repetição devolve o mesmo; a enviada só com coleta cancela sem solicitação", async () => {
+    const rascunho = await necton("necton-envio-0011", 1200);
+    assert.deepEqual(await cancelarComSolicitacao(rascunho.id, "excluir-envio-0011"), { id: rascunho.id, resultado: "excluida" });
+    assert.equal((await db.collection(EDICOES_COLLECTION).doc(rascunho.id).get()).exists, false);
+    // A resposta perdida: a repetição com a mesma chave devolve o recibo da exclusão; com outra chave, a edição não existe.
+    assert.deepEqual(await cancelarComSolicitacao(rascunho.id, "excluir-envio-0011"), { id: rascunho.id, resultado: "excluida" });
+    await recusa(cancelarComSolicitacao(rascunho.id, "excluir-envio-0011b"), "not-found", "Edição não encontrada.");
+
+    const soColeta = await criar({
+      idempotency_key: "necton-envio-0011c",
+      name: "B2B Conference Necton",
+      patch: {
+        onde: ONDE,
+        coleta: { quantidade: 300 },
+        cronograma: [momento("coleta_no_cliente", "2027-01-27", "07:00"), momento("evento", "2027-01-28", "09:00")],
+      },
+    });
+    assert.equal((await enviar(soColeta.id, "enviar-envio-0011c")).request_id, null);
+    assert.deepEqual(await cancelarComSolicitacao(soColeta.id, "cancelar-envio-0011c"), { id: soColeta.id, resultado: "cancelada" });
+
+    const edicao = await gravada(soColeta.id);
+    assert.equal(edicao.status, "cancelado");
+    assert.equal(edicao.pedido, null);
+    assert.equal(await quantos("customer_requests"), 0);
+  });
+
+  it("12. a solicitação recusada em Pedidos não trava o cancelamento da edição", async () => {
+    const { id, requestId } = await enviadaComPedido("0012");
+    await decideCustomerRequestTransaction(
+      db,
+      { request_id: requestId, action: "reject", reason: "Sem saldo", expected_status: "open", idempotency_key: "recusa-12" },
+      manoel,
+    );
+
+    assert.deepEqual(await cancelarComSolicitacao(id, "cancelar-envio-0012"), { id, resultado: "cancelada" });
+    const solicitacao = await dados(`customer_requests/${requestId}`);
+    assert.equal(solicitacao.status, "rejected");
+    assert.equal(solicitacao.decision_reason, "Sem saldo");
+    assert.equal((await eventosDoTipo(requestId, "customer_request.rejected")).length, 1);
+
+    const edicao = await gravada(id);
+    assert.equal(edicao.status, "cancelado");
+    assert.equal(typeof edicao.pedido.cancelado_em, "string");
   });
 });

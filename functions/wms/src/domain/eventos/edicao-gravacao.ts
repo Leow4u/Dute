@@ -45,7 +45,8 @@ const CLIENT_INVENTORY_COLLECTION = "client_inventory";
 /** O limite de valores de um filtro `in` do Firestore. */
 const BLOCO_DO_IN = 30;
 
-const COORDENACAO = ["owner", "admin", "interno"];
+/** A coordenação: cancela em nome do cliente, sempre com o motivo (também em envio.ts, antes de decidir a solicitação). */
+export const COORDENACAO = ["owner", "admin", "interno"];
 
 type Data = Record<string, unknown>;
 
@@ -648,8 +649,11 @@ export type ResultadoDoCancelamento = { id: string; resultado: "excluida" | "can
 /**
  * O rascunho é excluído (pelo cliente ou pela coordenação em nome dele): a
  * edição e o preço somem, e o evento que fica sem edição some junto. A
- * enviada é cancelada; a coordenação diz o motivo. Confirmada em diante,
- * nesta parte, não cancela por aqui (a parte 7 traz o pedido).
+ * enviada é cancelada; a coordenação diz o motivo. Com pedido, a enviada
+ * guarda pedido.cancelado_em: a solicitação já foi decidida antes, por
+ * cancelarEdicaoComSolicitacao (envio.ts, parte 6), a porta da callable.
+ * Confirmada em diante, nesta parte, não cancela por aqui (a parte 7 traz o
+ * pedido).
  */
 export async function cancelEventEditionTransaction(
   db: Firestore,
@@ -716,6 +720,7 @@ export async function cancelEventEditionTransaction(
       result = { id: ref.id, resultado: "excluida" };
     } else if (status === "enviado") {
       if (COORDENACAO.includes(actor.role) && !input.motivo) throw new HttpsError("invalid-argument", "Informe o motivo");
+      const comPedido = Boolean(data.pedido) && typeof data.pedido === "object";
       transaction.update(
         ref,
         carimbar(
@@ -724,6 +729,8 @@ export async function cancelEventEditionTransaction(
             cancelada_em: agora,
             cancelada_por: autor,
             cancelamento_motivo: input.motivo ?? null,
+            // Só a chave dentro do pedido que existe: a enviada sem pedido continua com pedido null.
+            ...(comPedido ? { "pedido.cancelado_em": agora.toISOString() } : {}),
             edicao: Number(data.edicao) + 1,
             updated_by: autor,
             updated_at: agora,
