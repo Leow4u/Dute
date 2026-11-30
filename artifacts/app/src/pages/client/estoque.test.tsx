@@ -226,10 +226,11 @@ describe("gênero no estoque do portal", () => {
     expect(html.match(/bg-gender-/g)).toHaveLength(2);
   });
 
-  it("sem o modo do evento, a célula do pedido na Lista fica como antes: o contador e o 'Adicionar' lado a lado, sem a pilha do modo", () => {
+  it("sem o modo do evento, a célula do pedido na Lista fica como antes: o contador e o 'Adicionar' lado a lado, sem a pilha nem o invólucro do modo; o zerado com 'Avisar reposição' e 'Arquivar' lado a lado; o Produto com 300 px de mínimo", () => {
+    const zerado: InventoryItem = { sku_code: "BTG-000104", client_item_code: "C.0700.001.U", product_name: "Garrafa térmica", category: "Brindes", qty_on_hand: 0, qty_available: 0 };
     const html = renderToStaticMarkup(
       <StockList
-        products={groupInventoryProducts(estoque)}
+        products={groupInventoryProducts([...estoque, zerado])}
         cart={{}}
         draftQuantities={{}}
         onDraftQuantityChange={noop}
@@ -240,14 +241,29 @@ describe("gênero no estoque do portal", () => {
       />,
     );
     const dom = new JSDOM(`<!doctype html><body>${html}</body>`);
-    const celulas = [...dom.window.document.querySelectorAll("tbody tr")].map((linha) => linha.lastElementChild!.firstElementChild!);
-    expect(celulas.length).toBeGreaterThan(0);
+    const documento = dom.window.document;
+    const celulas = [...documento.querySelectorAll("tbody tr")].map((linha) => linha.lastElementChild!.firstElementChild!);
+    expect(celulas).toHaveLength(4);
+    let comAdicionar = 0;
+    let zerados = 0;
     for (const celula of celulas) {
       expect(celula.className).toBe("flex justify-end gap-2");
-      expect(celula.querySelector(".flex-col")).toBeNull();
+      expect(celula.querySelector(".flex-col, .contents")).toBeNull();
       const adicionar = [...celula.querySelectorAll("button")].find((botao) => botao.textContent?.trim() === "Adicionar");
-      if (adicionar) expect(adicionar.parentElement).toBe(celula);
+      if (adicionar) {
+        comAdicionar += 1;
+        expect(adicionar.parentElement).toBe(celula);
+      }
+      const repor = [...celula.querySelectorAll("button")].find((botao) => botao.textContent?.includes("Avisar reposição"));
+      if (repor) {
+        zerados += 1;
+        expect(repor.parentElement!.className).toBe("grid gap-2 grid-cols-2");
+      }
+      expect(celula.querySelector('[aria-label="Ver detalhes"]')!.className.split(/\s+/)).not.toContain("shrink-0");
     }
+    expect([comAdicionar, zerados]).toEqual([3, 1]);
+    const produto = [...documento.querySelectorAll("thead th")].find((th) => th.textContent === "Produto")!;
+    expect(produto.className.split(/\s+/)).toContain("min-w-[300px]");
     dom.window.close();
   });
 });

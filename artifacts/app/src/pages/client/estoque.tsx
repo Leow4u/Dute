@@ -2240,7 +2240,9 @@ export function StockList({
         <TableHeader className="sticky top-0 z-10 bg-card">
           <TableRow>
             <TableHead className="w-[170px]">Código</TableHead>
-            <TableHead className="min-w-[300px]">Produto</TableHead>
+            {/* No evento, 20 px a menos: com a pilha, a tabela cabe em 1366 px também com a barra de rolagem do
+                Windows e um código XGG. */}
+            <TableHead className={evento ? "min-w-[280px]" : "min-w-[300px]"}>Produto</TableHead>
             <TableHead className="text-right">Disponível</TableHead>
             <TableHead className="text-right">Em recebimento</TableHead>
             <TableHead className="text-right">Reservado</TableHead>
@@ -2307,20 +2309,18 @@ export function StockList({
                   <div className={cn("flex justify-end gap-2", evento && "items-center")}>
                     {/* O zerado que está no evento muda no evento como os outros; o zerado fora dele, a reposição. */}
                     {product.available > 0 || noEvento > 0 ? (
-                      evento ? (
-                        // No evento, o contador compacto em cima da ação, como no cartão: lado a lado, a ação do evento,
-                        // mais larga que o "Adicionar" do pedido, estourava a tabela em 1366 e 1440 px, mesmo com a
-                        // coluna "Itens do evento" na gaveta.
-                        <div className="flex flex-col items-end gap-2">
-                          <QuantityStepper
-                            compact
-                            label={title}
-                            value={draftQuantity}
-                            {...limitesDoContador(evento, liveAvailable)}
-                            onChange={(quantity) =>
-                              onDraftQuantityChange(product, quantity)
-                            }
-                          />
+                      <AcoesDaLinhaDaLista empilhadas={Boolean(evento)}>
+                        <QuantityStepper
+                          // No evento, o compacto, em cima da ação.
+                          compact={Boolean(evento)}
+                          label={title}
+                          value={draftQuantity}
+                          {...limitesDoContador(evento, liveAvailable)}
+                          onChange={(quantity) =>
+                            onDraftQuantityChange(product, quantity)
+                          }
+                        />
+                        {evento ? (
                           <AcaoDoEvento
                             // Um botão por edição, como no cartão.
                             key={chaveDaAcaoDoEvento(evento.idDaEdicao, product)}
@@ -2330,17 +2330,7 @@ export function StockList({
                             className="cursor-pointer"
                             onClick={() => onAdd(product)}
                           />
-                        </div>
-                      ) : (
-                        <>
-                          <QuantityStepper
-                            label={title}
-                            value={draftQuantity}
-                            {...limitesDoContador(evento, liveAvailable)}
-                            onChange={(quantity) =>
-                              onDraftQuantityChange(product, quantity)
-                            }
-                          />
+                        ) : (
                           <Button
                             type="button"
                             size="sm"
@@ -2351,12 +2341,15 @@ export function StockList({
                             <ShoppingCart className="h-4 w-4" />
                             Adicionar
                           </Button>
-                        </>
-                      )
+                        )}
+                      </AcoesDaLinhaDaLista>
                     ) : (
                       <ZeroStockActions
                         chave={product.key}
                         compact
+                        // No evento, um embaixo do outro, como a pilha: lado a lado, na coluna da pilha, o rótulo
+                        // "Avisar reposição" saía do botão e a ponta dele caía no "Arquivar".
+                        empilhadas={Boolean(evento)}
                         archived={product.archived}
                         onReplenish={() => onReplenish(product)}
                         onArchive={() => onArchive(product)}
@@ -2366,7 +2359,7 @@ export function StockList({
                       type="button"
                       variant="ghost"
                       size="icon"
-                      className="cursor-pointer"
+                      className={cn("cursor-pointer", evento && "shrink-0")}
                       onClick={() => onDetails(product)}
                       aria-label="Ver detalhes"
                     >
@@ -3657,9 +3650,21 @@ function ProductVisual({
   );
 }
 
+/**
+ * O contador e a ação da linha da Lista. Com a liberação dos Eventos, um div: no modo, a pilha (o contador em cima da
+ * ação, como no cartão: lado a lado, a ação do evento, mais larga que o "Adicionar", estourava a tabela em 1366 e
+ * 1440 px); fora dele, `display: contents`, que não muda o desenho. É o mesmo elemento com o modo abrindo ou
+ * fechando: o contador não nasce de novo, e o foco nele fica. Sem a liberação, o Fragment de sempre.
+ */
+function AcoesDaLinhaDaLista({ empilhadas, children }: { empilhadas: boolean; children: ReactNode }) {
+  if (!EVENTOS_LIBERADO) return <>{children}</>;
+  return <div className={empilhadas ? "flex flex-col items-end gap-2" : "contents"}>{children}</div>;
+}
+
 function ZeroStockActions({
   chave,
   compact = false,
+  empilhadas = false,
   archived = false,
   onReplenish,
   onArchive,
@@ -3667,6 +3672,8 @@ function ZeroStockActions({
   /** O produto (a chave dele), para a espera ser só dele (`AcoesDosProdutos`). */
   chave: string;
   compact?: boolean;
+  /** Na Lista do modo do evento: as duas ações, compactas, uma embaixo da outra, na largura da pilha. */
+  empilhadas?: boolean;
   archived?: boolean;
   onReplenish: () => void;
   onArchive: () => void;
@@ -3683,7 +3690,7 @@ function ZeroStockActions({
     <div
       className={cn(
         "grid gap-2",
-        compact ? "grid-cols-2" : "grid-cols-1 @sm:grid-cols-2",
+        compact ? (empilhadas ? "grid-cols-1" : "grid-cols-2") : "grid-cols-1 @sm:grid-cols-2",
       )}
     >
       <BotaoDeAcao

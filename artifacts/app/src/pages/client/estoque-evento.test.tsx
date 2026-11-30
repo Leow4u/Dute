@@ -2695,6 +2695,42 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     }
   });
 
+  it("na Lista do modo, a linha zerada fora do evento empilha 'Avisar reposição' e 'Arquivar', e o 'Ver detalhes' não encolhe: lado a lado, na coluna da pilha, o rótulo saía do botão e a ponta dele caía no 'Arquivar'; o Produto tem 280 px de mínimo, para a tabela caber em 1366 px com a barra de rolagem e um código XGG", async () => {
+    estado.estoque = ESTOQUE.map((item) => (item.sku_code === TOALHA.sku_code ? { ...item, qty_on_hand: 0, qty_available: 0 } : item));
+    await abrirNoEvento();
+    await tocar(botao("Lista"));
+    await digitar(aBuscaDaBarra(), "Toalha");
+    const linha = () => [...container.querySelectorAll<HTMLElement>("tbody tr")].find((item) => item.querySelector("td")?.textContent === TOALHA.client_item_code)!;
+    const repor = botao("Avisar reposição", linha())!;
+    const grade = repor.parentElement!;
+    expect(grade.className.split(/\s+/)).toEqual(expect.arrayContaining(["grid", "grid-cols-1"]));
+    expect(grade.className.split(/\s+/)).not.toContain("grid-cols-2");
+    expect(grade.contains(botao("Arquivar", linha())!)).toBe(true);
+    expect(linha().querySelector<HTMLElement>('[aria-label="Ver detalhes"]')!.className.split(/\s+/)).toContain("shrink-0");
+    const produto = [...container.querySelectorAll<HTMLElement>("thead th")].find((th) => th.textContent === "Produto")!;
+    expect(produto.className.split(/\s+/)).toContain("min-w-[280px]");
+    expect(produto.className.split(/\s+/)).not.toContain("min-w-[300px]");
+  });
+
+  it("com a Lista à vista e o foco no contador de uma linha, a edição que chega depois do catálogo não troca o contador: o mesmo campo fica, já o compacto da pilha, e o foco continua nele", async () => {
+    estado.edicao = undefined;
+    await abrirOEstoque(hrefDoEstoqueDoEvento(EDICAO.id));
+    await tocar(botao("Lista"));
+    const linha = () => [...container.querySelectorAll<HTMLElement>("tbody tr")].find((item) => item.querySelector("td")?.textContent === POLO_M.client_item_code)!;
+    const campo = contador(linha())!;
+    expect(campo.className).toContain("h-9 w-20");
+    act(() => campo.focus());
+    expect(document.activeElement).toBe(campo);
+    estado.edicao = EDICAO;
+    emitir();
+    expect(aFaixa()).not.toBeNull();
+    expect(contador(linha())).toBe(campo);
+    expect(campo.isConnected).toBe(true);
+    expect(campo.className).toContain("h-8 w-14");
+    expect(acaoDoEvento(linha())!.parentElement!.className.split(/\s+/)).toEqual(expect.arrayContaining(["flex", "flex-col", "items-end"]));
+    expect(document.activeElement).toBe(campo);
+  });
+
   it("o detalhe no modo: 'No evento' no lugar de 'No pedido', o contador e 'Adicionar ao evento'; a gravação segura o detalhe; a confirmação '1 peça no evento' com 'Ver itens do evento' só depois de gravar, também no Anunciador; 'Ver itens do evento' abre o painel", async () => {
     await abrirNoEvento(EDICAO_99);
     await tocar(botao(TOALHA.product_name, card(TOALHA.product_name)));
