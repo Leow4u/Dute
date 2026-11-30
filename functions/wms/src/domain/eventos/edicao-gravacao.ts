@@ -42,6 +42,7 @@ export const EDICOES_COLLECTION = "client_event_editions";
 export const PRECOS_COLLECTION = "client_event_prices";
 export const OPERATIONS_COLLECTION = "operational_operations";
 const CLIENT_INVENTORY_COLLECTION = "client_inventory";
+const SOLICITACOES_COLLECTION = "customer_requests";
 /** O limite de valores de um filtro `in` do Firestore. */
 const BLOCO_DO_IN = 30;
 
@@ -650,10 +651,14 @@ export type ResultadoDoCancelamento = { id: string; resultado: "excluida" | "can
  * O rascunho é excluído (pelo cliente ou pela coordenação em nome dele): a
  * edição e o preço somem, e o evento que fica sem edição some junto. A
  * enviada é cancelada; a coordenação diz o motivo. Com pedido, a enviada
- * guarda pedido.cancelado_em: a solicitação já foi decidida antes, por
+ * guarda pedido.cancelado_em, e a solicitação já foi decidida antes, por
  * cancelarEdicaoComSolicitacao (envio.ts, parte 6), a porta da callable.
- * Confirmada em diante, nesta parte, não cancela por aqui (a parte 7 traz o
- * pedido).
+ * Quem garante isso é esta transação: ela lê a solicitação e recusa "A
+ * edição mudou em outra aba", sem gravar nada, enquanto ela não estiver
+ * cancelada nem recusada. É o caso do envio que entra depois da leitura da
+ * porta: a nova tentativa decide a solicitação. A solicitação que não existe
+ * não tem o que decidir. Confirmada em diante, nesta parte, não cancela por
+ * aqui (a parte 7 traz o pedido).
  */
 export async function cancelEventEditionTransaction(
   db: Firestore,
@@ -721,6 +726,15 @@ export async function cancelEventEditionTransaction(
     } else if (status === "enviado") {
       if (COORDENACAO.includes(actor.role) && !input.motivo) throw new HttpsError("invalid-argument", "Informe o motivo");
       const comPedido = Boolean(data.pedido) && typeof data.pedido === "object";
+      // Lida na transação: a edição só cancela com a solicitação já cancelada ou recusada, ou sem ela.
+      const requestId = texto(registro(data.pedido).request_id);
+      if (requestId) {
+        const solicitacao = await transaction.get(db.collection(SOLICITACOES_COLLECTION).doc(requestId));
+        const daSolicitacao = String(solicitacao.get("status") || "open").trim().toLowerCase();
+        if (solicitacao.exists && daSolicitacao !== "cancelled" && daSolicitacao !== "rejected") {
+          throw new HttpsError("failed-precondition", "A edição mudou em outra aba");
+        }
+      }
       transaction.update(
         ref,
         carimbar(

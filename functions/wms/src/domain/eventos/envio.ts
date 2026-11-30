@@ -120,6 +120,22 @@ async function edicaoParaCancelar(db: Firestore, input: NoCliente<CancelarEdicao
   }
 }
 
+/** O status da solicitação como o decide o lê, ou null quando ela não existe. */
+async function statusDaSolicitacao(db: Firestore, requestId: string): Promise<string | null> {
+  const solicitacao = await db.collection(SOLICITACOES_COLLECTION).doc(requestId).get();
+  return solicitacao.exists ? String(solicitacao.get("status") || "open").trim().toLowerCase() : null;
+}
+
+/** A solicitação que a Dutelog já decidiu de outro jeito (aprovada, encerrada) não se cancela: a frase de cada papel. */
+function solicitacaoJaDecidida(actor: AtorDoCliente, status: string): HttpsError {
+  return new HttpsError(
+    "failed-precondition",
+    actor.role === "cliente"
+      ? "A Dutelog já confirmou esta solicitação. Para mudar, fale com a equipe."
+      : `Solicitação em ${status} não pode ser rejeitada.`,
+  );
+}
+
 /**
  * O cancelEventEdition (spec, "Os status e quem move cada um", `cancelado`):
  * a enviada com pedido decide antes a solicitação aberta, pela
@@ -129,8 +145,13 @@ async function edicaoParaCancelar(db: Firestore, input: NoCliente<CancelarEdicao
  * propósito: se a transação da edição falhar, a edição continua enviada e a
  * repetição a cancela, com a solicitação já decidida; na ordem inversa, o
  * armazém poderia aprovar a solicitação de uma edição já cancelada. A
- * solicitação já cancelada em Portal › Pedidos, ou recusada em Pedidos, não
- * trava; a aprovada recusa sem decidir nada, com a frase de cada papel. O
+ * transação da edição relê a solicitação e recusa "A edição mudou em outra
+ * aba" com ela aberta: o envio que entra depois da leitura daqui não deixa a
+ * edição cancelada com a solicitação aberta. A solicitação já cancelada em
+ * Portal › Pedidos, ou recusada em Pedidos, não trava, nem a que não existe;
+ * a aprovada recusa sem decidir nada, com a frase de cada papel. A decisão
+ * que entra entre a leitura e o decide (a aprovação, ou a outra pessoa que
+ * cancela) dá a frase do estado de agora, e não a técnica do decide. O
  * rascunho, a enviada sem pedido e os outros status são só a transação da
  * parte 2.
  */
@@ -144,28 +165,31 @@ export async function cancelarEdicaoComSolicitacao(
   if (requestId) {
     // O motivo antes da decisão: sem ele, a solicitação seria recusada e a edição ficaria enviada.
     if (COORDENACAO.includes(actor.role) && !input.motivo) throw new HttpsError("invalid-argument", "Informe o motivo");
-    const solicitacao = await db.collection(SOLICITACOES_COLLECTION).doc(requestId).get();
-    // O status como o decide o lê: a solicitação que não existe vai a ele, que recusa "Solicitação não encontrada.".
-    const status = String(solicitacao.get("status") || "open").trim().toLowerCase();
+    // A solicitação que não existe não tem o que decidir: a transação da edição segue sem ela.
+    const status = await statusDaSolicitacao(db, requestId);
     if (status === "open") {
-      await decideCustomerRequestTransaction(
-        db,
-        {
-          request_id: requestId,
-          action: actor.role === "cliente" ? "cancel" : "reject",
-          reason: input.motivo ?? undefined,
-          expected_status: "open",
-          idempotency_key: `evento-cancel:${input.id}`,
-        },
-        actor,
-      );
-    } else if (status !== "cancelled" && status !== "rejected") {
-      throw new HttpsError(
-        "failed-precondition",
-        actor.role === "cliente"
-          ? "A Dutelog já confirmou esta solicitação. Para mudar, fale com a equipe."
-          : `Solicitação em ${status} não pode ser rejeitada.`,
-      );
+      try {
+        await decideCustomerRequestTransaction(
+          db,
+          {
+            request_id: requestId,
+            action: actor.role === "cliente" ? "cancel" : "reject",
+            reason: input.motivo ?? undefined,
+            expected_status: "open",
+            idempotency_key: `evento-cancel:${input.id}`,
+          },
+          actor,
+        );
+      } catch (erro) {
+        // Outra decisão entrou entre a leitura e o decide ("Status divergente…", ou a chave
+        // evento-cancel:<id> usada pela outra pessoa): vale o estado de agora.
+        if (!(erro instanceof HttpsError) || (erro.code !== "failed-precondition" && erro.code !== "already-exists")) throw erro;
+        const agora = await statusDaSolicitacao(db, requestId);
+        if (agora === "open") throw erro;
+        if (agora !== null && agora !== "cancelled" && agora !== "rejected") throw solicitacaoJaDecidida(actor, agora);
+      }
+    } else if (status !== null && status !== "cancelled" && status !== "rejected") {
+      throw solicitacaoJaDecidida(actor, status);
     }
   }
   return cancelEventEditionTransaction(db, input, actor);

@@ -19,7 +19,10 @@ import { cancelarEdicaoComSolicitacao, criarSolicitacaoDaEdicao } from "./envio.
  * a enviada decide a solicitação aberta antes: o cliente a cancela, a
  * coordenação a recusa com o motivo; a já cancelada ou recusada em Pedidos
  * não trava, e a aprovada recusa. A solicitação do evento só se aprova pela
- * confirmação da edição: Pedidos, a tela antiga e a API recusam.
+ * confirmação da edição: Pedidos, a tela antiga e a API recusam. Nas corridas
+ * do cancelamento (o envio, a aprovação ou a outra pessoa no meio), a edição
+ * nunca fica cancelada com a solicitação aberta, e a recusa diz o estado de
+ * agora, não a frase técnica.
  */
 
 const PROJECT_ID = "demo-dute-operations";
@@ -100,9 +103,9 @@ async function enviar(id: string, chave: string) {
   });
 }
 
-/** A Necton enviada com a Polo: a solicitação aberta e a reserva de 1.200. */
-async function enviadaComPedido(sufixo: string) {
-  const r = await necton(`necton-envio-${sufixo}`, 1200);
+/** A Necton enviada com a Polo: a solicitação aberta e a reserva (1.200, se nada disser). */
+async function enviadaComPedido(sufixo: string, quantidade = 1200) {
+  const r = await necton(`necton-envio-${sufixo}`, quantidade);
   const enviado = await enviar(r.id, `enviar-envio-${sufixo}`);
   return { id: r.id, requestId: String(enviado.request_id) };
 }
@@ -121,6 +124,38 @@ async function eventosDoTipo(entityId: string, tipo: string) {
 /** O id da solicitação da edição: creq_ e o digest do cliente e da chave evento:<id>, como operations.ts. */
 function idDaSolicitacao(editionId: string) {
   return `creq_${createHash("sha256").update(JSON.stringify({ customer: BTG, nonce: `evento:${editionId}` })).digest("hex").slice(0, 32)}`;
+}
+
+/**
+ * O db das corridas: repassa tudo e intercepta só o runTransaction, com um
+ * gancho que roda uma vez, logo depois da transação só de leitura
+ * ("depoisDaLeitura") ou antes da transação de número `antesDa` (a contar de
+ * 1) deste db. O gancho usa o db de verdade. As referências não se
+ * embrulham: a transação de verdade as recebe.
+ */
+function dbComGancho(quando: "depoisDaLeitura" | { antesDa: number }, gancho: () => Promise<unknown>): Firestore {
+  const real = db;
+  let chamadas = 0;
+  let pendente = true;
+  const rodar = async () => {
+    if (!pendente) return;
+    pendente = false;
+    await gancho();
+  };
+  const runTransaction = async (...[funcao, opcoes]: Parameters<Firestore["runTransaction"]>) => {
+    chamadas += 1;
+    if (quando !== "depoisDaLeitura" && chamadas === quando.antesDa) await rodar();
+    const resultado = await real.runTransaction(funcao, opcoes);
+    if (quando === "depoisDaLeitura" && opcoes?.readOnly) await rodar();
+    return resultado;
+  };
+  return new Proxy(real, {
+    get(alvo, chave) {
+      if (chave === "runTransaction") return runTransaction;
+      const valor: unknown = Reflect.get(alvo, chave, alvo);
+      return typeof valor === "function" ? valor.bind(alvo) : valor;
+    },
+  });
 }
 
 before(() => {
@@ -478,5 +513,87 @@ describe("o envio da edição do evento e o pedido", () => {
     assert.equal((await dados(`customer_requests/${requestId}`)).status, "cancelled");
     assert.equal((await dados("stock_balances/bal-evento")).qty_reserved, 0);
     assert.equal((await gravada(id)).status, "cancelado");
+  });
+
+  it("14. o envio que entra entre a leitura e a transação do cancelamento recusa, e a edição não fica cancelada com a solicitação aberta", async () => {
+    // Duas abas: uma exclui o rascunho, a outra o envia no meio. A cliente sem motivo e a coordenação com ele caem no mesmo ramo.
+    const corrida = async (sufixo: string, ator: Ator, decidida: string, motivo?: string) => {
+      const r = await necton(`necton-envio-${sufixo}`, 1200);
+      const requestId = idDaSolicitacao(r.id);
+      const comEnvio = dbComGancho("depoisDaLeitura", () => enviar(r.id, `enviar-envio-${sufixo}`));
+      const input = entradaDe(CancelarEdicaoSchema, { id: r.id, idempotency_key: `excluir-envio-${sufixo}`, ...(motivo ? { motivo } : {}) });
+      await recusa(cancelarEdicaoComSolicitacao(comEnvio, { ...input, customer_code: BTG }, ator), "failed-precondition", "A edição mudou em outra aba");
+
+      const edicao = await gravada(r.id);
+      assert.equal(edicao.status, "enviado");
+      assert.equal(edicao.pedido.request_id, requestId);
+      assert.equal(edicao.pedido.cancelado_em, null);
+      assert.equal((await dados(`customer_requests/${requestId}`)).status, "open");
+      assert.equal((await dados("stock_balances/bal-evento")).qty_reserved, 1200);
+      assert.equal((await eventosDoTipo(r.id, "evento.edicao_cancelada")).length, 0);
+
+      // A nova tentativa lê a edição enviada, decide a solicitação e cancela.
+      assert.deepEqual(await cancelarComSolicitacao(r.id, `excluir-envio-${sufixo}-2`, ator, motivo), { id: r.id, resultado: "cancelada" });
+      assert.equal((await dados(`customer_requests/${requestId}`)).status, decidida);
+      assert.equal((await dados("stock_balances/bal-evento")).qty_reserved, 0);
+      assert.equal((await gravada(r.id)).status, "cancelado");
+    };
+    await corrida("0014", cristiane, "cancelled");
+    await corrida("0014b", manoel, "rejected", "Cliente adiou o evento");
+  });
+
+  it("15. a aprovação que entra entre a leitura e a decisão do cancelamento dá a frase da solicitação aprovada, não 'Status divergente'", async () => {
+    const corrida = async (sufixo: string, quantidade: number, ator: Ator, frase: string, motivo?: string) => {
+      const { id, requestId } = await enviadaComPedido(sufixo, quantidade);
+      // Como a confirmação da edição a aprova (parte 7): a costura eventEdition, no meio do cancelamento.
+      const comAprovacao = dbComGancho({ antesDa: 2 }, () =>
+        decideCustomerRequestTransaction(
+          db,
+          { request_id: requestId, action: "approve", expected_status: "open", idempotency_key: `aprova-envio-${sufixo}` },
+          manoel,
+          { eventEdition: { edition_id: id } },
+        ),
+      );
+      const input = entradaDe(CancelarEdicaoSchema, { id, idempotency_key: `cancelar-envio-${sufixo}`, ...(motivo ? { motivo } : {}) });
+      await recusa(cancelarEdicaoComSolicitacao(comAprovacao, { ...input, customer_code: BTG }, ator), "failed-precondition", frase);
+
+      assert.equal((await dados(`customer_requests/${requestId}`)).status, "approved");
+      const edicao = await gravada(id);
+      assert.equal(edicao.status, "enviado");
+      assert.equal(edicao.pedido.cancelado_em, null);
+      assert.equal((await eventosDoTipo(id, "evento.edicao_cancelada")).length, 0);
+    };
+    await corrida("0015", 1200, cristiane, "A Dutelog já confirmou esta solicitação. Para mudar, fale com a equipe.");
+    // A reserva da primeira passou ao pedido aprovado: a segunda cabe no que sobra.
+    await corrida("0015b", 500, manoel, "Solicitação em approved não pode ser rejeitada.", "Cliente adiou o evento");
+  });
+
+  it("16. a cliente cancela a edição entre a leitura e a decisão da coordenação: a coordenação lê 'A edição já foi cancelada.'", async () => {
+    const { id, requestId } = await enviadaComPedido("0016");
+    const comCancelamento = dbComGancho({ antesDa: 2 }, () => cancelarComSolicitacao(id, "cancelar-envio-0016a"));
+    const input = entradaDe(CancelarEdicaoSchema, { id, idempotency_key: "cancelar-envio-0016b", motivo: "Cliente adiou o evento" });
+    await recusa(cancelarEdicaoComSolicitacao(comCancelamento, { ...input, customer_code: BTG }, manoel), "failed-precondition", "A edição já foi cancelada.");
+
+    assert.equal((await dados(`customer_requests/${requestId}`)).status, "cancelled");
+    assert.equal((await eventosDoTipo(requestId, "customer_request.cancelled")).length, 1);
+    assert.equal((await eventosDoTipo(requestId, "customer_request.rejected")).length, 0);
+    assert.equal((await dados("stock_balances/bal-evento")).qty_reserved, 0);
+    const edicao = await gravada(id);
+    assert.equal(edicao.status, "cancelado");
+    assert.equal(edicao.cancelamento_motivo, null);
+    assert.equal((await eventosDoTipo(id, "evento.edicao_cancelada")).length, 1);
+  });
+
+  it("17. a solicitação que não existe não trava: a edição cancela sem decidir nada", async () => {
+    const { id, requestId } = await enviadaComPedido("0017");
+    await db.doc(`customer_requests/${requestId}`).delete();
+    await db.doc(`client_request_status/${requestId}`).delete();
+
+    assert.deepEqual(await cancelarComSolicitacao(id, "cancelar-envio-0017"), { id, resultado: "cancelada" });
+    const edicao = await gravada(id);
+    assert.equal(edicao.status, "cancelado");
+    assert.equal(typeof edicao.pedido.cancelado_em, "string");
+    assert.equal((await db.doc(`customer_requests/${requestId}`).get()).exists, false);
+    assert.equal((await eventosDoTipo(id, "evento.edicao_cancelada")).length, 1);
   });
 });
