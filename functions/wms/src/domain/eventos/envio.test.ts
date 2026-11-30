@@ -1,0 +1,48 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { viewDaEdicao } from "./edicao.js";
+import { chaveDaSolicitacaoDaEdicao, solicitacaoDaEdicao } from "./envio.js";
+
+/**
+ * A solicitação da edição do evento sem o banco (eventos, parte 6): a
+ * retirada que o envio cria, com o título e a descrição do evento, o destino,
+ * o prazo da entrega no local, os itens e a chave que repete a mesma
+ * solicitação.
+ */
+
+const EDICAO = "ced_0123456789abcdef";
+
+/** A Necton de 28/01/2027, como a edição a lê: dois itens, o segundo sem o código do cliente. */
+function daNecton(onde: Record<string, unknown> = { local: "Hotel Unique", endereco: "Av. Brigadeiro Luís Antônio, 4700" }) {
+  return viewDaEdicao(EDICAO, {
+    customer_code: "BTG Pactual",
+    event_name: "B2B Conference Necton",
+    label: "2027",
+    onde,
+    cronograma: [{ id: "mo_0a1b2c3d", tipo: "entrega_no_local", previsto: { data: "2027-01-28", hora: "08:30" } }],
+    itens: [
+      { sku_code: "BTG-000001", client_item_code: "POLO-P", product_name: "Polo Masculino Piquet Preto", quantity: 1200 },
+      { sku_code: "BTG-000002", product_name: "Caneca Necton", quantity: 300 },
+    ],
+  });
+}
+
+describe("a solicitação da edição do evento", () => {
+  it("a solicitação da edição: retirada, título, descrição, destino, o prazo da entrega no local, os itens e a chave", () => {
+    const pedido = solicitacaoDaEdicao(daNecton());
+    assert.equal(pedido.type, "retirada");
+    assert.equal(pedido.title, "Evento · B2B Conference Necton · 2027");
+    assert.equal(pedido.description, "Evento B2B Conference Necton, edição 2027: entrega em Hotel Unique");
+    assert.equal(pedido.destination, "Hotel Unique · Av. Brigadeiro Luís Antônio, 4700");
+    assert.equal(pedido.due_at, "2027-01-28T11:30:00.000Z");
+    assert.deepEqual(pedido.items[0], { sku_code: "BTG-000001", client_item_code: "POLO-P", product_name: "Polo Masculino Piquet Preto", quantity: 1200 });
+    assert.equal("client_item_code" in pedido.items[1], false);
+    assert.deepEqual([pedido.idempotency_key, pedido.event_edition_id, pedido.customer_code], ["evento:ced_0123456789abcdef", "ced_0123456789abcdef", "BTG Pactual"]);
+  });
+
+  it("sem endereço, o destino é só o local; a chave da solicitação é evento:<id>", () => {
+    assert.equal(solicitacaoDaEdicao(daNecton({ local: "Hotel Unique" })).destination, "Hotel Unique");
+    assert.equal(chaveDaSolicitacaoDaEdicao("ced_1"), "evento:ced_1");
+  });
+});

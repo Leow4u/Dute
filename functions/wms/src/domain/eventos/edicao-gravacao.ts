@@ -33,7 +33,8 @@ import { createEventoEvent } from "./eventos-auditoria.js";
  * idempotência e o patch, o CAS por `edicao`; enviar, cancelar e arquivar
  * gravam o recibo em operational_operations, no molde de count-rounds.ts.
  * O dinheiro (o valor declarado da coleta) vai a client_event_prices, nunca
- * à edição. Nesta parte o envio ainda não cria a solicitação (parte 6).
+ * à edição. O envio cria a solicitação na mesma transação, pelo
+ * deps.criarSolicitacao de envio.ts (parte 6).
  */
 
 export const EVENTOS_COLLECTION = "client_events";

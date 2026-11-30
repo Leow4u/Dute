@@ -192,6 +192,7 @@ import {
   saveEventEditionTransaction,
   sendEventEditionTransaction,
 } from "./domain/eventos/edicao-gravacao.js";
+import { criarSolicitacaoDaEdicao } from "./domain/eventos/envio.js";
 import {
   AnexarDocumentoSchema,
   AnexarFotoSchema,
@@ -7310,14 +7311,14 @@ export const saveEventEdition = onCall(async (request) => {
   return saveEventEditionTransaction(db, { ...input, customer_code }, { ...profile, customer_code });
 });
 
-/** Envia o rascunho à Dutelog (rascunho → enviado). Recibo e evento. */
+/** Envia o rascunho à Dutelog (rascunho → enviado); com itens, a solicitação nasce na mesma transação. Recibo e evento. */
 export const sendEventEdition = onCall(async (request) => {
   const profile = await getProfile(request);
   assertClientEventEditor(profile);
   assertEventosLiberado(PROJECT_ID);
   const input = entradaDe(EnviarEdicaoSchema, request.data ?? {});
   const customer_code = requireCustomerScope(profile, input.customer_code);
-  return sendEventEditionTransaction(db, { ...input, customer_code }, { ...profile, customer_code });
+  return sendEventEditionTransaction(db, { ...input, customer_code }, { ...profile, customer_code }, { criarSolicitacao: criarSolicitacaoDaEdicao(db, { ...profile, customer_code }) });
 });
 
 /** Exclui o rascunho ou cancela a edição enviada. Recibo e evento. */

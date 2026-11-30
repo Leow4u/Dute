@@ -4239,6 +4239,25 @@ export async function createCustomerRequestTransaction(
   pedido: CreateOperationalRequestInput,
   actor: OperationalActor,
 ) {
+  return db.runTransaction((transaction) =>
+    createCustomerRequestInTransaction(transaction, db, pedido, actor),
+  );
+}
+
+/**
+ * A solicitação dentro da transação de quem chama: a de
+ * createCustomerRequestTransaction ou a do envio da edição do evento
+ * (domain/eventos/envio.ts, eventos parte 6), que cria a solicitação junto
+ * com o envio. O recibo op_request_…, a abertura, a reserva, a numeração, a
+ * solicitação, a projeção do portal e o evento. Todas as leituras vêm antes
+ * da primeira escrita, e quem chama não lê depois dela.
+ */
+export async function createCustomerRequestInTransaction(
+  transaction: Transaction,
+  db: Firestore,
+  pedido: CreateOperationalRequestInput,
+  actor: OperationalActor,
+) {
   const kind = requestType(pedido.type);
   // O pedido de saída não leva custo: o preço do SKU é a base do ad valorem
   // do faturamento, e quem pede, o cliente inclusive, não o muda. O custo
@@ -4259,401 +4278,399 @@ export async function createCustomerRequestTransaction(
   const description = input.description ?? "";
   const eventId = operationEventId(operationId, "request_created");
 
-  return db.runTransaction(async (transaction) => {
-    const operationSnapshot = await transaction.get(operationRef);
-    const previous = operationResult<Record<string, unknown>>(
-      operationSnapshot,
-      inputHash,
-    );
-    if (previous) return previous;
+  const operationSnapshot = await transaction.get(operationRef);
+  const previous = operationResult<Record<string, unknown>>(
+    operationSnapshot,
+    inputHash,
+  );
+  if (previous) return previous;
 
-    const numberPrefix = requestNumberPrefix(input.type);
-    const requestNumber = await reserveRequestNumber(transaction, db, input.customer_code, numberPrefix);
+  const numberPrefix = requestNumberPrefix(input.type);
+  const requestNumber = await reserveRequestNumber(transaction, db, input.customer_code, numberPrefix);
 
-    const reservedBalances = new Map<
-      string,
-      { row: Row; quantity: number; qtyOnHand: number; qtyReserved: number }
-    >();
-    const allocations: StockAllocation[] = [];
-    const balanceRowsBySku = new Map<string, Row[]>();
-    const requestCatalogTargets = new Map<string, CatalogAggregateTarget>();
+  const reservedBalances = new Map<
+    string,
+    { row: Row; quantity: number; qtyOnHand: number; qtyReserved: number }
+  >();
+  const allocations: StockAllocation[] = [];
+  const balanceRowsBySku = new Map<string, Row[]>();
+  const requestCatalogTargets = new Map<string, CatalogAggregateTarget>();
 
-    if (kind.outbound) {
-      const inventoryControl = await assertInventoryOperationsEnabled(
-        transaction,
-        db,
-      );
-      // Cada cliente segue a própria abertura (domain/customer-scope.ts).
-      const requestCustomer = text(input.customer_code);
-      const openingSession = openingUsesGlobalControl(requestCustomer)
-        ? undefined
-        : (
-            await transaction.get(
-              db
-                .collection(collections.openingInventorySessions)
-                .doc(openingInventorySessionDocumentId(requestCustomer)),
-            )
-          ).data();
-      if (
-        openingInventoryBlocksOutbound({
-          customerCode: requestCustomer,
-          control: inventoryControl,
-          session: openingSession,
-        })
-      ) {
-        throw new HttpsError(
-          "failed-precondition",
-          "O estoque ainda está em inventário de abertura. Pedidos serão liberados após a conferência final da Dutelog.",
-          { code: "OPENING_INVENTORY_REQUIRED" },
-        );
-      }
-
-      if (!input.items.length) {
-        throw new HttpsError(
-          "invalid-argument",
-          "Pedido do estoque precisa de ao menos um item.",
-        );
-      }
-
-      const uniqueSkus = [
-        ...new Set(input.items.map((item) => text(item.sku_code))),
-      ];
-      if (uniqueSkus.some((skuCode) => !skuCode)) {
-        throw new HttpsError(
-          "invalid-argument",
-          "Cada item do pedido deve informar sku_code.",
-        );
-      }
-
-      for (const skuCode of uniqueSkus) {
-        const rows = await readRows(
-          transaction,
-          skuBalancesQuery(db, input.customer_code, skuCode),
-        );
-        const locationIds = rows.map((row) => text(row.data.location_id));
-        if (locationIds.some((locationId) => !locationId)) {
-          throw new HttpsError(
-            "failed-precondition",
-            `Há saldo interno do SKU ${skuCode} sem localização física.`,
-          );
-        }
-        if (new Set(locationIds).size !== locationIds.length) {
-          throw new HttpsError(
-            "failed-precondition",
-            `Há saldos físicos duplicados para o SKU ${skuCode}.`,
-          );
-        }
-        balanceRowsBySku.set(
-          skuCode,
-          rows.sort((left, right) =>
-            text(left.data.location_id).localeCompare(
-              text(right.data.location_id),
-            ),
-          ),
-        );
-      }
-
-      for (const skuCode of uniqueSkus) {
-        const sourceItem = input.items.find(
-          (item) => text(item.sku_code) === skuCode,
-        );
-        const sourceRow = balanceRowsBySku.get(skuCode)?.[0];
-        requestCatalogTargets.set(
-          skuCode,
-          await resolveCatalogAggregateTargets(
-            transaction,
-            db,
-            skuCode,
-            text(sourceItem?.client_item_code) ||
-              text(sourceRow?.data.client_item_code) ||
-              undefined,
-          ),
-        );
-      }
-      const ledgerEntries = await ledgerEntriesForOrder(
-        transaction,
-        db,
-        input.customer_code,
-        balanceRowsBySku,
-        input.items,
-      );
-
-      input.items.forEach((item, itemIndex) => {
-        const skuCode = text(item.sku_code);
-        const requestedLocation = text(item.location_id);
-        const candidateRows = byOldestFreeDate(
-          orderableBalanceRows(
-            balanceRowsBySku.get(skuCode) ?? [],
-            requestedLocation,
-          ),
-          ledgerEntries.get(skuCode),
-          (locationId) =>
-            reservedBalances.get(
-              balanceKey(input.customer_code, skuCode, locationId),
-            )?.quantity ?? 0,
-        );
-        let remaining = number(item.quantity);
-        let availableTotal = 0;
-
-        for (const row of candidateRows) {
-          const locationId = text(row.data.location_id);
-          const key = balanceKey(input.customer_code, skuCode, locationId);
-          const existing = reservedBalances.get(key);
-          const qtyOnHand = existing?.qtyOnHand ?? number(row.data.qty_on_hand);
-          const qtyReserved =
-            existing?.qtyReserved ?? number(row.data.qty_reserved);
-          const alreadyAllocated = existing?.quantity ?? 0;
-          const available = qtyOnHand - qtyReserved - alreadyAllocated;
-          if (qtyOnHand < 0 || qtyReserved < 0 || qtyReserved > qtyOnHand) {
-            throw new HttpsError(
-              "failed-precondition",
-              `Saldo interno inconsistente para o SKU ${skuCode}.`,
-            );
-          }
-          availableTotal += Math.max(0, available);
-          if (remaining <= 0 || available <= 0) continue;
-          const allocated = Math.min(remaining, available);
-          reservedBalances.set(key, {
-            row,
-            quantity: alreadyAllocated + allocated,
-            qtyOnHand,
-            qtyReserved,
-          });
-          allocations.push({
-            item,
-            clientLineNumber: number(item.line_number) || itemIndex + 1,
-            row,
-            locationId,
-            quantity: allocated,
-          });
-          remaining -= allocated;
-        }
-
-        if (remaining > 0) {
-          throw new HttpsError(
-            "failed-precondition",
-            `Saldo insuficiente para o SKU ${skuCode}. Disponível: ${availableTotal}; solicitado: ${item.quantity}.`,
-          );
-        }
-      });
-    }
-
-    const event = eventSummary(eventId, {
-      type: "portal.request_created",
-      title: kind.outbound
-        ? "Pedido criado no portal com estoque reservado"
-        : "Solicitação criada no portal",
-      description:
-        description || itemSummary(input.items, input.title ?? input.type),
-      severity: kind.outbound
-        ? "attention"
-        :
-        input.priority === "alta" || input.priority === "urgente"
-          ? "attention"
-          : "info",
-      entity_type: "solicitacao_cliente",
-      entity_id: requestId,
-      customer_code: input.customer_code,
-    });
-    const result = {
-      id: requestId,
-      request_number: requestNumber.number,
-      status: "open",
-      item_count: input.items.length,
-      quantity_total: total,
-      reserved_quantity: kind.outbound ? total : 0,
-      events: [event],
-    };
-
-    if (kind.outbound) {
-      for (const balance of reservedBalances.values()) {
-        const nextReserved = balance.qtyReserved + balance.quantity;
-        transaction.update(balance.row.ref, {
-          qty_reserved: nextReserved,
-          qty_available: balance.qtyOnHand - nextReserved,
-          updated_at: FieldValue.serverTimestamp(),
-        });
-      }
-      const reservedAfter = [...reservedBalances.values()].map((balance) => ({
-        row: balance.row,
-        reservedAfter: balance.qtyReserved + balance.quantity,
-      }));
-
-      const reservedBySku = new Map<
-        string,
-        OperationalRequestItem & { quantity: number }
-      >();
-      for (const item of input.items) {
-        const skuCode = text(item.sku_code);
-        const current = reservedBySku.get(skuCode);
-        reservedBySku.set(skuCode, {
-          ...(current ?? item),
-          quantity: number(current?.quantity) + number(item.quantity),
-        });
-      }
-      for (const [skuCode, item] of reservedBySku) {
-        const skuRows = balanceRowsBySku.get(skuCode) ?? [];
-        const qtyOnHand = skuRows.reduce(
-          (sum, row) => sum + number(row.data.qty_on_hand),
-          0,
-        );
-        const qtyReserved =
-          skuRows.reduce((sum, row) => sum + number(row.data.qty_reserved), 0) +
-          item.quantity;
-        const source = skuRows[0]?.data ?? {};
-        setClientInventorySnapshot(transaction, db, {
-          customerCode: input.customer_code,
-          skuCode,
-          clientItemCode:
-            item.client_item_code ?? text(source.client_item_code) ?? undefined,
-          productName:
-            item.product_name ?? text(source.product_name) ?? undefined,
-          category: text(source.category) || undefined,
-          unitCost: number(item.unit_cost) || number(source.unit_cost),
-          qtyOnHand,
-          qtyReserved,
-          split: clientSplit(
-            balancesAfter(
-              balanceRowsBySku.get(skuCode) ?? [],
-              reservationWrites(balanceRowsBySku.get(skuCode) ?? [], reservedAfter),
-            ),
-          ),
-        });
-        applyCatalogStockAggregates(
-          transaction,
-          requestCatalogTargets.get(skuCode) ?? {},
-          { reserved: item.quantity },
-        );
-      }
-
-      allocations.forEach((allocation, index) => {
-        const item = allocation.item;
-        const reservationId = `res_${safeDocId(requestId)}_${String(index + 1).padStart(2, "0")}`;
-        transaction.create(
-          db.collection(collections.stockReservations).doc(reservationId),
-          compact({
-            id: reservationId,
-            customer_code: input.customer_code,
-            customer_request_id: requestId,
-            line_number: index + 1,
-            client_line_number: allocation.clientLineNumber,
-            sku_code: item.sku_code,
-            client_item_code: item.client_item_code,
-            product_name: item.product_name ?? item.sku_code,
-            unit_cost: item.unit_cost,
-            location_id: allocation.locationId,
-            requested_qty: allocation.quantity,
-            allocated_qty: allocation.quantity,
-            reserved_qty: allocation.quantity,
-            status: "reserved",
-            source: "customer_request",
-            created_at: FieldValue.serverTimestamp(),
-            updated_at: FieldValue.serverTimestamp(),
-          }),
-        );
-      });
-    }
-
-    commitRequestNumber(transaction, requestNumber, input.customer_code, numberPrefix);
-    transaction.create(
-      requestRef,
-      compact({
-        id: requestId,
-        request_number: requestNumber.number,
-        customer_code: input.customer_code,
-        type: input.type,
-        priority: input.priority,
-        title: input.title ?? input.type,
-        description,
-        destination: input.destination,
-        due_at: input.due_at,
-        supplier: input.supplier,
-        invoice_number: input.invoice_number,
-        event_edition_id: input.event_edition_id ?? undefined,
-        attachments: input.attachments,
-        attachment_count: input.attachments?.length,
-        items: input.items.map((item, index) =>
-          compact({ ...item, line_number: item.line_number ?? index + 1 }),
-        ),
-        item_count: input.items.length,
-        quantity_total: total,
-        status: "open",
-        stock_reservation_status: kind.outbound ? "reserved" : undefined,
-        reserved_quantity_total: kind.outbound ? total : undefined,
-        requested_by: actorPayload(actor),
-        source: "firebase_functions",
-        idempotency_hash: digest(input.idempotency_key),
-        created_at: FieldValue.serverTimestamp(),
-        updated_at: FieldValue.serverTimestamp(),
-      }),
-    );
-    transaction.create(
-      db.collection(collections.clientRequestStatus).doc(requestId),
-      compact({
-        id: requestId,
-        request_number: requestNumber.number,
-        customer_code: input.customer_code,
-        type: input.type,
-        priority: input.priority,
-        title: input.title ?? input.type,
-        description,
-        destination: input.destination,
-        due_at: input.due_at,
-        supplier: input.supplier,
-        invoice_number: input.invoice_number,
-        event_edition_id: input.event_edition_id ?? undefined,
-        attachments: input.attachments,
-        attachment_count: input.attachments?.length,
-        items: portalRequestItems(input.items),
-        item_count: input.items.length,
-        quantity_total: total,
-        status: "open",
-        operational_status: kind.outbound
-          ? "reserved_awaiting_review"
-          : "awaiting_review",
-        reserved_quantity_total: kind.outbound ? total : undefined,
-        requested_by_name: actor.name ?? actor.email,
-        published_at: FieldValue.serverTimestamp(),
-        created_at: FieldValue.serverTimestamp(),
-        updated_at: FieldValue.serverTimestamp(),
-      }),
-    );
-    createEvent(
+  if (kind.outbound) {
+    const inventoryControl = await assertInventoryOperationsEnabled(
       transaction,
       db,
-      eventId,
-      {
-        type: event.type,
-        title: "Solicitação criada no portal",
-        description:
-          description || itemSummary(input.items, input.title ?? input.type),
-        severity: event.severity,
-        entity_type: event.entity_type,
-        entity_id: requestId,
-        customer_code: input.customer_code,
-        payload: {
-          item_count: input.items.length,
-          quantity_total: total,
-          reserved_quantity_total: kind.outbound ? total : undefined,
-          request_type: input.type,
-          supplier: input.supplier,
-          invoice_number: input.invoice_number,
-          attachment_count: input.attachments?.length ?? 0,
-        },
-      },
-      actor,
     );
-    createOperationReceipt(
+    // Cada cliente segue a própria abertura (domain/customer-scope.ts).
+    const requestCustomer = text(input.customer_code);
+    const openingSession = openingUsesGlobalControl(requestCustomer)
+      ? undefined
+      : (
+          await transaction.get(
+            db
+              .collection(collections.openingInventorySessions)
+              .doc(openingInventorySessionDocumentId(requestCustomer)),
+          )
+        ).data();
+    if (
+      openingInventoryBlocksOutbound({
+        customerCode: requestCustomer,
+        control: inventoryControl,
+        session: openingSession,
+      })
+    ) {
+      throw new HttpsError(
+        "failed-precondition",
+        "O estoque ainda está em inventário de abertura. Pedidos serão liberados após a conferência final da Dutelog.",
+        { code: "OPENING_INVENTORY_REQUIRED" },
+      );
+    }
+
+    if (!input.items.length) {
+      throw new HttpsError(
+        "invalid-argument",
+        "Pedido do estoque precisa de ao menos um item.",
+      );
+    }
+
+    const uniqueSkus = [
+      ...new Set(input.items.map((item) => text(item.sku_code))),
+    ];
+    if (uniqueSkus.some((skuCode) => !skuCode)) {
+      throw new HttpsError(
+        "invalid-argument",
+        "Cada item do pedido deve informar sku_code.",
+      );
+    }
+
+    for (const skuCode of uniqueSkus) {
+      const rows = await readRows(
+        transaction,
+        skuBalancesQuery(db, input.customer_code, skuCode),
+      );
+      const locationIds = rows.map((row) => text(row.data.location_id));
+      if (locationIds.some((locationId) => !locationId)) {
+        throw new HttpsError(
+          "failed-precondition",
+          `Há saldo interno do SKU ${skuCode} sem localização física.`,
+        );
+      }
+      if (new Set(locationIds).size !== locationIds.length) {
+        throw new HttpsError(
+          "failed-precondition",
+          `Há saldos físicos duplicados para o SKU ${skuCode}.`,
+        );
+      }
+      balanceRowsBySku.set(
+        skuCode,
+        rows.sort((left, right) =>
+          text(left.data.location_id).localeCompare(
+            text(right.data.location_id),
+          ),
+        ),
+      );
+    }
+
+    for (const skuCode of uniqueSkus) {
+      const sourceItem = input.items.find(
+        (item) => text(item.sku_code) === skuCode,
+      );
+      const sourceRow = balanceRowsBySku.get(skuCode)?.[0];
+      requestCatalogTargets.set(
+        skuCode,
+        await resolveCatalogAggregateTargets(
+          transaction,
+          db,
+          skuCode,
+          text(sourceItem?.client_item_code) ||
+            text(sourceRow?.data.client_item_code) ||
+            undefined,
+        ),
+      );
+    }
+    const ledgerEntries = await ledgerEntriesForOrder(
       transaction,
-      operationRef,
-      inputHash,
-      "customer_request.create",
-      requestId,
-      actor,
-      result,
+      db,
+      input.customer_code,
+      balanceRowsBySku,
+      input.items,
     );
-    return result;
+
+    input.items.forEach((item, itemIndex) => {
+      const skuCode = text(item.sku_code);
+      const requestedLocation = text(item.location_id);
+      const candidateRows = byOldestFreeDate(
+        orderableBalanceRows(
+          balanceRowsBySku.get(skuCode) ?? [],
+          requestedLocation,
+        ),
+        ledgerEntries.get(skuCode),
+        (locationId) =>
+          reservedBalances.get(
+            balanceKey(input.customer_code, skuCode, locationId),
+          )?.quantity ?? 0,
+      );
+      let remaining = number(item.quantity);
+      let availableTotal = 0;
+
+      for (const row of candidateRows) {
+        const locationId = text(row.data.location_id);
+        const key = balanceKey(input.customer_code, skuCode, locationId);
+        const existing = reservedBalances.get(key);
+        const qtyOnHand = existing?.qtyOnHand ?? number(row.data.qty_on_hand);
+        const qtyReserved =
+          existing?.qtyReserved ?? number(row.data.qty_reserved);
+        const alreadyAllocated = existing?.quantity ?? 0;
+        const available = qtyOnHand - qtyReserved - alreadyAllocated;
+        if (qtyOnHand < 0 || qtyReserved < 0 || qtyReserved > qtyOnHand) {
+          throw new HttpsError(
+            "failed-precondition",
+            `Saldo interno inconsistente para o SKU ${skuCode}.`,
+          );
+        }
+        availableTotal += Math.max(0, available);
+        if (remaining <= 0 || available <= 0) continue;
+        const allocated = Math.min(remaining, available);
+        reservedBalances.set(key, {
+          row,
+          quantity: alreadyAllocated + allocated,
+          qtyOnHand,
+          qtyReserved,
+        });
+        allocations.push({
+          item,
+          clientLineNumber: number(item.line_number) || itemIndex + 1,
+          row,
+          locationId,
+          quantity: allocated,
+        });
+        remaining -= allocated;
+      }
+
+      if (remaining > 0) {
+        throw new HttpsError(
+          "failed-precondition",
+          `Saldo insuficiente para o SKU ${skuCode}. Disponível: ${availableTotal}; solicitado: ${item.quantity}.`,
+        );
+      }
+    });
+  }
+
+  const event = eventSummary(eventId, {
+    type: "portal.request_created",
+    title: kind.outbound
+      ? "Pedido criado no portal com estoque reservado"
+      : "Solicitação criada no portal",
+    description:
+      description || itemSummary(input.items, input.title ?? input.type),
+    severity: kind.outbound
+      ? "attention"
+      :
+      input.priority === "alta" || input.priority === "urgente"
+        ? "attention"
+        : "info",
+    entity_type: "solicitacao_cliente",
+    entity_id: requestId,
+    customer_code: input.customer_code,
   });
+  const result = {
+    id: requestId,
+    request_number: requestNumber.number,
+    status: "open",
+    item_count: input.items.length,
+    quantity_total: total,
+    reserved_quantity: kind.outbound ? total : 0,
+    events: [event],
+  };
+
+  if (kind.outbound) {
+    for (const balance of reservedBalances.values()) {
+      const nextReserved = balance.qtyReserved + balance.quantity;
+      transaction.update(balance.row.ref, {
+        qty_reserved: nextReserved,
+        qty_available: balance.qtyOnHand - nextReserved,
+        updated_at: FieldValue.serverTimestamp(),
+      });
+    }
+    const reservedAfter = [...reservedBalances.values()].map((balance) => ({
+      row: balance.row,
+      reservedAfter: balance.qtyReserved + balance.quantity,
+    }));
+
+    const reservedBySku = new Map<
+      string,
+      OperationalRequestItem & { quantity: number }
+    >();
+    for (const item of input.items) {
+      const skuCode = text(item.sku_code);
+      const current = reservedBySku.get(skuCode);
+      reservedBySku.set(skuCode, {
+        ...(current ?? item),
+        quantity: number(current?.quantity) + number(item.quantity),
+      });
+    }
+    for (const [skuCode, item] of reservedBySku) {
+      const skuRows = balanceRowsBySku.get(skuCode) ?? [];
+      const qtyOnHand = skuRows.reduce(
+        (sum, row) => sum + number(row.data.qty_on_hand),
+        0,
+      );
+      const qtyReserved =
+        skuRows.reduce((sum, row) => sum + number(row.data.qty_reserved), 0) +
+        item.quantity;
+      const source = skuRows[0]?.data ?? {};
+      setClientInventorySnapshot(transaction, db, {
+        customerCode: input.customer_code,
+        skuCode,
+        clientItemCode:
+          item.client_item_code ?? text(source.client_item_code) ?? undefined,
+        productName:
+          item.product_name ?? text(source.product_name) ?? undefined,
+        category: text(source.category) || undefined,
+        unitCost: number(item.unit_cost) || number(source.unit_cost),
+        qtyOnHand,
+        qtyReserved,
+        split: clientSplit(
+          balancesAfter(
+            balanceRowsBySku.get(skuCode) ?? [],
+            reservationWrites(balanceRowsBySku.get(skuCode) ?? [], reservedAfter),
+          ),
+        ),
+      });
+      applyCatalogStockAggregates(
+        transaction,
+        requestCatalogTargets.get(skuCode) ?? {},
+        { reserved: item.quantity },
+      );
+    }
+
+    allocations.forEach((allocation, index) => {
+      const item = allocation.item;
+      const reservationId = `res_${safeDocId(requestId)}_${String(index + 1).padStart(2, "0")}`;
+      transaction.create(
+        db.collection(collections.stockReservations).doc(reservationId),
+        compact({
+          id: reservationId,
+          customer_code: input.customer_code,
+          customer_request_id: requestId,
+          line_number: index + 1,
+          client_line_number: allocation.clientLineNumber,
+          sku_code: item.sku_code,
+          client_item_code: item.client_item_code,
+          product_name: item.product_name ?? item.sku_code,
+          unit_cost: item.unit_cost,
+          location_id: allocation.locationId,
+          requested_qty: allocation.quantity,
+          allocated_qty: allocation.quantity,
+          reserved_qty: allocation.quantity,
+          status: "reserved",
+          source: "customer_request",
+          created_at: FieldValue.serverTimestamp(),
+          updated_at: FieldValue.serverTimestamp(),
+        }),
+      );
+    });
+  }
+
+  commitRequestNumber(transaction, requestNumber, input.customer_code, numberPrefix);
+  transaction.create(
+    requestRef,
+    compact({
+      id: requestId,
+      request_number: requestNumber.number,
+      customer_code: input.customer_code,
+      type: input.type,
+      priority: input.priority,
+      title: input.title ?? input.type,
+      description,
+      destination: input.destination,
+      due_at: input.due_at,
+      supplier: input.supplier,
+      invoice_number: input.invoice_number,
+      event_edition_id: input.event_edition_id ?? undefined,
+      attachments: input.attachments,
+      attachment_count: input.attachments?.length,
+      items: input.items.map((item, index) =>
+        compact({ ...item, line_number: item.line_number ?? index + 1 }),
+      ),
+      item_count: input.items.length,
+      quantity_total: total,
+      status: "open",
+      stock_reservation_status: kind.outbound ? "reserved" : undefined,
+      reserved_quantity_total: kind.outbound ? total : undefined,
+      requested_by: actorPayload(actor),
+      source: "firebase_functions",
+      idempotency_hash: digest(input.idempotency_key),
+      created_at: FieldValue.serverTimestamp(),
+      updated_at: FieldValue.serverTimestamp(),
+    }),
+  );
+  transaction.create(
+    db.collection(collections.clientRequestStatus).doc(requestId),
+    compact({
+      id: requestId,
+      request_number: requestNumber.number,
+      customer_code: input.customer_code,
+      type: input.type,
+      priority: input.priority,
+      title: input.title ?? input.type,
+      description,
+      destination: input.destination,
+      due_at: input.due_at,
+      supplier: input.supplier,
+      invoice_number: input.invoice_number,
+      event_edition_id: input.event_edition_id ?? undefined,
+      attachments: input.attachments,
+      attachment_count: input.attachments?.length,
+      items: portalRequestItems(input.items),
+      item_count: input.items.length,
+      quantity_total: total,
+      status: "open",
+      operational_status: kind.outbound
+        ? "reserved_awaiting_review"
+        : "awaiting_review",
+      reserved_quantity_total: kind.outbound ? total : undefined,
+      requested_by_name: actor.name ?? actor.email,
+      published_at: FieldValue.serverTimestamp(),
+      created_at: FieldValue.serverTimestamp(),
+      updated_at: FieldValue.serverTimestamp(),
+    }),
+  );
+  createEvent(
+    transaction,
+    db,
+    eventId,
+    {
+      type: event.type,
+      title: "Solicitação criada no portal",
+      description:
+        description || itemSummary(input.items, input.title ?? input.type),
+      severity: event.severity,
+      entity_type: event.entity_type,
+      entity_id: requestId,
+      customer_code: input.customer_code,
+      payload: {
+        item_count: input.items.length,
+        quantity_total: total,
+        reserved_quantity_total: kind.outbound ? total : undefined,
+        request_type: input.type,
+        supplier: input.supplier,
+        invoice_number: input.invoice_number,
+        attachment_count: input.attachments?.length ?? 0,
+      },
+    },
+    actor,
+  );
+  createOperationReceipt(
+    transaction,
+    operationRef,
+    inputHash,
+    "customer_request.create",
+    requestId,
+    actor,
+    result,
+  );
+  return result;
 }
 
 export async function createInboundReceiptTransaction(
