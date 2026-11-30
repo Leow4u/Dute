@@ -595,6 +595,17 @@ const tirar = (painel: ParentNode, nome: string) => painel.querySelector<HTMLEle
 const oVoltar = (raiz: ParentNode) => [...raiz.querySelectorAll<HTMLButtonElement>("button.botao-acao")].find((item) => item.textContent?.includes("Voltar ao evento"));
 /** A linha de estado da gravação no rodapé da gaveta ("Gravando no evento…"). */
 const aLinhaDaGravacao = (raiz: ParentNode) => raiz.querySelector<HTMLElement>("[data-gravando-no-evento]");
+/**
+ * As esperas à vista na raiz: os "Gravando no evento…" e as caixas do indicador, sem as camadas escondidas do botão de
+ * ação (o `textosVisiveis` junta os textos iguais e mostraria um só).
+ */
+function esperasAVista(raiz: ParentNode) {
+  const aVista = (elemento: Element) => !elemento.closest('.botao-acao-camada[aria-hidden="true"]');
+  const comOGerundio = [...raiz.querySelectorAll("*")].filter(
+    (elemento) => aVista(elemento) && [...elemento.childNodes].some((no) => no.nodeType === Node.TEXT_NODE && no.textContent?.trim() === "Gravando no evento…"),
+  );
+  return { gerundios: comOGerundio.length, caixas: [...raiz.querySelectorAll("[data-spinner]")].filter(aVista).length };
+}
 /** Os produtos que o diálogo recebeu, pelo SKU e pelo disponível, em ordem. */
 const oSaldoDosProdutos = (produtos: readonly ProdutoDoEstoque[]) => produtos.map((produto) => [produto.sku, produto.available]).sort();
 
@@ -1788,6 +1799,52 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     });
     await ate(() => aUrl() === hrefDaEdicao(EDICAO.id));
     expect(window.history.length).toBe(antes + 1);
+  });
+
+  it("na gaveta, o 'Voltar ao evento' tocado com a lista a caminho fica com a espera dela: o rodapé diz 'Gravando no evento…' uma vez, com uma caixa, no botão, como na faixa; a linha já à vista cede ao botão depois do mínimo dela (relógio falso)", async () => {
+    await abrirNoEvento();
+    await tocar(botaoDaGaveta());
+    const painel = () => oPainelDaGaveta()!;
+    const rodape = () => oVoltar(painel())!.parentElement!;
+    await comRelogioFalso(async () => {
+      // O "+" junta as mudanças de um segundo; o "Voltar ao evento" antes dele manda a lista na hora e espera a resposta.
+      await tocar(mais(painel(), ULTIMO.product_name));
+      expect(estado.gravacoes).toHaveLength(0);
+      await tocar(oVoltar(painel()));
+      expect(estado.gravacoes).toHaveLength(1);
+      await avancar(CARREGANDO.atrasoMs - 1);
+      expect(esperasAVista(rodape())).toEqual({ gerundios: 0, caixas: 0 });
+      await avancar(1);
+      expect(esperasAVista(rodape())).toEqual({ gerundios: 1, caixas: 1 });
+      expect(rotuloDoBotao(oVoltar(painel())!)).toBe("Gravando no evento…");
+      expect(aLinhaDaGravacao(painel())).toBeNull();
+      // Aos 10 s, o aviso da gaveta em ação entra, e a espera segue só no botão.
+      await avancar(CARREGANDO.demoraMs - CARREGANDO.atrasoMs);
+      expect(textosVisiveis(rodape().outerHTML)).toEqual(["100 itens", "2.001 peças", "Demorando mais que o normal", "0:10", "Gravando no evento…"]);
+      expect(esperasAVista(rodape())).toEqual({ gerundios: 1, caixas: 1 });
+      await responder();
+    });
+    await ate(() => aUrl() === hrefDaEdicao(EDICAO.id));
+
+    // De volta ao Estoque no modo: o X grava na hora, e a linha da gravação entra aos 300 ms; o toque no "Voltar ao
+    // evento" logo depois a deixa até completar o mínimo de 500 ms, e daí a espera fica só no botão.
+    irPara(hrefDoEstoqueDoEvento(EDICAO.id));
+    await tocar(botaoDaGaveta());
+    await comRelogioFalso(async () => {
+      await tocar(tirar(painel(), ULTIMO.product_name));
+      expect(estado.gravacoes).toHaveLength(2);
+      await avancar(CARREGANDO.atrasoMs);
+      expect(aLinhaDaGravacao(painel())?.textContent).toBe("Gravando no evento…");
+      expect(esperasAVista(rodape())).toEqual({ gerundios: 1, caixas: 1 });
+      await avancar(20);
+      await tocar(oVoltar(painel()));
+      await avancar(CARREGANDO.minimoMs - 20);
+      expect(aLinhaDaGravacao(painel())).toBeNull();
+      expect(rotuloDoBotao(oVoltar(painel())!)).toBe("Gravando no evento…");
+      expect(esperasAVista(rodape())).toEqual({ gerundios: 1, caixas: 1 });
+      await responder();
+    });
+    await ate(() => aUrl() === hrefDaEdicao(EDICAO.id));
   });
 
   it("o duplo clique no X da coluna e da gaveta tira uma linha só: a de baixo, que sobe para o lugar com o X no mesmo ponto, fica; depois da janela do toque duplo, o X dela a tira", async () => {

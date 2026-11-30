@@ -321,7 +321,8 @@ function BotaoVoltar({ estado, grande = false, onVoltar }: { estado: EstadoDaAca
 /**
  * A gravação do painel a caminho, na gaveta que ela segura: no relógio da espera, aos 300 ms, a caixa e "Gravando no
  * evento…", com o anúncio, e pelo menos 500 ms na tela. A espera que acaba antes da vez do anúncio o tira da fila do
- * Anunciador. O "Voltar ao evento" fica no próprio estado, livre: o toque espera a fila e navega, como na faixa.
+ * Anunciador. O "Voltar ao evento" fica no próprio estado, livre: o toque espera a fila e navega, como na faixa, e
+ * daí a espera é a dele (o painel desliga a linha).
  */
 function GravandoNoEvento({ ativa }: { ativa: boolean }) {
   const espera = useEspera(ativa, { segurarMinimo: true });
@@ -555,7 +556,10 @@ export function PainelDoEvento({
   onVoltar: () => void;
   /** O do toque no "Voltar ao evento" (o mesmo da faixa): a gravação do painel não o trava. */
   estadoDoVoltar?: EstadoDaAcao;
-  /** Na gaveta que a gravação segura, a gravação a caminho: a linha "Gravando no evento…" no rodapé. Na coluna, nada trava, e ela não entra. */
+  /**
+   * Na gaveta que a gravação segura, a gravação a caminho: a linha "Gravando no evento…" no rodapé, até o toque no
+   * "Voltar ao evento", que a espera no próprio botão. Na coluna, nada trava, e ela não entra.
+   */
   gravando?: boolean;
   /** O campo da busca, para o "Itens do evento" do cabeçalho levar o foco a ele. */
   refDaBusca?: Ref<HTMLInputElement>;
@@ -658,8 +662,10 @@ export function PainelDoEvento({
           <strong>{contagem(pecas, "peça", "peças")}</strong>
         </div>
         {/* Na gaveta que a gravação segura, a espera dela, em cima do "Voltar ao evento": o gerúndio aos 300 ms e os
-            avisos dos 10 s e dos 70 s. Na coluna, nunca. */}
-        <GravandoNoEvento ativa={gravando} />
+            avisos dos 10 s e dos 70 s. Na coluna, nunca. Uma espera, um lugar: com o "Voltar ao evento" tocado, que
+            espera a mesma fila, o gerúndio é o do botão, como na faixa, e a linha que já estava à vista sai depois do
+            mínimo dela. */}
+        <GravandoNoEvento ativa={gravando && estadoDoVoltar !== "andamento"} />
         <AvisoDaAcaoDoDialogo className="w-full" />
         <BotaoVoltar estado={estadoDoVoltar} grande onVoltar={onVoltar} />
       </div>

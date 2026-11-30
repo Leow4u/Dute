@@ -1482,7 +1482,8 @@ export function ClienteEstoque() {
                   onVoltar={voltarAoEvento}
                   // O "Voltar ao evento" tem o próprio estado, como na faixa e na coluna: tocado durante a gravação do
                   // painel, espera a fila e navega (item 9). A gaveta que a gravação segura diz por quê na linha
-                  // "Gravando no evento…" do rodapé, com os avisos dos 10 s e dos 70 s (o diálogo em ação, parte 13a).
+                  // "Gravando no evento…" do rodapé, com os avisos dos 10 s e dos 70 s (o diálogo em ação, parte 13a),
+                  // até o toque no botão, que daí diz a espera no lugar da linha.
                   estadoDoVoltar={estadoDoVoltar}
                   gravando={gravacao.pendente}
                 />
