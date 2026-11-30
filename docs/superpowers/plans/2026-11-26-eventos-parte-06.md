@@ -120,7 +120,10 @@ por cima do texto das tarefas, do Review Focus e do "Pronto quando".
    `decideCustomerRequestTransaction(db, { request_id: String(criada.id), action: "approve", expected_status: "open", idempotency_key: "aprova-evento-2" }, manoel)`;
    na comum, a chave é "aprova-comum-2". Lê `orders/{order_id}` e
    `client_order_tracking/{order_id}` pelo `order_id` do resultado,
-   `String(aprovado.order_id)` (`operations.ts:6739-6745`).
+   `String(aprovado.order_id)` (`operations.ts:6739-6745`). Depois da revisão,
+   a aprovação da do evento passa o quarto argumento
+   `{ eventEdition: { edition_id: EDICAO } }`, porque sem ele recusa; o mesmo
+   vale para o caso 10 da T3 ("Executado, revisto e corrigido", no fim).
 9. O caso 1 confere também a projeção da comum:
    ``assert.equal("event_edition_id" in ((await db.doc(`client_request_status/${comum.id}`).get()).data() ?? {}), false);``.
 
@@ -632,3 +635,100 @@ duplo não duplica; o saldo insuficiente não grava nada; o cliente cancela e a
 reserva volta; `receiveOrderReturn` recusa o pedido de evento; Pedidos › Para
 aprovar diz o evento. `customer-request`, `order-return`, a régua e o CI
 inteiro verdes; nenhuma tela nova nesta parte.
+
+## Executado, revisto e corrigido (30/11/2026)
+
+A execução fez seis commits, um por tarefa. Uma revisão independente olhou o
+resultado por quatro lentes e achou 18 pontos: 15 confirmados, 1 plausível e
+2 do crítico de completude. A correção veio em 10 commits: sete correções de
+código, cada uma com o teste que falhava antes, dois testes que passavam por
+motivo errado e os planos. Uma verificação independente conferiu cada achado.
+Para cada correção das Functions, ela rodou o código sem a correção, e o
+teste novo falhou em todas. O texto acima muda nos pontos abaixo. Os nomes
+novos estão no índice.
+
+**A aprovação.** A solicitação de um evento só se aprova pela confirmação da
+edição. `decideCustomerRequestTransaction` ganhou o quarto parâmetro,
+`DecideCustomerRequestOptions` (`{ eventEdition?: { edition_id } }`). Sem a
+opção, o approve recusa "O pedido de um evento se aprova na confirmação da
+edição.". Com a opção de outra edição, recusa "O pedido não é desta edição.".
+Isso vale para Pedidos, para a tela antiga de Solicitações e para o PATCH da
+API, e nenhum deles passa a opção. Sem a recusa, a aprovação deixava a edição
+em `enviado` para sempre. Até a parte 7, o "Aprovar" da linha "Evento · …"
+recusa, e a coordenação só recusa o pedido do evento. O caso 2 e o caso 10
+passam `{ eventEdition: { edition_id } }`, e o caso 13 confere a recusa.
+
+**O cancelamento.**
+- O ramo `enviado` de `cancelEventEditionTransaction` lê a solicitação na
+  transação. Enquanto ela não está cancelada nem recusada, recusa "A edição
+  mudou em outra aba". Assim, um envio que entra depois da leitura da porta
+  não deixa mais a edição cancelada com a solicitação aberta e a reserva presa
+  (caso 14).
+- Na porta, quando uma decisão entra entre a leitura e o decide, a pessoa lê a
+  frase do estado de agora, e não a técnica do decide (casos 15 e 16).
+- Quando a cliente e a coordenação cancelam ao mesmo tempo, quem perde a
+  decisão lê "A edição já foi cancelada." e não grava a edição. O autor e o
+  motivo da edição ficam os da solicitação (caso 21).
+- A solicitação que não existe não trava o cancelamento (caso 17).
+
+**O envio.** O código e o nome dos itens vêm do estoque de agora, de
+`client_inventory`, por `tamanhoETipoDosItens`, que agora devolve
+`SkuNoEstoque`. Se o código do cliente de um item mudou depois que ele entrou
+no evento, o envio recusa: "O item <nome> mudou no estoque depois que entrou
+no evento: tire e escolha de novo." (caso 18). Sem isso, o envio regravava no
+estoque o código velho do rascunho e, depois de uma zeragem, reservava outro
+produto. Se só o nome mudou, o envio passa, e a solicitação leva o nome do
+estoque (caso 19).
+
+**A solicitação acompanha a edição.** `camposDaSolicitacao` dá o título, a
+descrição, o destino e o prazo. Ela fica em `edicao.ts`, ao lado de
+`descricaoDaEdicao`, que `edicao-gravacao.ts` reexporta. Depois do envio, um
+patch do onde, do cronograma, do label ou do evento regrava os quatro campos
+em `customer_requests` e `client_request_status`, na mesma transação e só
+quando mudam (caso 20). O pedido e o acompanhamento ficam para a parte 7.
+
+**O app.**
+- Devoluções não lista o pedido de evento, que volta pela edição
+  (`retornoAReceber`).
+- "Há saldo interno do SKU … sem localização física." vai ao toast, e não ao
+  campo Local: `campoDaMensagem` casa a palavra inteira.
+- O teste de Pedidos confere que a linha "Evento · …" está dentro do grupo
+  Para aprovar.
+
+**Os testes.** O teste do T6 semeia o estoque. Sem a guarda, o pedido
+nasceria, e o "nada nasce" passa a provar a recusa.
+
+**Conferido.**
+- O "Pronto quando", pelos testes:
+  - caso 3: a `PED-0001` ligada à edição, a reserva de 1.200, o título, o
+    destino e o prazo;
+  - caso 4: o clique duplo;
+  - caso 5: o saldo insuficiente;
+  - caso 7: a cliente cancela e a reserva volta;
+  - os testes de `order-return` e o `pedidos.evento.test.tsx`.
+- As suítes, depois das correções:
+  - o `test:integration` inteiro de `functions/wms`, 1.039 de 1.039, duas
+    vezes;
+  - o `test:unit`, 846 de 846;
+  - os dois typechecks;
+  - os testes do app que tocam Pedidos, o formulário do evento e Devoluções,
+    119 de 119.
+- Depois da última correção (o caso 21), os testes dos eventos e o
+  `customer-request`: 54 de 54.
+
+**Para a parte 7 e para o Leonardo.**
+- O plano da parte 7 tem a seção "O que a parte 6 deixou para esta parte".
+- A entrega de um pedido de evento ainda aceita "retorno pela Dutelog"
+  (`setOrderDelivery`). Recusar ou não é decisão do Leonardo. Como a parte 6
+  não cria pedido de evento, nada acontece hoje.
+- A regravação da solicitação não tem evento próprio em `events`. Fica o
+  `evento.edicao_salva` da edição.
+- Uma projeção antiga só com `cod_cliente`, sem `client_item_code`, faria o
+  envio recusar sem que o item tenha mudado. Os gravadores de hoje gravam o
+  `client_item_code`.
+- O "Excluir rascunho" aberto antes do envio e confirmado depois cancela a
+  edição enviada e a solicitação dela, e mostra "Rascunho excluído". É
+  herança da parte 2, e o estado fica consistente.
+- `tools/corrigir-codigo-do-produto` não olha os rascunhos, e a zeragem não
+  para com um rascunho que tem itens. Nos dois casos, o envio recusa o item
+  que mudou.
