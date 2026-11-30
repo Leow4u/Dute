@@ -2677,6 +2677,24 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(botoesDoCabecalho()).toHaveLength(2);
   });
 
+  it("na Lista do modo, o contador fica em cima da ação do evento, numa pilha alinhada à direita, com o 'Ver detalhes' ao lado: lado a lado, a ação do evento, mais larga que o 'Adicionar', estoura a tabela em 1366 e 1440 px", async () => {
+    await abrirNoEvento();
+    await tocar(botao("Lista"));
+    const linha = (codigo: string) => [...container.querySelectorAll<HTMLElement>("tbody tr")].find((item) => item.querySelector("td")?.textContent === codigo)!;
+    for (const codigo of [POLO_M.client_item_code!, TOALHA.client_item_code]) {
+      const acao = acaoDoEvento(linha(codigo))!;
+      const passo = contador(linha(codigo))!;
+      const pilha = acao.parentElement!;
+      expect(pilha.className.split(/\s+/)).toEqual(expect.arrayContaining(["flex", "flex-col", "items-end"]));
+      expect(pilha.contains(passo)).toBe(true);
+      expect(Boolean(passo.compareDocumentPosition(acao) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+      const detalhes = linha(codigo).querySelector<HTMLElement>('[aria-label="Ver detalhes"]')!;
+      expect(pilha.contains(detalhes)).toBe(false);
+      expect(pilha.parentElement!.contains(detalhes)).toBe(true);
+      expect(pilha.parentElement!.className.split(/\s+/)).toContain("items-center");
+    }
+  });
+
   it("o detalhe no modo: 'No evento' no lugar de 'No pedido', o contador e 'Adicionar ao evento'; a gravação segura o detalhe; a confirmação '1 peça no evento' com 'Ver itens do evento' só depois de gravar, também no Anunciador; 'Ver itens do evento' abre o painel", async () => {
     await abrirNoEvento(EDICAO_99);
     await tocar(botao(TOALHA.product_name, card(TOALHA.product_name)));

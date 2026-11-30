@@ -225,6 +225,31 @@ describe("gênero no estoque do portal", () => {
     expect(html.match(/>MASC</g)).toHaveLength(1);
     expect(html.match(/bg-gender-/g)).toHaveLength(2);
   });
+
+  it("sem o modo do evento, a célula do pedido na Lista fica como antes: o contador e o 'Adicionar' lado a lado, sem a pilha do modo", () => {
+    const html = renderToStaticMarkup(
+      <StockList
+        products={groupInventoryProducts(estoque)}
+        cart={{}}
+        draftQuantities={{}}
+        onDraftQuantityChange={noop}
+        onAdd={noop}
+        onDetails={noop}
+        onReplenish={noop}
+        onArchive={noop}
+      />,
+    );
+    const dom = new JSDOM(`<!doctype html><body>${html}</body>`);
+    const celulas = [...dom.window.document.querySelectorAll("tbody tr")].map((linha) => linha.lastElementChild!.firstElementChild!);
+    expect(celulas.length).toBeGreaterThan(0);
+    for (const celula of celulas) {
+      expect(celula.className).toBe("flex justify-end gap-2");
+      expect(celula.querySelector(".flex-col")).toBeNull();
+      const adicionar = [...celula.querySelectorAll("button")].find((botao) => botao.textContent?.trim() === "Adicionar");
+      if (adicionar) expect(adicionar.parentElement).toBe(celula);
+    }
+    dom.window.close();
+  });
 });
 
 describe("em recebimento no estoque do portal (parte 7d)", () => {

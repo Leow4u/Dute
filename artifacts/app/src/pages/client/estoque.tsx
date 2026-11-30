@@ -2304,22 +2304,23 @@ export function StockList({
                   {formatNumber(product.reserved)}
                 </TableCell>
                 <TableCell>
-                  <div className="flex justify-end gap-2">
+                  <div className={cn("flex justify-end gap-2", evento && "items-center")}>
                     {/* O zerado que está no evento muda no evento como os outros; o zerado fora dele, a reposição. */}
                     {product.available > 0 || noEvento > 0 ? (
-                      <>
-                        <QuantityStepper
-                          // No evento, o compacto: a ação do evento é mais larga que o "Adicionar" do pedido, e a célula
-                          // cabe na tabela que tem a largura inteira (a coluna "Itens do evento" fica na gaveta).
-                          compact={Boolean(evento)}
-                          label={title}
-                          value={draftQuantity}
-                          {...limitesDoContador(evento, liveAvailable)}
-                          onChange={(quantity) =>
-                            onDraftQuantityChange(product, quantity)
-                          }
-                        />
-                        {evento ? (
+                      evento ? (
+                        // No evento, o contador compacto em cima da ação, como no cartão: lado a lado, a ação do evento,
+                        // mais larga que o "Adicionar" do pedido, estourava a tabela em 1366 e 1440 px, mesmo com a
+                        // coluna "Itens do evento" na gaveta.
+                        <div className="flex flex-col items-end gap-2">
+                          <QuantityStepper
+                            compact
+                            label={title}
+                            value={draftQuantity}
+                            {...limitesDoContador(evento, liveAvailable)}
+                            onChange={(quantity) =>
+                              onDraftQuantityChange(product, quantity)
+                            }
+                          />
                           <AcaoDoEvento
                             // Um botão por edição, como no cartão.
                             key={chaveDaAcaoDoEvento(evento.idDaEdicao, product)}
@@ -2329,7 +2330,17 @@ export function StockList({
                             className="cursor-pointer"
                             onClick={() => onAdd(product)}
                           />
-                        ) : (
+                        </div>
+                      ) : (
+                        <>
+                          <QuantityStepper
+                            label={title}
+                            value={draftQuantity}
+                            {...limitesDoContador(evento, liveAvailable)}
+                            onChange={(quantity) =>
+                              onDraftQuantityChange(product, quantity)
+                            }
+                          />
                           <Button
                             type="button"
                             size="sm"
@@ -2340,8 +2351,8 @@ export function StockList({
                             <ShoppingCart className="h-4 w-4" />
                             Adicionar
                           </Button>
-                        )}
-                      </>
+                        </>
+                      )
                     ) : (
                       <ZeroStockActions
                         chave={product.key}
