@@ -137,18 +137,22 @@ export async function lerEdicaoDoCliente(
   return { ref, data };
 }
 
+/** Um SKU de client_inventory: o tamanho e o tipo (a gravação da edição) e o código do cliente e o nome de agora (o envio, em envio.ts). */
+export type SkuNoEstoque = { size: string | null; category: string | null; client_item_code: string | null; product_name: string | null };
+
 /**
- * O tamanho e o tipo de cada SKU, de client_inventory do cliente, lidos na
- * transação (antes de qualquer escrita), em blocos do `in`.
+ * O tamanho, o tipo, o código do cliente e o nome de cada SKU, de
+ * client_inventory do cliente, lidos na transação (antes de qualquer
+ * escrita), em blocos do `in`.
  */
 export async function tamanhoETipoDosItens(
   transaction: Transaction,
   db: Firestore,
   customerCode: string,
   skuCodes: readonly string[],
-): Promise<Map<string, { size: string | null; category: string | null }>> {
+): Promise<Map<string, SkuNoEstoque>> {
   const unicos = [...new Set(skuCodes.filter((sku) => typeof sku === "string" && sku))];
-  const mapa = new Map<string, { size: string | null; category: string | null }>();
+  const mapa = new Map<string, SkuNoEstoque>();
   for (let inicio = 0; inicio < unicos.length; inicio += BLOCO_DO_IN) {
     const bloco = unicos.slice(inicio, inicio + BLOCO_DO_IN);
     const snapshot = await transaction.get(
@@ -156,7 +160,12 @@ export async function tamanhoETipoDosItens(
     );
     for (const documento of snapshot.docs) {
       const dados = documento.data();
-      mapa.set(String(dados.sku_code), { size: texto(dados.size), category: texto(dados.category) });
+      mapa.set(String(dados.sku_code), {
+        size: texto(dados.size),
+        category: texto(dados.category),
+        client_item_code: texto(dados.client_item_code),
+        product_name: texto(dados.product_name),
+      });
     }
   }
   return mapa;

@@ -7,8 +7,8 @@ import { chaveDaSolicitacaoDaEdicao, solicitacaoDaEdicao } from "./envio.js";
 /**
  * A solicitação da edição do evento sem o banco (eventos, parte 6): a
  * retirada que o envio cria, com o título e a descrição do evento, o destino,
- * o prazo da entrega no local, os itens e a chave que repete a mesma
- * solicitação.
+ * o prazo da entrega no local, os itens (com o código e o nome do estoque de
+ * agora, quando ele os tem) e a chave que repete a mesma solicitação.
  */
 
 const EDICAO = "ced_0123456789abcdef";
@@ -44,5 +44,21 @@ describe("a solicitação da edição do evento", () => {
   it("sem endereço, o destino é só o local; a chave da solicitação é evento:<id>", () => {
     assert.equal(solicitacaoDaEdicao(daNecton({ local: "Hotel Unique" })).destination, "Hotel Unique");
     assert.equal(chaveDaSolicitacaoDaEdicao("ced_1"), "evento:ced_1");
+  });
+
+  it("com o estoque de agora, o item leva o código e o nome dele; sem ele, ou sem o campo, os da edição", () => {
+    // Só a montagem: quem recusa o código que mudou é criarSolicitacaoDaEdicao, antes de montar.
+    const doEstoque = new Map<string, { client_item_code: string | null; product_name: string | null }>([
+      ["BTG-000001", { client_item_code: "POLO-PR", product_name: "Camisa Polo Masculina Piquet Preta" }],
+      ["BTG-000002", { client_item_code: null, product_name: null }],
+    ]);
+    assert.deepEqual(solicitacaoDaEdicao(daNecton(), doEstoque).items, [
+      { sku_code: "BTG-000001", client_item_code: "POLO-PR", product_name: "Camisa Polo Masculina Piquet Preta", quantity: 1200 },
+      { sku_code: "BTG-000002", product_name: "Caneca Necton", quantity: 300 },
+    ]);
+    assert.deepEqual(solicitacaoDaEdicao(daNecton()).items, [
+      { sku_code: "BTG-000001", client_item_code: "POLO-P", product_name: "Polo Masculino Piquet Preto", quantity: 1200 },
+      { sku_code: "BTG-000002", product_name: "Caneca Necton", quantity: 300 },
+    ]);
   });
 });

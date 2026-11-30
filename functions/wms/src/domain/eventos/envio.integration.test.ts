@@ -5,7 +5,7 @@ import { after, before, beforeEach, describe, it } from "node:test";
 import { deleteApp, initializeApp } from "firebase-admin/app";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 
-import { createCustomerRequestTransaction, decideCustomerRequestTransaction } from "../operations.js";
+import { clientScopedInventoryId, createCustomerRequestTransaction, decideCustomerRequestTransaction } from "../operations.js";
 import type { CreateOperationalRequestInput } from "../operations.js";
 import { CancelarEdicaoSchema, entradaDe, entradaDoSalvar } from "./edicao.js";
 import { EDICOES_COLLECTION, OPERATIONS_COLLECTION, saveEventEditionTransaction, sendEventEditionTransaction } from "./edicao-gravacao.js";
@@ -22,7 +22,8 @@ import { cancelarEdicaoComSolicitacao, criarSolicitacaoDaEdicao } from "./envio.
  * confirmação da edição: Pedidos, a tela antiga e a API recusam. Nas corridas
  * do cancelamento (o envio, a aprovação ou a outra pessoa no meio), a edição
  * nunca fica cancelada com a solicitação aberta, e a recusa diz o estado de
- * agora, não a frase técnica.
+ * agora, não a frase técnica. O envio usa o código e o nome do estoque de
+ * agora: o item cujo código mudou depois do rascunho recusa, sem gravar nada.
  */
 
 const PROJECT_ID = "demo-dute-operations";
@@ -80,7 +81,7 @@ const momento = (tipo: string, data: string, hora: string, extra: Record<string,
 const ONDE = { local: "Hotel Unique", endereco: "Av. Brigadeiro Luís Antônio, 4700" };
 
 /** A Necton de 28/01/2027 com a Polo do estoque: a entrega, o evento e o retorno. */
-async function necton(chave: string, quantidade: number) {
+async function necton(chave: string, quantidade: number, nome = "Polo Masculino Piquet Preto") {
   return criar({
     idempotency_key: chave,
     name: "B2B Conference Necton",
@@ -91,8 +92,25 @@ async function necton(chave: string, quantidade: number) {
         momento("evento", "2027-01-28", "09:00", { ate: "18:00" }),
         momento("retorno_ao_estoque", "2027-01-30", "10:00"),
       ],
-      itens: [{ sku_code: "BTG-000001", client_item_code: "POLO-P", product_name: "Polo Masculino Piquet Preto", quantity: quantidade }],
+      itens: [{ sku_code: "BTG-000001", client_item_code: "POLO-P", product_name: nome, quantity: quantidade }],
     },
+  });
+}
+
+/** A projeção do portal da Polo (client_inventory), com o id de operations.ts: o que tamanhoETipoDosItens lê pelo cliente e pelo SKU. */
+const PROJECAO_DA_POLO = `client_inventory/${clientScopedInventoryId(BTG, "BTG-000001")}`;
+
+async function projecaoDaPolo() {
+  await db.doc(PROJECAO_DA_POLO).set({
+    id: clientScopedInventoryId(BTG, "BTG-000001"),
+    customer_code: BTG,
+    sku_code: "BTG-000001",
+    client_item_code: "POLO-P",
+    product_name: "Polo Masculino Piquet Preto",
+    size: "P",
+    qty_on_hand: 2000,
+    qty_reserved: 0,
+    qty_available: 2000,
   });
 }
 
@@ -595,5 +613,56 @@ describe("o envio da edição do evento e o pedido", () => {
     assert.equal(typeof edicao.pedido.cancelado_em, "string");
     assert.equal((await db.doc(`customer_requests/${requestId}`).get()).exists, false);
     assert.equal((await eventosDoTipo(id, "evento.edicao_cancelada")).length, 1);
+  });
+
+  it("18. o código corrigido no estoque depois do rascunho recusa o envio dizendo o item, e nada grava", async () => {
+    await projecaoDaPolo();
+    const r = await necton("necton-envio-0018", 1200);
+    assert.equal((await gravada(r.id)).itens[0].size, "P");
+    // Como tools/corrigir-codigo-do-produto, no caminho do código livre: o mesmo SKU muda de código no cadastro, nos saldos e no portal.
+    await Promise.all([
+      db.doc("skus/BTG-000001").update({ cod_cliente: "POLO-M", cod_cliente_key: "POLO-M" }),
+      db.doc("stock_balances/bal-evento").update({ client_item_code: "POLO-M" }),
+      db.doc(PROJECAO_DA_POLO).update({ client_item_code: "POLO-M" }),
+    ]);
+
+    await recusa(
+      enviar(r.id, "enviar-envio-0018"),
+      "failed-precondition",
+      "O item Polo Masculino Piquet Preto · P mudou no estoque depois que entrou no evento: tire e escolha de novo.",
+    );
+    const edicao = await gravada(r.id);
+    assert.equal(edicao.status, "rascunho");
+    assert.equal(edicao.edicao, 1);
+    assert.equal(edicao.pedido, null);
+    assert.equal(await quantos("customer_requests"), 0);
+    assert.equal(await quantos("client_request_status"), 0);
+    assert.equal(await quantos("stock_reservations"), 0);
+    assert.equal((await dados("stock_balances/bal-evento")).qty_reserved, 0);
+    const projecao = await dados(PROJECAO_DA_POLO);
+    assert.equal(projecao.client_item_code, "POLO-M");
+    assert.equal(projecao.qty_reserved, 0);
+    assert.equal((await eventosDoTipo(r.id, "evento.edicao_enviada")).length, 0);
+  });
+
+  it("19. só o nome mudou: o envio passa, e a solicitação, a reserva e o portal ficam com o nome do estoque", async () => {
+    await projecaoDaPolo();
+    const r = await necton("necton-envio-0019", 1200, "Polo masculino piquet preto");
+    const enviado = await enviar(r.id, "enviar-envio-0019");
+    assert.equal(enviado.status, "enviado");
+    const requestId = String(enviado.request_id);
+
+    const solicitacao = await dados(`customer_requests/${requestId}`);
+    assert.equal(solicitacao.items[0].product_name, "Polo Masculino Piquet Preto");
+    assert.equal(solicitacao.items[0].client_item_code, "POLO-P");
+    assert.equal((await dados(`client_request_status/${requestId}`)).items[0].product_name, "Polo Masculino Piquet Preto");
+    const reserva = await dados(`stock_reservations/res_${requestId}_01`);
+    assert.equal(reserva.product_name, "Polo Masculino Piquet Preto");
+    assert.equal(reserva.reserved_qty, 1200);
+    const projecao = await dados(PROJECAO_DA_POLO);
+    assert.equal(projecao.product_name, "Polo Masculino Piquet Preto");
+    assert.equal(projecao.client_item_code, "POLO-P");
+    assert.equal(projecao.qty_reserved, 1200);
+    assert.equal((await dados("stock_balances/bal-evento")).qty_reserved, 1200);
   });
 });

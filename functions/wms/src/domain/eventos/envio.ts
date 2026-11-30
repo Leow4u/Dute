@@ -8,12 +8,13 @@ import {
   type OperationalActor,
 } from "../operations.js";
 
-import { viewDaEdicao, type CancelarEdicao, type EdicaoView, type MomentoView } from "./edicao.js";
+import { viewDaEdicao, type CancelarEdicao, type EdicaoView, type ItemView, type MomentoView } from "./edicao.js";
 import {
   COORDENACAO,
   cancelEventEditionTransaction,
   descricaoDaEdicao,
   lerEdicaoDoCliente,
+  tamanhoETipoDosItens,
   type AtorDoCliente,
   type NoCliente,
   type ResultadoDoCancelamento,
@@ -26,7 +27,9 @@ import {
  * chave evento:<id> dá à solicitação um id determinístico (creq_ e o digest
  * do cliente e da chave, em operations.ts): repetir o envio devolve a mesma,
  * sem segunda reserva. O saldo é o da conta de sempre, e a falta recusa o
- * envio inteiro, com a frase de createCustomerRequestTransaction. O
+ * envio inteiro, com a frase de createCustomerRequestTransaction. O código e
+ * o nome de cada item são os do estoque de agora (client_inventory): o item
+ * cujo código mudou depois que entrou no evento recusa o envio. O
  * cancelamento da enviada decide a solicitação antes da transação da edição
  * (cancelarEdicaoComSolicitacao, a porta de cancelEventEdition).
  */
@@ -55,9 +58,14 @@ function prazoDaEntrega(cronograma: readonly MomentoView[]): string | undefined 
  * A solicitação de retirada da edição: o título "Evento · nome · label" (a
  * linha de Pedidos › Para aprovar), a descrição com a entrega, o destino com
  * o endereço, o prazo da entrega no local e um item por item da edição, só
- * com o que o pedido usa. Campo sem valor fica fora, nunca undefined.
+ * com o que o pedido usa. O código e o nome do item são os do estoque de
+ * agora (`doEstoque`, de client_inventory) quando ele os tem; sem ele, ou sem
+ * o campo, os da edição. Campo sem valor fica fora, nunca undefined.
  */
-export function solicitacaoDaEdicao(edicao: EdicaoView): CreateOperationalRequestInput {
+export function solicitacaoDaEdicao(
+  edicao: EdicaoView,
+  doEstoque?: ReadonlyMap<string, { client_item_code: string | null; product_name: string | null }>,
+): CreateOperationalRequestInput {
   const nome = edicao.event_name;
   const { local, endereco } = edicao.onde;
   const destino = [local, endereco].filter(Boolean).join(" · ");
@@ -69,12 +77,16 @@ export function solicitacaoDaEdicao(edicao: EdicaoView): CreateOperationalReques
     description: `Evento ${nome}${edicao.label ? `, edição ${edicao.label}` : ""}${local ? `: entrega em ${local}` : ""}`,
     ...(destino ? { destination: destino } : {}),
     ...(prazo ? { due_at: prazo } : {}),
-    items: edicao.itens.map((item) => ({
-      sku_code: item.sku_code,
-      ...(item.client_item_code ? { client_item_code: item.client_item_code } : {}),
-      product_name: item.product_name,
-      quantity: item.quantity,
-    })),
+    items: edicao.itens.map((item) => {
+      const noEstoque = doEstoque?.get(item.sku_code);
+      const codigo = noEstoque?.client_item_code ?? item.client_item_code;
+      return {
+        sku_code: item.sku_code,
+        ...(codigo ? { client_item_code: codigo } : {}),
+        product_name: noEstoque?.product_name ?? item.product_name,
+        quantity: item.quantity,
+      };
+    }),
     attachments: [],
     customer_code: edicao.customer_code,
     idempotency_key: chaveDaSolicitacaoDaEdicao(edicao.id),
@@ -82,17 +94,36 @@ export function solicitacaoDaEdicao(edicao: EdicaoView): CreateOperationalReques
   };
 }
 
+/** O item da edição nas frases: o nome, com o tamanho quando há. */
+function nomeDoItem(item: ItemView): string {
+  return item.size ? `${item.product_name} · ${item.size}` : item.product_name;
+}
+
 /**
  * O deps.criarSolicitacao do envio: cria a solicitação na transação do
  * envio, depois das leituras dele e antes de qualquer escrita, e devolve o id
- * e o número que a edição guarda em `pedido`.
+ * e o número que a edição guarda em `pedido`. Antes, lê o estoque de agora
+ * (client_inventory) dos SKUs da edição. O item cujo código do cliente mudou
+ * depois que entrou no evento (o código corrigido pela Dutelog, ou o SKU que
+ * virou outro produto depois de uma zeragem) recusa, sem gravar nada: a
+ * reserva seria de outra peça, ou com o código errado. O SKU sem projeção
+ * segue, e a conta do saldo recusa o que não tem saldo. A solicitação leva o
+ * código e o nome do estoque.
  */
 export function criarSolicitacaoDaEdicao(
   db: Firestore,
   actor: OperationalActor,
 ): (transaction: Transaction, edicao: EdicaoView) => Promise<{ request_id: string; request_number: string }> {
   return async (transaction, edicao) => {
-    const criada = await createCustomerRequestInTransaction(transaction, db, solicitacaoDaEdicao(edicao), actor);
+    const doEstoque = await tamanhoETipoDosItens(transaction, db, edicao.customer_code, edicao.itens.map((item) => item.sku_code));
+    const mudou = edicao.itens.find((item) => {
+      const noEstoque = doEstoque.get(item.sku_code);
+      return noEstoque !== undefined && (noEstoque.client_item_code ?? "") !== (item.client_item_code ?? "");
+    });
+    if (mudou) {
+      throw new HttpsError("failed-precondition", `O item ${nomeDoItem(mudou)} mudou no estoque depois que entrou no evento: tire e escolha de novo.`);
+    }
+    const criada = await createCustomerRequestInTransaction(transaction, db, solicitacaoDaEdicao(edicao, doEstoque), actor);
     return { request_id: String(criada.id), request_number: String(criada.request_number) };
   };
 }
