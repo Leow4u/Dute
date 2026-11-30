@@ -7,7 +7,10 @@ import { getFirestore, type Firestore } from "firebase-admin/firestore";
  * O pedido do portal pela callable de verdade (`createCustomerRequest`, pelo
  * `.run` do `onCall`), no emulador: o limite de itens e de anexos responde com
  * a mensagem que o cliente lê, e não com a "Falha interna" de um erro de
- * validação solto.
+ * validação solto. O pedido de um evento só nasce pelo envio da edição
+ * (eventos, parte 6): o id da edição e a chave `evento:<id>` vindos do
+ * navegador recusam logo depois do perfil, antes do schema e da reserva. Ali
+ * o estoque está semeado: sem a recusa, o pedido nasceria.
  */
 
 const PROJECT_ID = "demo-dute-operations";
@@ -67,5 +70,74 @@ describe("limites do pedido do portal", () => {
         return true;
       },
     );
+  });
+});
+
+describe("o pedido de um evento só nasce pelo envio da edição", () => {
+  const PEDIDO_DE_EVENTO = "O pedido de um evento nasce pelo envio da edição.";
+
+  // O estoque do ITAU-000001, no molde de envio.integration.test.ts: o saldo
+  // na prateleira, o SKU e o produto. Sem a guarda, o pedido nasceria, e o
+  // "nada nasce" prova a recusa, e não a falta de saldo.
+  beforeEach(async () => {
+    await Promise.all([
+      db.doc("stock_balances/bal-itau").set({
+        id: "bal-itau",
+        customer_code: "ITAU",
+        sku_code: "ITAU-000001",
+        client_item_code: "ITEM-1",
+        product_name: "Item 1",
+        location_id: "A-01",
+        qty_on_hand: 10,
+        qty_reserved: 0,
+        qty_available: 10,
+      }),
+      db.doc("skus/ITAU-000001").set({
+        id: "ITAU-000001",
+        customer_code: "ITAU",
+        cod_btg: "ITAU-000001",
+        sku_code: "ITAU-000001",
+        sku_code_key: "ITAU-000001",
+        cod_cliente: "ITEM-1",
+        cod_cliente_key: "ITEM-1",
+        estoque_atual: 10,
+        estoque_reservado: 0,
+        estoque_disponivel: 10,
+      }),
+      db.doc("products/ITEM-1").set({ id: "ITEM-1", customer_code: "ITAU", cod_cliente: "ITEM-1", cod_cliente_key: "ITEM-1", estoque_btg: 10 }),
+    ]);
+  });
+
+  /**
+   * Pede e confere, nesta ordem, que nenhuma solicitação nasceu e que a
+   * recusa é a do evento. A contagem vem antes da frase: sem a guarda, o
+   * pedido nasce, e é ela que reprova.
+   */
+  async function recusaComoEvento(data: Record<string, unknown>) {
+    const erro = await pedir(data).then(
+      () => undefined,
+      (error: unknown) => error as { code?: string; message?: string },
+    );
+    assert.equal((await db.collection("customer_requests").get()).size, 0);
+    assert.deepEqual([erro?.code, erro?.message], ["invalid-argument", PEDIDO_DE_EVENTO]);
+  }
+
+  it("o id da edição do evento não entra pelo navegador: recusa com a frase e nada nasce", async () => {
+    await recusaComoEvento({ type: "retirada", idempotency_key: "evento-pelo-navegador", destination: "Hotel Unique", event_edition_id: "ced_0123456789abcdef", items: [item(1)] });
+    // O campo é lido cru, antes do schema: o null, o texto vazio e o longo também dizem a frase.
+    for (const valor of [null, "", "x".repeat(121)]) {
+      await recusaComoEvento({ type: "retirada", idempotency_key: "evento-pelo-navegador", destination: "Hotel Unique", event_edition_id: valor, items: [item(1)] });
+    }
+  });
+
+  it("a chave evento:<id> da solicitação da edição também recusa, sem o id: o pedido comum não toma o id dela", async () => {
+    await recusaComoEvento({ type: "retirada", idempotency_key: "evento:ced_0123456789abcdef", destination: "Hotel Unique", items: [item(1)] });
+    // O schema apara a chave antes do digest do id: com espaço na frente, é a mesma chave.
+    await recusaComoEvento({ type: "retirada", idempotency_key: "  evento:ced_0123456789abcdef", destination: "Hotel Unique", items: [item(1)] });
+    // A chave que só começa por "evento", sem os dois pontos, segue o caminho de sempre: com o saldo, a solicitação comum nasce, sem o id.
+    const comum = (await pedir({ type: "retirada", idempotency_key: "evento-comum", destination: "Hotel Unique", items: [item(1)] })) as { id?: string };
+    const nascidas = await db.collection("customer_requests").get();
+    assert.deepEqual(nascidas.docs.map((documento) => [documento.id, documento.get("status")]), [[comum.id, "open"]]);
+    assert.equal("event_edition_id" in (nascidas.docs[0]?.data() ?? {}), false);
   });
 });

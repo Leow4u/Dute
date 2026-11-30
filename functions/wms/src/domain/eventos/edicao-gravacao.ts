@@ -7,6 +7,8 @@ import type { OperationalActor } from "../operations.js";
 
 import { ROTULO_DO_MOMENTO, TIPOS_DE_MOMENTO, edicaoAberta, labelPadrao, type MomentoPrevisto, type StatusDaEdicao, type TipoDeMomento } from "./dominio.js";
 import {
+  camposDaSolicitacao,
+  descricaoDaEdicao,
   problemaDaFormaDoCronograma,
   problemaDoPatch,
   problemaParaEnviar,
@@ -33,7 +35,10 @@ import { createEventoEvent } from "./eventos-auditoria.js";
  * idempotência e o patch, o CAS por `edicao`; enviar, cancelar e arquivar
  * gravam o recibo em operational_operations, no molde de count-rounds.ts.
  * O dinheiro (o valor declarado da coleta) vai a client_event_prices, nunca
- * à edição. Nesta parte o envio ainda não cria a solicitação (parte 6).
+ * à edição. O envio cria a solicitação na mesma transação, pelo
+ * deps.criarSolicitacao de envio.ts (parte 6); depois dele, o patch do onde,
+ * do cronograma, do label ou do evento regrava na mesma transação o título,
+ * a descrição, o destino e o prazo da solicitação e do portal, quando mudam.
  */
 
 export const EVENTOS_COLLECTION = "client_events";
@@ -41,10 +46,14 @@ export const EDICOES_COLLECTION = "client_event_editions";
 export const PRECOS_COLLECTION = "client_event_prices";
 export const OPERATIONS_COLLECTION = "operational_operations";
 const CLIENT_INVENTORY_COLLECTION = "client_inventory";
+const SOLICITACOES_COLLECTION = "customer_requests";
+/** A solicitação como o portal a lê (Portal › Pedidos), com os mesmos campos da edição. */
+const SOLICITACOES_DO_PORTAL_COLLECTION = "client_request_status";
 /** O limite de valores de um filtro `in` do Firestore. */
 const BLOCO_DO_IN = 30;
 
-const COORDENACAO = ["owner", "admin", "interno"];
+/** A coordenação: cancela em nome do cliente, sempre com o motivo (também em envio.ts, antes de decidir a solicitação). */
+export const COORDENACAO = ["owner", "admin", "interno"];
 
 type Data = Record<string, unknown>;
 
@@ -113,11 +122,8 @@ function carimbar(dados: Data, agora: Date): Data {
 const edicaoNaoEncontrada = () => new HttpsError("not-found", "Edição não encontrada.");
 const eventoNaoEncontrado = () => new HttpsError("not-found", "Evento não encontrado.");
 
-/** "<nome do evento> · <label>", a descrição dos eventos de auditoria, sem contato nem valor (também a dos arquivos, parte 3). */
-export function descricaoDaEdicao(nome: unknown, label: unknown): string {
-  const rotulo = texto(label);
-  return rotulo ? `${String(nome ?? "")} · ${rotulo}` : String(nome ?? "");
-}
+/** Mora em edicao.ts (o título da solicitação também a usa); arquivos.ts a importa daqui. */
+export { descricaoDaEdicao };
 
 /** A edição do cliente, lida na transação: a de outro cliente não existe para ele. */
 export async function lerEdicaoDoCliente(
@@ -134,18 +140,22 @@ export async function lerEdicaoDoCliente(
   return { ref, data };
 }
 
+/** Um SKU de client_inventory: o tamanho e o tipo (a gravação da edição) e o código do cliente e o nome de agora (o envio, em envio.ts). */
+export type SkuNoEstoque = { size: string | null; category: string | null; client_item_code: string | null; product_name: string | null };
+
 /**
- * O tamanho e o tipo de cada SKU, de client_inventory do cliente, lidos na
- * transação (antes de qualquer escrita), em blocos do `in`.
+ * O tamanho, o tipo, o código do cliente e o nome de cada SKU, de
+ * client_inventory do cliente, lidos na transação (antes de qualquer
+ * escrita), em blocos do `in`.
  */
 export async function tamanhoETipoDosItens(
   transaction: Transaction,
   db: Firestore,
   customerCode: string,
   skuCodes: readonly string[],
-): Promise<Map<string, { size: string | null; category: string | null }>> {
+): Promise<Map<string, SkuNoEstoque>> {
   const unicos = [...new Set(skuCodes.filter((sku) => typeof sku === "string" && sku))];
-  const mapa = new Map<string, { size: string | null; category: string | null }>();
+  const mapa = new Map<string, SkuNoEstoque>();
   for (let inicio = 0; inicio < unicos.length; inicio += BLOCO_DO_IN) {
     const bloco = unicos.slice(inicio, inicio + BLOCO_DO_IN);
     const snapshot = await transaction.get(
@@ -153,7 +163,12 @@ export async function tamanhoETipoDosItens(
     );
     for (const documento of snapshot.docs) {
       const dados = documento.data();
-      mapa.set(String(dados.sku_code), { size: texto(dados.size), category: texto(dados.category) });
+      mapa.set(String(dados.sku_code), {
+        size: texto(dados.size),
+        category: texto(dados.category),
+        client_item_code: texto(dados.client_item_code),
+        product_name: texto(dados.product_name),
+      });
     }
   }
   return mapa;
@@ -473,6 +488,15 @@ async function mudarEdicao(db: Firestore, input: NoCliente<PatchDaEdicao>, actor
     const projecao = patch.itens?.length
       ? await tamanhoETipoDosItens(transaction, db, customerCode, patch.itens.map((item) => item.sku_code))
       : new Map<string, { size: string | null; category: string | null }>();
+    // Depois do envio, a solicitação e o portal acompanham o onde, o cronograma, o label e o nome
+    // (camposDaSolicitacao): lidos aqui, antes de qualquer escrita, e regravados depois da edição.
+    const acompanha =
+      data.status !== "rascunho" &&
+      (patch.onde !== undefined || patch.cronograma !== undefined || patch.label !== undefined || patch.evento !== undefined);
+    const requestId = acompanha ? texto(registro(data.pedido).request_id) : null;
+    const solicitacoes = requestId
+      ? await transaction.getAll(db.collection(SOLICITACOES_COLLECTION).doc(requestId), db.collection(SOLICITACOES_DO_PORTAL_COLLECTION).doc(requestId))
+      : [];
 
     const agora = new Date();
     const autor = actorRef(actor);
@@ -507,6 +531,23 @@ async function mudarEdicao(db: Firestore, input: NoCliente<PatchDaEdicao>, actor
       if (falta) throw new HttpsError("failed-precondition", falta);
     }
     transaction.update(ref, carimbar(mudancas, agora));
+    // Só a solicitação e o portal: o pedido e o acompanhamento (orders, client_order_tracking), depois da aprovação, ficam para a parte 7.
+    if (solicitacoes.length) {
+      const campos = camposDaSolicitacao(viewDaEdicao(ref.id, depois));
+      for (const solicitacao of solicitacoes) {
+        if (!solicitacao.exists) continue;
+        // Sem diferença nos quatro campos (só o contato no local, por exemplo), nada se grava.
+        const difere = (["title", "description", "destination", "due_at"] as const).some((campo) => (solicitacao.get(campo) ?? null) !== campos[campo]);
+        if (!difere) continue;
+        transaction.update(solicitacao.ref, {
+          title: campos.title,
+          description: campos.description,
+          destination: campos.destination ?? FieldValue.delete(),
+          due_at: campos.due_at ?? FieldValue.delete(),
+          updated_at: FieldValue.serverTimestamp(),
+        });
+      }
+    }
 
     // O valor declarado só muda quando vem (o null apaga): quem não lê valores (o interno, em nome do
     // cliente) muda a coleta sem saber o valor, e a coleta sem a chave não o apaga.
@@ -647,8 +688,15 @@ export type ResultadoDoCancelamento = { id: string; resultado: "excluida" | "can
 /**
  * O rascunho é excluído (pelo cliente ou pela coordenação em nome dele): a
  * edição e o preço somem, e o evento que fica sem edição some junto. A
- * enviada é cancelada; a coordenação diz o motivo. Confirmada em diante,
- * nesta parte, não cancela por aqui (a parte 7 traz o pedido).
+ * enviada é cancelada; a coordenação diz o motivo. Com pedido, a enviada
+ * guarda pedido.cancelado_em, e a solicitação já foi decidida antes, por
+ * cancelarEdicaoComSolicitacao (envio.ts, parte 6), a porta da callable.
+ * Quem garante isso é esta transação: ela lê a solicitação e recusa "A
+ * edição mudou em outra aba", sem gravar nada, enquanto ela não estiver
+ * cancelada nem recusada. É o caso do envio que entra depois da leitura da
+ * porta: a nova tentativa decide a solicitação. A solicitação que não existe
+ * não tem o que decidir. Confirmada em diante, nesta parte, não cancela por
+ * aqui (a parte 7 traz o pedido).
  */
 export async function cancelEventEditionTransaction(
   db: Firestore,
@@ -715,6 +763,16 @@ export async function cancelEventEditionTransaction(
       result = { id: ref.id, resultado: "excluida" };
     } else if (status === "enviado") {
       if (COORDENACAO.includes(actor.role) && !input.motivo) throw new HttpsError("invalid-argument", "Informe o motivo");
+      const comPedido = Boolean(data.pedido) && typeof data.pedido === "object";
+      // Lida na transação: a edição só cancela com a solicitação já cancelada ou recusada, ou sem ela.
+      const requestId = texto(registro(data.pedido).request_id);
+      if (requestId) {
+        const solicitacao = await transaction.get(db.collection(SOLICITACOES_COLLECTION).doc(requestId));
+        const daSolicitacao = String(solicitacao.get("status") || "open").trim().toLowerCase();
+        if (solicitacao.exists && daSolicitacao !== "cancelled" && daSolicitacao !== "rejected") {
+          throw new HttpsError("failed-precondition", "A edição mudou em outra aba");
+        }
+      }
       transaction.update(
         ref,
         carimbar(
@@ -723,6 +781,8 @@ export async function cancelEventEditionTransaction(
             cancelada_em: agora,
             cancelada_por: autor,
             cancelamento_motivo: input.motivo ?? null,
+            // Só a chave dentro do pedido que existe: a enviada sem pedido continua com pedido null.
+            ...(comPedido ? { "pedido.cancelado_em": agora.toISOString() } : {}),
             edicao: Number(data.edicao) + 1,
             updated_by: autor,
             updated_at: agora,

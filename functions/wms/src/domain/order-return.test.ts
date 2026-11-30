@@ -25,6 +25,7 @@ describe("o retorno do pedido", () => {
     assert.equal(problemaDoRetorno({ customer_code: "BTG Pactual" }), "O pedido não tem retorno da Operação a receber.");
     assert.equal(problemaDoRetorno({ customer_code: "BTG Pactual", retorno: { status: "recebido", return_id: "ret_1" } }), "O retorno do pedido já foi recebido.");
     assert.equal(problemaDoRetorno({ retorno: { status: "a_receber" } }), "O pedido está sem o cliente.");
+    assert.equal(problemaDoRetorno({ customer_code: "BTG Pactual", event_edition_id: "ced_0123456789abcdef", retorno: { status: "a_receber" } }), "O retorno deste pedido é registrado na edição do evento.");
   });
 
   it("a devolução tem a chave do pedido; o que voltou vem inteiro e positivo", () => {

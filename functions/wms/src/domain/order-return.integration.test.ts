@@ -81,4 +81,14 @@ describe("receber o retorno do pedido", () => {
     assert.equal(sem.message, "O pedido não tem retorno da Operação a receber.");
     assert.equal((await db.collection("returns").get()).size, 0);
   });
+
+  it("o pedido ligado a uma edição do evento não se recebe aqui, mesmo com o retorno a receber", async () => {
+    await db.doc("orders/ord_118").update({ event_edition_id: "ced_0123456789abcdef" });
+    const recusa = await rejection(receiveOrderReturnFlow(db, { order_id: "ord_118", items: [ITEM] }, wms, AGORA));
+    assert.equal(recusa.code, "failed-precondition");
+    assert.equal(recusa.message, "O retorno deste pedido é registrado na edição do evento.");
+    assert.equal((await db.collection("returns").get()).size, 0);
+    assert.equal((await db.doc("orders/ord_118").get()).get("retorno.status"), "a_receber");
+    assert.equal((await db.collection("events").where("type", "==", "expedicao.return_linked").get()).size, 0);
+  });
 });

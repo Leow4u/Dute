@@ -204,7 +204,10 @@ export function problemasDoFormulario(form: FormularioDaEdicao, produtos: readon
   return problemas;
 }
 
-/** O campo da frase do servidor, ou null (o toast). A do cronograma vem antes da do local: "Entrega no local já tem registro…". */
+/**
+ * O campo da frase do servidor, ou null (o toast). A do cronograma vem antes da do local: "Entrega no local já tem registro…".
+ * O local é a palavra inteira: "sem localização física", do saldo, vai ao toast.
+ */
 export function campoDaMensagem(mensagem: string): CampoDoFormulario | null {
   if (/^Escolha ao menos um item/.test(mensagem)) return "itens";
   if (
@@ -213,7 +216,7 @@ export function campoDaMensagem(mensagem: string): CampoDoFormulario | null {
     return "cronograma";
   }
   if (/coleta|valor declarado/.test(mensagem)) return "coleta";
-  if (/local|endereço|contato|telefone|lugar do evento/.test(mensagem)) return "onde.local";
+  if (/\blocal\b|endereço|contato|telefone|lugar do evento/.test(mensagem)) return "onde.local";
   if (/nome do evento|descrição do evento/.test(mensagem)) return "nome";
   if (/Saldo insuficiente|itens|item|quantidade/.test(mensagem)) return "itens";
   if (/observações/.test(mensagem)) return "observacoes";

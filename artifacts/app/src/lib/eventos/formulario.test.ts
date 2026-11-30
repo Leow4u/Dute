@@ -146,6 +146,12 @@ describe("o que falta antes do envio", () => {
     expect(campoDaMensagem("As observações para a Dutelog passam de 2000 caracteres")).toBe("observacoes");
     expect(campoDaMensagem("Edição não encontrada.")).toBeNull();
   });
+
+  it("campoDaMensagem: o saldo sem localização vai ao toast, e o item que mudou no estoque, aos itens (eventos, parte 6)", () => {
+    expect(campoDaMensagem("Há saldo interno do SKU BTG-000001 sem localização física.")).toBeNull();
+    expect(campoDaMensagem("O item Polo Masculino Piquet Preto · P mudou no estoque depois que entrou no evento: tire e escolha de novo.")).toBe("itens");
+    expect(campoDaMensagem("Informe o local")).toBe("onde.local");
+  });
 });
 
 describe("o resumo da edição", () => {

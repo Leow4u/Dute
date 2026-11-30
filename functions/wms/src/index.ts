@@ -188,10 +188,10 @@ import {
 } from "./domain/eventos/edicao.js";
 import {
   archiveClientEventTransaction,
-  cancelEventEditionTransaction,
   saveEventEditionTransaction,
   sendEventEditionTransaction,
 } from "./domain/eventos/edicao-gravacao.js";
+import { cancelarEdicaoComSolicitacao, chaveDaSolicitacaoDaEdicao, criarSolicitacaoDaEdicao } from "./domain/eventos/envio.js";
 import {
   AnexarDocumentoSchema,
   AnexarFotoSchema,
@@ -464,6 +464,10 @@ const CreateCustomerRequestSchema = z.object({
     .default([]),
   // Pedido enviado pelo cartão do Agent Dute: a mensagem que trouxe o rascunho.
   agent_message_id: z.string().trim().min(1).max(160).nullish(),
+  // O pedido de um evento nasce só pelo envio da edição (sendEventEdition,
+  // eventos parte 6): vindo do navegador, createCustomerRequest recusa antes
+  // do schema. O campo está aqui para a recusa, nunca para passar.
+  event_edition_id: z.string().trim().min(1).max(120).optional(),
 });
 
 const DecideCustomerRequestSchema = z.object({
@@ -6622,11 +6626,29 @@ function problemaDoPedido(error: z.ZodError): string {
   return limite?.message ?? "Pedido inválido: confira os itens e tente de novo.";
 }
 
+/**
+ * O pedido de um evento nasce só pelo envio da edição (sendEventEdition,
+ * eventos parte 6), e o navegador não o imita: o event_edition_id, com
+ * qualquer valor (o null, o texto vazio e o longo também), e a chave da
+ * solicitação da edição (evento:<id>, de chaveDaSolicitacaoDaEdicao) recusam.
+ * Com essa chave, o pedido comum tomaria o id creq_ da solicitação da edição,
+ * e o envio dela recusaria para sempre. Lido cru, antes do schema, que apara
+ * a chave antes do digest do id.
+ */
+function imitaPedidoDeEvento(data: unknown): boolean {
+  if (!data || typeof data !== "object") return false;
+  const { idempotency_key: chave } = data as { idempotency_key?: unknown };
+  // chaveDaSolicitacaoDaEdicao("") é o prefixo, "evento:".
+  return "event_edition_id" in data || (typeof chave === "string" && chave.trim().startsWith(chaveDaSolicitacaoDaEdicao("")));
+}
+
 export const createCustomerRequest = onCall(async (request) => {
   const profile = await getProfile(request);
+  if (imitaPedidoDeEvento(request.data)) throw new HttpsError("invalid-argument", "O pedido de um evento nasce pelo envio da edição.");
   const parsed = CreateCustomerRequestSchema.safeParse(request.data ?? {});
   if (!parsed.success) throw new HttpsError("invalid-argument", problemaDoPedido(parsed.error));
-  const { agent_message_id, ...input } = parsed.data;
+  // O event_edition_id vindo do navegador já foi recusado acima e nunca passa daqui.
+  const { agent_message_id, event_edition_id: _doEvento, ...input } = parsed.data;
   const customer_code = requireCustomerScope(profile, input.customer_code);
   if (agent_message_id) {
     const tipo = input.type === "recebimento" ? "envio" : "pedido";
@@ -7310,24 +7332,24 @@ export const saveEventEdition = onCall(async (request) => {
   return saveEventEditionTransaction(db, { ...input, customer_code }, { ...profile, customer_code });
 });
 
-/** Envia o rascunho à Dutelog (rascunho → enviado). Recibo e evento. */
+/** Envia o rascunho à Dutelog (rascunho → enviado); com itens, a solicitação nasce na mesma transação. Recibo e evento. */
 export const sendEventEdition = onCall(async (request) => {
   const profile = await getProfile(request);
   assertClientEventEditor(profile);
   assertEventosLiberado(PROJECT_ID);
   const input = entradaDe(EnviarEdicaoSchema, request.data ?? {});
   const customer_code = requireCustomerScope(profile, input.customer_code);
-  return sendEventEditionTransaction(db, { ...input, customer_code }, { ...profile, customer_code });
+  return sendEventEditionTransaction(db, { ...input, customer_code }, { ...profile, customer_code }, { criarSolicitacao: criarSolicitacaoDaEdicao(db, { ...profile, customer_code }) });
 });
 
-/** Exclui o rascunho ou cancela a edição enviada. Recibo e evento. */
+/** Exclui o rascunho ou cancela a edição enviada; com pedido, a solicitação aberta é decidida antes (o cliente a cancela, a coordenação a recusa). Recibo e evento. */
 export const cancelEventEdition = onCall(async (request) => {
   const profile = await getProfile(request);
   assertClientEventEditor(profile);
   assertEventosLiberado(PROJECT_ID);
   const input = entradaDe(CancelarEdicaoSchema, request.data ?? {});
   const customer_code = requireCustomerScope(profile, input.customer_code);
-  return cancelEventEditionTransaction(db, { ...input, customer_code }, { ...profile, customer_code });
+  return cancelarEdicaoComSolicitacao(db, { ...input, customer_code }, { ...profile, customer_code });
 });
 
 /** Arquiva o evento sem edição aberta. Recibo e evento. */

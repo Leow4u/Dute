@@ -20,7 +20,8 @@ import {
  * callables, todas estritas, a recusa que diz o campo e o limite ("A
  * observação de Montagem passa de 300 caracteres", nunca a frase genérica do
  * modelo antigo), o que cada status e papel muda no patch, o que falta para
- * enviar e a leitura do documento (EdicaoView, com os carimbos em ISO).
+ * enviar, a leitura do documento (EdicaoView, com os carimbos em ISO) e os
+ * campos da solicitação que acompanham a edição (camposDaSolicitacao).
  * Nenhum acesso ao Firestore aqui: a gravação é edicao-gravacao.ts.
  */
 
@@ -741,4 +742,44 @@ export function problemaParaEnviar(edicao: EdicaoView): string | null {
   const comColeta = edicao.coleta.quantidade > 0;
   if (!comItensDoEstoque && !comColeta) return "Escolha ao menos um item ou informe a coleta no cliente";
   return problemaDoCronograma(edicao.cronograma.map(previstoDoMomento), { comItensDoEstoque, comColeta });
+}
+
+// --------------------------------------------------- a solicitação da edição
+
+/** "<nome do evento> · <label>", a descrição dos eventos de auditoria, sem contato nem valor (também a dos arquivos, parte 3, e o título da solicitação). */
+export function descricaoDaEdicao(nome: unknown, label: unknown): string {
+  const rotulo = texto(label);
+  return rotulo ? `${String(nome ?? "")} · ${rotulo}` : String(nome ?? "");
+}
+
+/**
+ * O prazo da entrega no local, no fuso de São Paulo, como o Envios do portal
+ * monta o due_at. Sem a data e a hora da entrega, sem prazo: a hora não vem
+ * de outro momento. No envio com itens do estoque, problemaParaEnviar já
+ * exigiu as duas, e as mudanças depois dele também.
+ */
+function prazoDaEntrega(cronograma: readonly MomentoView[]): string | null {
+  const entrega = cronograma.find((momento) => momento.tipo === "entrega_no_local");
+  if (!entrega?.previsto.data || !entrega.previsto.hora) return null;
+  const instante = new Date(`${entrega.previsto.data}T${entrega.previsto.hora}:00-03:00`);
+  return Number.isNaN(instante.getTime()) ? null : instante.toISOString();
+}
+
+/**
+ * Os campos da solicitação de retirada que vêm da edição (spec, "O envio e o
+ * pedido"): o título "Evento · nome · label" (a linha de Pedidos › Para
+ * aprovar), a descrição com a entrega, o destino "local · endereço" e o prazo
+ * da entrega no local. O envio os grava na solicitação nova (envio.ts), e o
+ * patch depois do envio os regrava quando mudam (mudarEdicao). Sem local nem
+ * endereço, o destino é null; sem a data e a hora da entrega, o prazo também.
+ */
+export function camposDaSolicitacao(edicao: EdicaoView): { title: string; description: string; destination: string | null; due_at: string | null } {
+  const nome = edicao.event_name;
+  const { local, endereco } = edicao.onde;
+  return {
+    title: `Evento · ${descricaoDaEdicao(nome, edicao.label)}`,
+    description: `Evento ${nome}${edicao.label ? `, edição ${edicao.label}` : ""}${local ? `: entrega em ${local}` : ""}`,
+    destination: [local, endereco].filter(Boolean).join(" · ") || null,
+    due_at: prazoDaEntrega(edicao.cronograma),
+  };
 }

@@ -70,6 +70,8 @@ export type CustomerRequest = {
   order_id?: string | null;
   inbound_id?: string | null;
   pick_task_id?: string | null;
+  /** A edição do evento cujo envio criou a solicitação (eventos, parte 6); ver requestTitle. */
+  event_edition_id?: string | null;
   /** Timestamp do Firestore como veio da lista; ver parseRequestDate. */
   created_at?: unknown;
   /** O "Para quando" que o cliente pediu no portal (ISO); ver textoDoParaQuando. */
@@ -1175,7 +1177,13 @@ function listChip(request: CustomerRequest, validation: BalanceValidation) {
   return <Chip tone="muted">Encerrada</Chip>;
 }
 
+/**
+ * O título da linha: a descrição e, sem ela, o título. A solicitação do envio
+ * da edição do evento diz o título, "Evento · nome · label", porque a
+ * descrição dela é a da entrega (eventos, parte 6).
+ */
 export function requestTitle(request: CustomerRequest) {
+  if (request.event_edition_id) return request.title || request.description || "Solicitação sem descrição";
   return request.description || request.title || "Solicitação sem descrição";
 }
 

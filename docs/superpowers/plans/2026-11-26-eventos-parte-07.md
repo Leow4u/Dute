@@ -86,6 +86,71 @@ continuam verdes.
 5. A agenda mostra todos os clientes (a linha diz o cliente) e o "Confirmar"
    só para owner, admin e interno; o `wms` vê a fila sem a ação (T4).
 
+## O que a parte 6 deixou para esta parte (30/11/2026)
+
+A revisão da parte 6 achou defeitos que entraram corrigidos nela e cinco
+pontos que esta parte herda. As peças novas estão no índice, em "Funções do
+domínio", na parte 6. O que segue vale por cima do texto das tarefas.
+
+1. A parte 6 recusa a aprovação sem `options.eventEdition`. Em
+   `decideCustomerRequestTransaction` (`operations.ts`), o `approve` da
+   solicitação com `event_edition_id` e sem a opção recusa
+   `failed-precondition` "O pedido de um evento se aprova na confirmação da
+   edição.". Pedidos, a tela antiga e o PATCH /pedidos/{id} da API caem
+   nela, porque nenhum passa a opção. A Task 1 troca essa recusa pelo
+   gancho: a aprovação em Pedidos confirma a edição, com o "separar até"
+   padrão (caso 6). Ela também completa o tipo, que hoje é
+   `DecideCustomerRequestOptions = { eventEdition?: { edition_id: string } }`,
+   com `expected_edicao`, `separar_ate` e o `DepsDaConfirmacao`. A recusa da
+   opção de outra edição ("O pedido não é desta edição.") continua, com a
+   mesma frase. Em `envio.integration.test.ts`, os casos 2 e 10 já passam
+   `{ eventEdition: { edition_id } }`, e o caso 13 muda para o gancho: a
+   aprovação sem a opção confirma a edição, e a de outra edição, feita antes
+   dela, continua recusando. O caso 15 também passa a opção, na aprovação
+   que entra no meio do cancelamento: com o gancho, a edição fica
+   `confirmado`, e não mais `enviado`.
+2. O ramo `enviado` de `cancelEventEditionTransaction` (`edicao-gravacao.ts`)
+   confere a solicitação na transação. Ele lê
+   `customer_requests/{pedido.request_id}` e recusa "A edição mudou em outra
+   aba", sem gravar nada, enquanto ela existe e não está `cancelled` nem
+   `rejected`. A rota idempotente e o cancelamento pela coordenação desta
+   parte (T2) preservam essa guarda. Preservam também a releitura da
+   solicitação no `catch` do decide, em `cancelarEdicaoComSolicitacao`, que
+   dá a frase do estado de agora na corrida. Os casos 14 a 17 de
+   `envio.integration.test.ts` são a régua dessas corridas (o 15 muda como
+   diz o item 1).
+3. A sincronização de `mudarEdicao` regrava hoje o `title`, a
+   `description`, o `destination` e o `due_at` em `customer_requests` e
+   `client_request_status`, pela `camposDaSolicitacao` (`edicao.ts`). Com
+   `pedido.order_id` na edição, ela passa a regravar também
+   `orders/{order_id}.destination` e
+   `client_order_tracking/{order_id}.destination`. Os dois são lidos antes
+   da primeira escrita e só se regravam quando diferem, com o `null` que a
+   aprovação grava (`request.destination ?? null`). O romaneio e a etiqueta
+   do volume leem `orders.destination`. O teste muda o `onde` depois da
+   confirmação e confere os quatro documentos.
+4. Na homologação, as edições enviadas com itens antes da parte 6 ficaram
+   sem pedido (`pedido` null): o envio de então não criava a solicitação. A
+   confirmação recusa a edição com itens e sem `pedido.request_id`, com
+   `failed-precondition` "Esta edição foi enviada antes do pedido: cancele
+   e envie de novo.", em vez de confirmá-la sem pedido pela transação
+   própria. A edição só com coleta, sem itens, continua confirmando por ela
+   (caso 5). O cancelamento da parte 6 já cancela a edição sem pedido. O
+   teste envia a edição com itens sem `deps`, como a callable antes da
+   parte 6: a confirmação recusa com a frase, e a edição continua `enviado`.
+5. A edição enviada cuja solicitação foi recusada (em Pedidos) ou cancelada
+   (em Portal › Pedidos) antes do gancho continua `enviado`, com
+   `pedido.request_id`. A confirmação recusa com a frase do estado (a
+   solicitação recusada ou cancelada, e o caminho: cancelar a edição), e não
+   com o "Status divergente: esperado open, encontrado …" do decide. O
+   cancelamento da parte 6 a cancela, e a rota dele fica nesta parte: com a
+   solicitação já `cancelled` ou `rejected`, `cancelEventEditionTransaction`.
+   Hoje, os casos 9 e 12 de `envio.integration.test.ts` provam essa rota.
+   Com os ganchos desta parte, a recusa em Pedidos e o cancelamento em
+   Portal › Pedidos já cancelam a edição, e esses casos passam pela rota
+   idempotente. O teste do estado antigo semeia a solicitação `rejected` ou
+   `cancelled` direto no documento, com a edição `enviado`.
+
 ---
 
 ### Task 1: `confirmacao.ts`: confirmar com o "separar até", a aprovação na mesma transação

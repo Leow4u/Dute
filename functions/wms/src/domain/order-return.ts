@@ -71,9 +71,14 @@ export function retornoDoPedido(pedido: Record<string, unknown>): RetornoDoPedid
   return { status: texto(retorno.status), os: texto(retorno.os), demanda: texto(retorno.demanda), returnId: texto(retorno.return_id) || null };
 }
 
-/** Por que o retorno não se recebe, ou null: só o retorno a receber, uma vez. */
+/**
+ * Por que o retorno não se recebe, ou null: só o retorno a receber, uma vez.
+ * O pedido ligado a uma edição do evento (`event_edition_id`) volta pela
+ * edição, nunca por aqui (eventos, parte 6).
+ */
 export function problemaDoRetorno(pedido: Record<string, unknown>): string | null {
   if (!texto(pedido.customer_code)) return "O pedido está sem o cliente.";
+  if (texto(pedido.event_edition_id)) return "O retorno deste pedido é registrado na edição do evento.";
   const retorno = retornoDoPedido(pedido);
   if (!retorno) return "O pedido não tem retorno da Operação a receber.";
   if (retorno.status === "recebido") return "O retorno do pedido já foi recebido.";
