@@ -8,11 +8,10 @@ import {
   type OperationalActor,
 } from "../operations.js";
 
-import { viewDaEdicao, type CancelarEdicao, type EdicaoView, type ItemView, type MomentoView } from "./edicao.js";
+import { camposDaSolicitacao, viewDaEdicao, type CancelarEdicao, type EdicaoView, type ItemView } from "./edicao.js";
 import {
   COORDENACAO,
   cancelEventEditionTransaction,
-  descricaoDaEdicao,
   lerEdicaoDoCliente,
   tamanhoETipoDosItens,
   type AtorDoCliente,
@@ -42,22 +41,9 @@ export function chaveDaSolicitacaoDaEdicao(editionId: string): string {
 }
 
 /**
- * O prazo da entrega no local, no fuso de São Paulo, como o Envios do portal
- * monta o due_at. Sem a data e a hora da entrega, sem prazo: a hora não vem
- * de outro momento. No envio com itens do estoque, problemaParaEnviar já
- * exigiu as duas.
- */
-function prazoDaEntrega(cronograma: readonly MomentoView[]): string | undefined {
-  const entrega = cronograma.find((momento) => momento.tipo === "entrega_no_local");
-  if (!entrega?.previsto.data || !entrega.previsto.hora) return undefined;
-  const instante = new Date(`${entrega.previsto.data}T${entrega.previsto.hora}:00-03:00`);
-  return Number.isNaN(instante.getTime()) ? undefined : instante.toISOString();
-}
-
-/**
- * A solicitação de retirada da edição: o título "Evento · nome · label" (a
- * linha de Pedidos › Para aprovar), a descrição com a entrega, o destino com
- * o endereço, o prazo da entrega no local e um item por item da edição, só
+ * A solicitação de retirada da edição: o título, a descrição, o destino e o
+ * prazo de camposDaSolicitacao (edicao.ts, que o patch depois do envio usa
+ * para a solicitação acompanhar a edição) e um item por item da edição, só
  * com o que o pedido usa. O código e o nome do item são os do estoque de
  * agora (`doEstoque`, de client_inventory) quando ele os tem; sem ele, ou sem
  * o campo, os da edição. Campo sem valor fica fora, nunca undefined.
@@ -66,17 +52,14 @@ export function solicitacaoDaEdicao(
   edicao: EdicaoView,
   doEstoque?: ReadonlyMap<string, { client_item_code: string | null; product_name: string | null }>,
 ): CreateOperationalRequestInput {
-  const nome = edicao.event_name;
-  const { local, endereco } = edicao.onde;
-  const destino = [local, endereco].filter(Boolean).join(" · ");
-  const prazo = prazoDaEntrega(edicao.cronograma);
+  const { title, description, destination, due_at } = camposDaSolicitacao(edicao);
   return {
     type: "retirada",
     priority: "normal",
-    title: `Evento · ${descricaoDaEdicao(nome, edicao.label)}`,
-    description: `Evento ${nome}${edicao.label ? `, edição ${edicao.label}` : ""}${local ? `: entrega em ${local}` : ""}`,
-    ...(destino ? { destination: destino } : {}),
-    ...(prazo ? { due_at: prazo } : {}),
+    title,
+    description,
+    ...(destination !== null ? { destination } : {}),
+    ...(due_at !== null ? { due_at } : {}),
     items: edicao.itens.map((item) => {
       const noEstoque = doEstoque?.get(item.sku_code);
       const codigo = noEstoque?.client_item_code ?? item.client_item_code;

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { after, before, beforeEach, describe, it } from "node:test";
 
 import { deleteApp, initializeApp } from "firebase-admin/app";
-import { getFirestore, type Firestore } from "firebase-admin/firestore";
+import { getFirestore, type Firestore, type Timestamp } from "firebase-admin/firestore";
 
 import { clientScopedInventoryId, createCustomerRequestTransaction, decideCustomerRequestTransaction } from "../operations.js";
 import type { CreateOperationalRequestInput } from "../operations.js";
@@ -24,6 +24,8 @@ import { cancelarEdicaoComSolicitacao, criarSolicitacaoDaEdicao } from "./envio.
  * nunca fica cancelada com a solicitação aberta, e a recusa diz o estado de
  * agora, não a frase técnica. O envio usa o código e o nome do estoque de
  * agora: o item cujo código mudou depois do rascunho recusa, sem gravar nada.
+ * Depois do envio, a solicitação e o portal acompanham o onde, o cronograma,
+ * o label e o nome que a coordenação muda na edição.
  */
 
 const PROJECT_ID = "demo-dute-operations";
@@ -53,6 +55,11 @@ async function dados(caminho: string) {
 
 async function criar(raw: Record<string, unknown>, ator: Ator = cristiane) {
   return saveEventEditionTransaction(db, { ...entradaDoSalvar(raw), customer_code: ator.customer_code }, ator);
+}
+
+/** O patch como a callable o faz, pela coordenação se nada disser: a entrada validada e a versão lida. */
+async function salvar(id: string, expected: number, patch: Record<string, unknown>, ator: Ator = manoel) {
+  return saveEventEditionTransaction(db, { ...entradaDoSalvar({ id, expected_edicao: expected, patch }), customer_code: ator.customer_code }, ator);
 }
 
 async function gravada(id: string) {
@@ -664,5 +671,72 @@ describe("o envio da edição do evento e o pedido", () => {
     assert.equal(projecao.client_item_code, "POLO-P");
     assert.equal(projecao.qty_reserved, 1200);
     assert.equal((await dados("stock_balances/bal-evento")).qty_reserved, 1200);
+  });
+
+  it("20. depois do envio, a solicitação e o portal acompanham o onde, o cronograma, o label e o nome da edição; só o contato no local não regrava", async () => {
+    const { id, requestId } = await enviadaComPedido("0020");
+    const caminhos = [`customer_requests/${requestId}`, `client_request_status/${requestId}`];
+    const lidas = () => Promise.all(caminhos.map((caminho) => dados(caminho)));
+
+    // O cliente avisa a troca de local: a coordenação grava o onde novo.
+    await salvar(id, 2, { onde: { local: "Expo Center Norte", endereco: "R. José Bernardo Pinto, 333" } });
+    for (const lida of await lidas()) {
+      assert.equal(lida.destination, "Expo Center Norte · R. José Bernardo Pinto, 333");
+      assert.equal(lida.description, "Evento B2B Conference Necton, edição 2027: entrega em Expo Center Norte");
+      assert.equal(lida.title, "Evento · B2B Conference Necton · 2027");
+      assert.equal(lida.due_at, "2027-01-28T11:30:00.000Z");
+    }
+
+    // A entrega no local um dia antes: o prazo novo. O evento continua em 2027, e o label padrão (labelDoPatch) não muda.
+    await salvar(id, 3, {
+      cronograma: [
+        momento("entrega_no_local", "2027-01-27", "07:00"),
+        momento("evento", "2027-01-28", "09:00", { ate: "18:00" }),
+        momento("retorno_ao_estoque", "2027-01-30", "10:00"),
+      ],
+    });
+    assert.equal((await gravada(id)).label, "2027");
+    for (const lida of await lidas()) {
+      assert.equal(lida.due_at, "2027-01-27T10:00:00.000Z");
+      assert.equal(lida.title, "Evento · B2B Conference Necton · 2027");
+      assert.equal(lida.destination, "Expo Center Norte · R. José Bernardo Pinto, 333");
+    }
+
+    // O label novo: a linha de Pedidos › Para aprovar diz "Evento · nome · label".
+    await salvar(id, 4, { label: "Necton 27" });
+    for (const lida of await lidas()) {
+      assert.equal(lida.title, "Evento · B2B Conference Necton · Necton 27");
+      assert.equal(lida.description, "Evento B2B Conference Necton, edição Necton 27: entrega em Expo Center Norte");
+      assert.equal(lida.due_at, "2027-01-27T10:00:00.000Z");
+    }
+
+    // O nome novo do evento.
+    await salvar(id, 5, { evento: { name: "Necton Summit" } });
+    for (const lida of await lidas()) {
+      assert.equal(lida.title, "Evento · Necton Summit · Necton 27");
+      assert.equal(lida.description, "Evento Necton Summit, edição Necton 27: entrega em Expo Center Norte");
+    }
+
+    // Só o contato no local, com o local e o endereço iguais: nada difere, e nenhum dos dois é regravado.
+    const carimbos = () =>
+      Promise.all(
+        caminhos.map(async (caminho) => {
+          const carimbo = (await db.doc(caminho).get()).get("updated_at") as Timestamp;
+          return `${carimbo.seconds}.${carimbo.nanoseconds}`;
+        }),
+      );
+    const antes = await carimbos();
+    await salvar(id, 6, {
+      onde: { local: "Expo Center Norte", endereco: "R. José Bernardo Pinto, 333", contato: { nome: "Paula", telefone: "11 98888-0000" } },
+    });
+    const edicao = await gravada(id);
+    assert.equal(edicao.edicao, 7);
+    assert.equal(edicao.onde.contato.nome, "Paula");
+    assert.deepEqual(await carimbos(), antes);
+    for (const lida of await lidas()) {
+      assert.equal(lida.destination, "Expo Center Norte · R. José Bernardo Pinto, 333");
+      assert.equal(lida.title, "Evento · Necton Summit · Necton 27");
+      assert.equal(lida.status, "open");
+    }
   });
 });
