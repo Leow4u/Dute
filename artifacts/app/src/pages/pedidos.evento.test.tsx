@@ -58,6 +58,7 @@ function solicitacao(numero: string, unidades: number) {
     id: `req_${numero}`,
     type: "retirada",
     customer_code: "BTG Pactual",
+    title: "Kit boas-vindas",
     description: `Pedido ${numero}`,
     status: "open",
     stock_reservation_status: "reserved",
@@ -238,9 +239,10 @@ describe("a solicitação do evento em Para aprovar", () => {
 
   it("a solicitação do evento diz 'Evento · nome · label' em Para aprovar; a comum continua pela descrição", async () => {
     const grupo = grupoParaAprovar();
-    expect(linha("Evento · B2B Conference Necton · 2027")).toBeTruthy();
+    expect(grupo.contains(linha("Evento · B2B Conference Necton · 2027"))).toBe(true);
     expect(grupo.textContent).not.toContain("entrega em Hotel Unique");
-    expect(linha("Pedido 1042")).toBeTruthy();
+    expect(grupo.contains(linha("Pedido 1042"))).toBe(true);
+    expect(grupo.textContent).not.toContain("Kit boas-vindas");
     expect(textosForaDaLista(grupo.outerHTML, [...PERMITIDOS, "Evento · B2B Conference Necton · 2027", /^Retirada · BTG Pactual · 1 item · 1\.200 un\.$/])).toEqual([]);
     const html = grupo.outerHTML;
     // O axe usa o relógio de verdade.
