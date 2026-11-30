@@ -107,6 +107,32 @@ describe("pedido do portal neste aparelho", () => {
   });
 });
 
+describe("Salvar como evento, o legado do pedido (spec dos Eventos, 'Liberação por ambiente e o legado')", () => {
+  it("sem onSaveEvent, o painel do pedido não oferece Salvar como evento", () => {
+    const noop = () => undefined;
+    const html = renderToStaticMarkup(
+      <CartPanel
+        cartKey=""
+        seed={0}
+        lines={[]}
+        isSubmitting={false}
+        expanded={false}
+        onToggleExpanded={noop}
+        onClose={noop}
+        onIncrement={noop}
+        onDecrement={noop}
+        onQuantityChange={noop}
+        onRemove={noop}
+        onSubmit={noop}
+      />,
+    );
+    expect(textosDaTela(html)).not.toContain("Salvar como evento");
+    expect(textosDaTela(html)).toContain("Enviar pedido para a Dutelog");
+    // Com ele, o painel do legado (sem a liberação dos Eventos) continua oferecendo.
+    expect(textosDaTela(renderCart(false))).toContain("Salvar como evento");
+  });
+});
+
 
 // Como a projeção do portal chega: nome é a descrição, categoria é o tipo.
 const estoque: InventoryItem[] = [
@@ -198,6 +224,47 @@ describe("gênero no estoque do portal", () => {
     expect(html.match(/>FEM</g)).toHaveLength(1);
     expect(html.match(/>MASC</g)).toHaveLength(1);
     expect(html.match(/bg-gender-/g)).toHaveLength(2);
+  });
+
+  it("sem o modo do evento, a célula do pedido na Lista fica como antes: o contador e o 'Adicionar' lado a lado, sem a pilha nem o invólucro do modo; o zerado com 'Avisar reposição' e 'Arquivar' lado a lado; o Produto com 300 px de mínimo", () => {
+    const zerado: InventoryItem = { sku_code: "BTG-000104", client_item_code: "C.0700.001.U", product_name: "Garrafa térmica", category: "Brindes", qty_on_hand: 0, qty_available: 0 };
+    const html = renderToStaticMarkup(
+      <StockList
+        products={groupInventoryProducts([...estoque, zerado])}
+        cart={{}}
+        draftQuantities={{}}
+        onDraftQuantityChange={noop}
+        onAdd={noop}
+        onDetails={noop}
+        onReplenish={noop}
+        onArchive={noop}
+      />,
+    );
+    const dom = new JSDOM(`<!doctype html><body>${html}</body>`);
+    const documento = dom.window.document;
+    const celulas = [...documento.querySelectorAll("tbody tr")].map((linha) => linha.lastElementChild!.firstElementChild!);
+    expect(celulas).toHaveLength(4);
+    let comAdicionar = 0;
+    let zerados = 0;
+    for (const celula of celulas) {
+      expect(celula.className).toBe("flex justify-end gap-2");
+      expect(celula.querySelector(".flex-col, .contents")).toBeNull();
+      const adicionar = [...celula.querySelectorAll("button")].find((botao) => botao.textContent?.trim() === "Adicionar");
+      if (adicionar) {
+        comAdicionar += 1;
+        expect(adicionar.parentElement).toBe(celula);
+      }
+      const repor = [...celula.querySelectorAll("button")].find((botao) => botao.textContent?.includes("Avisar reposição"));
+      if (repor) {
+        zerados += 1;
+        expect(repor.parentElement!.className).toBe("grid gap-2 grid-cols-2");
+      }
+      expect(celula.querySelector('[aria-label="Ver detalhes"]')!.className.split(/\s+/)).not.toContain("shrink-0");
+    }
+    expect([comAdicionar, zerados]).toEqual([3, 1]);
+    const produto = [...documento.querySelectorAll("thead th")].find((th) => th.textContent === "Produto")!;
+    expect(produto.className.split(/\s+/)).toContain("min-w-[300px]");
+    dom.window.close();
   });
 });
 
@@ -557,7 +624,7 @@ describe("o detalhe do produto que rola (docs/mockups/PortalDetalhe*.dc.html, 04
 });
 
 const categorias = typeOptions(groupInventoryProducts(estoque));
-const contagens = { todos: 3, disponiveis: 3, baixo: 0, zerado: 0, arquivados: 0 };
+const contagens = { todos: 3, disponiveis: 3, baixo: 0, zerado: 0, arquivados: 0, no_evento: 0, fora_do_evento: 3 };
 
 function renderToolbar(props: Partial<ComponentProps<typeof MarketplaceToolbar>> = {}) {
   return renderToStaticMarkup(
@@ -584,6 +651,23 @@ function renderToolbar(props: Partial<ComponentProps<typeof MarketplaceToolbar>>
     />,
   );
 }
+
+/** A barra montando o evento: o saldo do modo com as contagens, os filtros, o resultado, a ordem e a exibição. */
+const TEXTOS_DA_BARRA_NO_MODO = [
+  "Todos · 101",
+  "Com saldo · 101",
+  "No evento · 100",
+  "Fora do evento · 1",
+  "Filtros",
+  "1",
+  "100 itens no evento",
+  "Ordenar: Maior saldo",
+  "Ordenar: Menor saldo",
+  "Ordenar: Nome: A-Z",
+  "Grade",
+  "Lista",
+  "Agrupar tamanhos",
+];
 
 /** Os controles que sobram abaixo de md: fora de tudo o que tem a classe `hidden`. */
 function controlesNoCelular(html: string) {
@@ -627,6 +711,20 @@ describe("barra e resultados do estoque", () => {
     expect(documento.querySelector('[data-testid="stock-results-count"]')?.textContent).toBe("3 itens encontrados");
     expect(documento.querySelector('[aria-label^="Abrir pedido"]')).toBeNull();
     dom.window.close();
+  });
+
+  it("montando o evento, o saldo oferece Todos, Com saldo, No evento e Fora do evento, e o resultado diz 'no evento'; textos e axe", async () => {
+    const contagensDoModo = { ...contagens, todos: 101, disponiveis: 101, no_evento: 100, fora_do_evento: 1 };
+    const html = renderToolbar({ modoEvento: true, stockFilter: "no_evento", resultCount: 100, filterCounts: contagensDoModo, activeFilterCount: 1, hasActiveFilters: true });
+    const dom = new JSDOM(html);
+    const saldo = dom.window.document.querySelector<HTMLSelectElement>('select[aria-label="Filtrar por saldo"]')!;
+    expect([...saldo.options].map((option) => option.value)).toEqual(["todos", "disponiveis", "no_evento", "fora_do_evento"]);
+    expect([...saldo.options].map((option) => option.textContent)).toEqual(["Todos · 101", "Com saldo · 101", "No evento · 100", "Fora do evento · 1"]);
+    expect(saldo.value).toBe("no_evento");
+    expect(dom.window.document.querySelector('[data-testid="stock-results-count"]')?.textContent).toBe("100 itens no evento");
+    dom.window.close();
+    expect(textosForaDaLista(html, TEXTOS_DA_BARRA_NO_MODO)).toEqual([]);
+    expect(await violacoesDeAcessibilidade(html)).toEqual([]);
   });
 
   it("em arquivados, desativa saldo e indica que todos os saldos estão incluídos", () => {
@@ -707,6 +805,16 @@ describe("filtros ativos do estoque", () => {
   it("arquivados é um filtro de cadastro, sem saldo contraditório", () => {
     expect(activeCatalogFilters({ stockFilter: "arquivados", categoryFilters: [], categories: categorias })).toEqual([
       { key: "cadastro", label: "Arquivados" },
+    ]);
+  });
+
+  it("No evento e Fora do evento, do Estoque montando o evento, são filtros de saldo com o rótulo da opção", () => {
+    expect(activeCatalogFilters({ stockFilter: "no_evento", categoryFilters: [], categories: categorias })).toEqual([
+      { key: "situacao", label: "No evento" },
+    ]);
+    expect(activeCatalogFilters({ stockFilter: "fora_do_evento", categoryFilters: ["polo"], categories: categorias })).toEqual([
+      { key: "situacao", label: "Fora do evento" },
+      { key: "tipo:polo", label: "Polo" },
     ]);
   });
 

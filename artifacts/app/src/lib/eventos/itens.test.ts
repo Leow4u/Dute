@@ -17,6 +17,7 @@ import {
   linhaDoFechamento,
   linhaDosItens,
   ordenarFamilias,
+  produtoDoSku,
   resumoComValor,
   resumoDosItens,
   semFamilia,
@@ -115,6 +116,17 @@ describe("o resumo e o valor", () => {
     expect(fotoDoItem(NECTON.itens[0], comFoto)).toBe("https://foto/polo-p.jpg");
     expect(fotoDoItem(NECTON.itens[1], comFoto)).toBeNull();
     expect(fotoDoItem(item({}), comFoto)).toBeNull();
+  });
+
+  it("produtoDoSku: o produto do SKU somado entre as linhas do Estoque dele (o saldo do servidor é por SKU), com a primeira foto; null fora do catálogo", () => {
+    const polo = PRODUTOS[0];
+    const emDuas = [
+      { ...polo, total: 150, available: 120, value: 6_000, photoUrl: null },
+      { ...polo, total: 50, available: 30, value: 2_000, photoUrl: "https://foto/polo-p.jpg" },
+    ];
+    expect(produtoDoSku(polo.sku, emDuas)).toEqual({ ...polo, total: 200, available: 150, value: 8_000, photoUrl: "https://foto/polo-p.jpg" });
+    expect(produtoDoSku(polo.sku, PRODUTOS)).toEqual(polo);
+    expect(produtoDoSku("BTG-FORA", PRODUTOS)).toBeNull();
   });
 });
 

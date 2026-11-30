@@ -98,6 +98,308 @@ As do índice. Nesta parte, ainda:
    direto; o caso 3 confere a lista reduzida pelo cartão, e o painel e o
    diálogo passam pelo mesmo caminho, sem caso próprio (T1).
 
+## Conferido contra o código e corrigido antes da execução (28/11/2026)
+
+O rascunho abaixo foi escrito antes da parte 4. A sessão da parte 5 o
+conferiu contra a `main` no `a8e188c6` (seis frentes, um revisor cético por
+frente e uma passada de completude: 126 divergências confirmadas, 27 que
+quebrariam a execução) e contra a prancha `EventosPortalEstoque.dc.html`. O
+que segue vale por cima do texto das tarefas, do Review Focus (o 1 lê-se com
+o item 14, o 3 com os itens 1 e 2) e do "Pronto quando".
+
+**A leitura da edição e o `?evento=`**
+
+1. O id sai de `eventoDaBusca(useSearch())` (`@/lib/eventos/navegacao`, já
+   aparado). Só o formato da edição, `^ced_[a-f0-9]{16}$` (o `ID_DA_EDICAO`
+   do servidor, `functions/wms/src/domain/eventos/arquivos.ts:47`), vai à
+   leitura: `idDaEdicao` é esse id com a liberação, senão `null`. Com a
+   liberação, o `?evento=` de outro formato (o `cev_…` do "Usar no pedido"
+   antigo, num link guardado) não é lido: toast "Edição não encontrada" /
+   "Ela pode ter sido excluída. Veja a lista em Eventos.",
+   `navigate("/portal/estoque", { replace: true })`, o Estoque sem o modo e
+   nada pedido a `/api/client/events`. Sem a liberação, o legado segue com o
+   `wantsEvent` cru até a parte 12.
+2. Para o cliente, a edição `ced_` apagada, de outro cliente ou a leitura
+   que falha chegam como falha (`erro`, com `falta` "servidor" ou "conexao":
+   a regra lê `resource.data`, `firestore.rules:190-193`), nunca como `null`.
+   A região antes da barra mostra
+   `<FalhaAoVivo leitura={leitura} mensagem="Não foi possível carregar a edição." />`
+   (`@/components/ui/erro-na-leitura`), sem toast, com o `?evento=` na URL e
+   o catálogo sem o modo; a nova tentativa que lê abre o modo. O
+   `edicao === null` (o status fora da lista, `lib/eventos/leitura.ts:166-168`)
+   fica como defesa, com o toast e o `navigate` do item 1.
+3. "Lendo" é `idDaEdicao !== null && leitura.edicao === undefined &&
+   !leitura.erro` (`CarregandoNaRegiao rotulo="Abrindo o evento…"`); sem
+   `?evento=`, nenhum ramo do modo aparece.
+4. Fora de `rascunho`: o toast do plano e
+   `navigate(hrefDaEdicao(id), { replace: true })`; até a parte 11, a edição
+   enviada termina na lista.
+5. O modo que fecha com a tela aberta (a falha, o envio por outra aba) leva
+   o filtro `no_evento` ou `fora_do_evento` a "todos" e fecha o painel e o
+   diálogo; o modo que abre leva "baixo" e "zerado", que não estão nas
+   opções do modo, a "todos".
+
+**A lista em vigor (`useGravacaoDosItens`)**
+
+6. A escuta só traz o documento depois do commit, e a resposta e a escuta
+   chegam em qualquer ordem: montar cada lista sobre o documento vivo perde
+   a primeira de duas mudanças seguidas, sem conflito. O hook guarda a lista
+   em vigor, como o formulário da parte 4 guarda `form.itens`: a pendente do
+   `gravarDepois` ou a que está a caminho; sem elas, a do documento mais novo
+   entre o vivo e o `edition` da última resposta, comparados pelo `edicao`.
+   Forma: `useGravacaoDosItens(edicao: EdicaoView | null, aoFalhar: (erro:
+   ErroDaCallable) => void): { itens: ItemLido[]; gravarAgora(itens):
+   Promise<void>; gravarDepois(itens): void; pendente: boolean; terminar():
+   Promise<void> }`. `pendente` é só a gravação a caminho (não a espera do
+   `gravarDepois`); `terminar()` manda a pendente na hora e espera a que está
+   a caminho.
+7. Toda mudança se monta sobre `gravacao.itens`: o cartão grava
+   `itensComProduto(gravacao.itens, produto, q)`; o painel,
+   `comQuantidade(gravacao.itens, sku, q)`; o diálogo recebe
+   `{ ...edicao, itens: gravacao.itens }` (como `evento-formulario.tsx:1020`)
+   e o `onMudar` grava a lista que ele devolve. A faixa, o rodapé, a pílula
+   do cabeçalho, o selo, o contador, o filtro "No evento" e a linha da falta
+   leem da mesma lista, com os totais tirados dela (`resumoDosItens`, a
+   contagem e a soma), não de `itens_total` e `pecas_total`.
+8. O `expected_edicao` é o `edicao` da base de onde a lista saiu; uma
+   gravação por vez, e a seguinte espera e leva o `edicao` que a anterior
+   devolveu. A recusa chama `aoFalhar(erro as ErroDaCallable)` (o wrapper já
+   converteu: sem `erroDaCallable` de novo, que sai de Consumes) e a lista
+   em vigor volta ao documento vivo; o conflito é `code ===
+   "failed-precondition"` com "mudou em outra aba", como o `tratarRecusa` da
+   parte 4. `gravarAgora` relança; quem não espera (o `onMudar` do diálogo,
+   o X do painel) termina em `.catch(() => undefined)`.
+9. `GRAVAR_APOS_MS` é o `ATRASO_DO_AUTOSAVE_MS` da parte 4
+   (`@/lib/eventos/formulario`). No desmonte da tela, a pendente vai na hora;
+   "Voltar ao evento" chama `terminar()` antes de navegar (por
+   `hrefDaEdicao(id)`, sem `replace`), com "Gravando no evento…" enquanto
+   espera.
+
+**O legado sai já na Task 1**
+
+10. `const legado = !EVENTOS_LIBERADO;`,
+    `useClientEvents({ enabled: legado && Boolean(wantsEvent) })` e os dois
+    ramos do legado no `draftLoader` (o `applyEvent` e o
+    `CarregandoNaRegiao` "Abrindo o evento…" dele) só com `legado` entram na
+    Task 1: sem isso, o `{ events: [] }` do fetch falso roda o `applyEvent`,
+    que tira o `?evento=` da URL e fecha o modo. A Task 2 fica com o
+    `CartPanel` (`onSaveEvent` e `isSavingEvent` opcionais), o
+    `saveCartAsEvent` e o `ocupado` do painel do pedido; o caso "com
+    ?evento=, nada é pedido a /api/client/events" passa desde a Task 1.
+11. O pedido avulso não aparece nem muda no modo:
+    `const cartDaTela = modoEvento ? {} : cart` vai aos componentes, a
+    `filterProducts`, a `sortProducts` e às linhas e à contagem do pedido; os
+    efeitos que releem e regravam o storage do pedido ficam como estão.
+
+**O cartão, a lista e o detalhe**
+
+12. O contador no modo vale `draftQuantities[key] ??
+    quantidadesNoEvento(gravacao.itens)[sku] ?? 1`, de 1 a
+    `LIMITES.quantidade`, sem o corte pelo saldo e sem zerar o zerado que está
+    no evento: `getDraftQuantity`, `updateDraftQuantity`,
+    `draftQuantityForProduct` e o `draftQuantity` do detalhe ganham o modo. O
+    rascunho do SKU sai quando a gravação dá certo e na recusa por conflito;
+    nas outras falhas, fica para a nova tentativa.
+13. A ação é o `BotaoDeAcao` com o `estado` de `AcoesDosProdutos` (ação
+    "evento"): "Adicionar ao evento" (SKU novo, primário, `Plus`) ou "Alterar
+    no evento" (já no evento, `variant="outline"`), `andamento` "Gravando no
+    evento…", `sucesso` "No evento". "Alterar no evento" com o contador igual
+    ao do evento fica `bloqueado`. Tirar do evento é só no painel.
+14. O limite de 100 segue a prancha, que mostra "Adicionar ao evento" ativo
+    com 100 itens: o toque no SKU novo de uma edição com 100 itens não chama o
+    servidor e recusa com a frase do servidor, "A edição leva até 100 itens",
+    no erro do botão e no toast. `limiteDosItensAtingido` fica puro e testado;
+    a ligação no cartão é o caso 5. No "Pronto quando", o 101º SKU recusa com
+    a frase, sem gravar.
+15. O selo "No evento · {n}" (a soma da família por SKU, como o `inCart` de
+    `estoque.tsx:1790`: 700 na polo) leva o ícone `Check` no estilo do selo do
+    pedido (a prancha), no cartão com foto (`ProductVisual`, que ganha
+    `noEvento`) e no sem foto (a condição de `estoque.tsx:1824` ganha
+    `noEvento > 0`).
+16. A linha do disponível ganha " · {n} no evento" com n > 0, e o singular em
+    1 ("1 disponível", "1 disponível neste tamanho") no cartão, na lista e no
+    painel; o singular vale também fora do modo (a linha de hoje é sempre
+    plural), registrado no PR.
+17. Na lista, "Pedido" vira "Evento" e "{n} no pedido" vira "{n} no evento";
+    no detalhe, "No pedido" vira "No evento", e a confirmação "{n} peças no
+    evento" ("1 peça no evento") com "Ver itens do evento" entra só depois de
+    o `gravarAgora` resolver, e vai também ao Anunciador. O zerado que está no
+    evento mostra o contador e a ação do evento, sem as ações de reposição; o
+    zerado fora do evento segue `ZeroStockActions`.
+18. O produto vira linha por `ProdutoDoCatalogo` com `clientItemCode?: string
+    | null` (o `StockProduct` o tem opcional) e `?? null` em
+    `itensComProduto`; a categoria "Sem categoria", o padrão do agrupamento
+    (`estoque.tsx:3040`), vai como `null`. `displayName` vem de
+    `@/lib/stock-variants`.
+
+**O painel "Itens do evento", como a prancha**
+
+19. A prancha desenha o painel como coluna fixa ao lado do catálogo (380 px,
+    `sticky`), sem X, com "Tela cheia" e a busca. Na janela larga (`xl:`) ele
+    fica assim, sempre aberto no modo, e o botão "Itens do evento" do
+    cabeçalho leva o foco à busca dele. Abaixo de `xl`, o mesmo
+    `PainelDoEvento` abre no `SideDrawer` (modal) pelo botão do cabeçalho
+    (`aria-expanded`) e pela barra do celular, com o X "Fechar itens do
+    evento" travado enquanto grava pelo `useDialogoEmAcao()` (sem copiar o
+    `CartPanel`) e o `focoAoFechar` no botão do cabeçalho visível, senão no
+    `main h1`. "Tela cheia" abre o painel na gaveta larga com todas as linhas
+    (sem o "Mostrando…"), e "Recolher" volta. A grade de cartões já conta as
+    colunas pela largura do contêiner (`FamilyGrid`, `@md:` a `@7xl:`) e cabe
+    ao lado da coluna.
+20. A linha: a foto por `fotoDoItem(item, produtos)`, o nome por
+    `nomeComTamanho`, "{código da família} · {disponível} disponíve(l|is)" (a
+    prancha mostra "A.01.0809.002 · 284 disponíveis", sem o tamanho; o código
+    da família é o mesmo do cartão e do diálogo) com o disponível somado por
+    SKU pelo `produtoDoSku` de `@/lib/eventos/itens` (exportado nesta parte),
+    e só o código quando o SKU não está no Estoque; o contador
+    (`QuantityStepper` `compact`, de 1 a `LIMITES.quantidade`: o campo vazio
+    ou 0 não tira a linha nem grava) e o X com `aria-label` "Tirar {nome da
+    linha} do evento". Tirar é só pelo X.
+21. As linhas vêm da mais recente para a mais antiga (a lista da edição de
+    trás para a frente), como a prancha; a busca (`itensQueABuscaAcha`, com a
+    normalização do `normalizeSlug` de `@/lib/warehouse-ops/model`, importado)
+    mantém essa ordem.
+22. "Mostrando {à vista} de {total}" sai de `textoDoMostrando` (parte 4). A
+    linha "Falta saldo em N itens: …" (`textoDasFaltas(faltasDeSaldo(
+    gravacao.itens, produtos))`) entra no painel, que a prancha não desenha:
+    foto no PR e OK do Leonardo antes do merge; sem o OK, ela sai e fica no
+    formulário e no diálogo.
+23. "Ver os N itens", da faixa e do painel, abre o diálogo da parte 4 com
+    `produtos` = os do Estoque; da gaveta, ela fecha antes de o diálogo abrir
+    e o foco volta ao botão do cabeçalho; da coluna, ao botão que abriu.
+    `onEscolherMais` só fecha.
+
+**A faixa, a barra do celular e o filtro**
+
+24. A faixa: `CalendarDays` `aria-hidden`; "Montando o evento
+    **{event_name}** · {período} · **{resumoDosItens(gravacao.itens)}** no
+    evento", sem o trecho do período quando o cronograma não tem data; "Ver os
+    N itens" `variant="outline"` e "Voltar ao evento" primário com `Check`. O
+    rodapé do painel: a contagem e as peças da lista em vigor e "Voltar ao
+    evento" primário, `size="lg"`, com `Check`. O cabeçalho: "Itens do evento"
+    primário, `CalendarDays` e a pílula com o número de itens; `aria-label`
+    "Abrir os itens do evento, {N itens}".
+25. A barra fixa do celular, no modo: "Evento · {resumo}" e "Ver ›", com
+    itens na lista e o painel fechado; abre a gaveta. As linhas de hoje são
+    974–987, e a condição deixa de ser `cartQuantity > 0`.
+26. `StockFilter` ganha `no_evento` e `fora_do_evento`; as contagens
+    continuam `Record<StockFilter, number>`, e os dois literais dos testes de
+    hoje (`estoque.test.tsx:560` e `estoque-carregando.test.tsx:300`, que o
+    tsc confere) ganham as duas chaves na Task 1. Fora do modo, o select
+    oferece a lista explícita `["todos", "disponiveis", "baixo", "zerado"]`
+    (hoje ele só tira "arquivados"); no modo, `OPCOES_DE_SALDO_DO_EVENTO`; o
+    `modoEvento` chega aos dois `StockStatusSelect` (a barra do computador e o
+    `StockFilterGroups`). O resultado diz "{n} itens no evento" ou "{n} itens
+    fora do evento"; "No evento" conta os produtos ativos com quantidade na
+    lista em vigor, e "Fora do evento", os outros ativos. A busca da barra é a
+    de hoje ("Buscar por nome ou código", que já acha pelo tipo; a prancha
+    diz "…, código ou tipo"), registrado no PR.
+
+**O que a prancha não desenha**
+
+27. Uma tarefa nova, antes do PR: fotos do render da tela real com dados
+    sintéticos do que a prancha não tem (a linha da falta no painel, a gaveta
+    abaixo de `xl`, o celular com a faixa e a barra, a lista, o detalhe, o
+    zerado no evento e a recusa do limite). Vão ao PR para o OK do Leonardo e,
+    aprovadas, para `docs/mockups/eventos-portal-estoque/`, com as linhas no
+    `docs/mockups/README.md` e "No código desde a parte 5 dos Eventos (PR …)"
+    na linha da `EventosPortalEstoque.dc.html`.
+
+**Nomes e arquivos**
+
+28. O `QuantityStepper` sai do `estoque.tsx` para
+    `pages/client/quantity-stepper.tsx`, exportado e importado pelos dois
+    (sem ciclo entre `estoque.tsx` e `estoque-evento.tsx`); a prop é
+    `compact`.
+29. Da parte 4, com os nomes de hoje: `FaltaDeSaldo.item` é `ItemLido`;
+    `textoDoMostrando`, `resumoDosItens`, `fotoDoItem`, `comQuantidade` e
+    `produtoDoSku` de `@/lib/eventos/itens`; `hrefDaEdicao` e `eventoDaBusca`
+    de `@/lib/eventos/navegacao`; `FalhaAoVivo`; `useDialogoEmAcao`;
+    `ATRASO_DO_AUTOSAVE_MS`. O `PREVIEW_ITEMS` citado é o do legado
+    (`eventos-modelos.tsx:75`). A rota é `App.tsx` 444, e o `ROUTE_ACCESS`
+    está em `lib/modules.test.ts:109`. As linhas do `estoque.tsx` citadas nas
+    tarefas andaram; valem os nomes.
+
+**A ordem da Task 1 e os testes**
+
+30. A Task 1 se executa em passos, cada um com o teste antes e o seu commit:
+    (a) `itens-do-estoque.ts` e o `produtoDoSku` exportado; (b) o
+    `QuantityStepper` no arquivo próprio, sem mudar nada na tela; (c) o
+    `legado`, o tipo e as opções do filtro e os dois literais dos testes; (d)
+    `useGravacaoDosItens`, `FaixaDoEvento` e `PainelDoEvento`, com testes do
+    hook por `renderHook` (dois toques seguidos levam os dois; a base e o
+    `expected_edicao`; a resposta antes e depois da escuta; o conflito); (e) o
+    modo no `estoque.tsx`; (f) os casos da tela.
+31. Os dados partem de `@/test/eventos-necton` (`edicaoDaNecton`,
+    `produtosDaNecton`, `edicao()`, `cronogramaDaNecton`): a `EDICAO` é a
+    Necton com 100 itens e 2.000 peças e a toalha fora do evento (672 livres,
+    o cartão "TOALHA · C.0659.001" da prancha); a `EDICAO_99`, ela sem uma
+    linha. A polo P, M, G e GG com 68, 284, 209 e 86 disponíveis (falta na P e
+    na M). Os itens de enchimento não têm "Polo" nem "Toalha" no nome, e o
+    cartão da polo se acha por `card("Arpoador")`.
+32. O cartão abre no primeiro tamanho com saldo (a P): os casos que conferem
+    a M (284 · 300 no evento, os 250 do conflito) tocam o botão "M" antes.
+33. A gravação presa: o mock de `salvarEdicao` guarda `{ entrada, resolver,
+    rejeitar }` (o molde de `evento-formulario-rascunho.test.tsx`); o caso 3
+    confere "Gravando no evento…" aos 300 ms com ela presa e a faixa depois de
+    resolver; ao menos um caso resolve antes de `estado.emitir()`. O segundo
+    toque no mesmo botão vem depois de `depoisDoToqueDuplo()`
+    (`src/test/botoes.ts`). Casos novos: dois "Adicionar ao evento" em cartões
+    diferentes com a primeira gravação presa (a segunda leva os dois); dois
+    "+" no painel em 600 ms (uma gravação, com a soma); duas mudanças no
+    diálogo antes da primeira resposta; o campo vazio no painel (digitar 250
+    grava uma vez, e a linha não some); "Voltar ao evento" com a gravação
+    pendente (grava e só então navega); a recusa do limite (nada gravado, a
+    frase); o modo que fecha devolve o filtro a "Todos"; sem `?evento=`,
+    nenhum "Abrindo o evento…"; o selo no cartão com foto; o singular.
+34. O mock de `useEdicaoDoEvento` segue `evento-formulario-rascunho.test.tsx`
+    43–58: `(id) => ({ edicao: id ? estado.edicao : undefined, erro:
+    Boolean(id) && estado.erro, tentando: false, tentar: estado.tentar, falta:
+    id && estado.erro ? estado.falta : null, lidaEm: null })`, com
+    `estado.emitir()` dentro de `act`. O caso 10 passa a ser a falha (`erro`,
+    `falta` "servidor": a região, sem toast) e o `cev_…` (o toast, e o mock
+    recebe `null`). Os itens do mock trazem os cinco campos da leitura em
+    `null`.
+35. "Sem campo undefined": `toStrictEqual` da entrada inteira e, em cada
+    item, `Object.keys(item).sort()` igual às seis chaves.
+36. Relógio falso só onde o tempo é o que se testa (os casos 8 e 11 e os
+    novos de espera): o catálogo carrega com o relógio real; depois
+    `vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval",
+    "clearInterval", "performance", "Date"] })` e `await act(() =>
+    vi.advanceTimersByTimeAsync(n))`, com `vi.useRealTimers()` no `finally`
+    (como `envios-carregando.test.tsx:218-231`); nunca espera fixa como prazo.
+37. A gaveta e o diálogo ficam num portal: os testes os acham por `document`
+    (o diálogo pelo título "Itens do evento · B2B Conference Necton") e os
+    botões pelo `aria-label`; a coluna fica no `container`. "Ver pedido"
+    (Task 2) se abre por `[aria-label^="Abrir pedido"]`, e o pedido guardado
+    se confere por `readStoredCart(...)`. `TEXTOS_DO_CARTAO` se define no
+    próprio teste.
+38. Task 3: o caso da barra usa `resultCount: 100` ("100 itens no evento");
+    o `renderToolbar` já repassa `modoEvento`, e o passo 2 espera PASS; o
+    `renderCart` não muda; são cinco os arquivos que montam a tela sem
+    `?evento=` (envio, filtros, nome, reposicao, tamanhos); o caso do legado
+    "Salvar como evento" é 183–226 e não depende da liberação (só o de
+    173–181 depende).
+39. Os comandos rodam no worktree desta parte
+    (`C:\DEV\Dute\.claude\worktrees\eventos-parte-04-teste`):
+    `cd …\artifacts\app; npx vitest run …`; o typecheck é `npx tsc --build`
+    na raiz e `npx tsc -p tsconfig.json --noEmit` em `artifacts/app`. Toda
+    rodada inclui `src/pages/client/carregando-v2.test.ts`,
+    `src/lib/carregando/trava.test.ts` e `src/lib/theme-colors.test.ts`. O
+    `vi.mock("@/lib/liberacao", …)` continua necessário: o `.env.local` pode
+    apontar para a homologação.
+
+**Fora deste arquivo, no mesmo PR**
+
+40. No índice: a seção "Interfaces" passa a dizer que a edição apagada, a de
+    outro cliente e o id que não é edição chegam como falha (`erro`, `falta`
+    "servidor") e que `null` é só o status fora da lista; o mapa de arquivos
+    ganha `pages/client/estoque-evento.tsx` e
+    `pages/client/quantity-stepper.tsx`. No plano da parte 12: a expressão
+    nova do `idDaEdicao` (linhas 103, 111 e 191), o `vi.mock` da liberação em
+    `estoque-carregando.test.tsx` e `estoque-evento.test.tsx` (linha 104), e
+    que o "Abrindo o evento…" que sai é o do legado, não o do modo.
+
 ---
 
 ### Task 1: o modo "montando o evento" no Estoque (faixa, cartões, filtro, painel)
@@ -377,3 +679,104 @@ nove arquivos de teste do Estoque, a trava do carregamento e o typecheck
 verdes. O PR registra em `docs/superpowers/plans/2026-11-26-eventos.md` o
 que mudou de nome, se mudou (os nomes da parte 4 que esta parte consome são
 os do índice, "Interfaces").
+
+## Executado, revisto e conferido (29/11/2026)
+
+A execução (11 commits), a revisão independente (26 achados, 22 confirmados)
+e as rodadas de correção (35 commits, cada correção com o teste que falhava
+antes) mudaram o texto acima nos pontos abaixo. Os nomes novos estão no
+índice, "Interfaces".
+
+**A gravação.** `useGravacaoDosItens(edicao, aoFalhar: (erro, id) => void)`
+tem uma fila por edição. A lista em vigor (`itens`) é a que espera ou está a
+caminho, senão a do documento mais novo entre a escuta e a última resposta,
+pelo `edicao`. Cada lista leva o `edicao` da base de onde saiu. `terminar()`
+manda na hora a lista que espera o relógio e só resolve com a fila vazia: o
+"Voltar ao evento" espera por ele e navega. `descartar(id?)` solta sem mandar
+a lista que espera, para o envio por outra aba. A edição que troca com o
+Estoque montado (o voltar do navegador) manda a lista da que sai e recomeça o
+modo. A recusa de uma gravação que estava a caminho quando outra aba enviou a
+edição não toma o lugar do "A edição já foi enviada".
+
+**O modo na tela.**
+- O `ModoEvento` ficou `{ idDaEdicao, noEvento }`. O toque no 101º SKU
+  recusa com "A edição leva até 100 itens", sem gravar.
+- O "Alterar no evento" fica ativo, como na prancha. O toque com o mesmo
+  número não grava.
+- Na Lista, o modo não mostra no xl a coluna lateral "Itens do evento", e o
+  painel abre na gaveta. Com a coluna lateral, a coluna "Evento" da tabela (o
+  contador e a ação) ficava fora da tela até rolar de lado. Na célula, o
+  contador fica em cima da ação, como no cartão: lado a lado, a tabela ainda
+  passava 30 px em 1440 e 104 px em 1366, porque a ação do evento tem 197 px e
+  o "Adicionar" 113. A Lista da produção já passa da área em 1366. Na linha
+  zerada, o "Avisar reposição" e o "Arquivar" também ficam um embaixo do
+  outro. No modo, o Produto tem 280 px de mínimo, para a tabela caber em 1366
+  com a barra de rolagem do Windows e um código XGG. O contador e a ação ficam
+  num mesmo `div` com a liberação (a pilha no modo, `display: contents` fora
+  dele), e o contador não nasce de novo quando o modo abre ou fecha.
+- Na coluna e na gaveta, o nome da linha corta antes do tamanho, que fica num
+  pedaço que não encolhe. Em 1440, o nome tinha 119 px e cortava em "Polo
+  Masculino …", e os tamanhos da mesma família ficavam iguais.
+- O número do "Itens do evento" do cabeçalho tem borda no lugar do véu da
+  prancha, porque o véu dava 4,03:1, abaixo dos 4,5:1.
+- A ação do evento e o "Voltar ao evento" que espera são por edição
+  (`chaveDaAcaoDoEvento` e o conjunto das edições que esperam). O invólucro do
+  catálogo fica a visita inteira, para a busca e o foco não nascerem de novo.
+
+**A gaveta.** O "Voltar ao evento" da gaveta tem o próprio estado. A gravação
+do painel a caminho fica na linha "Gravando no evento…" do rodapé, que passa
+ao botão quando o indicador dele entra.
+
+**O foco (WCAG 2.4.3).**
+- Depois do X, o foco vai ao nome da linha que fica no lugar (`tabindex` -1), e
+  as setas não mudam o número dela. O duplo clique tira uma linha só.
+- O produto que sai da lista no toque (em "Fora do evento") leva o foco ao
+  vizinho e, sem ele, ao "Filtrar por saldo" ou, abaixo do md, ao "Filtros" do
+  celular. O detalhe que fecha depois disso leva o foco ao cartão que ficou no
+  lugar.
+- A coluna, a faixa, os "Itens do evento" do cabeçalho e a barra do celular
+  que saem com o modo levam o foco ao que entra no lugar: o "Tentar de novo"
+  da falha, a busca, o "Ver pedido" ou o título.
+
+**O que chega à produção.** Sem a liberação, a tela é a da `main` de antes. A
+comparação foi pelo DOM, contra o `a8e188c6`, em 8 roteiros. A diferença está
+em duas mudanças de propósito:
+- o anel do foco de todo contador (`QuantityStepper`: `ring-2 ring-inset
+  ring-foco`, que antes não tinha anel);
+- "1 disponível", no singular, no cartão.
+
+**Conferido no emulador.** O "Pronto quando" inteiro, numa janela de 1440 ×
+900:
+- a edição nascida no formulário e aberta pelo "Escolher no Estoque";
+- a polo pelos cartões;
+- 94 itens por um segundo escritor, com a transação da callable, que chegaram
+  pela escuta;
+- o 101º SKU barrado;
+- o contador e o X da coluna gravando;
+- a falta de saldo;
+- a segunda aba e o conflito "A edição mudou em outra aba";
+- o resumo com os 100 itens;
+- o pedido avulso guardado e sem "Salvar como evento".
+
+**Aprovado em foto pelo Leonardo (30/11/2026, "Aprovar").** São pontos que a
+prancha não desenha ou desenha de outro jeito. As fotos estão em
+`docs/mockups/eventos-portal-estoque/`, com as linhas em `docs/mockups/README.md`:
+- o contador e o botão do cartão um embaixo do outro;
+- a coluna cortada embaixo antes de rolar;
+- a Lista sem a coluna lateral, com o contador em cima da ação;
+- o "Alterar no evento" ativo;
+- a borda do número do cabeçalho;
+- a linha "Gravando no evento…";
+- a linha da falta;
+- os dois anéis do foco;
+- o nome das linhas da coluna, que corta antes do tamanho.
+
+**Fora desta parte, para depois.**
+- No navegador, a navegação por um botão ou link de dentro da página deixa o
+  foco no `body` da página nova. Acontece com o "Escolher no Estoque" da
+  parte 4 e com o "Voltar ao evento".
+- Na produção, o "Arquivar" do detalhe em "Sem saldo", no primeiro cartão,
+  leva o foco ao chip escondido.
+- No celular, a barra escura de baixo ("Pedido ·" na produção, "Evento ·" no
+  modo) fica por cima dos rótulos da barra de navegação: as duas usam `fixed
+  bottom-4`.

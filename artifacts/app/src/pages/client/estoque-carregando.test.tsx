@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
 
 import { Anunciador } from "@/lib/carregando/anunciador";
+import { browserCartStorage, cartStorageKey, readStoredCart } from "@/lib/client-cart";
+import type { ClientEvent } from "@/lib/client-events";
 import { violacoesDeAcessibilidade } from "@/test/acessibilidade";
 import { textosDaTela, textosForaDaLista } from "@/test/textos";
 
@@ -27,17 +29,29 @@ import { textosDaTela, textosForaDaLista } from "@/test/textos";
 const estado = vi.hoisted(() => ({
   envios: 0,
   eventosPresos: false,
+  /** O que o Eventos de hoje (`/api/client/events`) devolve. */
+  eventos: [] as ClientEvent[],
   avisoGrava: false,
   leiturasDoPortal: 0,
   arquivados: new Set<string>(),
   comPolo: false,
   datasEm: 0,
+  toasts: [] as Array<Record<string, unknown>>,
 }));
 
 vi.mock("@/lib/auth", () => ({
   useAppUser: () => ({ user: { uid: "uid-ana", publicMetadata: { role: "cliente", customer_code: "ACME" } }, isLoaded: true }),
 }));
-vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: () => undefined }) }));
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({
+    toast: (aviso: Record<string, unknown>) => {
+      estado.toasts.push(aviso);
+    },
+  }),
+}));
+// O .env.local da máquina pode ligar a liberação dos Eventos: o evento no pedido (?evento=) e o "Salvar como evento"
+// daqui são do legado, que só existe sem ela (spec dos Eventos, "Liberação por ambiente e o legado").
+vi.mock("@/lib/liberacao", async (original) => ({ ...(await original<typeof import("@/lib/liberacao")>()), EVENTOS_LIBERADO: false }));
 
 import { CartPanel, ClienteEstoque, MarketplaceToolbar, ProductDetailPanel, groupInventoryProducts, podeTerDatas } from "./estoque";
 
@@ -45,6 +59,18 @@ const AZUL = { id: "inv_azul", sku_code: "ACME-000001", client_item_code: "TOA-A
 const VERDE = { id: "inv_verde", sku_code: "ACME-000002", client_item_code: "TOA-VERDE", product_name: "Toalha Verde", category: "Toalha", qty_on_hand: 0, qty_available: 0 };
 const POLO = { sku_code: "ACME-000003", client_item_code: "POLO-M", product_name: "Polo Azul", category: "Polo", qty_on_hand: 12, qty_available: 12 };
 const VISAO = { customer: { code: "ACME", name: "ACME" }, inventory: { items: [AZUL, VERDE] } };
+/** Um evento do Eventos de hoje, com cinco polos e sem data futura: o "Usar no pedido" o abre no Estoque pelo `?evento=`. */
+const EVENTO: ClientEvent = {
+  id: "cev_00000000000000a1",
+  name: "Feira da ACME",
+  description: null,
+  venue: "Pavilhão Azul",
+  address: null,
+  next_date: null,
+  schedule: null,
+  logistics: null,
+  items: [{ sku_code: POLO.sku_code, client_item_code: POLO.client_item_code, product_name: POLO.product_name, quantity: 5 }],
+};
 
 const json = (corpo: unknown, status = 200) => new Response(JSON.stringify(corpo), { status, headers: { "content-type": "application/json" } });
 const presa = () => new Promise<Response>(() => undefined);
@@ -56,11 +82,13 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   estado.envios = 0;
   estado.eventosPresos = false;
+  estado.eventos = [];
   estado.avisoGrava = false;
   estado.leiturasDoPortal = 0;
   estado.arquivados = new Set();
   estado.comPolo = false;
   estado.datasEm = 0;
+  estado.toasts = [];
   window.localStorage.clear();
   vi.stubGlobal("ResizeObserver", class {
     observe() {}
@@ -78,7 +106,7 @@ beforeEach(() => {
         );
         return json({ ...VISAO, inventory: { items: itens } });
       }
-      if (url.pathname === "/api/client/events") return estado.eventosPresos ? presa() : json({ events: [] });
+      if (url.pathname === "/api/client/events") return estado.eventosPresos ? presa() : json({ events: estado.eventos });
       if (url.pathname === "/api/client/requests" && init?.method === "POST") {
         estado.envios += 1;
         return estado.avisoGrava ? json({ id: `creq_${estado.envios}` }) : presa();
@@ -142,6 +170,20 @@ function botao(rotulo: string, dentro: ParentNode = container) {
 const card = (nome: string) => [...container.querySelectorAll<HTMLElement>('[data-testid="stock-card"]')].find((item) => item.textContent?.includes(nome))!;
 const anunciado = () => container.querySelector("[data-anunciador]")?.textContent ?? "";
 
+/** O diálogo aberto (num portal, fora do container) pelo nome que o leitor de tela ouve. */
+function dialogo(nome: string) {
+  return [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((item) => {
+    const rotulo = item.getAttribute("aria-label") ?? document.getElementById(item.getAttribute("aria-labelledby") ?? "")?.textContent;
+    return rotulo?.trim() === nome;
+  });
+}
+
+/** O pedido guardado neste aparelho (por cliente e pessoa). */
+const pedidoGuardado = () => readStoredCart(browserCartStorage(), cartStorageKey("ACME", "uid-ana"));
+
+/** O caminho de agora, com a busca. */
+const aUrl = () => `${window.location.pathname}${window.location.search}`;
+
 describe("a ação no produto zerado", () => {
   it("Avisar reposição diz 'Avisando…' só no produto tocado; o Arquivar dele trava, e o outro produto fica livre", async () => {
     await montar(<ClienteEstoque />);
@@ -177,6 +219,21 @@ describe("o evento no pedido", () => {
     await montar(<ClienteEstoque />);
     await ate(() => container.textContent?.includes("Abrindo o evento…"));
     expect(container.querySelector("[data-carregando-na-regiao] [data-spinner]")?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("sem a liberação dos Eventos, o ?evento= do 'Usar no pedido' monta o pedido guardado com o evento, avisa '<nome> no pedido' e sai da URL", async () => {
+    estado.comPolo = true;
+    estado.eventos = [EVENTO];
+    window.history.replaceState(null, "", `/portal/estoque?evento=${EVENTO.id}`);
+    await montar(<ClienteEstoque />);
+    await ate(() => estado.toasts.length > 0);
+    const [daPolo] = groupInventoryProducts([POLO]);
+    expect(pedidoGuardado().cart).toEqual({ [daPolo!.key]: 5 });
+    expect(pedidoGuardado()).toMatchObject({ orderName: EVENTO.name, destination: EVENTO.venue });
+    expect(estado.toasts).toEqual([{ title: "Feira da ACME no pedido", description: "O evento está sem data futura: preencha Para quando." }]);
+    expect(aUrl()).toBe("/portal/estoque");
+    // O pedido montado abre para a pessoa conferir e enviar.
+    expect(dialogo("Seu pedido")).toBeDefined();
   });
 });
 
@@ -222,6 +279,20 @@ describe("Salvar como evento", () => {
     await act(async () => cancelar.click());
     expect(container.querySelector("#cart-event-name")).not.toBeNull();
     expect(await violacoesDeAcessibilidade(formulario.outerHTML)).toEqual([]);
+  });
+
+  it("sem a liberação dos Eventos, o 'Seu pedido' aberto pela tela oferece 'Salvar como evento'", async () => {
+    estado.comPolo = true;
+    await montar(<ClienteEstoque />);
+    await ate(() => card("Polo Azul"));
+    await act(async () => botao("Adicionar", card("Polo Azul"))!.click());
+    await act(async () => container.querySelector<HTMLElement>('[aria-label^="Abrir pedido"]')!.click());
+    // A gaveta fica num portal, fora do container.
+    const pedido = dialogo("Seu pedido")!;
+    expect(pedido).toBeDefined();
+    const salvar = botao("Salvar como evento", pedido);
+    expect(salvar).toBeDefined();
+    expect(salvar!.disabled).toBe(false);
   });
 });
 
@@ -297,7 +368,7 @@ describe("a contagem do resultado", () => {
       groupVariants
       onGroupVariantsChange={() => undefined}
       resultCount={resultCount}
-      filterCounts={{ todos: 3, disponiveis: 1, baixo: 0, zerado: 2, arquivados: 0 }}
+      filterCounts={{ todos: 3, disponiveis: 1, baixo: 0, zerado: 2, arquivados: 0, no_evento: 0, fora_do_evento: 3 }}
       activeFilterCount={0}
       hasActiveFilters={false}
       onSearchChange={() => undefined}
