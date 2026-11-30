@@ -182,6 +182,8 @@ export type CreateOperationalRequestInput = {
   customer_code: string;
   idempotency_key: string;
   items: OperationalRequestItem[];
+  /** A edição do evento que pede (eventos, parte 6): só o envio dela o manda. */
+  event_edition_id?: string | null;
 };
 
 export type CreateInboundReceiptInput = {
@@ -4567,6 +4569,7 @@ export async function createCustomerRequestTransaction(
         due_at: input.due_at,
         supplier: input.supplier,
         invoice_number: input.invoice_number,
+        event_edition_id: input.event_edition_id ?? undefined,
         attachments: input.attachments,
         attachment_count: input.attachments?.length,
         items: input.items.map((item, index) =>
@@ -4598,6 +4601,7 @@ export async function createCustomerRequestTransaction(
         due_at: input.due_at,
         supplier: input.supplier,
         invoice_number: input.invoice_number,
+        event_edition_id: input.event_edition_id ?? undefined,
         attachments: input.attachments,
         attachment_count: input.attachments?.length,
         items: portalRequestItems(input.items),
@@ -6118,6 +6122,9 @@ export async function decideCustomerRequestTransaction(
       const orderNumber = text(request.request_number) || `SOL-${requestId.slice(-8).toUpperCase()}`;
       const pickTaskId = `pick_${safeDocId(orderId)}`;
       const summary = itemSummary(items, description);
+      // O pedido de um evento (eventos, parte 6) leva o id da edição; o comum
+      // fica sem o campo, nem null.
+      const eventEditionId = text(request.event_edition_id) || undefined;
 
       for (const balance of reservedBalances.values()) {
         const nextReserved = balance.qtyReserved + balance.quantity;
@@ -6193,6 +6200,7 @@ export async function decideCustomerRequestTransaction(
         status: "PENDENTE",
         item_count: items.length,
         customer_request_id: requestId,
+        ...(eventEditionId ? { event_edition_id: eventEditionId } : {}),
         destination: request.destination ?? null,
         source: "customer_request",
         created_at: FieldValue.serverTimestamp(),
@@ -6300,6 +6308,7 @@ export async function decideCustomerRequestTransaction(
         quantity_total: total,
         requested_at: occurredAt,
         customer_request_id: requestId,
+        event_edition_id: eventEditionId,
         timeline: [
           clientTimelineEntry("pending", "Pedido recebido", actor, occurredAt),
         ],
