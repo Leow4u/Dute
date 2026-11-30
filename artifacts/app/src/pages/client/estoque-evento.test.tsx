@@ -1321,6 +1321,44 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(window.history.length).toBe(antes + 1);
   });
 
+  it("de volta pelo histórico à edição cujo 'Voltar ao evento' ainda espera, depois do toque no da outra, o dela segue em andamento e não aceita outro toque: a resposta põe a edição uma vez só no histórico, e a da outra, depois, não navega", async () => {
+    await abrirNoEvento(EDICAO_99);
+    await tocar(botao("Adicionar ao evento", card(TOALHA.product_name)));
+    await tocar(botao("Voltar ao evento", aFaixa()!));
+    const daPrimeira = estado.gravacoes[0];
+    const gravadaNaPrimeira = gravadaNoServidor(daPrimeira.entrada);
+    // O voltar do navegador abre a outra no Estoque montado: um "+" no painel dela e o "Voltar ao evento" dela, que manda
+    // a lista na hora e espera a resposta.
+    abrirPelaLeitura(OUTRA);
+    await tocar(mais(aColuna()!, TOALHA.product_name));
+    await tocar(botao("Voltar ao evento", aFaixa()!));
+    expect(estado.gravacoes.map(({ entrada }) => [entrada.id, entrada.expected_edicao, entrada.patch.itens?.length])).toEqual([
+      [EDICAO_99.id, 3, 100],
+      [OUTRA.id, 7, 1],
+    ]);
+    const daOutra = estado.gravacoes[1];
+    const gravadaNaOutra = gravadaNoServidor(daOutra.entrada);
+    expect(oVoltar(aFaixa()!)!.getAttribute("data-estado")).toBe("andamento");
+    // O avançar do navegador volta à primeira, que ainda espera: o "Voltar ao evento" dela segue em andamento, e o toque
+    // nele não começa outra espera, que navegaria de novo para a mesma edição.
+    abrirPelaLeitura(EDICAO_99);
+    expect(textosVisiveis(aFaixa()!.outerHTML)).toContain(EDICAO_99.event_name);
+    expect(oVoltar(aFaixa()!)!.getAttribute("data-estado")).toBe("andamento");
+    await tocar(oVoltar(aFaixa()!));
+    expect(estado.gravacoes).toHaveLength(2);
+    // A primeira responde: a tela vai à edição dela, com uma entrada só no histórico.
+    const antes = window.history.length;
+    await act(async () => daPrimeira.resolver({ id: gravadaNaPrimeira.id, edicao: gravadaNaPrimeira.edicao, created: false, edition: gravadaNaPrimeira }));
+    await ate(() => aUrl() === hrefDaEdicao(EDICAO_99.id));
+    await espera(0);
+    expect(window.history.length).toBe(antes + 1);
+    // A da outra responde depois, com a tela fora dela: nada navega.
+    await act(async () => daOutra.resolver({ id: gravadaNaOutra.id, edicao: gravadaNaOutra.edicao, created: false, edition: gravadaNaOutra }));
+    await espera(0);
+    expect(window.history.length).toBe(antes + 1);
+    expect(aUrl()).toBe(hrefDaEdicao(EDICAO_99.id));
+  });
+
   it("a coluna 'Itens do evento' fica ao lado do catálogo, sem o X; o 'Itens do evento' da janela larga leva o foco à busca dela; o de baixo dela abre a gaveta (aria-expanded), com o X, e fechar devolve o foco a ele", async () => {
     await abrirNoEvento();
     const coluna = aColuna()!;

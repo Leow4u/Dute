@@ -429,9 +429,10 @@ export function ClienteEstoque() {
   const gravacao = useGravacaoDosItens(edicaoAberta, avisarFalhaDaGravacao);
   const [gaveta, setGaveta] = useState<GavetaDoEvento | null>(null);
   const [vendoItensDoEvento, setVendoItensDoEvento] = useState(false);
-  // O "Voltar ao evento" que espera, pela edição do toque: só o dela fica em andamento, e a outra que abre com o Estoque
-  // montado (o voltar do navegador) tem o dela livre.
-  const [voltandoAoEvento, setVoltandoAoEvento] = useState<string | null>(null);
+  // Os "Voltar ao evento" que esperam, pela edição de cada toque: o da outra que abre com o Estoque montado (o voltar do
+  // navegador) fica livre, e o de cada uma fica em andamento até a espera dela acabar, também na volta a ela pelo
+  // histórico. O toque no que espera não começa outra espera, que navegaria de novo para a mesma edição.
+  const [voltandoAoEvento, setVoltandoAoEvento] = useState<ReadonlySet<string>>(() => new Set());
   const botaoDaColuna = useRef<HTMLButtonElement>(null);
   const botaoDaGaveta = useRef<HTMLButtonElement>(null);
   const coluna = useRef<HTMLDivElement>(null);
@@ -499,13 +500,20 @@ export function ClienteEstoque() {
   /**
    * "Voltar ao evento": a lista que espera vai na hora, e a tela navega quando tudo chegou ao servidor (sem replace).
    * Quem saiu do Estoque durante a espera (o menu, o voltar do navegador), ou abriu outra edição nele, não é puxado
-   * de volta. A espera é da edição do toque: a que acaba solta só a dela, e a da outra, tocada depois, continua.
+   * de volta. A espera é da edição do toque, uma por edição: a que acaba solta só a dela, e a da outra, tocada depois,
+   * continua; de volta à edição que ainda espera, o toque não começa a segunda, e a edição entra uma vez no histórico.
    */
   function voltarAoEvento() {
-    if (!edicaoAberta || voltandoAoEvento === edicaoAberta.id) return;
+    if (!edicaoAberta || voltandoAoEvento.has(edicaoAberta.id)) return;
     const { id } = edicaoAberta;
-    setVoltandoAoEvento(id);
-    const soltar = () => setVoltandoAoEvento((atual) => (atual === id ? null : atual));
+    setVoltandoAoEvento((atual) => new Set(atual).add(id));
+    const soltar = () =>
+      setVoltandoAoEvento((atual) => {
+        if (!atual.has(id)) return atual;
+        const resto = new Set(atual);
+        resto.delete(id);
+        return resto;
+      });
     gravacao.terminar().then(
       () => {
         soltar();
@@ -1231,7 +1239,7 @@ export function ClienteEstoque() {
             </Button>
           </>
         ) : null;
-        const estadoDoVoltar = modoDoEvento && voltandoAoEvento === modoDoEvento.idDaEdicao ? "andamento" : "repouso";
+        const estadoDoVoltar = modoDoEvento && voltandoAoEvento.has(modoDoEvento.idDaEdicao) ? "andamento" : "repouso";
 
         // A barra e o catálogo: sozinhos fora do modo; montando o evento, ao lado da coluna "Itens do evento".
         const catalogo = (
