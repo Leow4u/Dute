@@ -56,6 +56,221 @@ pela coordenação em `confirmado` e `separado` são da parte 7.
 5. O `event_edition_id` mandado pelo navegador recusa com a frase e nenhuma
    solicitação nasce (T6).
 
+## Conferido contra o código e corrigido antes da execução (30/11/2026)
+
+O rascunho abaixo foi escrito antes das partes 2 a 5. A sessão da parte 6 o
+conferiu contra a `main` no `212c786d`, em quatro frentes, com um revisor
+cético por frente e uma passada de completude. Foram 35 divergências
+confirmadas, 25 que quebrariam a execução, e mais 8 faltas. O que segue vale
+por cima do texto das tarefas, do Review Focus e do "Pronto quando".
+
+**Os comandos**
+
+1. Tudo roda no worktree `C:\DEV\Dute\.claude\worktrees\eventos-parte-04-teste`,
+   na branch `claude/eventos-parte-06`. Troque todo `cd C:\DEV\Dute` por esse
+   caminho, com `\functions\wms` ou `\artifacts\app` quando for o caso. O
+   `C:\DEV\Dute` é a `main`, sem as mudanças, e tem um `.env.local`: nada se
+   edita nem se roda lá.
+2. O emulador pede o Java 21, que está só no `JAVA_HOME`; o `java` do PATH é o
+   1.8. Antes de todo `firebase emulators:exec` e de todo `test:integration`,
+   no mesmo comando: `$env:PATH = "$env:JAVA_HOME\bin;$env:PATH"`. Se aparecer
+   "port taken", é o emulador de outra sessão: não mate o processo dela. Use um
+   `firebase.json` só de emuladores no scratchpad, com outras portas, e
+   `--config`.
+3. Mais de um arquivo de integração vai num único
+   `node --test --test-concurrency=1 …` dentro do `emulators:exec`. Cada arquivo
+   apaga o banco inteiro no `beforeEach`, e em paralelo um apaga os dados do
+   outro. Isso vale para o passo 4 do T1 (envio e operations), do T2 (envio,
+   operations, customer-request e edicao), do T3 (envio e edicao) e do T6 (os
+   cinco portões). O que vale é a linha `ℹ pass`/`ℹ fail`. No Windows, o "Timed
+   out" do desligamento, depois de "Script exited successfully", não é falha.
+   No `test:integration` inteiro, três casos oscilam nesta máquina:
+   `inbound-cancel`, "duas últimas guardas" em `operations` e "duas pessoas
+   concluem" em `pick-progress`. Confirme a falha rodando o arquivo sozinho.
+4. O `npm run build:test` emite o JS mesmo com erro de tipo, porque o
+   `tsconfig.test.json` não tem `noEmitOnError`. A saída dele não pode ter
+   `error TS`. Antes de cada commit das Functions, rode `npm run typecheck` em
+   `functions\wms`. No app, o typecheck é `npx tsc --build` na raiz do worktree
+   e `npx tsc -p tsconfig.json --noEmit` em `artifacts\app`. O `typecheck` da
+   raiz chama `pnpm`, que não está no PATH, e o `corepack pnpm` trava aqui.
+5. Os commits levam, depois do título, um segundo `-m` com o `Co-Authored-By`
+   do lembrete de atribuição da sessão.
+
+**T1**
+
+6. O `retirada` do teste devolve a entrada, tipada, e não a promessa:
+   `const retirada = (chave: string, quantidade: number): CreateOperationalRequestInput => ({ type: "retirada", priority: "normal", title: "Kit boas-vindas", destination: "BTG Faria Lima", customer_code: "BTG Pactual", idempotency_key: chave, items: [{ sku_code: "BTG-000001", client_item_code: "POLO-P", product_name: "Polo Masculino Piquet Preto", quantity: quantidade }] });`.
+   O tipo vem por `import type` de `../operations.js`. O `retirada` de
+   `operations.integration.test.ts:3254-3267` chama
+   `createCustomerRequestTransaction` e devolve a promessa.
+7. O `beforeEach`, depois de apagar o banco, semeia três documentos, no molde
+   de `operations.integration.test.ts:3272-3295`:
+   - `stock_balances/bal-evento` = `{ id: "bal-evento", customer_code: "BTG Pactual", sku_code: "BTG-000001", client_item_code: "POLO-P", product_name: "Polo Masculino Piquet Preto", location_id: "A-01", qty_on_hand: 2000, qty_reserved: 0, qty_available: 2000 }`;
+   - `skus/BTG-000001` = `{ id, cod_btg, sku_code, sku_code_key: "BTG-000001", cod_cliente, cod_cliente_key: "POLO-P", estoque_atual: 2000, estoque_reservado: 0, estoque_disponivel: 2000 }`;
+   - `products/POLO-P` = `{ id, cod_cliente, cod_cliente_key: "POLO-P", estoque_btg: 2000 }`.
+
+   A reserva acha o saldo por `customer_code` e `sku_code`
+   (`operations.ts:816-825`). Sem o cliente, todo pedido recusa por saldo.
+8. O caso 2 cria as duas solicitações nele mesmo, porque o `beforeEach` apaga
+   as do caso 1:
+   - a do evento: `{ ...retirada("evento-2", 5), event_edition_id: "ced_0123456789abcdef" }`;
+   - a comum: `retirada("comum-2", 1)`.
+
+   Depois aprova cada uma com
+   `decideCustomerRequestTransaction(db, { request_id: String(criada.id), action: "approve", expected_status: "open", idempotency_key: "aprova-evento-2" }, manoel)`;
+   na comum, a chave é "aprova-comum-2". Lê `orders/{order_id}` e
+   `client_order_tracking/{order_id}` pelo `order_id` do resultado,
+   `String(aprovado.order_id)` (`operations.ts:6739-6745`).
+9. O caso 1 confere também a projeção da comum:
+   ``assert.equal("event_edition_id" in ((await db.doc(`client_request_status/${comum.id}`).get()).data() ?? {}), false);``.
+
+**T2**
+
+10. `createCustomerRequestInTransaction` fica sem o tipo de retorno anotado.
+    O corpo devolve o recibo repetido como `Record<string, unknown>` e o
+    `status` "open" como `string`, e a anotação do plano não compila (TS2740 e
+    TS2322). A assinatura é
+    `createCustomerRequestInTransaction(transaction, db, pedido, actor): Promise<Record<string, unknown>>`,
+    com o tipo inferido. `criarSolicitacaoDaEdicao` devolve
+    `{ request_id: String(criada.id), request_number: String(criada.request_number) }`.
+11. O item da solicitação só leva `client_item_code` quando ele existe:
+    `{ sku_code: item.sku_code, ...(item.client_item_code ? { client_item_code: item.client_item_code } : {}), product_name: item.product_name, quantity: item.quantity }`,
+    sem `size` nem `category`. O `?? undefined` deixa a chave no objeto, e o
+    `"client_item_code" in` do unitário daria `true`.
+12. No unitário, a `EdicaoView` nasce por `viewDaEdicao` (`./edicao.js`,
+    `edicao.ts:660`), que preenche o resto e põe `null` no código ausente:
+    `viewDaEdicao("ced_0123456789abcdef", { customer_code: "BTG Pactual", event_name, label, onde, cronograma: [{ id, tipo: "entrega_no_local", previsto: { data: "2027-01-28", hora: "08:30" } }], itens })`.
+13. Na integração (casos 3 a 12), a edição nasce pela entrada validada.
+    Copie de `edicao.integration.test.ts` o `criar` (38-40), o `gravada`
+    (60-62) e o `momento` (81), com o import de `entradaDoSalvar`.
+    - Caso 3: `criar({ idempotency_key: "necton-envio-0003", name: "B2B Conference Necton", patch: { onde: { local: "Hotel Unique", endereco: "Av. Brigadeiro Luís Antônio, 4700" }, cronograma: [momento("entrega_no_local", "2027-01-28", "08:30"), momento("evento", "2027-01-28", "09:00", { ate: "18:00" }), momento("retorno_ao_estoque", "2027-01-30", "10:00")], itens: [{ sku_code: "BTG-000001", client_item_code: "POLO-P", product_name: "Polo Masculino Piquet Preto", quantity: 1200 }] } })`.
+    - Caso 5: o mesmo, com `quantity: 2500`.
+    - Caso 6: `patch: { onde: {...}, coleta: { quantidade: 300 }, cronograma: [momento("coleta_no_cliente", "2027-01-27", "07:00"), momento("evento", "2027-01-28", "09:00")] }`.
+
+    O envio:
+    `sendEventEditionTransaction(db, { id, expected_edicao: 1, idempotency_key, customer_code: "BTG Pactual" }, cristiane, { criarSolicitacao: criarSolicitacaoDaEdicao(db, cristiane) })`.
+14. Em `index.ts`, a linha de `sendEventEdition` está em 7314 a 7321, com a
+    chamada na 7320. Ela passa a ser
+    `return sendEventEditionTransaction(db, { ...input, customer_code }, { ...profile, customer_code }, { criarSolicitacao: criarSolicitacaoDaEdicao(db, { ...profile, customer_code }) });`.
+    O import entra logo depois do de `./domain/eventos/edicao-gravacao.js`
+    (189-194).
+15. O comentário do topo de `edicao-gravacao.ts` (35-36) passa a dizer "O
+    envio cria a solicitação na mesma transação, pelo deps.criarSolicitacao de
+    envio.ts (parte 6)." O arquivo entra nos Files e no `git add` do T2.
+16. No emulador, as callables param em `assertEventosLiberado`, porque só o
+    `dute-homolog` está liberado, e os testes chamam as funções do domínio.
+    No passo 4, confira no fonte que a linha da callable usa a função:
+    `Select-String -Path functions\wms\src\index.ts -Pattern 'criarSolicitacaoDaEdicao\(db'`
+    no T2 e `'cancelarEdicaoComSolicitacao\(db'` no T3. A callable só roda de
+    verdade na homologação.
+
+**T3**
+
+17. O motivo da coordenação é conferido antes da decisão. Em
+    `cancelarEdicaoComSolicitacao`, depois de ler a edição, em `enviado` com
+    `pedido.request_id`:
+    `if (COORDENACAO.includes(actor.role) && !input.motivo) throw new HttpsError("invalid-argument", "Informe o motivo");`.
+    É a frase de `edicao-gravacao.ts:717`; exporte o `COORDENACAO` da linha
+    47. Sem isso, a coordenação sem motivo recusaria a solicitação, a reserva
+    voltaria, e só depois viria o "Informe o motivo", com a edição presa em
+    `enviado`. No caso 8, antes da chamada com motivo, o manoel chama sem
+    motivo, com outra chave, e recebe a frase. Depois dela:
+    - a solicitação continua `open` e sem `decision_reason`;
+    - o `qty_reserved` continua 1200;
+    - a edição continua `enviado`.
+18. O "qualquer outro" status da solicitação recusa sem chamar o decide, e a
+    frase depende do papel:
+    - o cliente recebe `failed-precondition` "A Dutelog já confirmou esta solicitação. Para mudar, fale com a equipe.";
+    - a coordenação recebe `failed-precondition` `Solicitação em ${status} não pode ser rejeitada.`, a frase do reject em `operations.ts:5710`.
+
+    Com `expected_status: "open"`, o decide diria "Status divergente…". O
+    caso 10 acrescenta o manoel, com motivo: ele recebe "Solicitação em
+    approved não pode ser rejeitada.", e a edição continua `enviado`.
+19. `CancelarEdicao` é a saída do zod, com `motivo: string | null`
+    obrigatório, e o literal sem `motivo` não compila. No teste, o helper segue
+    o molde de `edicao.integration.test.ts:51-54`:
+    `async function cancelarComSolicitacao(id: string, chave: string, ator: Ator = cristiane, motivo?: string) { const input = entradaDe(CancelarEdicaoSchema, { id, idempotency_key: chave, ...(motivo ? { motivo } : {}) }); return cancelarEdicaoComSolicitacao(db, { ...input, customer_code: ator.customer_code }, ator); }`.
+    O `entradaDe` e o `CancelarEdicaoSchema` vêm de `./edicao.js`, o `manoel`
+    de `edicao.integration.test.ts:34`, e `type Ator = typeof cristiane | typeof manoel`.
+    As chaves têm 8 caracteres ou mais.
+20. Entram mais dois casos, porque todo `cancelEventEdition` passa pela
+    função nova, inclusive o "Excluir rascunho" do portal:
+    - Caso 11. O rascunho resolve `{ id, resultado: "excluida" }` e some. A
+      enviada só com coleta (a do caso 6) resolve "cancelada" sem ler
+      `customer_requests`.
+    - Caso 12. A solicitação recusada em Pedidos não trava. Antes, a
+      coordenação recusa:
+      `decideCustomerRequestTransaction(db, { request_id, action: "reject", reason: "Sem saldo", expected_status: "open", idempotency_key: "recusa-12" }, manoel)`.
+      Depois, a cristiane cancela a edição ("cancelada"), e a solicitação
+      continua `rejected`.
+21. A linha de `cancelEventEdition` está em 7324 a 7331, com a chamada na
+    7330. O passo 4 roda também `edicao.integration.test.js`, porque o T3 muda
+    `cancelEventEditionTransaction`, no mesmo
+    `node --test --test-concurrency=1`.
+
+**T5**
+
+22. O teste novo, `pedidos.evento.test.tsx`, copia de
+    `pedidos.aprovar.test.tsx`:
+    - as linhas 1 a 11: a diretiva `// @vitest-environment jsdom`, que fica na
+      primeira linha, e os imports;
+    - as linhas 20 a 207: do `type Decisao` ao `afterEach`.
+
+    Acrescenta o import de `requestTitle` de `./customer-requests`. O
+    comentário das linhas 13 a 18 é do molde e não vem junto.
+23. A solicitação do evento entra pelo `beforeEach`, e não pelo `it`, porque a
+    tela lê a lista uma vez:
+    `function solicitacaoDoEvento() { return { ...solicitacao("evento", 1200), title: "Evento · B2B Conference Necton · 2027", description: "Evento B2B Conference Necton, edição 2027: entrega em Hotel Unique", event_edition_id: "ced_0123456789abcdef", items: [{ sku_code: "BTG-000001", quantity: 1200 }] }; }`.
+    A linha 181 vira
+    `estado.solicitacoes = [solicitacao("1042", 12), solicitacaoDoEvento()];`,
+    e a espera das linhas 194 e 195 procura "Pedido 1042". No passo 2, o FAIL
+    esperado é o `linha` lançar "sem a linha Evento · B2B Conference Necton ·
+    2027".
+24. Antes do axe, volte ao relógio de verdade:
+    `const html = grupo.outerHTML; vi.useRealTimers(); expect(await violacoesDeAcessibilidade(html)).toEqual([]);`.
+    O axe resolve por `setTimeout`, e o relógio falso o prende.
+25. O portal lê o `title` pelo `orderTitle` e não muda: `lib/orders.ts:87-91`
+    na lista de Pedidos e `lib/client-home.ts:93-98` no assistente. O
+    `requestTitle` de `pages/client/shared.tsx` não é usado.
+
+**T6**
+
+26. As linhas são estas:
+    - o `CreateCustomerRequestSchema` está em `index.ts:437-467`, e o campo
+      entra depois de `agent_message_id`, na 466;
+    - o `createCustomerRequest` está em 6625-6640, com o `getProfile` na 6626
+      e o `safeParse` na 6627.
+27. A recusa lê o `request.data` cru, entre a 6626 e a 6627, antes do
+    `safeParse`:
+    `if (request.data && typeof request.data === "object" && "event_edition_id" in request.data) throw new HttpsError("invalid-argument", "O pedido de um evento nasce pelo envio da edição.");`.
+    Assim, `null`, o texto vazio e o longo também dizem a frase. O campo fica
+    no schema, porque o índice o cita, só para a recusa.
+28. A mesma recusa vale para a `idempotency_key` que começa por `evento:`.
+    Sem ela, um pedido comum com a chave "evento:<id>" ganharia o id `creq_` da
+    solicitação da edição, e o envio dela recusaria para sempre com "A chave
+    de idempotência já foi usada com outro conteúdo.". O teste ganha esse
+    caso: `idempotency_key: "evento:ced_0123456789abcdef"`, sem
+    `event_edition_id`, recusa com a frase, e `customer_requests` fica com 0.
+29. No índice, no passo 5, a linha "Campo novo do pedido" diz que o campo
+    está em `CreateCustomerRequestSchema` só para a recusa. Mudam também:
+    - em "Funções do domínio", na parte 6, entram `criarSolicitacaoDaEdicao(db, actor)`
+      (`envio.ts`; é o `deps.criarSolicitacao` de `sendEventEditionTransaction`,
+      que as partes 7, 9 e 10 usam nos testes) e a assinatura real
+      `createCustomerRequestInTransaction(transaction, db, pedido, actor): Promise<Record<string, unknown>>`;
+    - o id da solicitação passa a ser `creq_` + `digest({ customer, nonce: "evento:<id>" })`;
+    - a frase da parte 7 passa a ser "a parte 7 a estende à coordenação em
+      `confirmado` e `separado`";
+    - a linha da parte 6 na tabela passa a ser "T1 `event_edition_id` no
+      tipo, na solicitação e nas projeções; … T6 a recusa do campo em
+      `createCustomerRequest`, a régua e `customer-request`".
+
+**O fim**
+
+30. Depois do T6, o PR para a `main` abre só com o pedido do Leonardo. A prova
+    é `checagens` e `integracao` do CI verdes no PR, e não a suíte inteira do
+    app local, que falha aqui por tempo e por fuso. O merge é à mão, com o CI
+    verde e o pedido dele, porque o `--auto` mergeia sem esperar.
+
 ---
 
 ### Task 1: `event_edition_id` na solicitação, no pedido e nas projeções
