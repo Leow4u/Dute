@@ -435,6 +435,8 @@ export function ClienteEstoque() {
   const [voltandoAoEvento, setVoltandoAoEvento] = useState<ReadonlySet<string>>(() => new Set());
   const botaoDaColuna = useRef<HTMLButtonElement>(null);
   const botaoDaGaveta = useRef<HTMLButtonElement>(null);
+  // O "Ver pedido" do cabeçalho, aonde vai o foco dos "Itens do evento" que saem com o modo.
+  const botaoDoPedido = useRef<HTMLButtonElement>(null);
   const coluna = useRef<HTMLDivElement>(null);
   const buscaDaColuna = useRef<HTMLInputElement>(null);
   // A busca da barra do catálogo, aonde vai o foco da coluna que sai com ele, e o "Filtrar por saldo" dela, aonde vai o
@@ -1345,6 +1347,63 @@ export function ClienteEstoque() {
           </>
         );
 
+        const verPedido = products.length > 0 ? (
+          <Button
+            ref={botaoDoPedido}
+            type="button"
+            variant="outline"
+            className={cn(
+              "hidden h-10 shrink-0 gap-2 rounded-lg px-3 font-medium md:inline-flex",
+              cartQuantity > 0 && "border-primary/20 bg-info-soft text-primary-texto hover:bg-primary/10 active:bg-primary/15 dark:text-info-soft-foreground",
+            )}
+            aria-expanded={cartOpen}
+            aria-label={`Abrir pedido de abastecimento com ${formatNumber(cartQuantity)} ${cartQuantity === 1 ? "peça" : "peças"}`}
+            title={cartQuantity > 0 ? `${formatNumber(cartQuantity)} ${cartQuantity === 1 ? "peça" : "peças"} no pedido` : "Pedido vazio"}
+            onClick={() => {
+              setCartOpen((current) => !current);
+              closeDetails();
+            }}
+          >
+            <ShoppingCart aria-hidden="true" />
+            Ver pedido
+            <span aria-hidden="true" className={cn("border-l border-border pl-2", cartQuantity > 0 && "border-primary/15")}>
+              <span className={cn(
+                "flex h-5 min-w-5 items-center justify-center rounded-full bg-muted px-1 text-xs font-semibold tabular-nums",
+                cartQuantity > 0 && "bg-primary text-primary-foreground dark:bg-primary-hover",
+              )}>
+                {formatNumber(cartQuantity)}
+              </span>
+            </span>
+          </Button>
+        ) : undefined;
+
+        // Celular: o pedido sempre à vista, sem subir até a barra; montando o evento, os itens do evento. O "Pedido ·" e o
+        // "Evento ·" são o mesmo botão: na troca, o foco fica nele.
+        const barraDoCelular = modoEvento ? (
+          itensDoEvento.length > 0 && !gaveta ? (
+            <button
+              type="button"
+              onClick={() => abrirAGaveta()}
+              className="fixed inset-x-4 bottom-4 z-40 flex items-center justify-between rounded-2xl bg-foreground px-4 py-3 text-sm font-semibold text-background shadow-lg md:hidden"
+            >
+              <span>{`Evento · ${resumoDosItens(itensDoEvento)}`}</span>
+              <span>Ver ›</span>
+            </button>
+          ) : null
+        ) : cartQuantity > 0 && !cartOpen ? (
+          <button
+            type="button"
+            onClick={openCart}
+            className="fixed inset-x-4 bottom-4 z-40 flex items-center justify-between rounded-2xl bg-foreground px-4 py-3 text-sm font-semibold text-background shadow-lg md:hidden"
+          >
+            <span>
+              Pedido · {formatNumber(cartLines.length)} {cartLines.length === 1 ? "item" : "itens"} · {formatNumber(cartQuantity)}{" "}
+              {cartQuantity === 1 ? "peça" : "peças"}
+            </span>
+            <span>Ver ›</span>
+          </button>
+        ) : null;
+
         return (
           <ClientModuleShell
             overview={overview}
@@ -1352,43 +1411,35 @@ export function ClienteEstoque() {
             description={products.length ? overviewLine(summary) : undefined}
             icon={Box}
             className="max-w-[1720px]"
-            headerAction={botoesDoEvento ?? (products.length > 0 ? (
-              <Button
-                type="button"
-                variant="outline"
-                className={cn(
-                  "hidden h-10 shrink-0 gap-2 rounded-lg px-3 font-medium md:inline-flex",
-                  cartQuantity > 0 && "border-primary/20 bg-info-soft text-primary-texto hover:bg-primary/10 active:bg-primary/15 dark:text-info-soft-foreground",
-                )}
-                aria-expanded={cartOpen}
-                aria-label={`Abrir pedido de abastecimento com ${formatNumber(cartQuantity)} ${cartQuantity === 1 ? "peça" : "peças"}`}
-                title={cartQuantity > 0 ? `${formatNumber(cartQuantity)} ${cartQuantity === 1 ? "peça" : "peças"} no pedido` : "Pedido vazio"}
-                onClick={() => {
-                  setCartOpen((current) => !current);
-                  closeDetails();
-                }}
-              >
-                <ShoppingCart aria-hidden="true" />
-                Ver pedido
-                <span aria-hidden="true" className={cn("border-l border-border pl-2", cartQuantity > 0 && "border-primary/15")}>
-                  <span className={cn(
-                    "flex h-5 min-w-5 items-center justify-center rounded-full bg-muted px-1 text-xs font-semibold tabular-nums",
-                    cartQuantity > 0 && "bg-primary text-primary-foreground dark:bg-primary-hover",
-                  )}>
-                    {formatNumber(cartQuantity)}
-                  </span>
-                </span>
-              </Button>
-            ) : undefined)}
+            headerAction={
+              botoesDoEvento ? (
+                // O modo que fecha com o foco num dos "Itens do evento" o leva ao "Ver pedido" que entra no lugar deles.
+                <SaiDoModoComOFoco key="evento" focoAoSair={() => (estaAVista(botaoDoPedido.current) ? botaoDoPedido.current : null)}>
+                  {botoesDoEvento}
+                </SaiDoModoComOFoco>
+              ) : verPedido && EVENTOS_LIBERADO ? (
+                // O modo que abre com o foco no "Ver pedido" o leva ao "Itens do evento" à vista. Sem a liberação, o botão
+                // de sempre, sem o invólucro.
+                <SaiDoModoComOFoco key="pedido" focoAoSair={botaoDoCabecalhoAVista}>
+                  {verPedido}
+                </SaiDoModoComOFoco>
+              ) : (
+                verPedido
+              )
+            }
           >
             {edicaoAberta ? (
-              <FaixaDoEvento
-                edicao={edicaoAberta}
-                itens={itensDoEvento}
-                estadoDoVoltar={estadoDoVoltar}
-                onVerTodos={verItensDoEvento}
-                onVoltar={voltarAoEvento}
-              />
+              // A faixa que sai com o foco (o modo que fecha) o leva ao "Tentar de novo" da falha que entra no lugar dela
+              // e, sem a falha (a troca de edição, com a leitura no meio), à busca da barra.
+              <SaiDoModoComOFoco focoAoSair={(lugar) => falhaNoLugar(lugar) ?? buscaDaBarra.current}>
+                <FaixaDoEvento
+                  edicao={edicaoAberta}
+                  itens={itensDoEvento}
+                  estadoDoVoltar={estadoDoVoltar}
+                  onVerTodos={verItensDoEvento}
+                  onVoltar={voltarAoEvento}
+                />
+              </SaiDoModoComOFoco>
             ) : lendoAEdicao ? (
               // O ?evento= espera a edição: aos 300 ms, a caixa e o rótulo; o catálogo segue sem o modo.
               <CarregandoNaRegiao rotulo="Abrindo o evento…" continuaARota onTentar={leituraDaEdicao.tentar} />
@@ -1582,37 +1633,69 @@ export function ClienteEstoque() {
               />
             ) : null}
 
-            {/* Celular: o pedido sempre à vista, sem subir até a barra; montando o evento, os itens do evento. */}
-            {modoEvento ? (
-              itensDoEvento.length > 0 && !gaveta ? (
-                <button
-                  type="button"
-                  onClick={() => abrirAGaveta()}
-                  className="fixed inset-x-4 bottom-4 z-40 flex items-center justify-between rounded-2xl bg-foreground px-4 py-3 text-sm font-semibold text-background shadow-lg md:hidden"
-                >
-                  <span>{`Evento · ${resumoDosItens(itensDoEvento)}`}</span>
-                  <span>Ver ›</span>
-                </button>
+            {EVENTOS_LIBERADO ? (
+              // A barra que sai com o foco sem outra no lugar (o modo que fecha com o pedido vazio, ou que abre sem itens
+              // no evento) leva o foco ao título da página. O invólucro fica enquanto há o que mostrar nela, também com
+              // ela atrás do painel que abriu (a gaveta, o pedido): o foco é do painel. Sem a liberação, a barra de sempre.
+              (modoEvento ? itensDoEvento.length > 0 : cartQuantity > 0) ? (
+                <SaiDoModoComOFoco focoAoSair={() => lugarPadraoDoFoco()}>{barraDoCelular}</SaiDoModoComOFoco>
               ) : null
-            ) : cartQuantity > 0 && !cartOpen ? (
-              <button
-                type="button"
-                onClick={openCart}
-                className="fixed inset-x-4 bottom-4 z-40 flex items-center justify-between rounded-2xl bg-foreground px-4 py-3 text-sm font-semibold text-background shadow-lg md:hidden"
-              >
-                <span>
-                  Pedido · {formatNumber(cartLines.length)} {cartLines.length === 1 ? "item" : "itens"} · {formatNumber(cartQuantity)}{" "}
-                  {cartQuantity === 1 ? "peça" : "peças"}
-                </span>
-                <span>Ver ›</span>
-              </button>
-            ) : null}
+            ) : (
+              barraDoCelular
+            )}
           </ClientModuleShell>
         );
       }}
     </ClientDataBoundary>
     </AcoesDosProdutos.Provider>
   );
+}
+
+/**
+ * O pedaço do modo do evento que sai da tela com o foco dentro dele (a coluna "Itens do evento", a faixa, os botões do
+ * cabeçalho, a barra do celular, com o modo que fecha ou abre): o foco vai ao `focoAoSair`, lido depois da saída, com o
+ * lugar de onde o pedaço saiu (o pai dele, lido antes), e, sem ele, ao título da página; nunca ao body (WCAG 2.4.3). O
+ * foco que não estava nele fica onde está. A limpeza do useLayoutEffect roda antes de o pedaço sair do DOM, com o foco
+ * ainda dentro dele.
+ */
+function useFocoQueSaiDoModo(
+  raiz: RefObject<HTMLElement | null>,
+  focoAoSair: (lugar: HTMLElement | null) => HTMLElement | null | undefined,
+) {
+  const destino = useRef(focoAoSair);
+  destino.current = focoAoSair;
+  useLayoutEffect(() => {
+    const elemento = raiz.current;
+    return () => {
+      if (!elemento) return;
+      const lugar = elemento.parentElement;
+      segurarOFocoQueSai(elemento, () => destino.current(lugar));
+    };
+  }, [raiz]);
+}
+
+/** O `useFocoQueSaiDoModo` em volta de um pedaço do modo, sem mudar o desenho (`display: contents`). */
+function SaiDoModoComOFoco({
+  focoAoSair,
+  children,
+}: {
+  focoAoSair: (lugar: HTMLElement | null) => HTMLElement | null | undefined;
+  children: ReactNode;
+}) {
+  const raiz = useRef<HTMLDivElement>(null);
+  useFocoQueSaiDoModo(raiz, focoAoSair);
+  return (
+    <div ref={raiz} className="contents">
+      {children}
+    </div>
+  );
+}
+
+/** O "Tentar de novo" da falha que entra no lugar de quem saiu (o do useFocoAoSair de components/ui/erro-na-leitura.tsx). */
+const FALHA_NO_LUGAR = ":scope > [data-falha-na-leitura] button, :scope > [data-falha-na-secao] button";
+
+function falhaNoLugar(lugar: HTMLElement | null): HTMLElement | null {
+  return lugar?.isConnected ? lugar.querySelector<HTMLElement>(FALHA_NO_LUGAR) : null;
 }
 
 /**
@@ -1630,15 +1713,7 @@ function ColunaDoEvento({
   focoAoSair: () => HTMLElement | null;
   children: ReactNode;
 }) {
-  const destino = useRef(focoAoSair);
-  destino.current = focoAoSair;
-  useLayoutEffect(() => {
-    const elemento = refDaColuna.current;
-    // A limpeza roda antes de a coluna sair do DOM, com o foco ainda dentro dela; o destino é lido depois da saída.
-    return () => {
-      if (elemento) segurarOFocoQueSai(elemento, () => destino.current());
-    };
-  }, [refDaColuna]);
+  useFocoQueSaiDoModo(refDaColuna, focoAoSair);
   return (
     <div ref={refDaColuna} className="sticky top-0 hidden xl:block">
       {children}

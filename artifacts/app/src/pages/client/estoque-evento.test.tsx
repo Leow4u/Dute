@@ -1190,6 +1190,121 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(estado.toasts).toEqual([]);
   });
 
+  it("a faixa que sai com o foco dentro dela (o modo que fecha) leva o foco ao 'Tentar de novo' da falha que entra no lugar dela e, na troca de edição pela leitura, à busca da barra; nunca ao body (WCAG 2.4.3)", async () => {
+    await abrirNoEvento();
+    // O "Ver os 100 itens" da faixa (o foco volta a ele quando o diálogo fecha), e a escuta que falha fecha o modo.
+    botao("Ver os 100 itens", aFaixa()!)!.focus();
+    estado.erro = true;
+    estado.edicao = undefined;
+    emitir();
+    expect(aFaixa()).toBeNull();
+    await act(async () => undefined);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(botao("Tentar de novo", aFalhaDaEdicao()!));
+    // A leitura volta (a falha que sai leva o foco ao título); com o foco no "Voltar ao evento" da faixa, o mesmo.
+    estado.erro = false;
+    estado.edicao = EDICAO;
+    emitir();
+    await act(async () => undefined);
+    oVoltar(aFaixa()!)!.focus();
+    estado.erro = true;
+    estado.edicao = undefined;
+    emitir();
+    await act(async () => undefined);
+    expect(document.activeElement).toBe(botao("Tentar de novo", aFalhaDaEdicao()!));
+    // A troca para outra edição pela leitura (o voltar do navegador): o "Abrindo o evento…" não tem o que receba o foco,
+    // e ele vai à busca da barra, onde fica quando a outra abre.
+    estado.erro = false;
+    estado.edicao = EDICAO;
+    emitir();
+    await act(async () => undefined);
+    botao("Ver os 100 itens", aFaixa()!)!.focus();
+    abrirPelaLeitura(OUTRA);
+    await act(async () => undefined);
+    expect(textosVisiveis(aFaixa()!.outerHTML)).toContain(OUTRA.event_name);
+    expect(document.activeElement).toBe(aBuscaDaBarra());
+    expect(estado.toasts).toEqual([]);
+  });
+
+  it("os 'Itens do evento' do cabeçalho que saem com o foco (o modo que fecha) o levam ao 'Ver pedido' que entra no lugar deles; o 'Ver pedido' que sai com o foco (o modo que abre) o leva ao 'Itens do evento' à vista; nunca ao body (WCAG 2.4.3)", async () => {
+    await abrirNoEvento();
+    const verPedido = () => container.querySelector<HTMLElement>('[aria-label^="Abrir pedido"]');
+    for (const doCabecalho of [botaoDaGaveta, botaoDaColuna]) {
+      doCabecalho().focus();
+      estado.erro = true;
+      estado.edicao = undefined;
+      emitir();
+      expect(botoesDoCabecalho()).toEqual([]);
+      await act(async () => undefined);
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement).toBe(verPedido());
+      estado.erro = false;
+      estado.edicao = EDICAO;
+      emitir();
+      await act(async () => undefined);
+    }
+    // A edição que chega depois do catálogo, com o foco no "Ver pedido": o foco vai ao "Itens do evento" à vista, o de
+    // baixo do xl; no xl, com o de baixo escondido, ao da coluna.
+    estado.edicao = undefined;
+    emitir();
+    await act(async () => undefined);
+    verPedido()!.focus();
+    estado.edicao = EDICAO;
+    emitir();
+    await act(async () => undefined);
+    expect(document.activeElement).toBe(botaoDaGaveta());
+    const noXl = document.createElement("style");
+    noXl.textContent = 'main header button[aria-label^="Abrir os itens do evento"][aria-expanded] { display: none; }';
+    document.head.append(noXl);
+    try {
+      estado.edicao = undefined;
+      emitir();
+      await act(async () => undefined);
+      verPedido()!.focus();
+      estado.edicao = EDICAO;
+      emitir();
+      await act(async () => undefined);
+      expect(document.activeElement).toBe(botaoDaColuna());
+    } finally {
+      noXl.remove();
+    }
+    expect(estado.toasts).toEqual([]);
+  });
+
+  it("a barra do celular que sai com o foco sem outra no lugar (o modo que fecha com o pedido vazio) leva o foco ao título da página, nunca ao body (WCAG 2.4.3)", async () => {
+    await abrirNoEvento();
+    aBarraDoCelular()!.focus();
+    estado.erro = true;
+    estado.edicao = undefined;
+    emitir();
+    expect(aBarraDoCelular()).toBeUndefined();
+    expect(container.textContent).not.toContain("Pedido ·");
+    await act(async () => undefined);
+    expect(document.activeElement).toBe(container.querySelector("main h1"));
+  });
+
+  it("com o pedido guardado, o 'Pedido ·' toma o lugar do 'Evento ·' no mesmo botão quando o modo fecha, com o foco; o modo que abre sem itens no evento tira a barra, e o foco vai ao título da página", async () => {
+    guardarOPedidoDaToalha();
+    await abrirNoEvento();
+    const barra = aBarraDoCelular()!;
+    barra.focus();
+    estado.erro = true;
+    estado.edicao = undefined;
+    emitir();
+    const doPedido = [...container.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent?.startsWith("Pedido ·"));
+    expect(doPedido).toBe(barra);
+    await act(async () => undefined);
+    expect(document.activeElement).toBe(barra);
+    // A leitura volta com a edição sem itens: o modo abre, e a barra sai sem outra no lugar.
+    estado.erro = false;
+    estado.edicao = edicaoDaNecton({ itens: [] });
+    emitir();
+    expect(aFaixa()).not.toBeNull();
+    expect([...container.querySelectorAll("button")].some((item) => item.textContent?.startsWith("Pedido ·"))).toBe(false);
+    await act(async () => undefined);
+    expect(document.activeElement).toBe(container.querySelector("main h1"));
+  });
+
   it("sem o ?evento= de uma edição, a barra e o catálogo ficam direto no conteúdo da tela, sem invólucro, como na produção", async () => {
     await abrirOEstoque();
     const conteudo = container.querySelector('[data-testid="client-module-content"] > div');
