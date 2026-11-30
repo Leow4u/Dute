@@ -679,3 +679,90 @@ nove arquivos de teste do Estoque, a trava do carregamento e o typecheck
 verdes. O PR registra em `docs/superpowers/plans/2026-11-26-eventos.md` o
 que mudou de nome, se mudou (os nomes da parte 4 que esta parte consome são
 os do índice, "Interfaces").
+
+## Executado, revisto e conferido (29/11/2026)
+
+A execução (11 commits), a revisão independente (26 achados, 22 confirmados)
+e as rodadas de correção (35 commits, cada correção com o teste que falhava
+antes) mudaram o texto acima nos pontos abaixo. Os nomes novos estão no
+índice, "Interfaces".
+
+**A gravação.** `useGravacaoDosItens(edicao, aoFalhar: (erro, id) => void)`
+tem uma fila por edição. A lista em vigor (`itens`) é a que espera ou está a
+caminho, senão a do documento mais novo entre a escuta e a última resposta,
+pelo `edicao`. Cada lista leva o `edicao` da base de onde saiu. `terminar()`
+manda na hora a lista que espera o relógio e só resolve com a fila vazia: o
+"Voltar ao evento" espera por ele e navega. `descartar(id?)` solta sem mandar
+a lista que espera, para o envio por outra aba. A edição que troca com o
+Estoque montado (o voltar do navegador) manda a lista da que sai e recomeça o
+modo. A recusa de uma gravação que estava a caminho quando outra aba enviou a
+edição não toma o lugar do "A edição já foi enviada".
+
+**O modo na tela.**
+- O `ModoEvento` ficou `{ idDaEdicao, noEvento }`. O toque no 101º SKU
+  recusa com "A edição leva até 100 itens", sem gravar.
+- O "Alterar no evento" fica ativo, como na prancha. O toque com o mesmo
+  número não grava.
+- Na Lista, o modo não mostra no xl a coluna lateral "Itens do evento", e o
+  painel abre na gaveta. Com a coluna lateral, a coluna "Evento" da tabela (o
+  contador e a ação) ficava fora da tela até rolar de lado.
+- O número do "Itens do evento" do cabeçalho tem borda no lugar do véu da
+  prancha, porque o véu dava 4,03:1, abaixo dos 4,5:1.
+- A ação do evento e o "Voltar ao evento" que espera são por edição
+  (`chaveDaAcaoDoEvento` e o conjunto das edições que esperam). O invólucro do
+  catálogo fica a visita inteira, para a busca e o foco não nascerem de novo.
+
+**A gaveta.** O "Voltar ao evento" da gaveta tem o próprio estado. A gravação
+do painel a caminho fica na linha "Gravando no evento…" do rodapé, que passa
+ao botão quando o indicador dele entra.
+
+**O foco (WCAG 2.4.3).**
+- Depois do X, o foco vai ao nome da linha que fica no lugar (`tabindex` -1), e
+  as setas não mudam o número dela. O duplo clique tira uma linha só.
+- O produto que sai da lista no toque (em "Fora do evento") leva o foco ao
+  vizinho e, sem ele, ao "Filtrar por saldo" ou, abaixo do md, ao "Filtros" do
+  celular. O detalhe que fecha depois disso leva o foco ao cartão que ficou no
+  lugar.
+- A coluna, a faixa, os "Itens do evento" do cabeçalho e a barra do celular
+  que saem com o modo levam o foco ao que entra no lugar: o "Tentar de novo"
+  da falha, a busca, o "Ver pedido" ou o título.
+
+**O que chega à produção.** Sem a liberação, a tela é a da `main` de antes. A
+comparação foi pelo DOM, contra o `a8e188c6`, em 8 roteiros. A diferença está
+em duas mudanças de propósito:
+- o anel do foco de todo contador (`QuantityStepper`: `ring-2 ring-inset
+  ring-foco`, que antes não tinha anel);
+- "1 disponível", no singular, no cartão.
+
+**Conferido no emulador.** O "Pronto quando" inteiro, numa janela de 1440 ×
+900:
+- a edição nascida no formulário e aberta pelo "Escolher no Estoque";
+- a polo pelos cartões;
+- 94 itens por um segundo escritor, com a transação da callable, que chegaram
+  pela escuta;
+- o 101º SKU barrado;
+- o contador e o X da coluna gravando;
+- a falta de saldo;
+- a segunda aba e o conflito "A edição mudou em outra aba";
+- o resumo com os 100 itens;
+- o pedido avulso guardado e sem "Salvar como evento".
+
+**Para o OK do Leonardo, em foto.** São pontos que a prancha não desenha ou
+desenha de outro jeito:
+- o contador e o botão do cartão um embaixo do outro;
+- a coluna cortada embaixo antes de rolar;
+- a Lista sem a coluna lateral;
+- o "Alterar no evento" ativo;
+- a borda do número do cabeçalho;
+- a linha "Gravando no evento…";
+- a linha da falta;
+- os dois anéis do foco;
+- o nome das linhas da coluna, que em 1440 tem 119 px e corta em "Polo
+  Masculino …".
+
+**Fora desta parte, para depois.**
+- No navegador, a navegação por um botão ou link de dentro da página deixa o
+  foco no `body` da página nova. Acontece com o "Escolher no Estoque" da
+  parte 4 e com o "Voltar ao evento".
+- Na produção, o "Arquivar" do detalhe em "Sem saldo", no primeiro cartão,
+  leva o foco ao chip escondido.
