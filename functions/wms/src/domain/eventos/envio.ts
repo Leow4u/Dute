@@ -165,9 +165,12 @@ function solicitacaoJaDecidida(actor: AtorDoCliente, status: string): HttpsError
  * Portal › Pedidos, ou recusada em Pedidos, não trava, nem a que não existe;
  * a aprovada recusa sem decidir nada, com a frase de cada papel. A decisão
  * que entra entre a leitura e o decide (a aprovação, ou a outra pessoa que
- * cancela) dá a frase do estado de agora, e não a técnica do decide. O
- * rascunho, a enviada sem pedido e os outros status são só a transação da
- * parte 2.
+ * cancela) dá a frase do estado de agora, e não a técnica do decide. Quando
+ * a cliente e a coordenação cancelam a mesma edição ao mesmo tempo, quem
+ * decide a solicitação primeiro fica com o cancelamento inteiro: quem perde
+ * lê "A edição já foi cancelada." e não grava a edição, para o autor e o
+ * motivo da edição serem os da solicitação. O rascunho, a enviada sem pedido
+ * e os outros status são só a transação da parte 2.
  */
 export async function cancelarEdicaoComSolicitacao(
   db: Firestore,
@@ -201,6 +204,9 @@ export async function cancelarEdicaoComSolicitacao(
         const agora = await statusDaSolicitacao(db, requestId);
         if (agora === "open") throw erro;
         if (agora !== null && agora !== "cancelled" && agora !== "rejected") throw solicitacaoJaDecidida(actor, agora);
+        // A chave usada com outro conteúdo é o cancelamento desta mesma edição pela outra pessoa,
+        // que decidiu a solicitação e cancela a edição em seguida: quem perde não grava a edição.
+        if (erro.code === "already-exists") throw new HttpsError("failed-precondition", "A edição já foi cancelada.");
       }
     } else if (status !== null && status !== "cancelled" && status !== "rejected") {
       throw solicitacaoJaDecidida(actor, status);

@@ -739,4 +739,34 @@ describe("o envio da edição do evento e o pedido", () => {
       assert.equal(lida.status, "open");
     }
   });
+
+  it("21. a cliente e a coordenação cancelam ao mesmo tempo: quem perde a decisão não grava a edição", async () => {
+    const { id, requestId } = await enviadaComPedido("0021");
+    // A decisão da cliente entra antes da decisão da coordenação; a transação da edição dela vem depois.
+    const comADecisaoDaCliente = dbComGancho({ antesDa: 2 }, () =>
+      decideCustomerRequestTransaction(
+        db,
+        { request_id: requestId, action: "cancel", expected_status: "open", idempotency_key: `evento-cancel:${id}` },
+        cristiane,
+      ),
+    );
+    const daCoordenacao = entradaDe(CancelarEdicaoSchema, { id, idempotency_key: "cancelar-envio-0021b", motivo: "Cliente adiou o evento" });
+    await recusa(
+      cancelarEdicaoComSolicitacao(comADecisaoDaCliente, { ...daCoordenacao, customer_code: BTG }, manoel),
+      "failed-precondition",
+      "A edição já foi cancelada.",
+    );
+    assert.equal((await gravada(id)).status, "enviado");
+    assert.equal((await eventosDoTipo(id, "evento.edicao_cancelada")).length, 0);
+
+    // O resto do cancelamento da cliente: a solicitação já cancelada, a transação da edição em nome dela.
+    assert.equal((await cancelarComSolicitacao(id, "cancelar-envio-0021a")).resultado, "cancelada");
+    const edicao = await gravada(id);
+    assert.equal(edicao.status, "cancelado");
+    assert.equal(edicao.cancelada_por.uid, cristiane.uid);
+    assert.equal(edicao.cancelamento_motivo, null);
+    assert.equal((await dados(`customer_requests/${requestId}`)).status, "cancelled");
+    assert.equal((await eventosDoTipo(requestId, "customer_request.rejected")).length, 0);
+    assert.equal((await eventosDoTipo(id, "evento.edicao_cancelada")).length, 1);
+  });
 });
