@@ -628,6 +628,8 @@ const oInvolucroDoSaldoDaBarra = () => oSaldoDaBarra().closest("label")!.parentE
 const osFiltrosDaBarra = () => [...aBarra().querySelectorAll<HTMLButtonElement>('button[aria-label^="Filtros"]')];
 const oFiltrosDaJanelaLarga = () => osFiltrosDaBarra().find((item) => item.classList.contains("md:inline-flex"))!;
 const oFiltrosDoCelular = () => osFiltrosDaBarra().find((item) => item.classList.contains("md:hidden"))!;
+/** O chip "Fora do evento" sobre a lista: do md para cima, escondido (o "md:hidden"), porque o saldo está no select da barra. */
+const oChipDoForaDoEvento = () => container.querySelector<HTMLElement>('[aria-label="Tirar o filtro Fora do evento"]')!;
 
 /**
  * "Adicionar ao evento" no produto da raiz, a resposta e a volta da ação ao repouso, como no caso do cartão tocado
@@ -650,6 +652,31 @@ async function apertarEsc() {
   await act(async () => {
     (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   });
+}
+
+/** O rodapé do detalhe aberto do produto, pelo nome dele. */
+const oRodapeDoDetalhe = (nome: string) => dialogo(nome)!.querySelector<HTMLElement>('[data-testid="detalhe-rodape"]')!;
+
+/**
+ * "Adicionar ao evento" no detalhe aberto do produto, a resposta e a volta da ação ao repouso (relógio falso): em "Fora
+ * do evento", o produto sai da lista com o detalhe aberto.
+ */
+async function adicionarPeloDetalheAteORepouso(nome: string) {
+  await comRelogioFalso(async () => {
+    await tocar(acaoDoEvento(oRodapeDoDetalhe(nome))!);
+    await avancar(300);
+    await responder();
+    await avancar(500);
+    await avancar(1_000);
+    await act(async () => undefined);
+  });
+}
+
+/** O Esc fecha o detalhe do produto, e a volta do foco, uma volta do relógio depois, acontece. */
+async function fecharODetalhePeloEsc(nome: string) {
+  await apertarEsc();
+  await ate(() => !dialogo(nome));
+  await espera(0);
 }
 
 /**
@@ -2072,6 +2099,80 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(estado.toasts).toEqual([
       { title: "A edição mudou em outra aba", description: "Os itens na tela já são os gravados: confira e tente de novo.", variant: "destructive" },
     ]);
+  });
+
+  it("em 'Fora do evento', o detalhe que fecha depois de o cartão que o abriu sair da grade, adicionado pelo detalhe, leva o foco ao cartão que ficou no lugar, ao controle que abre o detalhe, e não ao chip escondido do saldo nem à ação do evento do cartão de antes (relógio falso)", async () => {
+    await abrirNoEvento(EDICAO_98);
+    await escolher(oSaldoDaBarra(), "fora_do_evento");
+    const chip = esconderComoOCss(oChipDoForaDoEvento());
+    // O primeiro cartão: a toalha entra no evento pelo detalhe e sai da grade com ele aberto; o Esc o fecha.
+    await tocar(botao(TOALHA.product_name, card(TOALHA.product_name)));
+    await adicionarPeloDetalheAteORepouso(TOALHA.product_name);
+    expect(card(TOALHA.product_name)).toBeUndefined();
+    expect(dialogo(TOALHA.product_name)).toBeDefined();
+    await fecharODetalhePeloEsc(TOALHA.product_name);
+    expect(document.activeElement).not.toBe(chip);
+    expect(document.activeElement).toBe(botao(BRINDE_001.product_name, card(BRINDE_001.product_name)));
+    // O último cartão, depois do Brinde 001: ele sai com o detalhe aberto, e o foco vai ao cartão de antes, ao controle
+    // que abre o detalhe, e não à ação do evento dele, que grava.
+    await tocar(botao(ULTIMO.product_name, card(ULTIMO.product_name)));
+    await adicionarPeloDetalheAteORepouso(ULTIMO.product_name);
+    expect(card(ULTIMO.product_name)).toBeUndefined();
+    await fecharODetalhePeloEsc(ULTIMO.product_name);
+    expect(document.activeElement).not.toBe(acaoDoEvento(card(BRINDE_001.product_name)));
+    expect(document.activeElement).toBe(botao(BRINDE_001.product_name, card(BRINDE_001.product_name)));
+    expect(estado.gravacoes).toHaveLength(2);
+    expect(estado.toasts).toEqual([]);
+  });
+
+  it("na Lista, em 'Fora do evento', o detalhe que fecha depois de a linha sair leva o foco ao nome da linha que ficou no lugar, e não ao chip escondido; com o Esc no 'No evento', a volta ao nome da linha segue para o da linha do lugar dela quando ela sai (relógio falso)", async () => {
+    await abrirNoEvento(EDICAO_98);
+    await tocar(botao("Lista"));
+    await escolher(oSaldoDaBarra(), "fora_do_evento");
+    const chip = esconderComoOCss(oChipDoForaDoEvento());
+    const linha = (nome: string) => [...container.querySelectorAll<HTMLElement>("tbody tr")].find((item) => item.textContent?.includes(nome));
+    // A primeira linha: a toalha sai da lista com o detalhe aberto.
+    await tocar(botao(TOALHA.product_name, linha(TOALHA.product_name)!));
+    await adicionarPeloDetalheAteORepouso(TOALHA.product_name);
+    expect(linha(TOALHA.product_name)).toBeUndefined();
+    await fecharODetalhePeloEsc(TOALHA.product_name);
+    expect(document.activeElement).not.toBe(chip);
+    expect(document.activeElement).toBe(botao(BRINDE_001.product_name, linha(BRINDE_001.product_name)!));
+    // A primeira linha de agora, o Brinde 001: o Esc no "No evento" fecha o detalhe com a linha ainda na lista, e o foco
+    // volta ao nome dela; quando ela sai, ele vai ao nome da linha que ficou no lugar.
+    await tocar(botao(BRINDE_001.product_name, linha(BRINDE_001.product_name)!));
+    await comRelogioFalso(async () => {
+      await tocar(acaoDoEvento(oRodapeDoDetalhe(BRINDE_001.product_name))!);
+      await avancar(300);
+      await responder();
+      await avancar(600);
+      expect(rotuloDoBotao(acaoDoEvento(oRodapeDoDetalhe(BRINDE_001.product_name))!)).toBe("No evento");
+      await apertarEsc();
+      await avancar(1);
+      expect(dialogo(BRINDE_001.product_name)).toBeUndefined();
+      expect(document.activeElement).toBe(botao(BRINDE_001.product_name, linha(BRINDE_001.product_name)!));
+      await avancar(1_000);
+      await act(async () => undefined);
+    });
+    expect(linha(BRINDE_001.product_name)).toBeUndefined();
+    expect(document.activeElement).not.toBe(chip);
+    expect(document.activeElement).toBe(botao(ULTIMO.product_name, linha(ULTIMO.product_name)!));
+    expect(estado.toasts).toEqual([]);
+  });
+
+  it("em 'Fora do evento', o detalhe que fecha depois de o único cartão sair da grade, adicionado pelo detalhe, leva o foco ao 'Filtrar por saldo' da barra, e não ao chip escondido do saldo (relógio falso)", async () => {
+    estado.estoque = ESTOQUE_SO_A_TOALHA_FORA;
+    await abrirNoEvento(EDICAO_99);
+    await escolher(oSaldoDaBarra(), "fora_do_evento");
+    const chip = esconderComoOCss(oChipDoForaDoEvento());
+    expect(osCards()).toHaveLength(1);
+    await tocar(botao(TOALHA.product_name, card(TOALHA.product_name)));
+    await adicionarPeloDetalheAteORepouso(TOALHA.product_name);
+    expect(osCards()).toEqual([]);
+    await fecharODetalhePeloEsc(TOALHA.product_name);
+    expect(document.activeElement).not.toBe(chip);
+    expect(document.activeElement).toBe(oSaldoDaBarra());
+    expect(estado.toasts).toEqual([]);
   });
 
   it("com seis itens ou menos, a coluna não tem a busca, e o 'Itens do evento' da janela larga leva o foco ao título dela", async () => {

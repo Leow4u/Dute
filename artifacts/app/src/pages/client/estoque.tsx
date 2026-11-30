@@ -443,6 +443,11 @@ export function ClienteEstoque() {
   const saldoDaBarra = useRef<HTMLSelectElement>(null);
   // O detalhe fechou pelo "Ver itens do evento" com a coluna à vista: o foco vai a ela, e não volta ao cartão.
   const focoNaColuna = useRef(false);
+  // O lugar do foco quando o detalhe fecha com o cartão ou a linha que o abriu fora da lista (montando o evento, o que
+  // o detalhe pôs no evento sai de "Fora do evento"): o lugarDoProdutoQueSai, lido na abertura. Sem ele, os vizinhos na
+  // ordem do Tab, também lidos na abertura, eram o chip do saldo, escondido do md para cima, ou a ação do evento do
+  // cartão de antes, que grava.
+  const lugarDoDetalhe = useRef<(() => HTMLElement | null) | null>(null);
 
   // A edição aberta que muda com a tela aberta: o modo que abre ou fecha (a leitura que falha, o envio por outra aba)
   // e o ?evento= que troca de uma edição a outra (o voltar do navegador, com a leitura no meio ou não). O filtro que o
@@ -870,7 +875,7 @@ export function ClienteEstoque() {
           const chave = chaveDaAcaoDoEvento(idDaGravacao, product);
           // O produto que sai da lista depois da ação ("Fora do evento", e "No evento" na recusa por conflito) leva o
           // botão com o foco: ele vai ao cartão ou à linha que fica no lugar e, sem nenhum, à barra do catálogo, nunca ao
-          // body (WCAG 2.4.3). No painel do detalhe, quem cuida é o painel.
+          // body (WCAG 2.4.3). No painel do detalhe, quem cuida é o fechar dele, pelo mesmo lugar (lugarDoDetalhe).
           const tocado = document.activeElement;
           if (tocado instanceof HTMLElement && tocado !== document.body && !tocado.closest('[role="dialog"]')) {
             vigiarFocoDeVolta(tocado, lugarDoProdutoQueSai(tocado, lugarNaBarra));
@@ -939,6 +944,12 @@ export function ClienteEstoque() {
 
         function openDetails(product: StockProduct) {
           focoNaColuna.current = false;
+          // Com o foco no controle do cartão ou da linha que abriu o detalhe: o lugar dele, para quando ele sair da lista.
+          const abridor = document.activeElement;
+          lugarDoDetalhe.current =
+            abridor instanceof HTMLElement && abridor.closest('[data-testid="stock-card"], tr')
+              ? lugarDoProdutoQueSai(abridor, lugarNaBarra)
+              : null;
           setSelectedProductKey(product.key);
           setAdicionadoNoDetalhe(null);
           setCartOpen(false);
@@ -1500,6 +1511,11 @@ export function ClienteEstoque() {
                   acoesDosProdutos.estado(chaveDaAcaoDoEvento(modoDoEvento.idDaEdicao, selectedProduct), "evento") ===
                     "andamento"
                 }
+                // No modo, o produto que o detalhe pôs no evento sai de "Fora do evento", às vezes com o detalhe aberto: o
+                // foco que volta ao cartão que saiu vai ao cartão ou à linha que ficou no lugar e, sem nenhum, à barra
+                // do catálogo; o mesmo lugar segue na vigia da volta, quando o cartão sai logo depois de o detalhe
+                // fechar. Fora do modo, os vizinhos lidos na abertura, como sempre.
+                focoAoFechar={modoEvento ? () => lugarDoDetalhe.current?.() : undefined}
                 // O "Ver itens do evento" com a coluna à vista (no xl) leva o foco a ela, sem a volta ao cartão.
                 onCloseAutoFocus={(evento) => {
                   if (!focoNaColuna.current) return;
