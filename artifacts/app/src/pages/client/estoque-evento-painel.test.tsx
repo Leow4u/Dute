@@ -170,6 +170,18 @@ async function digitar(campo: HTMLInputElement, valor: string) {
 /** As camadas do "Voltar ao evento" que não estão à vista: a espera da gravação e o "Conferir". */
 const CAMADAS_DO_VOLTAR = ["Gravando no evento…", "Conferir"];
 
+/**
+ * As esperas à vista no rodapé: os "Gravando no evento…" e as caixas do indicador, sem as camadas escondidas do botão
+ * de ação (o `textosVisiveis` junta os textos iguais e mostraria um só).
+ */
+function esperasNoRodape(raiz: ParentNode) {
+  const aVista = (elemento: Element) => !elemento.closest('.botao-acao-camada[aria-hidden="true"]');
+  const comOGerundio = [...raiz.querySelectorAll("*")].filter(
+    (elemento) => aVista(elemento) && [...elemento.childNodes].some((no) => no.nodeType === Node.TEXT_NODE && no.textContent?.trim() === "Gravando no evento…"),
+  );
+  return { gerundios: comOGerundio.length, caixas: [...raiz.querySelectorAll("[data-spinner]")].filter(aVista).length };
+}
+
 const POLO = "Polo Masculino Piquet Arpoador";
 const FALTA_DA_POLO = `Falta saldo em 2 itens: ${POLO} · P (no evento 120, disponível 68), ${POLO} · M (no evento 300, disponível 284)`;
 
@@ -543,6 +555,71 @@ describe("o painel 'Itens do evento' (PainelDoEvento)", () => {
     }
     expect(comALinha).toContain("data-gravando-no-evento");
     expect(await violacoesDeAcessibilidade(comALinha)).toEqual([]);
+  });
+
+  it("na gaveta, o 'Voltar ao evento' tocado com a linha da gravação à vista: a linha fica até o indicador do botão entrar, aos 300 ms do toque, e sai nesse instante; sem vão e sem as duas juntas; tocado antes de a linha aparecer, ela não entra (relógio falso)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance", "Date"] });
+    try {
+      const naGaveta = (gravando: boolean, estadoDoVoltar: "repouso" | "andamento" = "repouso") => (
+        <Dialog open ocupado={gravando}>
+          {painel({ onClose: () => undefined, gravando, estadoDoVoltar })}
+        </Dialog>
+      );
+      // Em andamento à vista, o rótulo do botão é o gerúndio: o botão é o mesmo elemento, guardado no toque.
+      let voltar: HTMLElement | null = null;
+      const rodape = () => voltar!.parentElement!;
+      const rodapeAntesDoToque = () => botaoPeloRotulo(oPainel(), "Voltar ao evento")!.parentElement!;
+      const linha = () => oPainel().querySelector<HTMLElement>("[data-gravando-no-evento]");
+      const umaEspera = { gerundios: 1, caixas: 1 };
+      const nenhuma = { gerundios: 0, caixas: 0 };
+      // O relógio conta desde o toque no "Voltar ao evento".
+      let desdeOToque = 0;
+      const conferirAos = async (instante: number, esperado: { gerundios: number; caixas: number }, onde: "linha" | "botao" | "nenhum") => {
+        await act(() => vi.advanceTimersByTimeAsync(instante - desdeOToque));
+        desdeOToque = instante;
+        expect(voltar!.isConnected, `o botão aos ${instante} ms do toque`).toBe(true);
+        expect(esperasNoRodape(rodape()), `aos ${instante} ms do toque`).toEqual(esperado);
+        expect(Boolean(linha()), `a linha aos ${instante} ms do toque`).toBe(onde === "linha");
+        expect(voltar!.getAttribute("aria-busy"), `o botão aos ${instante} ms do toque`).toBe(onde === "botao" ? "true" : null);
+      };
+      const tocarNoVoltar = () => {
+        voltar = botaoPeloRotulo(oPainel(), "Voltar ao evento")!;
+        montar(naGaveta(true, "andamento"));
+        desdeOToque = 0;
+      };
+      const recomecar = () => {
+        act(() => raiz!.unmount());
+        raiz = createRoot(container);
+      };
+
+      // A linha à vista há 900 ms, com o mínimo dela cumprido: no toque, ela fica até o indicador do botão entrar.
+      montar(naGaveta(true));
+      await act(() => vi.advanceTimersByTimeAsync(900));
+      expect(esperasNoRodape(rodapeAntesDoToque())).toEqual(umaEspera);
+      tocarNoVoltar();
+      expect(linha()?.textContent).toBe("Gravando no evento…");
+      for (const instante of [0, 1, 150, 299]) await conferirAos(instante, umaEspera, "linha");
+      for (const instante of [300, 301, 2_000]) await conferirAos(instante, umaEspera, "botao");
+      recomecar();
+
+      // A linha à vista há 20 ms: ela fica até o indicador do botão entrar e sai nesse instante, sem o próprio mínimo.
+      montar(naGaveta(true));
+      await act(() => vi.advanceTimersByTimeAsync(320));
+      expect(esperasNoRodape(rodapeAntesDoToque())).toEqual(umaEspera);
+      tocarNoVoltar();
+      for (const instante of [0, 150, 299]) await conferirAos(instante, umaEspera, "linha");
+      for (const instante of [300, 480, 1_000]) await conferirAos(instante, umaEspera, "botao");
+      recomecar();
+
+      // O toque antes de a linha aparecer (a gravação há 100 ms): a linha não entra, e a espera é só a do botão.
+      montar(naGaveta(true));
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      tocarNoVoltar();
+      for (const instante of [0, 199, 200, 299]) await conferirAos(instante, nenhuma, "nenhum");
+      for (const instante of [300, 1_000]) await conferirAos(instante, umaEspera, "botao");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("na gaveta que a 'Tela cheia' da coluna abriu, 'Recolher' volta à coluna fechando a gaveta, com a trava do X; recolhido, 'Tela cheia' não trava; axe", async () => {

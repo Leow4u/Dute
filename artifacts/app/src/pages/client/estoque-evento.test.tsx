@@ -1943,7 +1943,7 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(window.history.length).toBe(antes + 1);
   });
 
-  it("na gaveta, o 'Voltar ao evento' tocado com a lista a caminho fica com a espera dela: o rodapé diz 'Gravando no evento…' uma vez, com uma caixa, no botão, como na faixa; a linha já à vista cede ao botão depois do mínimo dela (relógio falso)", async () => {
+  it("na gaveta, o 'Voltar ao evento' tocado com a lista a caminho fica com a espera dela: o rodapé diz 'Gravando no evento…' uma vez, com uma caixa, no botão, como na faixa; a linha já à vista cede ao botão quando o indicador dele entra, sem vão e sem as duas juntas (relógio falso)", async () => {
     await abrirNoEvento();
     await tocar(botaoDaGaveta());
     const painel = () => oPainelDaGaveta()!;
@@ -1969,7 +1969,8 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     await ate(() => aUrl() === hrefDaEdicao(EDICAO.id));
 
     // De volta ao Estoque no modo: o X grava na hora, e a linha da gravação entra aos 300 ms; o toque no "Voltar ao
-    // evento" logo depois a deixa até completar o mínimo de 500 ms, e daí a espera fica só no botão.
+    // evento" logo depois a deixa até o indicador do botão entrar, aos 300 ms do toque, sem esperar o mínimo dela, e
+    // daí a espera fica só no botão.
     irPara(hrefDoEstoqueDoEvento(EDICAO.id));
     await tocar(botaoDaGaveta());
     await comRelogioFalso(async () => {
@@ -1980,9 +1981,16 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
       expect(esperasAVista(rodape())).toEqual({ gerundios: 1, caixas: 1 });
       await avancar(20);
       await tocar(oVoltar(painel()));
-      await avancar(CARREGANDO.minimoMs - 20);
+      expect(esperasAVista(rodape())).toEqual({ gerundios: 1, caixas: 1 });
+      await avancar(CARREGANDO.atrasoMs - 1);
+      expect(aLinhaDaGravacao(painel())?.textContent).toBe("Gravando no evento…");
+      expect(esperasAVista(rodape())).toEqual({ gerundios: 1, caixas: 1 });
+      await avancar(1);
       expect(aLinhaDaGravacao(painel())).toBeNull();
       expect(rotuloDoBotao(oVoltar(painel())!)).toBe("Gravando no evento…");
+      expect(esperasAVista(rodape())).toEqual({ gerundios: 1, caixas: 1 });
+      await avancar(CARREGANDO.minimoMs - 20 - CARREGANDO.atrasoMs);
+      expect(aLinhaDaGravacao(painel())).toBeNull();
       expect(esperasAVista(rodape())).toEqual({ gerundios: 1, caixas: 1 });
       await responder();
     });
