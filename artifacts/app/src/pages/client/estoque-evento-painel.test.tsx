@@ -231,13 +231,15 @@ describe("o painel 'Itens do evento' (PainelDoEvento)", () => {
       "B2B Conference Necton · 100 itens · 2.000 peças",
       FALTA_DA_POLO,
       "Tela cheia",
-      `${POLO} · M`,
+      // O nome e o tamanho em pedaços: o nome repetido conta uma vez.
+      POLO,
+      "· M",
       "A.01.0809.002 · 284 disponíveis",
-      `${POLO} · G`,
+      "· G",
       "A.01.0809.002 · 209 disponíveis",
-      `${POLO} · P`,
+      "· P",
       "A.01.0809.002 · 68 disponíveis",
-      `${POLO} · GG`,
+      "· GG",
       "A.01.0809.002 · 86 disponíveis",
       "Brinde Necton 096",
       "BRD-096 · 100 disponíveis",
@@ -252,6 +254,14 @@ describe("o painel 'Itens do evento' (PainelDoEvento)", () => {
     expect(textosVisiveis(oPainel().outerHTML)).toEqual(textos);
     expect(textosForaDaLista(oPainel().outerHTML, [...textos, ...CAMADAS_DO_VOLTAR])).toEqual([]);
     expect(linhas()).toHaveLength(6);
+    expect(linhas().map((linha) => linha.querySelector("[data-nome-da-linha]")?.textContent)).toEqual([
+      `${POLO} · M`,
+      `${POLO} · G`,
+      `${POLO} · P`,
+      `${POLO} · GG`,
+      "Brinde Necton 096",
+      "Brinde Necton 095",
+    ]);
     expect([aBusca()?.placeholder, aBusca()?.getAttribute("aria-label")]).toEqual(["Buscar entre os 100 itens do evento", "Buscar entre os 100 itens do evento"]);
     const contador = contadorDe(`${POLO} · M`);
     expect([contador.value, contador.min, contador.max]).toEqual(["300", "1", "1000000"]);
@@ -268,7 +278,7 @@ describe("o painel 'Itens do evento' (PainelDoEvento)", () => {
   it("na tela cheia, todas as linhas, sem 'Mostrando…', e 'Recolher'; 'Tela cheia', 'Ver os 100 itens' e 'Voltar ao evento' chamam quem abriu o painel; textos e axe", async () => {
     montar(painel({ expanded: true }));
     expect(linhas()).toHaveLength(100);
-    expect(textosVisiveis(oPainel().outerHTML).filter((texto) => !/^(?:Polo|A\.01|Brinde|BRD-)/.test(texto))).toEqual([
+    expect(textosVisiveis(oPainel().outerHTML).filter((texto) => !/^(?:Polo|A\.01|Brinde|BRD-|· )/.test(texto))).toEqual([
       "Itens do evento",
       "B2B Conference Necton · 100 itens · 2.000 peças",
       FALTA_DA_POLO,
@@ -292,13 +302,8 @@ describe("o painel 'Itens do evento' (PainelDoEvento)", () => {
   it("a busca acha pelo nome e pelo código, sem acento, na ordem do painel; sem resultado, 'Nenhum item do evento com esse nome.'; textos e axe", async () => {
     montar(painel());
     await digitar(aBusca()!, "piquet arpoador");
-    expect(textosVisiveis(oPainel().outerHTML).filter((texto) => texto.startsWith(POLO) || texto.startsWith("Mostrando"))).toEqual([
-      `${POLO} · M`,
-      `${POLO} · G`,
-      `${POLO} · P`,
-      `${POLO} · GG`,
-      "Mostrando 4 de 4 itens",
-    ]);
+    expect(linhas().map((linha) => linha.querySelector("[data-nome-da-linha]")?.textContent)).toEqual([`${POLO} · M`, `${POLO} · G`, `${POLO} · P`, `${POLO} · GG`]);
+    expect(textosVisiveis(oPainel().outerHTML).filter((texto) => texto.startsWith("Mostrando"))).toEqual(["Mostrando 4 de 4 itens"]);
     await digitar(aBusca()!, "BRD-096");
     expect(linhas().map((linha) => linha.querySelector("span.font-semibold")?.textContent)).toEqual(["Brinde Necton 096"]);
     await digitar(aBusca()!, "caneca");
@@ -329,6 +334,26 @@ describe("o painel 'Itens do evento' (PainelDoEvento)", () => {
     montar(painel({ itens: sete }));
     expect(aBusca()?.value).toBe("");
     expect(linhas()).toHaveLength(6);
+  });
+
+  it("o nome da linha corta antes do tamanho: o nome num pedaço que encolhe e o tamanho num que não encolhe, para as linhas dos tamanhos da mesma família não ficarem iguais na coluna estreita; sem tamanho, um pedaço só", () => {
+    montar(painel());
+    const nomes = [...oPainel().querySelectorAll<HTMLElement>("[data-nome-da-linha]")];
+    for (const nome of nomes) expect(nome.className.split(/\s+/)).toEqual(expect.arrayContaining(["flex", "min-w-0"]));
+    // O texto inteiro não muda: o leitor de tela, o contador e o X dizem o mesmo nome com o tamanho.
+    const comTamanho = (tamanho: string) => [
+      [POLO, "truncate"],
+      [` · ${tamanho}`, "shrink-0 whitespace-pre"],
+    ];
+    expect(Object.fromEntries(nomes.map((nome) => [nome.textContent, [...nome.children].map((pedaco) => [pedaco.textContent, pedaco.className])]))).toEqual({
+      [`${POLO} · M`]: comTamanho("M"),
+      [`${POLO} · G`]: comTamanho("G"),
+      [`${POLO} · P`]: comTamanho("P"),
+      [`${POLO} · GG`]: comTamanho("GG"),
+      // Sem tamanho, o nome inteiro num pedaço só, que corta.
+      "Brinde Necton 096": [["Brinde Necton 096", "truncate"]],
+      "Brinde Necton 095": [["Brinde Necton 095", "truncate"]],
+    });
   });
 
   it("com um item, os singulares: '1 item · 1 peça', '1 disponível', 'Mostrando 1 de 1 item' e 'Ver o item'; sem a busca e sem a falta; textos e axe", async () => {
@@ -440,7 +465,7 @@ describe("o painel 'Itens do evento' (PainelDoEvento)", () => {
     // O nome é o do diálogo da gaveta (o SideDrawer "Itens do evento"): o painel não é outra região.
     expect(oPainel().tagName).toBe("DIV");
     expect(oPainel().hasAttribute("aria-labelledby")).toBe(false);
-    expect(textosForaDaLista(oPainel().outerHTML, ["Itens do evento", "B2B Conference Necton · 100 itens · 2.000 peças", FALTA_DA_POLO, "Tela cheia", /^Polo|^A\.01|^Brinde|^BRD-/, "Mostrando 6 de 100 itens", "Ver os 100 itens", "100 itens", "2.000 peças", "Voltar ao evento", ...CAMADAS_DO_VOLTAR])).toEqual([]);
+    expect(textosForaDaLista(oPainel().outerHTML, ["Itens do evento", "B2B Conference Necton · 100 itens · 2.000 peças", FALTA_DA_POLO, "Tela cheia", /^Polo|^A\.01|^Brinde|^BRD-|^· (?:P|M|G|GG)$/, "Mostrando 6 de 100 itens", "Ver os 100 itens", "100 itens", "2.000 peças", "Voltar ao evento", ...CAMADAS_DO_VOLTAR])).toEqual([]);
     expect(await violacoesDeAcessibilidade(container.innerHTML)).toEqual([]);
     const fechar = () => pelaEtiqueta<HTMLButtonElement>("Fechar itens do evento")!;
     expect(fechar().getAttribute("aria-disabled")).toBeNull();

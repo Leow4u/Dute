@@ -9,7 +9,7 @@
  * rascunho; nada aqui importa o estoque.tsx.
  */
 import { useEffect, useId, useReducer, useRef, useState, type Ref } from "react";
-import { LIMITES, nomeComTamanho } from "@workspace/dominio";
+import { LIMITES, nomeComTamanho, nomeSemTamanho } from "@workspace/dominio";
 import { CalendarDays, Check, Package, Search, X } from "lucide-react";
 
 import { BotaoDeAcao, type EstadoDaAcao } from "@/components/ui/botao-de-acao";
@@ -477,6 +477,10 @@ function LinhaDoPainel({
   onTirar: (item: ItemLido, x: HTMLElement) => void;
 }) {
   const nome = nomeComTamanho({ nome: item.product_name, codigo: item.client_item_code, tamanho: item.size });
+  // O tamanho fica sempre à vista: o nome corta antes dele. Na coluna estreita, o nome inteiro cortado deixava iguais as
+  // linhas dos tamanhos da mesma família ("Polo Masculino …").
+  const semTamanho = nomeSemTamanho({ nome: item.product_name, codigo: item.client_item_code, tamanho: item.size });
+  const tamanho = semTamanho && nome.startsWith(`${semTamanho} · `) ? nome.slice(semTamanho.length) : null;
   const produto = produtoDoSku(item.sku_code, produtos);
   const foto = fotoDoItem(item, produtos);
   const codigo = codigoDaFamilia(item);
@@ -487,8 +491,15 @@ function LinhaDoPainel({
       </span>
       <span className="min-w-0 flex-1">
         {/* O nome recebe o foco quando a linha do X sai (nomeDaLinhaQueFica), com o anel do foco do sistema. */}
-        <span data-nome-da-linha="" className="block truncate rounded-sm text-sm font-semibold focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-foco">
-          {nome}
+        <span data-nome-da-linha="" className="flex min-w-0 rounded-sm text-sm font-semibold focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-foco">
+          {tamanho ? (
+            <>
+              <span className="truncate">{semTamanho}</span>
+              <span className="shrink-0 whitespace-pre">{tamanho}</span>
+            </>
+          ) : (
+            <span className="truncate">{nome}</span>
+          )}
         </span>
         <span className="block truncate text-xs text-muted-foreground">
           {produto ? `${codigo} · ${textoDoDisponivel(Math.max(0, produto.available))}` : codigo}

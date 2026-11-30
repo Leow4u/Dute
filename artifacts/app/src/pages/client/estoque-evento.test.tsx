@@ -586,9 +586,14 @@ async function digitar(campo: HTMLInputElement | null | undefined, valor: string
 
 /** A linha do painel pelo nome que ela diz ("Brinde Necton 096", "Polo … · M"), pelo contador dela. */
 const linhaDoPainel = (painel: ParentNode, nome: string) => painel.querySelector<HTMLElement>(`[aria-label="Quantidade de ${nome}"]`)?.closest("li") ?? null;
-/** O nome escrito na linha do painel, pelo texto dele (não o rótulo do contador nem o do X). */
-const nomeDaLinha = (painel: ParentNode, nome: string) =>
-  [...(linhaDoPainel(painel, nome)?.querySelectorAll<HTMLElement>("span") ?? [])].find((item) => item.childElementCount === 0 && item.textContent === nome) ?? null;
+/**
+ * O nome escrito na linha do painel, pelo texto dele (não o rótulo do contador nem o do X): o elemento que recebe o
+ * foco, com o nome e o tamanho em pedaços dentro dele.
+ */
+const nomeDaLinha = (painel: ParentNode, nome: string) => {
+  const escrito = linhaDoPainel(painel, nome)?.querySelector<HTMLElement>("[data-nome-da-linha]") ?? null;
+  return escrito?.textContent === nome ? escrito : null;
+};
 /** O X da linha do painel. */
 const tirar = (painel: ParentNode, nome: string) => painel.querySelector<HTMLElement>(`[aria-label="Tirar ${nome} do evento"]`);
 /** O "Voltar ao evento" da faixa, da coluna ou da gaveta, em qualquer camada (também no gerúndio). */
@@ -909,18 +914,18 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
 
     // A busca acha a polo, na ordem do painel (a mais recente primeiro), com o código da família, o disponível e a foto.
     await digitar(busca, "arpoador");
-    const daPolo = textosVisiveis(aColuna()!.outerHTML).filter((texto) => texto.startsWith(POLO_NOME) || texto.startsWith("A.01.0809.002") || texto.startsWith("Mostrando"));
+    // O nome e o tamanho ficam em pedaços: cada linha pelo nome inteiro e pela linha de baixo.
+    const daPolo = [...aColuna()!.querySelectorAll("li")].map((linha) => {
+      const nome = linha.querySelector<HTMLElement>("[data-nome-da-linha]");
+      return [nome?.textContent, nome?.nextElementSibling?.textContent];
+    });
     expect(daPolo).toEqual([
-      `${POLO_NOME} · GG`,
-      "A.01.0809.002 · 86 disponíveis",
-      `${POLO_NOME} · G`,
-      "A.01.0809.002 · 209 disponíveis",
-      `${POLO_NOME} · M`,
-      "A.01.0809.002 · 284 disponíveis",
-      `${POLO_NOME} · P`,
-      "A.01.0809.002 · 68 disponíveis",
-      "Mostrando 4 de 4 itens",
+      [`${POLO_NOME} · GG`, "A.01.0809.002 · 86 disponíveis"],
+      [`${POLO_NOME} · G`, "A.01.0809.002 · 209 disponíveis"],
+      [`${POLO_NOME} · M`, "A.01.0809.002 · 284 disponíveis"],
+      [`${POLO_NOME} · P`, "A.01.0809.002 · 68 disponíveis"],
     ]);
+    expect(textosVisiveis(aColuna()!.outerHTML).filter((texto) => texto.startsWith("Mostrando"))).toEqual(["Mostrando 4 de 4 itens"]);
     const m = linhaDoPainel(aColuna()!, `${POLO_NOME} · M`)!;
     expect(m.querySelector("img")?.getAttribute("src")).toBe(FOTO_DA_POLO);
     expect(m.querySelector("img")?.getAttribute("alt")).toBe("");
