@@ -18,7 +18,8 @@ import { cancelarEdicaoComSolicitacao, criarSolicitacaoDaEdicao } from "./envio.
  * mesma transação, com a reserva, e a edição guarda o número dela. Cancelar
  * a enviada decide a solicitação aberta antes: o cliente a cancela, a
  * coordenação a recusa com o motivo; a já cancelada ou recusada em Pedidos
- * não trava, e a aprovada recusa.
+ * não trava, e a aprovada recusa. A solicitação do evento só se aprova pela
+ * confirmação da edição: Pedidos, a tela antiga e a API recusam.
  */
 
 const PROJECT_ID = "demo-dute-operations";
@@ -176,15 +177,28 @@ describe("o envio da edição do evento e o pedido", () => {
     assert.equal("event_edition_id" in ((await db.doc(`client_request_status/${comum.id}`).get()).data() ?? {}), false);
   });
 
-  it("2. a aprovação copia o id ao pedido e ao acompanhamento; o pedido comum fica sem o campo", async () => {
+  it("2. a aprovação pela confirmação da edição copia o id ao pedido e ao acompanhamento; o pedido comum fica sem o campo", async () => {
     const doEvento = await createCustomerRequestTransaction(db, { ...retirada("evento-2", 5), event_edition_id: EDICAO }, cristiane);
     const comum = await createCustomerRequestTransaction(db, retirada("comum-2", 1), cristiane);
 
+    // A costura da confirmação da edição (parte 7): só ela aprova a solicitação do evento.
     const aprovadoDoEvento = (await decideCustomerRequestTransaction(
       db,
       { request_id: String(doEvento.id), action: "approve", expected_status: "open", idempotency_key: "aprova-evento-2" },
       manoel,
+      { eventEdition: { edition_id: EDICAO } },
     )) as Record<string, unknown>;
+    // O pedido comum não é de edição nenhuma: com a opção, recusa; sem ela, aprova como sempre.
+    await recusa(
+      decideCustomerRequestTransaction(
+        db,
+        { request_id: String(comum.id), action: "approve", expected_status: "open", idempotency_key: "aprova-comum-2b" },
+        manoel,
+        { eventEdition: { edition_id: EDICAO } },
+      ),
+      "failed-precondition",
+      "O pedido não é desta edição.",
+    );
     const aprovadoComum = (await decideCustomerRequestTransaction(
       db,
       { request_id: String(comum.id), action: "approve", expected_status: "open", idempotency_key: "aprova-comum-2" },
@@ -351,12 +365,14 @@ describe("o envio da edição do evento e o pedido", () => {
     assert.equal(typeof edicao.pedido.cancelado_em, "string");
   });
 
-  it("10. a solicitação já aprovada em Pedidos recusa, e a edição continua enviada", async () => {
+  it("10. a solicitação já aprovada pela confirmação da edição (parte 7) recusa, e a edição continua enviada", async () => {
     const { id, requestId } = await enviadaComPedido("0010");
+    // Como a confirmação da edição a aprova (parte 7): a costura eventEdition, ainda sem o gancho que confirma a edição.
     await decideCustomerRequestTransaction(
       db,
       { request_id: requestId, action: "approve", expected_status: "open", idempotency_key: "aprova-envio-0010" },
       manoel,
+      { eventEdition: { edition_id: id } },
     );
 
     await recusa(
@@ -421,5 +437,46 @@ describe("o envio da edição do evento e o pedido", () => {
     const edicao = await gravada(id);
     assert.equal(edicao.status, "cancelado");
     assert.equal(typeof edicao.pedido.cancelado_em, "string");
+  });
+
+  it("13. a aprovação da solicitação de evento fora da confirmação da edição recusa e nada grava", async () => {
+    const { id, requestId } = await enviadaComPedido("0013");
+
+    // Como Pedidos › Para aprovar, a tela antiga /solicitacoes e o PATCH /pedidos/{id} da API: sem a confirmação da edição.
+    await recusa(
+      decideCustomerRequestTransaction(
+        db,
+        { request_id: requestId, action: "approve", expected_status: "open", idempotency_key: "aprova-envio-0013" },
+        manoel,
+      ),
+      "failed-precondition",
+      "O pedido de um evento se aprova na confirmação da edição.",
+    );
+    // A confirmação de outra edição também não aprova.
+    await recusa(
+      decideCustomerRequestTransaction(
+        db,
+        { request_id: requestId, action: "approve", expected_status: "open", idempotency_key: "aprova-envio-0013b" },
+        manoel,
+        { eventEdition: { edition_id: "ced_outra" } },
+      ),
+      "failed-precondition",
+      "O pedido não é desta edição.",
+    );
+
+    assert.equal((await dados(`customer_requests/${requestId}`)).status, "open");
+    assert.equal((await dados(`client_request_status/${requestId}`)).status, "open");
+    // O pedido e a tarefa de separação da aprovação: ord_<solicitação> e pick_ord_<solicitação>, como operations.ts.
+    assert.equal((await db.doc(`orders/ord_${requestId}`).get()).exists, false);
+    assert.equal((await db.doc(`pick_tasks/pick_ord_${requestId}`).get()).exists, false);
+    assert.equal((await eventosDoTipo(requestId, "customer_request.approved")).length, 0);
+    assert.equal((await dados("stock_balances/bal-evento")).qty_reserved, 1200);
+    assert.equal((await gravada(id)).status, "enviado");
+
+    // A edição continua cancelável: a cliente a cancela, e a solicitação e a reserva saem.
+    assert.deepEqual(await cancelarComSolicitacao(id, "cancelar-envio-0013"), { id, resultado: "cancelada" });
+    assert.equal((await dados(`customer_requests/${requestId}`)).status, "cancelled");
+    assert.equal((await dados("stock_balances/bal-evento")).qty_reserved, 0);
+    assert.equal((await gravada(id)).status, "cancelado");
   });
 });

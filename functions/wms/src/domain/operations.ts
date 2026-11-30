@@ -250,6 +250,14 @@ export type DecideOperationalRequestInput = {
   idempotency_key?: string;
 };
 
+/**
+ * A aprovação da solicitação de um evento vem da confirmação da edição
+ * (eventos, parte 6); a parte 7 completa o tipo, como está no plano dela.
+ */
+export type DecideCustomerRequestOptions = {
+  eventEdition?: { edition_id: string };
+};
+
 export type AdvanceOperationalTaskInput = {
   task_uid: string;
   note?: string;
@@ -5667,6 +5675,7 @@ export async function decideCustomerRequestTransaction(
   db: Firestore,
   input: DecideOperationalRequestInput,
   actor: OperationalActor,
+  options: DecideCustomerRequestOptions = {},
 ) {
   const requestId = safeDocId(input.request_id);
   const expectedStatus = text(input.expected_status).toLowerCase();
@@ -5742,6 +5751,25 @@ export async function decideCustomerRequestTransaction(
         "failed-precondition",
         `Solicitação em ${currentStatus} não pode ser encerrada.`,
       );
+    }
+    // A solicitação de um evento só se aprova pela confirmação da edição
+    // (eventos, parte 6): Pedidos, a tela antiga e a API não passam a opção.
+    if (
+      input.action === "approve" &&
+      text(request.event_edition_id) &&
+      !options.eventEdition
+    ) {
+      throw new HttpsError(
+        "failed-precondition",
+        "O pedido de um evento se aprova na confirmação da edição.",
+      );
+    }
+    if (
+      input.action === "approve" &&
+      options.eventEdition &&
+      options.eventEdition.edition_id !== text(request.event_edition_id)
+    ) {
+      throw new HttpsError("failed-precondition", "O pedido não é desta edição.");
     }
 
     const customerCode = text(request.customer_code) || LEGACY_CUSTOMER_CODE;
