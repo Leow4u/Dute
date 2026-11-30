@@ -705,7 +705,18 @@ edição não toma o lugar do "A edição já foi enviada".
   número não grava.
 - Na Lista, o modo não mostra no xl a coluna lateral "Itens do evento", e o
   painel abre na gaveta. Com a coluna lateral, a coluna "Evento" da tabela (o
-  contador e a ação) ficava fora da tela até rolar de lado.
+  contador e a ação) ficava fora da tela até rolar de lado. Na célula, o
+  contador fica em cima da ação, como no cartão: lado a lado, a tabela ainda
+  passava 30 px em 1440 e 104 px em 1366, porque a ação do evento tem 197 px e
+  o "Adicionar" 113. A Lista da produção já passa da área em 1366. Na linha
+  zerada, o "Avisar reposição" e o "Arquivar" também ficam um embaixo do
+  outro. No modo, o Produto tem 280 px de mínimo, para a tabela caber em 1366
+  com a barra de rolagem do Windows e um código XGG. O contador e a ação ficam
+  num mesmo `div` com a liberação (a pilha no modo, `display: contents` fora
+  dele), e o contador não nasce de novo quando o modo abre ou fecha.
+- Na coluna e na gaveta, o nome da linha corta antes do tamanho, que fica num
+  pedaço que não encolhe. Em 1440, o nome tinha 119 px e cortava em "Polo
+  Masculino …", e os tamanhos da mesma família ficavam iguais.
 - O número do "Itens do evento" do cabeçalho tem borda no lugar do véu da
   prancha, porque o véu dava 4,03:1, abaixo dos 4,5:1.
 - A ação do evento e o "Voltar ao evento" que espera são por edição
@@ -747,18 +758,18 @@ em duas mudanças de propósito:
 - o resumo com os 100 itens;
 - o pedido avulso guardado e sem "Salvar como evento".
 
-**Para o OK do Leonardo, em foto.** São pontos que a prancha não desenha ou
-desenha de outro jeito:
+**Aprovado em foto pelo Leonardo (30/11/2026, "Aprovar").** São pontos que a
+prancha não desenha ou desenha de outro jeito. As fotos estão em
+`docs/mockups/eventos-portal-estoque/`, com as linhas em `docs/mockups/README.md`:
 - o contador e o botão do cartão um embaixo do outro;
 - a coluna cortada embaixo antes de rolar;
-- a Lista sem a coluna lateral;
+- a Lista sem a coluna lateral, com o contador em cima da ação;
 - o "Alterar no evento" ativo;
 - a borda do número do cabeçalho;
 - a linha "Gravando no evento…";
 - a linha da falta;
 - os dois anéis do foco;
-- o nome das linhas da coluna, que em 1440 tem 119 px e corta em "Polo
-  Masculino …".
+- o nome das linhas da coluna, que corta antes do tamanho.
 
 **Fora desta parte, para depois.**
 - No navegador, a navegação por um botão ou link de dentro da página deixa o
@@ -766,3 +777,6 @@ desenha de outro jeito:
   parte 4 e com o "Voltar ao evento".
 - Na produção, o "Arquivar" do detalhe em "Sem saldo", no primeiro cartão,
   leva o foco ao chip escondido.
+- No celular, a barra escura de baixo ("Pedido ·" na produção, "Evento ·" no
+  modo) fica por cima dos rótulos da barra de navegação: as duas usam `fixed
+  bottom-4`.
