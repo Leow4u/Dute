@@ -105,8 +105,8 @@ function texto(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-/** O id que a callable recebe vira caminho de documento: barra e os nomes reservados não são id de nada. */
-function idDeDocumento(id: string): boolean {
+/** O id que a callable recebe vira caminho de documento: barra e os nomes reservados não são id de nada (confirmacao.ts também o usa). */
+export function idDeDocumento(id: string): boolean {
   return Boolean(id) && !id.includes("/") && id !== "." && id !== ".." && !/^__.*__$/.test(id);
 }
 

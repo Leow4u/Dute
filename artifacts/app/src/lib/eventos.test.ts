@@ -11,6 +11,8 @@ import {
   naoVoltaram,
   podeTransitar,
   problemaDoCronograma,
+  separarAteDoCronograma,
+  vesperaDe,
   type MomentoPrevisto,
   type StatusDaEdicao,
 } from "@workspace/dominio";
@@ -32,6 +34,8 @@ type Casos = {
   }[];
   retornos: { caso: string; foi: number; voltou: number; avariadas: number; naoVoltaram: number }[];
   labels: { caso: string; momentos: MomentoPrevisto[]; label: string | null }[];
+  vesperas: { caso: string; data: string; vespera: string }[];
+  separarAte: { caso: string; momentos: MomentoPrevisto[]; separarAte: string | null }[];
 };
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -43,6 +47,8 @@ describe("eventos: casos de referência", () => {
     expect([...TIPOS_DE_MOMENTO]).toEqual(["coleta_no_cliente", "entrega_no_local", "montagem", "evento", "desmontagem", "retorno_ao_estoque", "entrega_de_volta", "outro"]);
     expect(casos.transicoes.length).toBeGreaterThanOrEqual(12);
     expect(casos.cronogramas.length).toBeGreaterThanOrEqual(12);
+    expect(casos.vesperas.length).toBeGreaterThanOrEqual(2);
+    expect(casos.separarAte.length).toBeGreaterThanOrEqual(3);
   });
 
   for (const caso of casos.transicoes) {
@@ -56,6 +62,12 @@ describe("eventos: casos de referência", () => {
   }
   for (const caso of casos.labels) {
     it(`label: ${caso.caso}`, () => expect(labelPadrao(caso.momentos)).toBe(caso.label));
+  }
+  for (const caso of casos.vesperas) {
+    it(`véspera: ${caso.caso}`, () => expect(vesperaDe(caso.data)).toBe(caso.vespera));
+  }
+  for (const caso of casos.separarAte) {
+    it(`separar até: ${caso.caso}`, () => expect(separarAteDoCronograma(caso.momentos)).toBe(caso.separarAte));
   }
 
   it("edicaoAberta é verdadeiro de rascunho a retornado", () => {

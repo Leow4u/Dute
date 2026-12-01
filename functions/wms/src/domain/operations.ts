@@ -99,6 +99,12 @@ import {
 import { HttpsError } from "firebase-functions/https";
 import { nomeComTamanho } from "./nome-do-produto.js";
 import { nomeParaGravar } from "./nome-para-gravar.js";
+import {
+  confirmarEdicaoNaAprovacao,
+  lerEdicaoDoPedido,
+  problemaDaAprovacao,
+  type DepsDaConfirmacao,
+} from "./eventos/confirmacao.js";
 
 const collections = {
   events: "events",
@@ -251,11 +257,15 @@ export type DecideOperationalRequestInput = {
 };
 
 /**
- * A aprovação da solicitação de um evento vem da confirmação da edição
- * (eventos, parte 6); a parte 7 completa o tipo, como está no plano dela.
+ * A aprovação da solicitação de um evento confirma a edição na mesma
+ * transação (eventos, parte 7, domain/eventos/confirmacao.ts). A confirmação
+ * da agenda passa a opção, com a versão lida, o "separar até" e o
+ * aoConfirmar (a costura do preço, parte 10); a aprovação de Pedidos e da
+ * tela antiga vem sem ela e confirma com o "separar até" padrão. A opção de
+ * outra edição, ou no pedido comum, recusa.
  */
 export type DecideCustomerRequestOptions = {
-  eventEdition?: { edition_id: string };
+  eventEdition?: { edition_id: string; expected_edicao?: number; separar_ate?: string | null } & DepsDaConfirmacao;
 };
 
 export type AdvanceOperationalTaskInput = {
@@ -5688,8 +5698,25 @@ export async function decideCustomerRequestTransaction(
   const operationNonce =
     input.idempotency_key ?? `${input.action}:${expectedStatus}`;
   const operationId = `op_decision_${digest({ requestId, operationNonce })}`;
+  const eventEdition = options.eventEdition;
   const inputHash = digest(
-    { ...input, request_id: requestId, expected_status: expectedStatus },
+    {
+      ...input,
+      request_id: requestId,
+      expected_status: expectedStatus,
+      // A confirmação da edição (eventos, parte 7): a mesma chave com outro
+      // "separar até" é outra operação. O aoConfirmar não entra; sem a
+      // opção, o hash é o de sempre.
+      ...(eventEdition
+        ? {
+            event_edition: {
+              edition_id: eventEdition.edition_id,
+              expected_edicao: eventEdition.expected_edicao ?? null,
+              separar_ate: eventEdition.separar_ate ?? null,
+            },
+          }
+        : {}),
+    },
     64,
   );
   const operationRef = db.collection(collections.operations).doc(operationId);
@@ -5721,7 +5748,26 @@ export async function decideCustomerRequestTransaction(
       throw new HttpsError("not-found", "Solicitação não encontrada.");
     }
     const request = asRecord(requestSnapshot.data());
+    const customerCode = text(request.customer_code) || LEGACY_CUSTOMER_CODE;
+    // O pedido de um evento (eventos, parte 7): a edição, lida antes de
+    // qualquer escrita. A aprovação a confirma no gancho, mais abaixo.
+    const edicaoDoEvento = await lerEdicaoDoPedido(
+      transaction,
+      db,
+      request.event_edition_id,
+      customerCode,
+    );
     const currentStatus = text(request.status || "open").toLowerCase();
+    if (input.action === "approve") {
+      // Antes do "Status divergente": a edição fora de enviado e a
+      // solicitação já recusada ou cancelada dizem o estado e o caminho.
+      const problema = problemaDaAprovacao(
+        edicaoDoEvento,
+        currentStatus,
+        eventEdition,
+      );
+      if (problema) throw new HttpsError("failed-precondition", problema);
+    }
     if (currentStatus !== expectedStatus) {
       throw new HttpsError(
         "failed-precondition",
@@ -5752,27 +5798,7 @@ export async function decideCustomerRequestTransaction(
         `Solicitação em ${currentStatus} não pode ser encerrada.`,
       );
     }
-    // A solicitação de um evento só se aprova pela confirmação da edição
-    // (eventos, parte 6): Pedidos, a tela antiga e a API não passam a opção.
-    if (
-      input.action === "approve" &&
-      text(request.event_edition_id) &&
-      !options.eventEdition
-    ) {
-      throw new HttpsError(
-        "failed-precondition",
-        "O pedido de um evento se aprova na confirmação da edição.",
-      );
-    }
-    if (
-      input.action === "approve" &&
-      options.eventEdition &&
-      options.eventEdition.edition_id !== text(request.event_edition_id)
-    ) {
-      throw new HttpsError("failed-precondition", "O pedido não é desta edição.");
-    }
 
-    const customerCode = text(request.customer_code) || LEGACY_CUSTOMER_CODE;
     const items = normalizeStoredItems(request);
     const total = items.reduce((sum, item) => sum + item.quantity, 0);
     const kind = requestType(request.type);
@@ -6162,6 +6188,11 @@ export async function decideCustomerRequestTransaction(
     inboundSkuAllocator?.commit();
 
     const events: OperationalEventSummary[] = [];
+    // A edição do evento confirmada na aprovação: vai ao resultado, fora do
+    // `created` (que vai ao evento da decisão e à solicitação).
+    let edicaoConfirmada:
+      | { id: string; status: "confirmado"; separar_ate: string | null }
+      | undefined;
     if (input.action === "approve" && kind.outbound) {
       const orderId = `ord_${requestId}`;
       const orderNumber = text(request.request_number) || `SOL-${requestId.slice(-8).toUpperCase()}`;
@@ -6343,6 +6374,26 @@ export async function decideCustomerRequestTransaction(
         quantity_total: total,
         allocation_count: allocations.length,
       });
+      // A aprovação do pedido de um evento confirma a edição na mesma
+      // transação (eventos, parte 7): a da agenda com o "separar até" e a
+      // versão lida; a de Pedidos, sem a opção, com o padrão.
+      if (edicaoDoEvento) {
+        const confirmada = confirmarEdicaoNaAprovacao(
+          transaction,
+          db,
+          edicaoDoEvento,
+          { request_id: requestId, order_id: orderId, order_number: orderNumber },
+          eventEdition ?? {},
+          actor,
+          occurredAt,
+        );
+        events.push(...confirmada.eventos);
+        edicaoConfirmada = {
+          id: edicaoDoEvento.id,
+          status: "confirmado",
+          separar_ate: confirmada.separar_ate,
+        };
+      }
       updateClientTracking(transaction, db, orderId, {
         customer_code: customerCode,
         order_number: orderNumber,
@@ -6795,6 +6846,8 @@ export async function decideCustomerRequestTransaction(
       id: requestId,
       status: nextStatus,
       ...created,
+      // No recibo também: a repetição com a mesma chave devolve a edição confirmada.
+      ...(edicaoConfirmada ? { event_edition: edicaoConfirmada } : {}),
       events,
     };
     createOperationReceipt(
