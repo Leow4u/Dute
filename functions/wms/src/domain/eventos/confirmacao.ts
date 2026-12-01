@@ -6,7 +6,7 @@ import { z } from "genkit";
 
 import { decideCustomerRequestTransaction, type OperationalActor, type OperationalEventSummary } from "../operations.js";
 
-import { podeTransitar, separarAteDoCronograma, type StatusDaEdicao } from "./dominio.js";
+import { LIMITES, podeTransitar, separarAteDoCronograma, type StatusDaEdicao } from "./dominio.js";
 import { descricaoDaEdicao, previstoDoMomento, viewDaEdicao, type EdicaoView, type VolumeView } from "./edicao.js";
 import { EDICOES_COLLECTION, OPERATIONS_COLLECTION, actorRef, idDeDocumento, lerEdicaoDoCliente } from "./edicao-gravacao.js";
 import { createEventoEvent } from "./eventos-auditoria.js";
@@ -259,7 +259,9 @@ export function confirmarEdicaoNaAprovacao(
  * cancelamento do pedido pela coordenação, em cancelWarehouseOrderTransaction.
  * A edição já cancelada ou fechada não grava de novo (null). De no_evento em
  * diante os itens já saíram, e o passo do pedido recusa. Senão, a edição fica
- * cancelada, com o motivo de quem decidiu, pedido.cancelado_em e o evento.
+ * cancelada, com o motivo de quem decidiu, pedido.cancelado_em e o evento. A
+ * recusa em Pedidos não limita o motivo: na edição, que a cliente lê, ele vai
+ * até LIMITES.motivo, como nas outras portas do cancelamento.
  */
 export function cancelarEdicaoPeloPedido(
   transaction: Transaction,
@@ -279,7 +281,7 @@ export function cancelarEdicaoPeloPedido(
     status: "cancelado",
     cancelada_em: FieldValue.serverTimestamp(),
     cancelada_por: autor,
-    cancelamento_motivo: texto(motivo),
+    cancelamento_motivo: texto(motivo)?.slice(0, LIMITES.motivo) ?? null,
     "pedido.cancelado_em": occurredAt,
     edicao: view.edicao + 1,
     updated_by: autor,

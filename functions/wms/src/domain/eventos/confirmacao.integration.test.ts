@@ -1056,4 +1056,25 @@ describe("a confirmação da edição do evento", () => {
     assert.equal((await dados("stock_balances/bal-polo")).qty_reserved, 0);
     assert.equal((await eventosDoTipo(criada.id, "evento.edicao_enviada")).length, 0);
   });
+
+  it("20. a recusa em Pedidos com o motivo de 700 caracteres: a edição cancela com os 500 primeiros, e a solicitação guarda o motivo inteiro", async () => {
+    // A decisão comum não limita o motivo; na edição, que a cliente lê, ele vai até 500, como nas outras portas do cancelamento.
+    const { id, requestId } = await enviadaComPedido("0020");
+    const motivo = `Cliente adiou o evento. ${"x".repeat(676)}`;
+    assert.equal(motivo.length, 700);
+
+    const recusada = (await decideCustomerRequestTransaction(
+      db,
+      { request_id: requestId, action: "reject", reason: motivo, expected_status: "open", idempotency_key: "recusa-longa-0020" },
+      coordenacao,
+    )) as Record<string, unknown>;
+    assert.equal(recusada.status, "rejected");
+
+    const edicao = await gravada(id);
+    assert.equal(edicao.status, "cancelado");
+    assert.equal(edicao.cancelamento_motivo.length, 500);
+    assert.equal(edicao.cancelamento_motivo, motivo.slice(0, 500));
+    assert.equal((await dados(`customer_requests/${requestId}`)).decision_reason, motivo);
+    assert.equal((await dados(`client_request_status/${requestId}`)).decision_reason, motivo);
+  });
 });
