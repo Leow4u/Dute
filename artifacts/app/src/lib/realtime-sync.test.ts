@@ -132,7 +132,7 @@ describe("tempo real do portal do cliente", () => {
     expect(listenerOf("agent_conversations")).toHaveLength(1);
   });
 
-  it("os Eventos do portal não se assinam aqui: as telas leem as três coleções ao vivo, e nenhuma chave do react-query depende delas", () => {
+  it("os Eventos não se assinam aqui: as telas leem as três coleções ao vivo, e o Início lê as edições enviadas pelo react-query, a cada 60 s e quando a solicitação muda, sem assinar client_event_editions", () => {
     appUser.current = { uid: "client-a", publicMetadata: { role: "cliente", customer_code: "Itaú" } };
     perfil.modules = ["wms"];
     RealtimeSyncBridge();
@@ -174,6 +174,20 @@ describe("tempo real da equipe interna", () => {
     documentos[0].next({ docChanges: () => [{ type: "added" }] });
     vi.runAllTimers();
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["operational-documents"] });
+  });
+
+  it("a solicitação que muda relê as edições enviadas do Início, e a coordenação não assina client_event_editions (eventos, parte 7)", () => {
+    appUser.current = { uid: "coord-a", publicMetadata: { role: "interno" } };
+    RealtimeSyncBridge();
+
+    expect(listenerOf("client_event_editions")).toHaveLength(0);
+    const [solicitacoes] = listenerOf("customer_requests");
+    // O primeiro retrato é o estado já carregado; a aprovação em Pedidos confirma a edição e muda a solicitação.
+    solicitacoes.next({ docChanges: () => [{ type: "added" }] });
+    solicitacoes.next({ docChanges: () => [{ type: "modified" }] });
+    vi.runAllTimers();
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["eventos"] });
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["customer-requests"] });
   });
 
   it("a operação segue com o sinal de mudança da coleção inteira", () => {

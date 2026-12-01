@@ -8,8 +8,9 @@ import { semConexaoNaLeitura, type LeituraNaTela } from "./conexao";
 import { playbooksKey } from "./agent-playbooks";
 import { CHAVE_DAS_ANOTACOES, chaveNoAlvo, clienteDoNucleo } from "./agente/cliente";
 import { revisaODoAgente } from "./agente/navegacao";
+import { CONFIRMA_EDICAO_ROLES, edicoesEnviadas } from "./eventos/agenda";
 import { buildHomeInbox, type HomeAgentDecisions, type HomeInbox, type HomeRequest } from "./home-inbox";
-import { MEMORIA_LIBERADA } from "./liberacao";
+import { EVENTOS_LIBERADO, MEMORIA_LIBERADA } from "./liberacao";
 import { ALERTA_PARADO_ROLES, alertaLido, type AlertaProposto } from "./memoria/alertas";
 import { canAccessModule, COORDINATION_NAV_ROLES, WMS_ROLES, type ProfileRole } from "./modules";
 import type { WarehouseOpsResponse } from "./warehouse-ops/model";
@@ -43,7 +44,8 @@ export type InicioDoWms = HomeInbox & {
 
 /**
  * As leituras do Início do WMS (o armazém, as solicitações do portal, onde
- * a memória roda, os alertas de itens parados para aprovar e, para quem as
+ * a memória roda, os alertas de itens parados para aprovar, onde os Eventos
+ * estão liberados, as edições enviadas para quem as confirma e, para quem as
  * decide com o agente do núcleo, as anotações e os playbooks para aprovar do
  * cliente ativo). A entrada usa as mesmas chaves para o contador do card: a
  * leitura sai uma vez. `ligado` falso não consulta nada.
@@ -52,6 +54,7 @@ export function useInicioDoWms(role: ProfileRole | null | undefined, ligado = tr
   const seesWarehouse = ligado && canAccessModule(role, WMS_ROLES);
   const seesRequests = ligado && canAccessModule(role, COORDINATION_NAV_ROLES);
   const seesAlerts = ligado && MEMORIA_LIBERADA && canAccessModule(role, ALERTA_PARADO_ROLES);
+  const seesEventos = ligado && EVENTOS_LIBERADO && canAccessModule(role, [...CONFIRMA_EDICAO_ROLES]);
   const decidesAgent = ligado && revisaODoAgente(role);
   const { code } = useActiveCustomer();
   const queryClient = useQueryClient();
@@ -78,6 +81,16 @@ export function useInicioDoWms(role: ProfileRole | null | undefined, ligado = tr
     refetchInterval: 120_000,
     refetchOnWindowFocus: false,
   });
+  // As edições enviadas, de todos os clientes (eventos, parte 7), pelo react-query: a cada minuto e quando a
+  // solicitação muda (realtime-sync.tsx invalida ["eventos"]), sem assinar client_event_editions. A confirmação
+  // na agenda também invalida ["eventos"].
+  const leituraDasEdicoes = useQuery({
+    queryKey: ["eventos", "para-confirmar"],
+    queryFn: () => edicoesEnviadas(),
+    enabled: seesEventos,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: false,
+  });
   // As mesmas chaves do Conhecimento e do painel do agente: a decisão lá atualiza o Início.
   const leituraDasAnotacoes = useQuery({
     queryKey: chaveNoAlvo(agente, CHAVE_DAS_ANOTACOES),
@@ -98,6 +111,7 @@ export function useInicioDoWms(role: ProfileRole | null | undefined, ligado = tr
   const ops = useLeituraComFalha(leituraDoArmazem);
   const requests = useLeituraComFalha(leituraDasSolicitacoes);
   const alerts = useLeituraComFalha(leituraDosAlertas);
+  const edicoes = useLeituraComFalha(leituraDasEdicoes);
   const notes = useLeituraComFalha(leituraDasAnotacoes);
   const playbooks = useLeituraComFalha(leituraDosPlaybooks);
   const agentDecisions: HomeAgentDecisions | undefined = decidesAgent
@@ -110,9 +124,11 @@ export function useInicioDoWms(role: ProfileRole | null | undefined, ligado = tr
     .map(alertaLido)
     .filter((alerta): alerta is AlertaProposto => alerta !== null)
     .map((alerta) => ({ id: alerta.id, customer_code: alerta.customerCode, itens: alerta.itens.length }));
-  const inbox = buildHomeInbox({ role, ops: ops.data, requests: requests.data?.items, stockAlerts, agentDecisions });
+  const inbox = buildHomeInbox({ role, ops: ops.data, requests: requests.data?.items, stockAlerts, eventEditions: seesEventos ? edicoes.data : undefined, agentDecisions });
   // As anotações e os playbooks leem o Firestore direto, fora de lib/cloud-api.ts:
-  // só as leituras de /api/* dizem que faltou conexão.
+  // só as leituras de /api/* dizem que faltou conexão. As edições enviadas também
+  // ficam fora: a falha delas, até a da conexão, vai ao aviso das fontes ("eventos")
+  // e não troca a lista lida pelo aviso de sem conexão.
   const leiturasDaApi = [seesWarehouse ? ops : null, seesRequests ? requests : null, seesAlerts ? alerts : null].filter(
     (leitura): leitura is NonNullable<typeof leitura> => leitura !== null,
   ) as LeituraNaTela[];
@@ -124,24 +140,35 @@ export function useInicioDoWms(role: ProfileRole | null | undefined, ligado = tr
       seesWarehouse ? ops : null,
       seesRequests ? requests : null,
       seesAlerts ? alerts : null,
+      seesEventos ? edicoes : null,
       decidesAgent ? notes : null,
       decidesAgent ? playbooks : null,
     ].every((leitura) => !leitura || !leitura.isError || leitura.data !== undefined),
     relendo:
-      ops.isFetching || requests.isFetching || alerts.isFetching || (decidesAgent && (notes.isFetching || playbooks.isFetching)),
-    // Também as anotações e os playbooks do Agent Dute: a fonte que falhou é a que precisa ser relida.
+      ops.isFetching ||
+      requests.isFetching ||
+      alerts.isFetching ||
+      edicoes.isFetching ||
+      (decidesAgent && (notes.isFetching || playbooks.isFetching)),
+    // Também as edições enviadas, as anotações e os playbooks do Agent Dute: a fonte que falhou é a que precisa ser relida.
     reler: () =>
       relerDoZero(queryClient, [
         ["warehouse-ops"],
         ["customer-requests", "home"],
         ["stock-alerts"],
+        ["eventos", "para-confirmar"],
         ...(decidesAgent ? [chaveNoAlvo(agente, CHAVE_DAS_ANOTACOES), chaveNoAlvo(agente, playbooksKey)] : []),
       ]),
     carregando:
-      (seesWarehouse && ops.isLoading) || (seesRequests && requests.isLoading) || (seesAlerts && alerts.isLoading) || (decidesAgent && (notes.isLoading || playbooks.isLoading)),
+      (seesWarehouse && ops.isLoading) ||
+      (seesRequests && requests.isLoading) ||
+      (seesAlerts && alerts.isLoading) ||
+      (seesEventos && edicoes.isLoading) ||
+      (decidesAgent && (notes.isLoading || playbooks.isLoading)),
     falhas: [
       seesWarehouse && ops.isError ? "armazém" : null,
       seesRequests && requests.isError ? "solicitações" : null,
+      seesEventos && edicoes.isError ? "eventos" : null,
       seesAlerts && alerts.isError ? "alertas" : null,
       decidesAgent && (notes.isError || playbooks.isError) ? "Agent Dute" : null,
     ].filter((fonte): fonte is string => Boolean(fonte)),

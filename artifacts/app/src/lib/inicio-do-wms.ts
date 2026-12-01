@@ -1,4 +1,4 @@
-import { AlertTriangle, BookOpenCheck, ClipboardList, Hourglass, NotebookPen, PackageCheck, Sparkles, Truck, type LucideIcon } from "lucide-react";
+import { AlertTriangle, BookOpenCheck, CalendarDays, ClipboardList, Hourglass, NotebookPen, PackageCheck, Sparkles, Truck, type LucideIcon } from "lucide-react";
 
 import type { HomeInboxItem, HomeSummary } from "./home-inbox";
 import type { ItemDoInicio } from "./inicio-do-modulo";
@@ -18,6 +18,8 @@ const ICONE_DO_ITEM: Record<string, LucideIcon> = {
   "agent-notes": NotebookPen,
   "agent-playbooks": BookOpenCheck,
   "stock-alerts": Hourglass,
+  // A edição de evento enviada, para confirmar na agenda (eventos, parte 7).
+  "event-editions": CalendarDays,
 };
 
 const ICONE_DO_TOM: Record<HomeInboxItem["tone"], LucideIcon> = {
