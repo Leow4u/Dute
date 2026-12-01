@@ -15,7 +15,13 @@ import {
 import { closeOrderVolume, completeOrderSeparation, setPickLineSeparated } from "../pick-progress.js";
 import { ConfirmarEdicaoSchema, ROTULOS_DA_CONFIRMACAO, confirmEventEditionTransaction } from "./confirmacao.js";
 import { CancelarEdicaoSchema, entradaDe, entradaDoSalvar } from "./edicao.js";
-import { EDICOES_COLLECTION, OPERATIONS_COLLECTION, saveEventEditionTransaction, sendEventEditionTransaction } from "./edicao-gravacao.js";
+import {
+  EDICOES_COLLECTION,
+  OPERATIONS_COLLECTION,
+  cancelEventEditionTransaction,
+  saveEventEditionTransaction,
+  sendEventEditionTransaction,
+} from "./edicao-gravacao.js";
 import { cancelarEdicaoComSolicitacao, criarSolicitacaoDaEdicao } from "./envio.js";
 
 /**
@@ -170,6 +176,26 @@ async function aprovar(requestId: string, chave: string, opcoes?: DecideCustomer
     coordenacao,
     opcoes,
   )) as Record<string, unknown>;
+}
+
+/** A solicitação comum da BTG, como Portal › Pedidos a cria: a polo e o boné, com a reserva, sem event_edition_id. */
+async function solicitacaoComum(sufixo: string) {
+  const criada = await createCustomerRequestTransaction(
+    db,
+    {
+      type: "retirada",
+      priority: "normal",
+      title: "Uniformes do evento",
+      customer_code: BTG,
+      idempotency_key: `pedido-comum-${sufixo}`,
+      items: [
+        { sku_code: POLO, product_name: "Camiseta polo G", quantity: 5 },
+        { sku_code: BONE, product_name: "Boné", quantity: 4 },
+      ],
+    },
+    cliente,
+  );
+  return String(criada.id);
 }
 
 /** O recibo da confirmação sem pedido: op_evento_confirm_ e o digest do cliente e da chave, como confirmacao.ts. */
@@ -1076,5 +1102,104 @@ describe("a confirmação da edição do evento", () => {
     assert.equal(edicao.cancelamento_motivo, motivo.slice(0, 500));
     assert.equal((await dados(`customer_requests/${requestId}`)).decision_reason, motivo);
     assert.equal((await dados(`client_request_status/${requestId}`)).decision_reason, motivo);
+  });
+
+  it("21. a solicitação da BTG gravada direto com o event_edition_id da edição enviada do Itaú, que aponta de volta para ela: a aprovação sem opção recusa 'O pedido não é desta edição.' pelo cliente da edição, e nada grava", async () => {
+    const ITAU = "Itaú";
+    const CAMISETA = "ITAU-CAMISETA-M";
+    const clienteDoItau = { uid: "client-itau", email: "eventos@itau.com.br", name: "Eventos Itaú", role: "cliente", customer_code: ITAU };
+    // O Itaú, com o saldo da camiseta: o envio da edição dele cria a solicitação dele, com a reserva.
+    await Promise.all([
+      db.collection("customers").doc("Itau").set({ code: ITAU, customer_code: ITAU, name: "Itaú Unibanco", sku_prefix: "ITAU", status: "active" }),
+      db.collection("stock_balances").doc("bal-itau-camiseta").set({
+        id: "bal-itau-camiseta",
+        customer_code: ITAU,
+        sku_code: CAMISETA,
+        client_item_code: CAMISETA,
+        product_name: "Camiseta Itaú",
+        category: "UNIFORMES",
+        location_id: "A-03",
+        qty_on_hand: 10,
+        qty_reserved: 0,
+        qty_available: 10,
+        unit_cost: 30,
+      }),
+    ]);
+    const doItau = await saveEventEditionTransaction(
+      db,
+      {
+        ...entradaDoSalvar({
+          idempotency_key: "convencao-itau-0021",
+          name: "Convenção regional",
+          patch: {
+            onde: { local: "Expo Center Norte" },
+            cronograma: [
+              momento("entrega_no_local", "2027-02-10", "08:00"),
+              momento("evento", "2027-02-10", "10:00", { ate: "18:00" }),
+              momento("retorno_ao_estoque", "2027-02-12", "09:00"),
+            ],
+            itens: [{ sku_code: CAMISETA, client_item_code: CAMISETA, product_name: "Camiseta Itaú", size: "M", quantity: 3 }],
+          },
+        }),
+        customer_code: ITAU,
+      },
+      clienteDoItau,
+    );
+    const enviadaDoItau = await sendEventEditionTransaction(db, { id: doItau.id, expected_edicao: 1, idempotency_key: "enviar-itau-0021", customer_code: ITAU }, clienteDoItau, {
+      criarSolicitacao: criarSolicitacaoDaEdicao(db, clienteDoItau),
+    });
+    assert.ok(enviadaDoItau.request_id);
+
+    // A solicitação da BTG aponta a edição do Itaú, e a edição aponta de volta para ela: a volta que o gancho confere
+    // passa, e só o cliente da edição separa as duas. Sem a volta, o gancho recusaria com a mesma frase.
+    const requestId = await solicitacaoComum("0021");
+    await db.doc(`customer_requests/${requestId}`).update({ event_edition_id: doItau.id });
+    await db.collection(EDICOES_COLLECTION).doc(doItau.id).update({ "pedido.request_id": requestId });
+
+    await recusa(aprovar(requestId, "aprova-0021"), "failed-precondition", "O pedido não é desta edição.");
+    assert.equal((await dados(`customer_requests/${requestId}`)).status, "open");
+    assert.equal((await db.doc(`orders/ord_${requestId}`).get()).exists, false);
+    assert.equal(await quantos("orders"), 0);
+    const doItauDepois = await gravada(doItau.id);
+    assert.equal(doItauDepois.status, "enviado");
+    assert.equal(doItauDepois.edicao, 2);
+    assert.equal(doItauDepois.pedido.order_id, null);
+    assert.equal((await eventosDoTipo(doItau.id, "evento.edicao_confirmada")).length, 0);
+  });
+
+  it("22. a solicitação comum da BTG gravada direto com o event_edition_id da edição enviada de outra solicitação: a aprovação sem opção recusa 'O pedido não é desta edição.' no gancho, e nada grava", async () => {
+    // A edição aponta a primeira solicitação, e a segunda aponta a edição: as leituras passam, e o gancho confere a volta.
+    const { id, requestId: primeira } = await enviadaComPedido("0022");
+    const segunda = await solicitacaoComum("0022");
+    await db.doc(`customer_requests/${segunda}`).update({ event_edition_id: id });
+
+    await recusa(aprovar(segunda, "aprova-0022"), "failed-precondition", "O pedido não é desta edição.");
+    assert.equal((await dados(`customer_requests/${segunda}`)).status, "open");
+    assert.equal((await db.doc(`orders/ord_${segunda}`).get()).exists, false);
+    assert.equal(await quantos("orders"), 0);
+    const edicao = await gravada(id);
+    assert.equal(edicao.status, "enviado");
+    assert.equal(edicao.edicao, 2);
+    assert.equal(edicao.pedido.request_id, primeira);
+    assert.equal(edicao.pedido.order_id, null);
+    assert.equal((await dados(`customer_requests/${primeira}`)).status, "open");
+    assert.equal((await eventosDoTipo(id, "evento.edicao_confirmada")).length, 0);
+  });
+
+  it("23. cancelEventEditionTransaction direto na confirmada com pedido, pela coordenação e com o motivo, recusa 'A edição mudou em outra aba': a edição fica confirmada, o pedido não se cancela, e não há recibo nem evento do cancelamento", async () => {
+    // Com pedido, a porta cancela o pedido, e o gancho, a edição: a transação da edição sozinha deixaria o pedido ativo.
+    const { id, orderId } = await confirmadaComPedido("0023");
+    const entrada = entradaDe(CancelarEdicaoSchema, { id, idempotency_key: "cancelar-direto-0023", motivo: "Cliente desistiu" });
+
+    await recusa(cancelEventEditionTransaction(db, { ...entrada, customer_code: BTG }, coordenacaoNaBtg), "failed-precondition", "A edição mudou em outra aba");
+    const edicao = await gravada(id);
+    assert.equal(edicao.status, "confirmado");
+    assert.equal(edicao.edicao, 3);
+    assert.equal(edicao.pedido.order_id, orderId);
+    assert.equal(edicao.pedido.cancelado_em, null);
+    assert.equal((await dados(`orders/${orderId}`)).status, "PENDENTE");
+    assert.equal((await dados("stock_balances/bal-polo")).qty_reserved, 5);
+    assert.equal(await recibosDoCancelamento(), 0);
+    assert.equal((await eventosDoTipo(id, "evento.edicao_cancelada")).length, 0);
   });
 });
