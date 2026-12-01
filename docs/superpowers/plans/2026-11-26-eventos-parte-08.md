@@ -100,6 +100,211 @@ no bucket, como o do documento retirado, e a retirada grava o evento
    não encontrada.", também na repetição do anexo dela (T6: o caso 11 de
    `arquivos.integration.test.ts` e a linha `removeEventPhoto` da matriz).
 
+## Conferido contra o código e corrigido antes da execução (01/12/2026)
+
+O rascunho abaixo foi escrito antes das partes 2 a 7. A sessão da parte 8
+o conferiu contra a `main` no `a8d34be1`, que tem a parte 7. A conferência
+foi feita por um revisor só, que leu o código e confirmou cada item. O que
+segue vale por cima do texto das tarefas, do Review Focus e do "Pronto
+quando".
+
+**Os comandos**
+
+1. Tudo roda no worktree `C:\DEV\Dute\.claude\worktrees\eventos-parte-04-teste`,
+   na branch `claude/eventos-parte-08`. Troque todo `cd C:\DEV\Dute` por esse
+   caminho, com `\functions\wms` ou `\artifacts\app` quando for o caso. O
+   `npm --prefix` roda na raiz do worktree. Nada se edita nem roda em
+   `C:\DEV\Dute`. Não crie `.env.local`.
+2. Antes de todo `firebase emulators:exec` e de todo `test:integration`, no
+   mesmo comando: `$env:PATH = "$env:JAVA_HOME\bin;$env:PATH"`. O Java 21
+   está só no `JAVA_HOME`. Se aparecer "port taken", não mate o processo da
+   outra sessão: use um `firebase.json` só de emuladores no scratchpad, com
+   outras portas, e `--config`.
+3. Mais de um arquivo de integração vai num único
+   `node --test --test-concurrency=1 …`. Vale a linha `ℹ pass`/`ℹ fail`. O
+   "Timed out" depois de "Script exited successfully" não é falha. No
+   `test:integration` inteiro (uns 19 minutos), três casos oscilam:
+   `inbound-cancel`, "duas últimas guardas" e "duas pessoas concluem". Para
+   confirmar uma falha deles, rode o arquivo sozinho.
+4. A saída do `build:test` não pode ter `error TS`. Antes de cada commit das
+   Functions, rode `npm run typecheck` em `functions\wms`. No app, no lugar
+   de `corepack pnpm run typecheck`, que trava aqui, rode `npx tsc --build`
+   na raiz e `npx tsc -p tsconfig.json --noEmit` em `artifacts\app`. O vitest
+   roda por arquivo, com `npx vitest run`.
+5. Cada commit leva um segundo
+   `-m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"`.
+
+**T1 (`momentos.ts`)**
+
+6. O tipo do momento é `MomentoView` (`edicao.ts:458`): não existe tipo
+   `Momento`. O `FeitoDoMomento.origem` é `OrigemDoFeito` (`dominio.ts:73`).
+7. A validação vem antes das transições da remessa. Fora da transação, leia
+   a edição e a remessa e rode `problemaDoRegistro` com o status da remessa
+   lido ali. Só depois, e só com `input.entrega`, rode as transições. A
+   transação da edição confere tudo de novo. Sem isso, o avanço recusaria com
+   "Informe o motorista antes de confirmar a saída." no lugar de "Informe
+   quem levou e a placa." (caso 7).
+8. Mais três recusas em `problemaDoRegistro`, todas sem `corrigir`:
+   - `entrega` com a remessa `delivered`: "Entrega no local já foi
+     registrado.";
+   - `observacao` ou `entrega` sem `feito` e sem `inicio`: "Registre o início
+     de <Rótulo> antes da observação." A entrega com pedido em
+     `ready_to_dispatch` ou `dispatched` é exceção, porque o gancho grava o
+     `feito`;
+   - `entrega` fora de `entrega_no_local` com pedido: "Só a entrega no local
+     com pedido leva quem levou e a placa.".
+9. `inicio` e `fim` se gravam como `new Date(x).toISOString()`, como
+   `arquivos.ts:540`. Eles se comparam por `Date`.
+10. O recibo guarda o resultado sem `edition`, porque ela tem o contato no
+    local. As duas rotas releem a edição depois, como `confirmacao.ts:494-495`.
+    O recibo se lê fora da transação, para pular as transições na
+    repetição, e de novo como primeira leitura dentro dela
+    (`confirmacao.ts:548`).
+11. `lerEdicao` começa com a guarda `idDeDocumento` (`edicao-gravacao.ts:114`)
+    e recusa `not-found` "Edição não encontrada.".
+12. A remessa se lê com `where("order_id", "==", id)`, e o filtro de
+    `cancelled` fica na memória, como `pick-progress.ts:1197-1198`. Isso não
+    pede índice composto.
+13. Os rótulos começam pelo artigo em minúscula: "o início", "o fim", "quem
+    levou", "a placa" e "quem recebeu". O mapa da chamada é
+    `{ observacao: "a observação do momento" }`. A recusa do `corrigir` sem
+    versão é "Informe a versão da edição para corrigir". Os testes seguem
+    esses textos.
+14. Duas pessoas que entregam ao mesmo tempo, com outro "quem recebeu", usam
+    a mesma chave derivada da tarefa. A segunda lê "A chave de idempotência
+    já foi usada com outro conteúdo.". Fica assim.
+
+**T2 (`equipe.ts`)**
+
+15. `expected_edicao: 0` recusa "Informe a versão da edição"
+    (`edicao.ts:226`). As observações de 2001 caracteres recusam "As
+    observações da Dutelog passam de 2000 caracteres", no plural. Os
+    limites vêm de `LIMITES.equipeTexto`, `LIMITES.veiculo` e
+    `LIMITES.observacoes` (`dominio.ts:87`, `:96-97`). Os rótulos ficam em
+    minúscula.
+16. A equipe só se salva de `confirmado` a `retornado`. Em `rascunho` e
+    `enviado`, ela recusa "A edição ainda não foi confirmada.". Senão, o
+    salvamento da coordenação subiria a `edicao`, e o salvamento automático
+    do cliente recusaria "A edição mudou em outra aba". A ficha só mostra o
+    "Editar" da equipe dentro dessa mesma janela.
+
+**T3 (callables e wrappers)**
+
+17. Em `lib/wms/eventos.test.ts`, o objeto `chamadas` (135) ganha as duas
+    entradas antes de `archiveClientEvent`, que fica por último. O
+    `toHaveLength` passa a 10, e o describe passa a "as dez chamadas…". No
+    T6, o comprimento passa a 11 e o describe a "as onze…".
+18. O `index.ts` importa `RegistrarMomentoSchema`,
+    `registerEventMomentTransaction`, `SalvarEquipeSchema` e
+    `saveEventEditionTeamTransaction`. As callables entram depois de
+    `confirmEventEdition`. O JSDoc não leva o texto `onCall(`.
+19. No app, `ResultadoDoRegistro` usa o `FeitoDoMomentoView` que já existe
+    (`tipos.ts:85`). Os tipos novos entram depois dos da parte 7.
+
+**T4 (a ficha, a agenda e Pedidos)**
+
+20. A tabela de rotas do teste é a `ROUTE_ACCESS` de `modules.test.ts`
+    (`/eventos` na 86), e a do código é a `MERGED_SCREEN_PATHS` (936).
+    `/eventos/edicao` não entra na tabela "grupo ativo", que monta o menu sem
+    a liberação. O teste dele fica no `it` da 275, ao lado da 281, com a
+    liberação:
+    `getActiveModule(getNavigationForProfileRole("admin", null, false, false, true), "/eventos/edicao").label`
+    é "Eventos". A ficha também tem uma regra própria de título em
+    `EXTRA_RULES` de `document-title.ts`, com o nome do evento ou "Evento".
+21. Toda chamada de `salvarEdicao` da coordenação na ficha (Onde, Separar até
+    e o previsto) leva `customer_code: edicao.customer_code`. Sem ele, a
+    edição de outro cliente que não a BTG recusa "Edição não encontrada.".
+    As asserções da página conferem o campo.
+22. `rotuloDaFichaNaAgenda(status, papel)` usa o status da linha no lugar do
+    grupo, porque cada status cai num grupo só. O `podeConfirmar` e o
+    "Confirmar" ficam. O `papel` é uma prop nova de `EventosView`.
+23. O destino do pedido na agenda e na ficha:
+    - "Ver pedido" (`hrefDaBancada`, `separacao.ts:15`) só vai até
+      `separado`. Depois da entrega, a bancada perde o pedido da fila.
+    - "Romaneio" (`hrefDoRomaneio`, `romaneio.ts:88`) aparece com o pedido
+      já separado.
+    - A edição `cancelado` não leva link para o pedido.
+    - Toda linha ganha o link da ficha.
+24. Os testes da parte 7 que mudam:
+    - `eventos-view.test.tsx:181-192`: o rascunho sem ação e o "Ver pedido"
+      para `/pedidos`;
+    - `:194-200`: o alinhamento. Toda linha tem a célula das ações, e as
+      larguras fixas ficam;
+    - `:202-209`: a cancelada, que fica só com "Abrir";
+    - `eventos.test.tsx:213-219`: o "Ver pedido" do wms.
+
+    O clique em "Abrir" se confere pelo `href`, ou pelo `memoryLocation` com
+    `record` (`wouter/memory-location`).
+25. Para o upload, o "Anexar" usa `tipoDoArquivo(file)` (`anexos.ts:27`),
+    como `enviar-anexo.ts:26`, e não `file.type`: o .xlsx sem tipo seria
+    recusado. A nova tentativa que sobe o mesmo arquivo recebe
+    `storage/unauthorized`, porque a regra só cria o que não existe. Esse
+    erro conta como "já subiu", como `enviar-anexo.ts:31-35`, nas fotos e nos
+    documentos. O `arquivo` e a chave de cada foto se guardam entre as
+    tentativas. É isso que faz o Review Focus 5 valer no uso real.
+26. O que o plano não definia:
+    - `EventoLido`, em `ficha.ts`: `id`, `type`, `title`, `occurred_at` e
+      `actor.name`;
+    - o `quem` de "Pedido confirmado" e de "Separado": a view não tem
+      `confirmada_por` nem `separado_por`, então a linha só diz quando;
+    - o `dado` de cada momento: a coleta com a quantidade, a entrega com o
+      comprovante, a equipe na montagem e no evento;
+    - a ficha sem `?id=` ou de edição que não existe: "Edição não
+      encontrada.".
+27. O que já existe e se reusa:
+    - na leitura, `referenciaDaEdicao` e `edicaoDaLeitura` (`leitura.ts:167`,
+      `:267`) e `idDaEdicaoNaBusca` (`navegacao.ts:21`), com a guarda do
+      formato `ced_` antes do `doc()`;
+    - nas datas, `formatarDia` e `formatarInstante` (`cronograma.ts:118`,
+      `:133`);
+    - na falha da leitura ao vivo, `FalhaAoVivo` e `FaixaAoVivo` com
+      `novaTentativaDe`;
+    - nos dados de teste, `src/test/eventos-necton.ts` e
+      `src/test/eventos-agenda.ts`.
+28. A asserção "sem ação" confere que nenhum botão ou link diz "Registrar",
+    "Registrar fim", "Registrar momento", "Adicionar fotos", "Adicionar",
+    "Anexar" ou "Editar". O `acoesPrincipais` só conta o botão primário
+    cheio.
+29. O "Editar" do previsto manda o cronograma como `MomentoPrevistoSchema`
+    (`.strict()`), sem o `feito`. Ele reusa `linhasDoFormulario`,
+    `cronogramaDasLinhas` e `comIdsGravados` (`cronograma.ts:55-98`).
+30. O "Evento" em Solicitações fica fora da condição de "Ver em Pedidos"
+    (`customer-requests.tsx:1755`). `useParaQuandoDoPedido`
+    (`pedidos.tsx:1450`) passa a devolver objeto, e o `OrderRow` muda junto.
+    `pedidos.evento.test.tsx` ganha um mock parcial de `@/lib/liberacao`, com
+    `importOriginal`.
+
+**T5 (integração e página)**
+
+31. Os ajudantes vêm de `confirmacao.integration.test.ts`, não de
+    `areas-de-passagem`, que cria a solicitação comum. São estes: o
+    `beforeEach` (70-98), `necton` (133), `enviar` (153), `confirmar` (167),
+    `confirmadaComPedido` (271), `separadaPelaBancada` (279), `avancar` (254)
+    e os atores (51-54).
+32. Caso 10: "o wms registra na edição de outro cliente". O cliente não passa
+    da porta, e a linha da matriz cobre isso.
+33. O "já tem índice" da consulta das remessas sai: é uma igualdade só.
+
+**T6 (retirar a foto)**
+
+34. O que o T6 usa existe e bate com o código. `RetirarFoto` e
+    `ResultadoDaRetiradaDaFoto` entram em `tipos.ts` depois de
+    `ResultadoDaFoto` (248).
+
+**Pronto quando**
+
+35. A conferência é pelos testes, com o emulador nos do domínio, e por uma
+    prévia estática da ficha, como na parte 7. O app não roda contra o
+    emulador, porque o `.env.local` derruba o vitest. As fotos da ficha vão
+    para `docs/mockups/eventos-wms-ficha/` com o OK do Leonardo: o rascunho,
+    o enviado e o no evento, mais as duas da retirada. A prancha difere em
+    três pontos: o "Retorno ao estoque e contagem", o bloco "Onde" com
+    "Pedido enviado" e o preço. O PR leva as diferenças como perguntas.
+36. Com o "Evento começou" registrado pela ficha, a pergunta 6 da parte 7, o
+    "Entregue no local", se resolve. O PR a fecha. O histórico lê todos os
+    `events` da edição, sem limite, inclusive cada salvamento. O "Registrar"
+    no contador do Início fica para a parte 9.
+
 ---
 
 ### Task 1: `momentos.ts`, as regras do registro e a transação
