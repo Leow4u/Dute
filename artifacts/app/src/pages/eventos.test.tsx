@@ -1,0 +1,233 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Router } from "wouter";
+
+import type { EdicaoView } from "@/lib/eventos/tipos";
+import { botaoPeloRotulo } from "@/test/botoes";
+import { CONVENCAO_CONFIRMADA, FEIRA_EM_RASCUNHO, NECTON_ENVIADA_COM_PEDIDO } from "@/test/eventos-agenda";
+
+/**
+ * Armazenagem › Eventos, pelo caminho de verdade: a agenda lê as edições de
+ * todos os clientes ao vivo, uma leitura por grupo (a chave `eventos:<grupo>`),
+ * e o "Confirmar" da coordenação abre o diálogo com o "separar até" proposto e
+ * manda a confirmação com a chave da tentativa, sem campo vazio. A recusa
+ * fica no diálogo; o resultado incerto repete a mesma chave. O wms vê a fila
+ * sem a ação. Dados sintéticos; a callable simulada (lib/wms/eventos.ts).
+ */
+
+const estado = vi.hoisted(() => ({
+  /** As edições ao vivo de cada grupo, pela chave da leitura. */
+  consultas: {} as Record<string, Array<Record<string, unknown>>>,
+  papel: { atual: "admin" },
+  toast: vi.fn(),
+  confirmar: vi.fn(),
+}));
+
+vi.mock("@/lib/auth", () => ({ useAppUser: () => ({ user: { uid: "u_1", fullName: "Guilherme Dantas", publicMetadata: { role: estado.papel.atual } }, isLoaded: true }) }));
+vi.mock("@/lib/active-customer-context", () => ({
+  useActiveCustomer: () => ({
+    code: "BTG",
+    isLoading: false,
+    falhou: false,
+    options: [
+      { code: "BTG", name: "BTG Pactual" },
+      { code: "Itau", name: "Itaú" },
+    ],
+  }),
+}));
+vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: estado.toast }) }));
+vi.mock("@/lib/wms/eventos", () => ({ confirmarEdicao: estado.confirmar }));
+vi.mock("@/lib/operacao/leitura", async (original) => ({
+  ...(await original<object>()),
+  useLeitura: (chave: string | null, _consulta: unknown, mapear: (id: string, data: Record<string, unknown>) => unknown) => {
+    const docs = chave ? estado.consultas[chave] : undefined;
+    return {
+      itens: docs ? docs.map((data) => mapear(String(data.id), data)).filter((item) => item !== null) : null,
+      erro: false,
+      tentando: false,
+      tentar: async () => undefined,
+      falta: null,
+      lidaEm: null,
+    };
+  },
+}));
+
+import PaginaEventos from "./eventos";
+
+/** A edição como o Firestore a guarda (a leitura a lê pela edicaoDaLeitura). */
+const doc = (view: EdicaoView): Record<string, unknown> => ({ ...view });
+
+const NECTON = { ...NECTON_ENVIADA_COM_PEDIDO, id: "ced_1", edicao: 3 };
+
+let raiz: Root | null = null;
+let container: HTMLDivElement;
+let queryClient: QueryClient;
+
+/**
+ * O relógio falso anda 1 s: as respostas simuladas chegam, o Radix liga o
+ * diálogo, e o toque seguinte no mesmo botão passa do intervalo do toque
+ * duplo (1 s) e é outro pedido.
+ */
+async function esperar() {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1_000);
+  });
+}
+
+async function montar() {
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  raiz = createRoot(container);
+  await act(async () => {
+    raiz!.render(
+      <QueryClientProvider client={queryClient}>
+        <Router ssrPath="/eventos">
+          <PaginaEventos />
+        </Router>
+      </QueryClientProvider>,
+    );
+  });
+  await esperar();
+}
+
+async function tocar(elemento: Element | null | undefined) {
+  if (!elemento) throw new Error("Nada para tocar.");
+  await act(async () => (elemento as HTMLElement).click());
+  await esperar();
+}
+
+const dialogo = () => document.querySelector<HTMLElement>('[role="dialog"]');
+
+/** O Confirmar da linha (o do diálogo é o outro). */
+function confirmarDaLinha(): HTMLButtonElement | undefined {
+  return [...container.querySelectorAll<HTMLButtonElement>("button")].find((botao) => botao.textContent === "Confirmar");
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(Date.parse("2026-11-25T13:00:00Z"));
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  estado.papel.atual = "admin";
+  estado.toast.mockReset();
+  estado.confirmar.mockReset();
+  estado.consultas = {
+    "eventos:para_confirmar": [doc(NECTON)],
+    "eventos:proximos": [doc(CONVENCAO_CONFIRMADA)],
+    "eventos:rascunhos": [doc(FEIRA_EM_RASCUNHO)],
+    "eventos:em_andamento": [],
+    "eventos:para_fechar": [],
+    "eventos:fechados": [],
+  };
+  container = document.createElement("div");
+  document.body.appendChild(container);
+});
+
+afterEach(() => {
+  act(() => raiz?.unmount());
+  vi.useRealTimers();
+  raiz = null;
+  container.remove();
+  document.body.innerHTML = "";
+  vi.unstubAllGlobals();
+});
+
+describe("a agenda dos eventos", () => {
+  it("lê os seis grupos de todos os clientes, com o nome do cadastro; o filtro conta Próximos com as enviadas", async () => {
+    await montar();
+    expect(container.textContent).toContain("B2B Conference Necton");
+    expect(container.textContent).toContain("BTG Pactual · Hotel Unique");
+    expect(container.textContent).toContain("Itaú · Centro de convenções Rebouças");
+    expect(container.textContent).toContain("Feira de Investimentos");
+    const proximos = [...container.querySelectorAll<HTMLButtonElement>('[aria-label="Situação"] button')].find((botao) => botao.textContent?.startsWith("Próximos"));
+    expect(proximos?.textContent).toBe("Próximos · 3");
+    expect(proximos?.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("o Confirmar abre o diálogo com o separar até proposto e manda a confirmação, sem campo vazio; o sucesso avisa e relê o Início", async () => {
+    estado.confirmar.mockResolvedValue({ id: "ced_1", status: "confirmado", separar_ate: "2027-01-27", order_id: "ord_1", order_number: "PED-0007", edition: NECTON });
+    await montar();
+    const invalidar = vi.spyOn(queryClient, "invalidateQueries");
+    await tocar(confirmarDaLinha());
+    expect(dialogo()?.textContent).toContain("Confirmar a edição");
+    expect(dialogo()?.querySelector<HTMLInputElement>('input[type="date"]')?.value).toBe("2027-01-27");
+    await tocar(botaoPeloRotulo(dialogo()!, "Confirmar"));
+    expect(estado.confirmar).toHaveBeenCalledTimes(1);
+    const [entrada] = estado.confirmar.mock.calls[0]!;
+    expect(entrada).toEqual({ id: "ced_1", expected_edicao: 3, separar_ate: "2027-01-27", idempotency_key: expect.any(String) });
+    expect(Object.values(entrada as object).every((valor) => valor !== undefined)).toBe(true);
+    expect(estado.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Edição confirmada." }));
+    expect(invalidar).toHaveBeenCalledWith({ queryKey: ["eventos"] });
+    expect(dialogo()).toBeNull();
+  });
+
+  it("a data que a coordenação escolhe vai no lugar da proposta", async () => {
+    estado.confirmar.mockResolvedValue({ id: "ced_1", status: "confirmado", separar_ate: "2027-01-25", order_id: "ord_1", order_number: "PED-0007", edition: NECTON });
+    await montar();
+    await tocar(confirmarDaLinha());
+    const campo = dialogo()!.querySelector<HTMLInputElement>('input[type="date"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(campo, "2027-01-25");
+      campo.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await tocar(botaoPeloRotulo(dialogo()!, "Confirmar"));
+    expect(estado.confirmar.mock.calls[0]![0]).toEqual(expect.objectContaining({ separar_ate: "2027-01-25" }));
+  });
+
+  it("a recusa do servidor fica no diálogo, e o botão volta a Confirmar", async () => {
+    estado.confirmar.mockRejectedValue(Object.assign(new Error("A edição não está enviada."), { code: "failed-precondition" }));
+    await montar();
+    await tocar(confirmarDaLinha());
+    await tocar(botaoPeloRotulo(dialogo()!, "Confirmar"));
+    expect(dialogo()?.querySelector('[role="alert"]')?.textContent).toBe("A edição não está enviada.");
+    expect(botaoPeloRotulo(dialogo()!, "Confirmar")).toBeTruthy();
+    expect(botaoPeloRotulo(dialogo()!, "Tentar de novo")).toBeUndefined();
+    expect(estado.toast).not.toHaveBeenCalled();
+  });
+
+  it("depois de um resultado incerto, o aviso diz que não houve confirmação e a nova tentativa leva a mesma chave", async () => {
+    estado.confirmar
+      .mockRejectedValueOnce(Object.assign(new Error("Sem conexão."), { code: "unavailable" }))
+      .mockResolvedValueOnce({ id: "ced_1", status: "confirmado", separar_ate: "2027-01-27", order_id: "ord_1", order_number: "PED-0007", edition: NECTON });
+    await montar();
+    await tocar(confirmarDaLinha());
+    await tocar(botaoPeloRotulo(dialogo()!, "Confirmar"));
+    expect(estado.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Sem confirmação do servidor" }));
+    expect(dialogo()?.querySelector('[role="alert"]')).toBeNull();
+    await tocar(botaoPeloRotulo(dialogo()!, "Tentar de novo"));
+    expect(estado.confirmar).toHaveBeenCalledTimes(2);
+    expect(estado.confirmar.mock.calls[1]![0].idempotency_key).toBe(estado.confirmar.mock.calls[0]![0].idempotency_key);
+    expect(estado.toast).toHaveBeenLastCalledWith(expect.objectContaining({ title: "Edição confirmada." }));
+  });
+
+  it("o erro sem código também é incerto: o botão diz Tentar de novo", async () => {
+    estado.confirmar.mockRejectedValueOnce(new Error("Falha interna no servidor."));
+    await montar();
+    await tocar(confirmarDaLinha());
+    await tocar(botaoPeloRotulo(dialogo()!, "Confirmar"));
+    expect(estado.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Sem confirmação do servidor" }));
+    expect(botaoPeloRotulo(dialogo()!, "Tentar de novo")).toBeTruthy();
+  });
+
+  it("o wms vê a agenda sem o Confirmar", async () => {
+    estado.papel.atual = "wms";
+    await montar();
+    expect(container.textContent).toContain("B2B Conference Necton");
+    expect(confirmarDaLinha()).toBeUndefined();
+    expect(container.textContent).toContain("Ver pedido");
+  });
+
+  it("a busca filtra as linhas de todos os grupos à vista", async () => {
+    await montar();
+    const busca = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(busca, "itau");
+      busca.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(container.textContent).toContain("Convenção regional");
+    expect(container.textContent).not.toContain("B2B Conference Necton");
+    expect(container.textContent).not.toContain("Feira de Investimentos");
+    expect(container.textContent).toContain("Nenhuma edição encontrada.");
+  });
+});

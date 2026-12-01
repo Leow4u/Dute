@@ -50,6 +50,7 @@ vi.mock("firebase/firestore", async (importOriginal) => {
 });
 
 import { installCloudApi } from "./cloud-api";
+import { GRUPOS_DA_AGENDA, consultaDaAgenda } from "./eventos/agenda";
 import { consultaDasEdicoesDoCliente, consultaDosEventosDoCliente, consultaDosPrecosDoCliente } from "./eventos/leitura";
 import { documentsListUrl } from "./document-rows";
 
@@ -173,16 +174,21 @@ describe("o índice de cada consulta das telas", () => {
     expect(consultas.map(indiceQueFalta).filter(Boolean)).toEqual([]);
   });
 
-  it("os Eventos: as edições do portal e da agenda, e os eventos do cliente", () => {
+  // A agenda lê direto do Firestore, fora do roteador: CONSULTAS_DAS_TELAS não a vê.
+  it("Armazenagem › Eventos: a agenda de todos os clientes, ao vivo, tem índice", () => {
+    const db = {} as Parameters<typeof consultaDaAgenda>[0];
+    const consultas = GRUPOS_DA_AGENDA.map((grupo) => consultaDaAgenda(db, grupo)) as unknown as Consulta[];
+    expect(consultas.map((consulta) => consulta.colecao)).toEqual(GRUPOS_DA_AGENDA.map(() => "client_event_editions"));
+    expect(consultas.map(indiceQueFalta).filter(Boolean)).toEqual([]);
+  });
+
+  it("os Eventos: as edições do portal e os eventos do cliente", () => {
     const igual = (campo: string): Restricao => ({ tipo: "where", campo, op: "==" });
     const ordem = (campo: string, direcao: "asc" | "desc"): Restricao => ({ tipo: "orderBy", campo, direcao });
     const consultas: Consulta[] = [
       // O portal: as edições do cliente, e as de um status.
       { colecao: "client_event_editions", restricoes: [igual("customer_code"), ordem("updated_at", "desc")] },
       { colecao: "client_event_editions", restricoes: [igual("customer_code"), igual("status"), ordem("updated_at", "desc")] },
-      // A agenda: todos os clientes, por "separar até" e pelas mais recentes.
-      { colecao: "client_event_editions", restricoes: [{ tipo: "where", campo: "status", op: "in" }, ordem("separar_ate", "asc")] },
-      { colecao: "client_event_editions", restricoes: [{ tipo: "where", campo: "status", op: "in" }, ordem("updated_at", "desc")] },
       // Os eventos ativos do cliente, pelo nome.
       { colecao: "client_events", restricoes: [igual("customer_code"), igual("status"), ordem("name", "asc")] },
     ];
