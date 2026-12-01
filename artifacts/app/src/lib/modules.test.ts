@@ -14,6 +14,7 @@ import {
   inicioDoPortal,
   INTERNAL_ROLES,
   isAccountPath,
+  MOBILE_BAR_SLOTS_DO_MODULO,
   portalModuleForPath,
   type ProfileRole,
 } from "./modules";
@@ -81,6 +82,8 @@ const ROUTE_ACCESS: Array<[string, ProfileRole[]]> = [
   ["/pedidos/separar", ["owner", "admin", "interno", "wms", "suporte"]],
   // O romaneio para imprimir: os mesmos papéis de Pedidos.
   ["/pedidos/romaneio", ["owner", "admin", "interno", "wms", "suporte"]],
+  // A agenda dos Eventos (parte 7), só com a liberação: os papéis do WMS; o Confirmar é só da coordenação.
+  ["/eventos", ["owner", "admin", "interno", "wms", "suporte"]],
   ["/orders", ["owner", "admin", "interno", "suporte"]],
   ["/faturamento", ["owner", "admin", "financeiro"]],
   ["/faturamento/tabela", ["owner", "admin", "financeiro"]],
@@ -204,6 +207,13 @@ describe("permissões por rota", () => {
     expect(PROTECTED_PATHS.filter((path) => !fixed.has(path))).toEqual([]);
   });
 
+  // Como as rotas do formulário do portal (parte 4): fora da liberação, a agenda não existe. A parte 12 tira a condição.
+  it("a agenda dos Eventos só entra nas rotas do App com a liberação (eventos, parte 7)", () => {
+    const app = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+    expect(app).toMatch(/\.\.\.\(EVENTOS_LIBERADO \? \[[^\]]*protectedRoute\("\/eventos", Eventos\)[^\]]*\] : \[\]\)/);
+    expect(app.match(/protectedRoute\("\/eventos"/g)).toHaveLength(1);
+  });
+
   // O painel e o conhecimento leem a memória e a base do agente direto do
   // Firestore: quem abre a tela é quem as regras deixam ler, nem mais nem menos.
   it.each<[string, string[]]>([
@@ -260,6 +270,23 @@ describe("menu interno", () => {
       "Relatórios",
       "Documentos",
     ]);
+  });
+
+  it("Eventos entra no menu do WMS entre Estoque e Faturamento só com a liberação (eventos, parte 7)", () => {
+    const com = getNavigationForProfileRole("admin", null, false, false, true).map((module) => module.label);
+    expect(com.slice(com.indexOf("Estoque"), com.indexOf("Estoque") + 3)).toEqual(["Estoque", "Eventos", "Faturamento"]);
+    expect(getNavigationForProfileRole("admin", null, false, false, false).map((module) => module.label)).not.toContain("Eventos");
+    expect(getNavigationForProfileRole("wms", null, false, false, true).map((module) => module.label)).toContain("Eventos");
+    // O grupo ativo, com a liberação: sem ela, a agenda não está no menu e /eventos acenderia o Início.
+    expect(getActiveModule(getNavigationForProfileRole("admin", null, false, false, true), "/eventos").label).toBe("Eventos");
+    // O financeiro e o cliente não têm a agenda; todo link do menu com a liberação abre uma rota permitida.
+    expect(getNavigationForProfileRole("financeiro", null, false, false, true).map((module) => module.label)).not.toContain("Eventos");
+    expect(getNavigationForProfileRole("cliente", null, false, false, true).map((module) => module.href)).not.toContain("/eventos");
+    for (const role of INTERNAL_ROLES) {
+      for (const module of getNavigationForProfileRole(role, null, false, false, true)) {
+        for (const route of module.routes) expect(getRouteProfileRoles(route.href!), `${role} ${route.href}`).toContain(role);
+      }
+    }
   });
 
   it.each<ProfileRole>(INTERNAL_ROLES)(
@@ -479,6 +506,17 @@ describe("barra inferior do celular", () => {
   it("operador WMS completa a barra com Documentos", () => {
     expect(bar("wms")).toEqual(["Pedidos", "Estoque", "Agent Dute", "Documentos"]);
     expect(more("wms")).toEqual(["Estoque · Receber", "Estoque · Contagem", "Estoque · Mapa", "Estoque · Posições"]);
+  });
+
+  it("com a liberação, Eventos fica em Mais no celular e a barra do operador não muda (eventos, parte 7)", () => {
+    const wms = getMobileNavigation(getNavigationForProfileRole("wms", null, false, false, true));
+    expect(wms.bar.map((module) => module.label)).toEqual(["Pedidos", "Estoque", "Agent Dute", "Documentos"]);
+    expect(wms.more.flatMap(({ module, routes }) => routes.map((route) => `${module.label} · ${route.label}`))).toEqual(["Estoque · Receber", "Estoque · Contagem", "Estoque · Mapa", "Estoque · Posições", "Eventos · Eventos"]);
+    expect(getMobileNavigation(getNavigationForProfileRole("owner", null, false, false, true)).bar.map((module) => module.label)).toEqual(["Início", "Pedidos", "Estoque", "Agent Dute"]);
+    // No shell v3 da Armazenagem, com três lugares, a barra é a mesma de antes e a agenda também fica em Mais.
+    const noShell = getMobileNavigation(getNavigationForProfileRole("wms", null, false, false, true), MOBILE_BAR_SLOTS_DO_MODULO);
+    expect(noShell.bar.map((module) => module.label)).toEqual(["Pedidos", "Estoque", "Agent Dute"]);
+    expect(noShell.more.map(({ module }) => module.label)).toContain("Eventos");
   });
 
   it("financeiro completa a barra com Faturamento e Relatórios", () => {

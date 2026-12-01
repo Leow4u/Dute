@@ -65,7 +65,7 @@ import {
   ROTA_VENCIDOS,
   abreFinanceiro,
 } from "./financeiro/navegacao";
-import { AGENTE_LIBERADO, COMERCIAL_LIBERADO, FINANCEIRO_LIBERADO, OMIE_LIBERADA, OPERACAO_LIBERADO, RH_LIBERADO } from "./liberacao";
+import { AGENTE_LIBERADO, COMERCIAL_LIBERADO, EVENTOS_LIBERADO, FINANCEIRO_LIBERADO, OMIE_LIBERADA, OPERACAO_LIBERADO, RH_LIBERADO } from "./liberacao";
 import {
   OPERACAO_CADASTRO_ROLES,
   ROTA_COLABORADORES,
@@ -211,9 +211,10 @@ export type AppModule = {
   portal?: PortalModuleKey;
   /**
    * Liberação por ambiente do módulo (lib/liberacao.ts). Sem ela ligada, o
-   * item não existe no menu. Comercial, Operação e Financeiro têm a sua.
+   * item não existe no menu. Comercial, Operação e Financeiro têm a sua; a
+   * agenda dos Eventos da Armazenagem (parte 7) também, até a parte 12.
    */
-  liberacao?: "comercial" | "operacao" | "financeiro" | "rh";
+  liberacao?: "comercial" | "operacao" | "financeiro" | "rh" | "eventos";
   /**
    * Ambiente de navegação. Ausente é o WMS (menu de hoje). Outro valor não
    * entra nesse menu: o shell sai do caminho da rota (lib/ambientes.ts).
@@ -372,6 +373,27 @@ export const APP_MODULES: AppModule[] = [
         label: "Posições",
         href: "/estoque/posicoes",
         icon: LayoutGrid,
+        roles: WMS_ROLES,
+      }),
+    ],
+  }),
+  // A agenda dos Eventos (eventos, parte 7): as edições dos clientes, de todos
+  // eles, da mais próxima à mais distante. Só com a liberação dos Eventos; a
+  // coordenação confirma, e os outros papéis do WMS acompanham. No celular,
+  // fica em "Mais" (FORA_DA_BARRA_DO_CELULAR).
+  appModule({
+    id: "eventos",
+    label: "Eventos",
+    audience: "internal",
+    icon: CalendarDays,
+    roles: WMS_ROLES,
+    liberacao: "eventos",
+    routes: [
+      navRoute({
+        id: "eventos-agenda",
+        label: "Eventos",
+        href: "/eventos",
+        icon: CalendarDays,
         roles: WMS_ROLES,
       }),
     ],
@@ -1123,6 +1145,7 @@ function navigationForAmbiente(
   agente: boolean = AGENTE_LIBERADO,
   rh: boolean = RH_LIBERADO,
   omie: boolean = OMIE_LIBERADA,
+  eventos: boolean = EVENTOS_LIBERADO,
 ): AppModule[] {
   const appRole = appRoleForProfile(role) ?? "interno";
   const portalModules = appRole === "cliente" ? portalModulesFor(operation) : null;
@@ -1136,6 +1159,7 @@ function navigationForAmbiente(
       (module.liberacao !== "operacao" || abreOperacao(role, operacao)) &&
       (module.liberacao !== "financeiro" || abreFinanceiro(role, financeiro)) &&
       (module.liberacao !== "rh" || abreRh(role, rh)) &&
+      (module.liberacao !== "eventos" || eventos) &&
       (portalModules === null || !module.portal || portalModules.includes(module.portal)),
   )
     .map((module) => {
@@ -1156,15 +1180,17 @@ function navigationForAmbiente(
 /**
  * Menu do WMS e do portal. Não inclui o Comercial: ele tem shell próprio.
  * O terceiro argumento permanece para os chamadores de antes; a liberação
- * não põe o Comercial neste menu.
+ * não põe o Comercial neste menu. O quinto é a liberação dos Eventos: com
+ * ela, a agenda entra entre o Estoque e o Faturamento (eventos, parte 7).
  */
 export function getNavigationForProfileRole(
   role: ProfileRole | null | undefined,
   operation?: OperationProfile | null,
   comercial: boolean = COMERCIAL_LIBERADO,
   financeiro: boolean = FINANCEIRO_LIBERADO,
+  eventos: boolean = EVENTOS_LIBERADO,
 ): AppModule[] {
-  const menu = navigationForAmbiente("wms", role, operation, comercial);
+  const menu = navigationForAmbiente("wms", role, operation, comercial, OPERACAO_LIBERADO, FINANCEIRO_LIBERADO, AGENTE_LIBERADO, RH_LIBERADO, OMIE_LIBERADA, eventos);
   // O financeiro tem um módulo só e por isso não tem seletor: no menu do WMS,
   // logo antes do Faturamento da armazenagem, um item leva de volta ao
   // Financeiro.
@@ -1315,7 +1341,9 @@ export function menuDoRh(role: ProfileRole | null | undefined, rh: boolean = RH_
  * Estoque, Agent Dute, nesta ordem) e "Mais" com o resto. Papéis que não
  * têm todos os quatro completam a barra com os próximos itens do menu.
  * As telas secundárias de um destino da barra (Receber, dentro de Estoque)
- * ficam em "Mais".
+ * ficam em "Mais". Os Eventos da Armazenagem (parte 7) nunca completam a
+ * barra (FORA_DA_BARRA_DO_CELULAR): no celular, vão para "Mais", e a barra
+ * do operador não muda.
  */
 export type MobileNavigation = {
   bar: AppModule[];
@@ -1332,6 +1360,13 @@ const MOBILE_BAR_PRIORITY = [
   "agent",
   "client-assistant",
 ];
+
+/**
+ * Módulos que ficam em "Mais" mesmo com lugar na barra: a barra de quem tem
+ * menos destinos fixos continua completando com o próximo módulo do menu (a
+ * do `wms` segue com Documentos, e não com Eventos).
+ */
+const FORA_DA_BARRA_DO_CELULAR: readonly string[] = ["eventos"];
 
 export const MOBILE_BAR_SLOTS = 4;
 
@@ -1350,7 +1385,7 @@ export function getMobileNavigation(modules: AppModule[], slots: number = MOBILE
   }
   for (const module of enabled) {
     if (bar.length >= slots) break;
-    if (!bar.includes(module)) bar.push(module);
+    if (!bar.includes(module) && !FORA_DA_BARRA_DO_CELULAR.includes(module.id)) bar.push(module);
   }
   const more: MobileNavigation["more"] = [];
   for (const module of modules) {

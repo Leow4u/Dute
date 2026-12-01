@@ -80,6 +80,8 @@ const EstoqueAlertas = telaSobDemanda("pages/estoque-alertas", () => import("./p
 const WarehouseMapPage = telaSobDemanda("pages/warehouse-map", () => import("./pages/warehouse-map"));
 // Mover caixa entre prateleiras, aberto pelo Mapa (docs/superpowers/specs/2026-11-19-mover-caixa-design.md).
 const EstoqueMapaMover = telaSobDemanda("pages/estoque-mapa-mover", () => import("./pages/estoque-mapa-mover"));
+// A agenda dos Eventos da Armazenagem, de todos os clientes (docs/superpowers/plans/2026-11-26-eventos-parte-07.md).
+const Eventos = telaSobDemanda("pages/eventos", () => import("./pages/eventos"));
 const Pedidos = telaSobDemanda("pages/pedidos", () => import("./pages/pedidos"));
 const PedidosLista = telaSobDemanda("pages/pedidos-lista", () => import("./pages/pedidos-lista"));
 const PedidosRomaneio = telaSobDemanda("pages/pedidos-romaneio", () => import("./pages/pedidos-romaneio"));
@@ -388,6 +390,8 @@ const PROTECTED_ROUTES: ProtectedRouteConfig[] = [
   protectedRoute("/pedidos/separar", PedidosSeparar),
   // O romaneio do pedido separado para imprimir (separação com caixas, parte 4c).
   protectedRoute("/pedidos/romaneio", PedidosRomaneio),
+  // A agenda dos Eventos só existe com a liberação dos Eventos (parte 7), como o formulário do portal.
+  ...(EVENTOS_LIBERADO ? [protectedRoute("/eventos", Eventos)] : []),
   protectedRoute("/wms/contagem", Contagem),
   protectedRoute("/wms/contagem/abertura", WmsInventoryPage),
   protectedRoute("/estoque/contagem/folha", EstoqueContagemFolha),

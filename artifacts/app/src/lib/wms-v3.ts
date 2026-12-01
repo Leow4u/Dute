@@ -36,6 +36,8 @@ export const TELAS_DO_WMS_NA_V3: readonly string[] = [
   "/wms/contagem",
   // Mover caixa entre prateleiras (19/11/2026), aberto pelo Mapa: tela nova já na v3.
   "/estoque/mapa/mover",
+  // Eventos, parte 7: a agenda da Armazenagem, tela nova já na v3.
+  "/eventos",
 ];
 
 /**
