@@ -273,6 +273,13 @@ export const ROTULO_DO_CAMPO: Record<string, Rotulo> = {
   momento_id: "o momento",
   instante: "o instante da foto",
   documento_id: "o documento",
+  // O registro dos momentos (parte 8): registerEventMoment. A `observacao` da raiz vem no mapa da chamada.
+  inicio: "o início",
+  fim: "o fim",
+  entrega: "a entrega",
+  "entrega.quem_levou": "quem levou",
+  "entrega.placa": "a placa",
+  "entrega.quem_recebeu": "quem recebeu",
 };
 
 /** A unidade de cada lista, pelo nome dela: "O cronograma leva até 12 momentos". */
