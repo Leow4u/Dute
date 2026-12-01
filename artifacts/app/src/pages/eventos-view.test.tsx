@@ -191,6 +191,14 @@ describe("Armazenagem › Eventos, a agenda", () => {
     expect(linhaNoHtml(coordenacao, "B2B Conference Necton")).not.toContain("Ver pedido");
   });
 
+  it("as colunas alinham: a linha sem ação tem a célula das ações vazia, e as colunas do selo e das ações têm largura fixa; no celular, o filtro quebra em duas linhas", () => {
+    const html = tela();
+    expect(linhaNoHtml(html, "Feira de Investimentos")).toContain('<div aria-hidden="true" class="max-lg:hidden"></div>');
+    expect(html).toContain("_10rem_minmax(0,1.5fr)_8rem]");
+    expect(html).not.toContain("_auto]");
+    expect(html).toMatch(/role="group" aria-label="Situação" class="[^"]*max-sm:grid-cols-2/);
+  });
+
   it("a edição cancelada com o pedido, em Fechados, fica sem o Ver pedido: o pedido cancelado não está em Pedidos", () => {
     const cancelada = linha({ ...CANCELADA, pedido: pedidoDaEdicao({ request_id: "creq_1", order_id: "ord_creq_1", order_number: "PED-0001" }) });
     expect(cancelada.orderId).toBe("ord_creq_1");

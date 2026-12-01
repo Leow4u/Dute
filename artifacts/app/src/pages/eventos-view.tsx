@@ -79,7 +79,7 @@ function Selo({ linha }: { linha: LinhaDaAgenda }) {
  */
 function LinhaDaAgendaView({ linha, acoes }: { linha: LinhaDaAgenda; acoes: ReactNode }) {
   return (
-    <div className="grid gap-x-4 gap-y-2 px-4 py-3.5 md:px-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1.1fr)_8.5rem_minmax(0,1.5fr)_auto] lg:items-center">
+    <div className="grid gap-x-4 gap-y-2 px-4 py-3.5 md:px-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1.1fr)_10rem_minmax(0,1.5fr)_8rem] lg:items-center">
       <div className="min-w-0">
         <h3 className="text-base font-bold text-foreground">{linha.evento}</h3>
         <p className="text-sm font-semibold text-muted-foreground">{linha.local ? `${linha.cliente} · ${linha.local}` : linha.cliente}</p>
@@ -95,7 +95,8 @@ function LinhaDaAgendaView({ linha, acoes }: { linha: LinhaDaAgenda; acoes: Reac
         {linha.resumo ? <p>{linha.resumo}</p> : null}
         {linha.prazo ? <p className="font-extrabold text-primary-texto">{linha.prazo}</p> : null}
       </div>
-      {acoes ? <div className="flex gap-2 max-lg:mt-1 [&>*]:flex-1 sm:[&>*]:flex-none">{acoes}</div> : null}
+      {/* A célula das ações existe sempre, vazia na linha sem ação: as colunas das linhas ficam alinhadas. */}
+      {acoes ? <div className="flex gap-2 max-lg:mt-1 lg:justify-end [&>*]:flex-1 sm:[&>*]:flex-none">{acoes}</div> : <div aria-hidden="true" className="max-lg:hidden" />}
     </div>
   );
 }
@@ -161,9 +162,10 @@ export function EventosView({
     <div className="mx-auto flex max-w-6xl flex-col gap-6 pb-24">
       <PageHeader title={TITULO} description={DESCRICAO}>
         <div className="flex flex-wrap items-center gap-3">
-          <div className="min-w-0 max-w-full overflow-x-auto">
+          <div className="w-full min-w-0 sm:w-auto sm:max-w-full sm:overflow-x-auto">
             <Segmented<FiltroDaAgenda>
               aria-label="Situação"
+              className="max-sm:grid max-sm:h-auto max-sm:w-full max-sm:grid-cols-2 max-sm:[&>button]:h-11"
               value={filtro}
               onChange={onFiltro}
               options={FILTROS_DA_AGENDA.map((opcao) => ({ value: opcao, label: ROTULO_DO_FILTRO[opcao], count: contagens[opcao] }))}
