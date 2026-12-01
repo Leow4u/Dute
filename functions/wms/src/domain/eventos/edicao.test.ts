@@ -182,6 +182,21 @@ describe("entradaDe: a recusa diz o campo e o limite", () => {
     assert.equal("idempotency_key" in entradaDoSalvar({ idempotency_key: "edicao-0001", name: "B2B Conference Necton" }), true);
     recusa(() => entradaDoSalvar({ id: EDICAO, patch: {} }), "Informe a versão da edição");
   });
+
+  it("o mesmo item em duas linhas recusa dizendo o nome e o tamanho; SKUs diferentes passam", () => {
+    // O packing conta o que foi por SKU: duas linhas do mesmo SKU dobrariam o "foi" da edição.
+    const polo = { sku_code: "BTG-POLO-G", client_item_code: "BTG-POLO-G", product_name: "Camiseta polo G", size: "G", quantity: 5 };
+    recusa(() => entradaDoSalvar(patch({ itens: [polo, { ...polo, quantity: 3 }] })), "O item Camiseta polo G · G se repete.");
+    // Na criação também; sem o tamanho, só o nome; o SKU conta sem os espaços das pontas.
+    const bone = { sku_code: "BTG-BONE", product_name: "Boné", quantity: 4 };
+    recusa(
+      () => entradaDoSalvar({ idempotency_key: "edicao-0001", name: "B2B Conference Necton", patch: { itens: [bone, polo, { ...bone, sku_code: " BTG-BONE ", quantity: 1 }] } }),
+      "O item Boné se repete.",
+    );
+    // A recusa do campo vem antes: ela diz a linha.
+    recusa(() => entradaDoSalvar(patch({ itens: [{ ...polo, quantity: 0 }, polo] })), "Informe a quantidade de BTG-POLO-G");
+    assert.equal(entradaDoSalvar(patch({ itens: [polo, { ...polo, sku_code: "BTG-POLO-M", client_item_code: "BTG-POLO-M", size: "M", quantity: 3 }] })).patch?.itens?.length, 2);
+  });
 });
 
 describe("o que cada status e papel muda no patch", () => {
@@ -263,6 +278,15 @@ describe("problemaParaEnviar", () => {
   it("só com a coleta, pede a data da coleta no cliente e não pede a entrega", () => {
     const soColeta = vista({ itens: [], coleta: { onde: "BTG Faria Lima", quantidade: 2190, voltou: null, distribuidos: null }, cronograma: [vista().cronograma[1]!] });
     assert.equal(problemaParaEnviar(soColeta), "Informe a data da coleta no cliente");
+  });
+
+  it("o mesmo item em duas linhas, gravado antes da recusa do salvar, não se envia: a frase diz o nome e o tamanho, antes do cronograma", () => {
+    const polo = vista().itens[0]!;
+    assert.equal(problemaParaEnviar(vista({ itens: [polo, { ...polo, quantity: 3 }] })), "O item Polo Masculino Piquet Preto se repete.");
+    const poloG = { ...polo, size: "G" };
+    const semEvento = vista().cronograma.filter((m) => m.tipo !== "evento");
+    assert.equal(problemaParaEnviar(vista({ itens: [poloG, { ...poloG, quantity: 3 }], cronograma: semEvento })), "O item Polo Masculino Piquet Preto · G se repete.");
+    assert.equal(problemaParaEnviar(vista({ itens: [poloG, { ...poloG, sku_code: "BTG-000002", size: "M" }] })), null);
   });
 });
 

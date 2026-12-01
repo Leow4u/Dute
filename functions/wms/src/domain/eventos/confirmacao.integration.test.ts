@@ -1005,4 +1005,55 @@ describe("a confirmação da edição do evento", () => {
     assert.equal((await gravada(criada.id)).edicao, 4);
     assert.equal((await eventosDoTipo(criada.id, "evento.edicao_cancelada")).length, 1);
   });
+
+  it("19. o mesmo item em duas linhas: o salvar recusa 'O item Camiseta polo G · G se repete.' e nada grava; a edição gravada direto com a linha repetida recusa no envio, sem solicitação nem reserva", async () => {
+    // O packing grava em cada linha o que foi do SKU: com duas linhas da polo, as duas ficariam com 8, e a edição diria 16.
+    const frase = "O item Camiseta polo G · G se repete.";
+    const polo = { sku_code: POLO, client_item_code: POLO, product_name: "Camiseta polo G", size: "G", quantity: 5 };
+    const comARepetida = [polo, { ...polo, quantity: 3 }];
+
+    // A criação com a linha repetida: nem a edição nem o evento nascem.
+    await recusa(
+      criar({
+        idempotency_key: "necton-confirma-0019",
+        name: "B2B Conference Necton",
+        patch: {
+          onde: { local: "Hotel Unique" },
+          cronograma: [momento("entrega_no_local", "2027-01-28", "08:00"), momento("evento", "2027-01-28", "10:00", { ate: "18:00" })],
+          itens: comARepetida,
+        },
+      }),
+      "invalid-argument",
+      frase,
+    );
+    assert.equal(await quantos(EDICOES_COLLECTION), 0);
+    assert.equal(await eventosDosEventos(), 0);
+
+    // O patch do rascunho com a linha repetida, pela cliente: a edição não muda.
+    const criada = await necton("necton-confirma-0019b");
+    await recusa(mudar(criada.id, 1, { itens: comARepetida }, cliente), "invalid-argument", frase);
+    const rascunho = await gravada(criada.id);
+    assert.equal(rascunho.edicao, 1);
+    assert.deepEqual(
+      rascunho.itens.map((item: Record<string, unknown>) => [item.sku_code, item.quantity]),
+      [
+        [POLO, 5],
+        [BONE, 4],
+      ],
+    );
+
+    // A edição gravada direto com a linha repetida, como antes desta recusa: o envio recusa, sem solicitação nem reserva.
+    const [linhaDaPolo, linhaDoBone] = rascunho.itens as Array<Record<string, unknown>>;
+    await db.collection(EDICOES_COLLECTION).doc(criada.id).update({ itens: [linhaDaPolo, { ...linhaDaPolo, quantity: 3 }, linhaDoBone], itens_total: 3, pecas_total: 12 });
+    await recusa(enviar(criada.id, "enviar-confirma-0019"), "failed-precondition", frase);
+    const edicao = await gravada(criada.id);
+    assert.equal(edicao.status, "rascunho");
+    assert.equal(edicao.edicao, 1);
+    assert.equal(edicao.pedido, null);
+    assert.equal(await quantos("customer_requests"), 0);
+    assert.equal(await quantos("client_request_status"), 0);
+    assert.equal(await quantos("stock_reservations"), 0);
+    assert.equal((await dados("stock_balances/bal-polo")).qty_reserved, 0);
+    assert.equal((await eventosDoTipo(criada.id, "evento.edicao_enviada")).length, 0);
+  });
 });

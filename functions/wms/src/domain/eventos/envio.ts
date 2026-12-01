@@ -9,7 +9,7 @@ import {
   type OperationalActor,
 } from "../operations.js";
 
-import { camposDaSolicitacao, viewDaEdicao, type CancelarEdicao, type EdicaoView, type ItemView } from "./edicao.js";
+import { camposDaSolicitacao, nomeDoItem, viewDaEdicao, type CancelarEdicao, type EdicaoView } from "./edicao.js";
 import {
   COORDENACAO,
   cancelEventEditionTransaction,
@@ -78,11 +78,6 @@ export function solicitacaoDaEdicao(
     idempotency_key: chaveDaSolicitacaoDaEdicao(edicao.id),
     event_edition_id: edicao.id,
   };
-}
-
-/** O item da edição nas frases: o nome, com o tamanho quando há. */
-function nomeDoItem(item: ItemView): string {
-  return item.size ? `${item.product_name} · ${item.size}` : item.product_name;
 }
 
 /**
