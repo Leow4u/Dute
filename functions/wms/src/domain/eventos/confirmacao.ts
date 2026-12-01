@@ -6,8 +6,8 @@ import { z } from "genkit";
 
 import { decideCustomerRequestTransaction, type OperationalActor, type OperationalEventSummary } from "../operations.js";
 
-import { separarAteDoCronograma } from "./dominio.js";
-import { descricaoDaEdicao, previstoDoMomento, viewDaEdicao, type EdicaoView } from "./edicao.js";
+import { podeTransitar, separarAteDoCronograma, type StatusDaEdicao } from "./dominio.js";
+import { descricaoDaEdicao, previstoDoMomento, viewDaEdicao, type EdicaoView, type VolumeView } from "./edicao.js";
 import { EDICOES_COLLECTION, OPERATIONS_COLLECTION, actorRef, idDeDocumento, lerEdicaoDoCliente } from "./edicao-gravacao.js";
 import { createEventoEvent } from "./eventos-auditoria.js";
 
@@ -25,6 +25,15 @@ import { createEventoEvent } from "./eventos-auditoria.js";
  * edição sem itens do estoque (só coleta) se confirma na transação própria,
  * com o recibo op_evento_confirm_. O preço fica para a parte 10, pelo
  * deps.aoConfirmar, na mesma transação das duas rotas.
+ *
+ * Depois, a edição anda com o pedido pelos ganchos, sempre dentro da
+ * transação que o move e só quando a solicitação ou o pedido apontam
+ * `event_edition_id` (as tarefas não levam o campo): a recusa e o
+ * cancelamento da solicitação e o cancelamento do pedido a cancelam
+ * (cancelarEdicaoPeloPedido), o packing concluído a separa, com os volumes e
+ * o que foi de cada item (separarEdicaoNoPacking), e a entrega a leva ao
+ * evento (entregarEdicaoNaExpedicao). O gancho nunca grava fora da transação
+ * que o chama: a recusa dele desfaz o passo do pedido inteiro.
  */
 
 type Data = Record<string, unknown>;
@@ -46,8 +55,12 @@ export type ConfirmarEdicao = z.output<typeof ConfirmarEdicaoSchema>;
 /** O rótulo do separar até na raiz da entrada; em ROTULO_DO_CAMPO, ele é o do patch. */
 export const ROTULOS_DA_CONFIRMACAO: Record<string, string> = { separar_ate: "o separar até" };
 
-/** A edição que o pedido aponta, lida na transação de quem a muda. */
-export type EdicaoDoPedido = { ref: DocumentReference; id: string; view: EdicaoView };
+/**
+ * A edição que o pedido aponta, lida na transação de quem a muda: a view e o
+ * documento como está gravado (`data`), de onde os ganchos regravam os itens
+ * e o cronograma sem tocar no resto de cada linha.
+ */
+export type EdicaoDoPedido = { ref: DocumentReference; id: string; data: Data; view: EdicaoView };
 
 /**
  * A costura do preço (parte 10): uma escrita a mais na transação da
@@ -105,7 +118,31 @@ function texto(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
+function registro(value: unknown): Data {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Data) : {};
+}
+
+function lista(value: unknown): Data[] {
+  return Array.isArray(value) ? value.map(registro) : [];
+}
+
 const edicaoNaoEncontrada = () => new HttpsError("not-found", "Edição não encontrada.");
+
+/** O status na frase do pedido, concordando com "a edição" (ROTULO_DO_STATUS é masculino e com maiúscula). */
+const ESTADO_DA_EDICAO: Record<StatusDaEdicao, string> = {
+  rascunho: "em rascunho",
+  enviado: "enviada",
+  confirmado: "confirmada",
+  separado: "separada",
+  no_evento: "no evento",
+  retornado: "retornada",
+  fechado: "fechada",
+  cancelado: "cancelada",
+};
+
+/** A edição que não anda para onde o pedido foi: a separação e a entrega recusam, e o passo do pedido não acontece. */
+const edicaoNaoRecebeOPedido = (status: StatusDaEdicao) =>
+  new HttpsError("failed-precondition", `A edição do evento está ${ESTADO_DA_EDICAO[status]} e não recebe o pedido.`);
 
 // ------------------------------------------------------------- o separar até
 
@@ -137,7 +174,7 @@ export async function lerEdicaoDoPedido(
   const data = snapshot.data();
   if (!snapshot.exists || !data) throw edicaoNaoEncontrada();
   if (data.customer_code !== customerCode) throw new HttpsError("failed-precondition", "O pedido não é desta edição.");
-  return { ref, id, view: viewDaEdicao(id, data) };
+  return { ref, id, data, view: viewDaEdicao(id, data) };
 }
 
 /**
@@ -211,6 +248,196 @@ export function confirmarEdicaoNaAprovacao(
   const doPreco = opcoes.aoConfirmar?.(transaction, db, edicao, actor, occurredAt);
   if (doPreco) eventos.push(doPreco);
   return { eventos, separar_ate: separarAte };
+}
+
+// ------------------------------------------------------- os ganchos do pedido
+
+/**
+ * O gancho do cancelamento, na transação que solta o pedido: a recusa (em
+ * Pedidos, pela coordenação) e o cancelamento (em Portal › Pedidos, pelo
+ * cliente) da solicitação, em decideCustomerRequestTransaction, e o
+ * cancelamento do pedido pela coordenação, em cancelWarehouseOrderTransaction.
+ * A edição já cancelada ou fechada não grava de novo (null). De no_evento em
+ * diante os itens já saíram, e o passo do pedido recusa. Senão, a edição fica
+ * cancelada, com o motivo de quem decidiu, pedido.cancelado_em e o evento.
+ */
+export function cancelarEdicaoPeloPedido(
+  transaction: Transaction,
+  db: Firestore,
+  edicao: EdicaoDoPedido,
+  motivo: string | null,
+  actor: OperationalActor,
+  occurredAt: string,
+): OperationalEventSummary | null {
+  const { view } = edicao;
+  if (view.status === "cancelado" || view.status === "fechado") return null;
+  if (!podeTransitar(view.status, "cancelado")) {
+    throw new HttpsError("failed-precondition", "Os itens já saíram: registre o retorno e feche a edição.");
+  }
+  const autor = actorRef(actor);
+  transaction.update(edicao.ref, {
+    status: "cancelado",
+    cancelada_em: FieldValue.serverTimestamp(),
+    cancelada_por: autor,
+    cancelamento_motivo: texto(motivo),
+    "pedido.cancelado_em": occurredAt,
+    edicao: view.edicao + 1,
+    updated_by: autor,
+    updated_at: FieldValue.serverTimestamp(),
+  });
+  return createEventoEvent(
+    transaction,
+    db,
+    {
+      type: "evento.edicao_cancelada",
+      customer_code: view.customer_code,
+      edition_id: edicao.id,
+      descricao: descricaoDaEdicao(view.event_name, view.label),
+      payload: { edition_id: edicao.id, status_anterior: view.status },
+    },
+    actor,
+  );
+}
+
+/** Um volume do pedido na edição: o romaneio do cliente, sem caixa, posição nem valor. */
+export type VolumeDaEdicao = VolumeView;
+
+/** Um `packages` como o packing concluído o grava. */
+export type PacoteDoPacking = { id: string; volume_number: number; packed_units: number; weight_kg?: number | null };
+
+/** Um `package_items` como o packing concluído o grava. */
+export type ItemDoPacote = { package_id: string; sku_code: string; client_item_code?: string | null; product_name: string; qty_packed: number };
+
+/**
+ * Os volumes do packing concluído como a edição os guarda, na ordem do
+ * número, e o que foi de cada SKU (a soma do qty_packed dele nos volumes). O
+ * tamanho vem do item da edição com o mesmo SKU. Puro: o packing recolhe os
+ * dados nos laços que gravam packages e package_items.
+ */
+export function volumesDaEdicao(
+  view: EdicaoView,
+  packages: readonly PacoteDoPacking[],
+  packageItems: readonly ItemDoPacote[],
+): { volumes: VolumeDaEdicao[]; foiPorSku: Map<string, number> } {
+  const tamanhos = new Map<string, string | null>();
+  for (const item of view.itens) if (!tamanhos.has(item.sku_code)) tamanhos.set(item.sku_code, item.size);
+  const volumes = [...packages]
+    .sort((a, b) => a.volume_number - b.volume_number)
+    .map((pacote) => ({
+      numero: pacote.volume_number,
+      unidades: pacote.packed_units,
+      peso_kg: typeof pacote.weight_kg === "number" && pacote.weight_kg > 0 ? pacote.weight_kg : null,
+      itens: packageItems
+        .filter((item) => item.package_id === pacote.id)
+        .map((item) => ({
+          client_item_code: item.client_item_code ?? null,
+          product_name: item.product_name,
+          size: tamanhos.get(item.sku_code) ?? null,
+          quantidade: item.qty_packed,
+        })),
+    }));
+  const foiPorSku = new Map<string, number>();
+  for (const item of packageItems) foiPorSku.set(item.sku_code, (foiPorSku.get(item.sku_code) ?? 0) + item.qty_packed);
+  return { volumes, foiPorSku };
+}
+
+/**
+ * O gancho do packing concluído (advanceWarehouseTaskTransaction, packing →
+ * completed, pela bancada ou pelo avanço genérico): confirmado → separado,
+ * com o lacre, o número de volumes da remessa (o package_count), cada volume
+ * e o que foi de cada item, 0 no SKU que não foi em volume nenhum. O resto de
+ * cada item fica como está gravado.
+ */
+export function separarEdicaoNoPacking(
+  transaction: Transaction,
+  db: Firestore,
+  edicao: EdicaoDoPedido,
+  dados: { order_id: string; lacre: string | null; volumes_total: number; volumes: VolumeDaEdicao[]; foiPorSku: ReadonlyMap<string, number> },
+  actor: OperationalActor,
+  occurredAt: string,
+): OperationalEventSummary {
+  const { view } = edicao;
+  if (!podeTransitar(view.status, "separado")) throw edicaoNaoRecebeOPedido(view.status);
+  const itens = lista(edicao.data.itens).map((item) => ({ ...item, foi: dados.foiPorSku.get(String(item.sku_code ?? "")) ?? 0 }));
+  transaction.update(edicao.ref, {
+    status: "separado",
+    "pedido.separado_em": occurredAt,
+    "pedido.lacre": dados.lacre,
+    "pedido.volumes_total": dados.volumes_total,
+    "pedido.volumes": dados.volumes,
+    itens,
+    edicao: view.edicao + 1,
+    updated_by: actorRef(actor),
+    updated_at: FieldValue.serverTimestamp(),
+  });
+  const pecas = [...dados.foiPorSku.values()].reduce((soma, quantidade) => soma + quantidade, 0);
+  return createEventoEvent(
+    transaction,
+    db,
+    {
+      type: "evento.edicao_separada",
+      customer_code: view.customer_code,
+      edition_id: edicao.id,
+      descricao: descricaoDaEdicao(view.event_name, view.label),
+      payload: { edition_id: edicao.id, order_id: dados.order_id, volumes: dados.volumes_total, pecas },
+    },
+    actor,
+  );
+}
+
+/**
+ * O gancho da entrega (advanceWarehouseTaskTransaction, shipping →
+ * delivered): separado (ou confirmado) → no_evento, com o instante, quem
+ * entregou e o comprovante. O momento entrega_no_local ainda sem registro
+ * ganha o feito com o instante da entrega e origem pedido; o registrado à mão
+ * fica como está, e o cronograma não se regrava.
+ */
+export function entregarEdicaoNaExpedicao(
+  transaction: Transaction,
+  db: Firestore,
+  edicao: EdicaoDoPedido,
+  dados: { order_id: string; comprovante: string | null },
+  actor: OperationalActor,
+  occurredAt: string,
+): OperationalEventSummary {
+  const { view } = edicao;
+  if (!podeTransitar(view.status, "no_evento")) throw edicaoNaoRecebeOPedido(view.status);
+  const autor = actorRef(actor);
+  const mudancas: Data = {
+    status: "no_evento",
+    "pedido.entregue_em": occurredAt,
+    "pedido.entregue_por": autor,
+    "pedido.comprovante": dados.comprovante,
+    edicao: view.edicao + 1,
+    updated_by: autor,
+    updated_at: FieldValue.serverTimestamp(),
+  };
+  const cronograma = lista(edicao.data.cronograma);
+  const entrega = cronograma.findIndex((momento) => momento.tipo === "entrega_no_local");
+  if (entrega >= 0 && cronograma[entrega]!.feito == null) {
+    // O Firestore não muda item de array pelo caminho: o cronograma vai inteiro, com só este feito novo.
+    mudancas.cronograma = cronograma.map((momento, indice) =>
+      indice === entrega
+        ? {
+            ...momento,
+            feito: { inicio: occurredAt, fim: null, observacao: null, origem: "pedido", registrado_por: autor, registrado_em: occurredAt, corrigido_em: null },
+          }
+        : momento,
+    );
+  }
+  transaction.update(edicao.ref, mudancas);
+  return createEventoEvent(
+    transaction,
+    db,
+    {
+      type: "evento.edicao_no_evento",
+      customer_code: view.customer_code,
+      edition_id: edicao.id,
+      descricao: descricaoDaEdicao(view.event_name, view.label),
+      payload: { edition_id: edicao.id, order_id: dados.order_id, entregue_em: occurredAt },
+    },
+    actor,
+  );
 }
 
 // ---------------------------------------------------------------- confirmar
@@ -346,7 +573,7 @@ async function confirmarSemPedido(
       created_at: FieldValue.serverTimestamp(),
       completed_at: FieldValue.serverTimestamp(),
     });
-    deps.aoConfirmar?.(transaction, db, { ref, id: ref.id, view }, actor, occurredAt);
+    deps.aoConfirmar?.(transaction, db, { ref, id: ref.id, data, view }, actor, occurredAt);
     return result;
   });
 }

@@ -16,9 +16,12 @@ import { cancelarEdicaoComSolicitacao, criarSolicitacaoDaEdicao } from "./envio.
  * o pedido e as projeções do portal levam o id da edição; o pedido comum
  * continua sem o campo, nem null. O envio com itens cria a solicitação na
  * mesma transação, com a reserva, e a edição guarda o número dela. Cancelar
- * a enviada decide a solicitação aberta antes: o cliente a cancela, a
- * coordenação a recusa com o motivo; a já cancelada ou recusada em Pedidos
- * não trava, e a aprovada recusa. A aprovação da solicitação do evento
+ * a enviada decide a solicitação aberta: o cliente a cancela, a coordenação
+ * a recusa com o motivo, e a decisão cancela a edição na mesma transação
+ * (parte 7); a recusa em Pedidos e o cancelamento em Portal › Pedidos também
+ * a cancelam, e a porta, depois, resolve "cancelada" sem gravar. A
+ * solicitação recusada ou cancelada antes dos ganchos não trava, e a
+ * aprovada recusa. A aprovação da solicitação do evento
  * confirma a edição na mesma transação (parte 7): a da agenda, com o separar
  * até, e também a de Pedidos e da tela antiga, com o padrão; a API recusa a
  * aprovação, porque os Eventos ficam fora dela (api/module.ts). Nas corridas
@@ -408,16 +411,24 @@ describe("o envio da edição do evento e o pedido", () => {
     assert.equal(typeof edicao.pedido.cancelado_em, "string");
   });
 
-  it("9. a solicitação já cancelada em Portal › Pedidos não trava o cancelamento da edição", async () => {
+  it("9. o cancelamento em Portal › Pedidos já cancela a edição, e cancelarEdicaoComSolicitacao resolve 'cancelada' sem gravar", async () => {
     const { id, requestId } = await enviadaComPedido("0009");
-    // Como cancelCustomerOrder.
+    // Como cancelCustomerOrder: a decisão cancela a edição na mesma transação (o gancho da parte 7).
     await decideCustomerRequestTransaction(
       db,
       { request_id: requestId, action: "cancel", expected_status: "open", idempotency_key: `cancel:${requestId}` },
       cristiane,
     );
     assert.equal((await dados("stock_balances/bal-evento")).qty_reserved, 0);
+    const cancelada = await gravada(id);
+    assert.equal(cancelada.status, "cancelado");
+    assert.equal(cancelada.edicao, 3);
+    assert.equal(cancelada.cancelada_por.uid, cristiane.uid);
+    assert.equal(cancelada.cancelamento_motivo, null);
+    assert.match(cancelada.pedido.cancelado_em, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    assert.equal((await eventosDoTipo(id, "evento.edicao_cancelada")).length, 1);
 
+    // A porta resolve pela rota idempotente: nada se grava de novo.
     assert.deepEqual(await cancelarComSolicitacao(id, "cancelar-envio-0009"), { id, resultado: "cancelada" });
     assert.equal((await dados(`customer_requests/${requestId}`)).status, "cancelled");
     assert.equal((await eventosDoTipo(requestId, "customer_request.cancelled")).length, 1);
@@ -425,7 +436,9 @@ describe("o envio da edição do evento e o pedido", () => {
 
     const edicao = await gravada(id);
     assert.equal(edicao.status, "cancelado");
-    assert.equal(typeof edicao.pedido.cancelado_em, "string");
+    assert.equal(edicao.edicao, 3);
+    assert.equal(edicao.pedido.cancelado_em, cancelada.pedido.cancelado_em);
+    assert.equal((await eventosDoTipo(id, "evento.edicao_cancelada")).length, 1);
   });
 
   it("10. a aprovação em Pedidos confirma a edição, e a cliente não a cancela", async () => {
@@ -751,17 +764,42 @@ describe("o envio da edição do evento e o pedido", () => {
       "failed-precondition",
       "A edição já foi cancelada.",
     );
-    assert.equal((await gravada(id)).status, "enviado");
-    assert.equal((await eventosDoTipo(id, "evento.edicao_cancelada")).length, 0);
+    // A decisão da cliente já cancelou a edição, em nome dela e sem motivo (o gancho da parte 7).
+    const daCliente = await gravada(id);
+    assert.equal(daCliente.status, "cancelado");
+    assert.equal(daCliente.cancelada_por.uid, cristiane.uid);
+    assert.equal(daCliente.cancelamento_motivo, null);
+    assert.equal((await eventosDoTipo(id, "evento.edicao_cancelada")).length, 1);
 
-    // O resto do cancelamento da cliente: a solicitação já cancelada, a transação da edição em nome dela.
+    // A chamada da cliente resolve "cancelada" pela rota idempotente: sem segundo evento e sem mudar a versão.
     assert.equal((await cancelarComSolicitacao(id, "cancelar-envio-0021a")).resultado, "cancelada");
     const edicao = await gravada(id);
     assert.equal(edicao.status, "cancelado");
+    assert.equal(edicao.edicao, daCliente.edicao);
     assert.equal(edicao.cancelada_por.uid, cristiane.uid);
     assert.equal(edicao.cancelamento_motivo, null);
     assert.equal((await dados(`customer_requests/${requestId}`)).status, "cancelled");
     assert.equal((await eventosDoTipo(requestId, "customer_request.rejected")).length, 0);
     assert.equal((await eventosDoTipo(id, "evento.edicao_cancelada")).length, 1);
+  });
+
+  it("22. a solicitação recusada antes dos ganchos, com a edição ainda enviada: a porta cancela pela transação da edição, com o recibo op_evento_cancel_", async () => {
+    const { id, requestId } = await enviadaComPedido("0022");
+    // O estado de antes da parte 7: a solicitação recusada, gravada direto, e a edição ainda enviada.
+    await db.doc(`customer_requests/${requestId}`).update({ status: "rejected" });
+
+    assert.deepEqual(await cancelarComSolicitacao(id, "cancelar-envio-0022"), { id, resultado: "cancelada" });
+    const edicao = await gravada(id);
+    assert.equal(edicao.status, "cancelado");
+    assert.equal(edicao.cancelada_por.uid, cristiane.uid);
+    assert.equal(typeof edicao.pedido.cancelado_em, "string");
+    const recibo = `op_evento_cancel_${createHash("sha256").update(JSON.stringify({ customer: BTG, nonce: "cancelar-envio-0022" })).digest("hex").slice(0, 32)}`;
+    const gravado = await dados(`${OPERATIONS_COLLECTION}/${recibo}`);
+    assert.equal(gravado.kind, "evento.cancel");
+    assert.deepEqual(gravado.result, { id, resultado: "cancelada" });
+    assert.equal((await eventosDoTipo(id, "evento.edicao_cancelada")).length, 1);
+    // Nenhuma decisão nova: a solicitação continua como estava.
+    assert.equal((await dados(`customer_requests/${requestId}`)).status, "rejected");
+    assert.equal((await eventosDoTipo(requestId, "customer_request.cancelled")).length, 0);
   });
 });

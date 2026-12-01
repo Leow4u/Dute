@@ -3,13 +3,20 @@ import { createHash } from "node:crypto";
 import { after, before, beforeEach, describe, it } from "node:test";
 
 import { deleteApp, initializeApp } from "firebase-admin/app";
-import { getFirestore, type Firestore } from "firebase-admin/firestore";
+import { getFirestore, type Firestore, type Timestamp } from "firebase-admin/firestore";
 
-import { createCustomerRequestTransaction, decideCustomerRequestTransaction, type DecideCustomerRequestOptions } from "../operations.js";
+import {
+  advanceWarehouseTaskTransaction,
+  cancelWarehouseOrderTransaction,
+  createCustomerRequestTransaction,
+  decideCustomerRequestTransaction,
+  type DecideCustomerRequestOptions,
+} from "../operations.js";
+import { closeOrderVolume, completeOrderSeparation, setPickLineSeparated } from "../pick-progress.js";
 import { ConfirmarEdicaoSchema, ROTULOS_DA_CONFIRMACAO, confirmEventEditionTransaction } from "./confirmacao.js";
-import { entradaDe, entradaDoSalvar } from "./edicao.js";
+import { CancelarEdicaoSchema, entradaDe, entradaDoSalvar } from "./edicao.js";
 import { EDICOES_COLLECTION, OPERATIONS_COLLECTION, saveEventEditionTransaction, sendEventEditionTransaction } from "./edicao-gravacao.js";
-import { criarSolicitacaoDaEdicao } from "./envio.js";
+import { cancelarEdicaoComSolicitacao, criarSolicitacaoDaEdicao } from "./envio.js";
 
 /**
  * A confirmação da edição do evento (eventos, parte 7), no emulador: a
@@ -20,6 +27,14 @@ import { criarSolicitacaoDaEdicao } from "./envio.js";
  * A repetição com a mesma chave devolve o mesmo, sem segundo pedido; a versão
  * velha, o status fora de enviado e a solicitação já decidida recusam sem
  * gravar nada. O pedido comum aprova como sempre.
+ *
+ * Depois, a edição anda com o pedido, sem ninguém digitar: o packing
+ * concluído (pela bancada ou pelo avanço genérico) a deixa separada, com os
+ * volumes e o que foi de cada item; a entrega a leva ao evento, com o feito
+ * da entrega no local quando ele ainda não existe; a recusa da solicitação e
+ * o cancelamento do pedido a cancelam, com o motivo, na mesma transação. A
+ * coordenação cancela a confirmada e a separada pela porta do cancelamento
+ * (com pedido, é o cancelamento do pedido), e a cliente não.
  */
 
 const PROJECT_ID = "demo-dute-operations";
@@ -164,6 +179,107 @@ function reciboDaConfirmacao(chave: string) {
 
 async function recibosDaConfirmacao() {
   return (await db.collection(OPERATIONS_COLLECTION).get()).docs.filter((documento) => documento.id.startsWith("op_evento_confirm_")).length;
+}
+
+/** O recibo do cancelamento sem pedido: op_evento_cancel_ e o digest do cliente e da chave, como edicao-gravacao.ts. */
+function reciboDoCancelamento(chave: string) {
+  return `op_evento_cancel_${createHash("sha256").update(JSON.stringify({ customer: BTG, nonce: chave })).digest("hex").slice(0, 32)}`;
+}
+
+async function recibosDoCancelamento() {
+  return (await db.collection(OPERATIONS_COLLECTION).get()).docs.filter((documento) => documento.id.startsWith("op_evento_cancel_")).length;
+}
+
+const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+/** O autor gravado na edição (actorRef de edicao-gravacao.ts). */
+const autorDe = (ator: { uid: string; name: string; role: string }) => ({ uid: ator.uid, name: ator.name, role: ator.role });
+
+let chaves = 0;
+function chave(prefixo: string) {
+  chaves += 1;
+  return `${prefixo}-${String(chaves).padStart(6, "0")}`;
+}
+
+/** A bancada, como pick-progress.integration.test.ts: separar a linha, fechar o volume e concluir com o lacre L-0101. */
+function separar(pickTaskId: string, pickLineId: string) {
+  return setPickLineSeparated(db, { pick_task_id: pickTaskId, pick_line_id: pickLineId, separated: true, idempotency_key: chave("separar") }, guilherme) as Promise<Record<string, unknown>>;
+}
+
+function fecharVolume(pickTaskId: string, volumeId: string, pesoKg?: number) {
+  return closeOrderVolume(db, { pick_task_id: pickTaskId, volume_id: volumeId, weight_kg: pesoKg, idempotency_key: chave("fechar-volume") }, guilherme) as Promise<Record<string, unknown>>;
+}
+
+function concluir(pickTaskId: string) {
+  return completeOrderSeparation(db, { pick_task_id: pickTaskId, seal_code: "L-0101", idempotency_key: chave("concluir") }, guilherme) as Promise<Record<string, unknown>>;
+}
+
+/** O avanço genérico da tarefa: o segundo argumento é o status de agora, não o de destino. */
+function avancar(taskUid: string, expectedStatus: string, operation?: Record<string, unknown>, ator: typeof guilherme | typeof coordenacao = guilherme) {
+  return advanceWarehouseTaskTransaction(
+    db,
+    { task_uid: taskUid, expected_status: expectedStatus, operation, idempotency_key: `${taskUid}:${expectedStatus}:${ator.uid}` },
+    ator,
+  ) as Promise<Record<string, unknown>>;
+}
+
+/** A tarefa de separação do pedido e as linhas da polo e do boné, achadas pelo SKU. */
+async function linhasDoPedido(orderId: string) {
+  const pickTaskId = `pick_${orderId}`;
+  const linhas = await db.collection("pick_lines").where("pick_task_id", "==", pickTaskId).get();
+  const linhaDe = (sku: string) => linhas.docs.find((linha) => linha.get("sku_code") === sku)!.id;
+  return { pickTaskId, linhaPolo: linhaDe(POLO), linhaBone: linhaDe(BONE) };
+}
+
+/** A Necton enviada e confirmada pela agenda, com o separar até padrão: o pedido aprovado, por separar. */
+async function confirmadaComPedido(sufixo: string) {
+  const { id, requestId } = await enviadaComPedido(sufixo);
+  const confirmada = await confirmar({ id, expected_edicao: 2, idempotency_key: `confirmar-${sufixo}` });
+  const orderId = String(confirmada.order_id);
+  return { id, requestId, orderId, ...(await linhasDoPedido(orderId)) };
+}
+
+/** A confirmada separada pela bancada em dois volumes: a polo no 1 (2,3 kg), o boné no 2, e a conclusão com o lacre. */
+async function separadaPelaBancada(sufixo: string) {
+  const confirmada = await confirmadaComPedido(sufixo);
+  await separar(confirmada.pickTaskId, confirmada.linhaPolo);
+  await fecharVolume(confirmada.pickTaskId, "v1", 2.3);
+  await separar(confirmada.pickTaskId, confirmada.linhaBone);
+  const concluido = await concluir(confirmada.pickTaskId);
+  return { ...confirmada, concluido };
+}
+
+/** A saída e a entrega da remessa: a saída pede quem leva, o motorista e a placa; a entrega, o comprovante e a observação. */
+async function entregar(shipmentId: string, quemEntrega: typeof guilherme | typeof coordenacao = coordenacao) {
+  await avancar(`shipping:${shipmentId}`, "ready_to_dispatch", { carrier: "Dutelog", driver_name: "Rafael", vehicle_plate: "DUTE-001" });
+  return avancar(`shipping:${shipmentId}`, "dispatched", { proof_reference: "Recebido por Ana", delivery_notes: "Recebido no local." }, quemEntrega);
+}
+
+/** O cancelamento como a callable o faz: a entrada validada, com o cliente da edição, pela porta de envio.ts. */
+async function cancelar(id: string, chaveDoCancelamento: string, ator: Ator = coordenacaoNaBtg, motivo?: string) {
+  const input = entradaDe(CancelarEdicaoSchema, { id, idempotency_key: chaveDoCancelamento, ...(motivo ? { motivo } : {}) });
+  return cancelarEdicaoComSolicitacao(db, { ...input, customer_code: BTG }, ator);
+}
+
+/** O patch como a callable o faz, pela coordenação se nada disser: a entrada validada, com o cliente da edição. */
+async function mudar(id: string, expected: number, patch: Record<string, unknown>, ator: Ator = coordenacaoNaBtg) {
+  return saveEventEditionTransaction(db, { ...entradaDoSalvar({ id, expected_edicao: expected, patch }), customer_code: BTG }, ator);
+}
+
+/** O que está na EXPEDICAO, por SKU. */
+async function naExpedicao() {
+  const saldos = await db.collection("stock_balances").where("location_id", "==", "EXPEDICAO").get();
+  return Object.fromEntries(saldos.docs.map((saldo) => [String(saldo.get("sku_code")), Number(saldo.get("qty_on_hand"))]));
+}
+
+/** Os eventos de auditoria dos Eventos, de todas as edições. */
+async function eventosDosEventos() {
+  return (await db.collection("events").get()).docs.filter((documento) => String(documento.get("type")).startsWith("evento.")).length;
+}
+
+function carimbo(valor: unknown) {
+  const instante = valor as Timestamp;
+  return `${instante.seconds}.${instante.nanoseconds}`;
 }
 
 describe("a confirmação da edição do evento", () => {
@@ -457,5 +573,436 @@ describe("a confirmação da edição do evento", () => {
     const eventos = (await db.collection("events").get()).docs.map((documento) => String(documento.get("type")));
     assert.equal(eventos.filter((tipo) => tipo.startsWith("evento.")).length, 0);
     assert.ok(eventos.includes("customer_request.approved"));
+  });
+
+  it("8. a recusa em Pedidos cancela a edição enviada com o motivo; evento edicao_cancelada { status_anterior: 'enviado' }", async () => {
+    const { id, requestId } = await enviadaComPedido("0008");
+    const recusaDePedidos = { request_id: requestId, action: "reject" as const, reason: "Cliente adiou o evento", expected_status: "open", idempotency_key: "recusa-0008" };
+
+    const recusada = (await decideCustomerRequestTransaction(db, recusaDePedidos, coordenacao)) as Record<string, unknown>;
+    assert.equal(recusada.status, "rejected");
+    assert.ok((recusada.events as Array<{ type: string }>).some((evento) => evento.type === "evento.edicao_cancelada"));
+
+    const edicao = await gravada(id);
+    assert.equal(edicao.status, "cancelado");
+    assert.equal(edicao.edicao, 3);
+    assert.equal(edicao.cancelamento_motivo, "Cliente adiou o evento");
+    assert.deepEqual(edicao.cancelada_por, autorDe(coordenacao));
+    assert.equal(typeof edicao.cancelada_em?.toDate, "function");
+    assert.equal(typeof edicao.updated_at?.toDate, "function");
+    assert.equal(edicao.updated_by.uid, coordenacao.uid);
+    assert.match(edicao.pedido.cancelado_em, ISO);
+    assert.equal(edicao.pedido.request_id, requestId);
+    assert.equal(edicao.pedido.order_id, null);
+    const canceladas = await eventosDoTipo(id, "evento.edicao_cancelada");
+    assert.equal(canceladas.length, 1);
+    assert.deepEqual(canceladas[0].payload, { edition_id: id, status_anterior: "enviado" });
+    assert.equal(canceladas[0].actor.uid, coordenacao.uid);
+
+    // A solicitação recusada solta a reserva; o recibo é o da decisão, nunca um op_evento_cancel_.
+    assert.equal((await dados(`customer_requests/${requestId}`)).status, "rejected");
+    assert.equal((await dados("stock_balances/bal-polo")).qty_reserved, 0);
+    assert.equal((await dados("stock_balances/bal-bone")).qty_reserved, 0);
+    assert.equal(await recibosDoCancelamento(), 0);
+
+    // A repetição devolve o recibo da decisão: nada se grava de novo.
+    await decideCustomerRequestTransaction(db, recusaDePedidos, coordenacao);
+    assert.equal((await gravada(id)).edicao, 3);
+    assert.equal((await eventosDoTipo(id, "evento.edicao_cancelada")).length, 1);
+  });
+
+  it("9. o packing concluído pela bancada (completeOrderSeparation, dois volumes, L-0101) deixa a edição separada: separado_em, lacre, volumes_total 2, volumes[] com numero, unidades e itens (código, nome, tamanho, quantidade), foi por item (POLO 5, BONE 4); evento edicao_separada { volumes: 2, pecas: 9 }", async () => {
+    const { id, orderId, concluido } = await separadaPelaBancada("0009");
+    assert.equal(concluido.seal_code, "L-0101");
+
+    const edicao = await gravada(id);
+    assert.equal(edicao.status, "separado");
+    assert.equal(edicao.edicao, 4);
+    assert.match(edicao.pedido.separado_em, ISO);
+    assert.equal(edicao.pedido.lacre, "L-0101");
+    assert.equal(edicao.pedido.volumes_total, 2);
+    // O romaneio do cliente: sem caixa, posição nem valor.
+    assert.deepEqual(edicao.pedido.volumes, [
+      { numero: 1, unidades: 5, peso_kg: 2.3, itens: [{ client_item_code: POLO, product_name: "Camiseta polo G", size: "G", quantidade: 5 }] },
+      { numero: 2, unidades: 4, peso_kg: null, itens: [{ client_item_code: BONE, product_name: "Boné", size: null, quantidade: 4 }] },
+    ]);
+    assert.deepEqual(
+      edicao.itens.map((item: Record<string, unknown>) => [item.sku_code, item.quantity, item.foi, item.voltou]),
+      [
+        [POLO, 5, 5, null],
+        [BONE, 4, 4, null],
+      ],
+    );
+    assert.equal(edicao.pedido.order_id, orderId);
+    assert.equal(edicao.pedido.entregue_em, null);
+    assert.equal(typeof edicao.updated_at?.toDate, "function");
+    assert.equal(edicao.updated_by.uid, guilherme.uid);
+
+    const separadas = await eventosDoTipo(id, "evento.edicao_separada");
+    assert.equal(separadas.length, 1);
+    assert.deepEqual(separadas[0].payload, { edition_id: id, order_id: orderId, volumes: 2, pecas: 9 });
+    assert.equal((await dados(`orders/${orderId}`)).status, "EM_EXPEDICAO");
+    assert.equal((await db.collection("packages").where("order_id", "==", orderId).get()).size, 2);
+  });
+
+  it("10. o packing concluído pelo avanço genérico (volume único) escreve a mesma edição, com um volume", async () => {
+    // A cadeia de operations.integration.test.ts: separar e embalar pela tarefa, com o número de volumes digitado.
+    const pelaTarefa = async (sufixo: string, volumes: number) => {
+      const { id, orderId, pickTaskId } = await confirmadaComPedido(sufixo);
+      await avancar(`picking:${pickTaskId}`, "planned");
+      const linhas = await db.collection("pick_lines").where("pick_task_id", "==", pickTaskId).get();
+      await avancar(`picking:${pickTaskId}`, "in_progress", {
+        picking_lines: linhas.docs.map((linha) => ({ pick_line_id: linha.id, qty_picked: Number(linha.get("qty_to_pick")), status: "confirmed" })),
+      });
+      await avancar(`packing:pack_${orderId}`, "ready");
+      const itens = await db.collection("order_items").where("order_id", "==", orderId).get();
+      await avancar(`packing:pack_${orderId}`, "in_progress", {
+        seal_code: "L-0101",
+        package_count: volumes,
+        packing_lines: itens.docs.map((item) => ({ order_item_id: item.id, qty_packed: Number(item.get("picked_qty")), status: "confirmed" })),
+      });
+      return { id, orderId };
+    };
+
+    const umVolume = await pelaTarefa("0010", 1);
+    let edicao = await gravada(umVolume.id);
+    assert.equal(edicao.status, "separado");
+    assert.match(edicao.pedido.separado_em, ISO);
+    assert.equal(edicao.pedido.lacre, "L-0101");
+    assert.equal(edicao.pedido.volumes_total, 1);
+    assert.deepEqual(edicao.pedido.volumes, [
+      {
+        numero: 1,
+        unidades: 9,
+        peso_kg: null,
+        itens: [
+          { client_item_code: POLO, product_name: "Camiseta polo G", size: "G", quantidade: 5 },
+          { client_item_code: BONE, product_name: "Boné", size: null, quantidade: 4 },
+        ],
+      },
+    ]);
+    assert.deepEqual(
+      edicao.itens.map((item: Record<string, unknown>) => [item.sku_code, item.foi]),
+      [
+        [POLO, 5],
+        [BONE, 4],
+      ],
+    );
+    let separadas = await eventosDoTipo(umVolume.id, "evento.edicao_separada");
+    assert.equal(separadas.length, 1);
+    assert.deepEqual(separadas[0].payload, { edition_id: umVolume.id, order_id: umVolume.orderId, volumes: 1, pecas: 9 });
+
+    // Três volumes digitados: o packing grava um packages só, e a edição guarda o número da remessa.
+    const tresVolumes = await pelaTarefa("0010b", 3);
+    edicao = await gravada(tresVolumes.id);
+    assert.equal(edicao.status, "separado");
+    assert.equal(edicao.pedido.volumes_total, 3);
+    assert.equal(edicao.pedido.volumes.length, 1);
+    assert.equal(edicao.pedido.volumes[0].unidades, 9);
+    assert.equal((await dados(`shipments/ship_${tresVolumes.orderId}`)).package_count, 3);
+    separadas = await eventosDoTipo(tresVolumes.id, "evento.edicao_separada");
+    assert.deepEqual(separadas[0].payload, { edition_id: tresVolumes.id, order_id: tresVolumes.orderId, volumes: 3, pecas: 9 });
+  });
+
+  it("11. a entrega (dispatched e delivered) deixa a edição no evento: entregue_em, entregue_por, comprovante e o feito de entrega_no_local com origem pedido; evento edicao_no_evento", async () => {
+    const { id, orderId, concluido } = await separadaPelaBancada("0011");
+    const shipmentId = String(concluido.shipment_id);
+
+    await avancar(`shipping:${shipmentId}`, "ready_to_dispatch", { carrier: "Dutelog", driver_name: "Rafael", vehicle_plate: "DUTE-001" });
+    // A saída sozinha não muda a edição: só a entrega.
+    assert.equal((await gravada(id)).status, "separado");
+    // Quem confirma a entrega é quem entregou.
+    await avancar(`shipping:${shipmentId}`, "dispatched", { proof_reference: "Recebido por Ana", delivery_notes: "Recebido no local." }, coordenacao);
+
+    const edicao = await gravada(id);
+    assert.equal(edicao.status, "no_evento");
+    assert.equal(edicao.edicao, 5);
+    assert.match(edicao.pedido.entregue_em, ISO);
+    assert.deepEqual(edicao.pedido.entregue_por, autorDe(coordenacao));
+    assert.equal(edicao.pedido.comprovante, "Recebido por Ana");
+    assert.equal(edicao.pedido.lacre, "L-0101");
+    const entrega = edicao.cronograma.find((momento: Record<string, unknown>) => momento.tipo === "entrega_no_local");
+    assert.deepEqual(entrega.feito, {
+      inicio: edicao.pedido.entregue_em,
+      fim: null,
+      observacao: null,
+      origem: "pedido",
+      registrado_por: autorDe(coordenacao),
+      registrado_em: edicao.pedido.entregue_em,
+      corrigido_em: null,
+    });
+    // Os outros momentos continuam sem registro.
+    assert.deepEqual(
+      edicao.cronograma.filter((momento: Record<string, unknown>) => momento.tipo !== "entrega_no_local").map((momento: Record<string, unknown>) => momento.feito),
+      [null, null],
+    );
+    assert.equal(typeof edicao.updated_at?.toDate, "function");
+    assert.equal(edicao.updated_by.uid, coordenacao.uid);
+
+    const noEvento = await eventosDoTipo(id, "evento.edicao_no_evento");
+    assert.equal(noEvento.length, 1);
+    assert.deepEqual(noEvento[0].payload, { edition_id: id, order_id: orderId, entregue_em: edicao.pedido.entregue_em });
+    assert.equal((await dados(`orders/${orderId}`)).status, "ENTREGUE");
+  });
+
+  it("12. a entrega com entrega_no_local já registrado à mão leva a edição ao evento sem mudar o feito", async () => {
+    const { id, concluido } = await separadaPelaBancada("0012");
+    // O registro à mão é da parte 8: o feito gravado direto, no array inteiro (o Firestore não muda item de array por caminho).
+    const antes = await gravada(id);
+    const registrado = {
+      inicio: "2027-01-28T10:45:00.000Z",
+      fim: null,
+      observacao: "Registrado à mão",
+      origem: "registro",
+      registrado_por: { uid: "coord-1", name: "Mariana Lopes", role: "interno" },
+      registrado_em: "2027-01-28T10:46:00.000Z",
+      corrigido_em: null,
+    };
+    const cronograma = (antes.cronograma as Array<Record<string, unknown>>).map((momento) =>
+      momento.tipo === "entrega_no_local" ? { ...momento, feito: registrado } : momento,
+    );
+    await db.collection(EDICOES_COLLECTION).doc(id).update({ cronograma });
+
+    await entregar(String(concluido.shipment_id));
+
+    const edicao = await gravada(id);
+    assert.equal(edicao.status, "no_evento");
+    assert.equal(edicao.edicao, antes.edicao + 1);
+    // O feito da mão fica como estava, e o cronograma inteiro também.
+    assert.deepEqual(edicao.cronograma, cronograma);
+    assert.match(edicao.pedido.entregue_em, ISO);
+    assert.deepEqual(edicao.pedido.entregue_por, autorDe(coordenacao));
+    assert.equal(edicao.pedido.comprovante, "Recebido por Ana");
+    assert.equal((await eventosDoTipo(id, "evento.edicao_no_evento")).length, 1);
+  });
+
+  it("13. o cancelamento do pedido pela coordenação (cancelWarehouseOrderTransaction) cancela a edição separada com o motivo, e o separado volta à EXPEDICAO", async () => {
+    const { id, orderId } = await separadaPelaBancada("0013");
+    const pedidoDeCancelamento = { order_id: orderId, reason: "Evento cancelado pelo cliente", idempotency_key: "cancelar-pedido-0013" };
+
+    const cancelado = await cancelWarehouseOrderTransaction(db, pedidoDeCancelamento, coordenacao);
+    assert.equal(cancelado.status, "CANCELADO");
+    assert.ok((cancelado.events as Array<{ type: string }>).some((evento) => evento.type === "evento.edicao_cancelada"));
+
+    const edicao = await gravada(id);
+    assert.equal(edicao.status, "cancelado");
+    assert.equal(edicao.edicao, 5);
+    assert.equal(edicao.cancelamento_motivo, "Evento cancelado pelo cliente");
+    assert.deepEqual(edicao.cancelada_por, autorDe(coordenacao));
+    assert.equal(typeof edicao.cancelada_em?.toDate, "function");
+    assert.match(edicao.pedido.cancelado_em, ISO);
+    // O que a separação gravou fica, para a história.
+    assert.equal(edicao.pedido.lacre, "L-0101");
+    assert.equal(edicao.pedido.volumes_total, 2);
+    const canceladas = await eventosDoTipo(id, "evento.edicao_cancelada");
+    assert.equal(canceladas.length, 1);
+    assert.deepEqual(canceladas[0].payload, { edition_id: id, status_anterior: "separado" });
+
+    assert.equal((await dados(`orders/${orderId}`)).status, "CANCELADO");
+    assert.deepEqual(await naExpedicao(), { [POLO]: 5, [BONE]: 4 });
+
+    // A repetição devolve o recibo do pedido: nada se grava de novo.
+    await cancelWarehouseOrderTransaction(db, pedidoDeCancelamento, coordenacao);
+    assert.equal((await gravada(id)).edicao, 5);
+    assert.equal((await eventosDoTipo(id, "evento.edicao_cancelada")).length, 1);
+  });
+
+  it("14. cancelarEdicaoComSolicitacao pela coordenação em confirmado cancela o pedido e a edição numa transação; sem motivo recusa 'Informe o motivo' sem gravar; a mesma chave devolve o mesmo pela rota idempotente, sem gravar de novo", async () => {
+    const { id, orderId } = await confirmadaComPedido("0014");
+
+    // A cliente não cancela a confirmada; a coordenação, sem o motivo, recusa antes de qualquer escrita.
+    await recusa(cancelar(id, "cancelar-0014c", cliente), "failed-precondition", "Só a coordenação cancela uma edição confirmada.");
+    await recusa(cancelar(id, "cancelar-0014a"), "invalid-argument", "Informe o motivo");
+    assert.equal((await gravada(id)).status, "confirmado");
+    assert.equal((await gravada(id)).edicao, 3);
+    assert.equal((await dados(`orders/${orderId}`)).status, "PENDENTE");
+    assert.equal((await dados("stock_balances/bal-polo")).qty_reserved, 5);
+
+    const cancelada = await cancelar(id, "cancelar-0014", coordenacaoNaBtg, "Cliente adiou o evento");
+    assert.deepEqual(cancelada, { id, resultado: "cancelada" });
+    const pedido = await dados(`orders/${orderId}`);
+    assert.equal(pedido.status, "CANCELADO");
+    assert.equal(pedido.cancel_reason, "Cliente adiou o evento");
+    const edicao = await gravada(id);
+    assert.equal(edicao.status, "cancelado");
+    assert.equal(edicao.edicao, 4);
+    assert.equal(edicao.cancelamento_motivo, "Cliente adiou o evento");
+    assert.deepEqual(edicao.cancelada_por, autorDe(coordenacaoNaBtg));
+    assert.match(edicao.pedido.cancelado_em, ISO);
+    let canceladas = await eventosDoTipo(id, "evento.edicao_cancelada");
+    assert.equal(canceladas.length, 1);
+    assert.deepEqual(canceladas[0].payload, { edition_id: id, status_anterior: "confirmado" });
+    assert.equal((await dados("stock_balances/bal-polo")).qty_reserved, 0);
+    assert.equal((await dados("stock_balances/bal-bone")).qty_reserved, 0);
+    // O recibo é o do cancelamento do pedido (evento:cancel:<chave>), nunca um op_evento_cancel_.
+    assert.equal(await recibosDoCancelamento(), 0);
+
+    // A mesma chave: a rota idempotente devolve o mesmo, sem gravar de novo.
+    assert.deepEqual(await cancelar(id, "cancelar-0014", coordenacaoNaBtg, "Cliente adiou o evento"), cancelada);
+    assert.equal((await gravada(id)).edicao, 4);
+    assert.equal((await eventosDoTipo(id, "evento.edicao_cancelada")).length, 1);
+    assert.equal((await eventosDoTipo(orderId, "order.cancelled")).length, 1);
+
+    // A separada: o separado volta à EXPEDICAO, com a guarda de volta a cada prateleira.
+    const segunda = await separadaPelaBancada("0014b");
+    // O motivo curto recusa com a frase do cancelamento do pedido, antes de qualquer escrita.
+    await recusa(cancelar(segunda.id, "cancelar-0014b-ok", coordenacaoNaBtg, "ok"), "invalid-argument", "Informe o motivo do cancelamento.");
+    assert.equal((await gravada(segunda.id)).status, "separado");
+    assert.equal((await dados(`orders/${segunda.orderId}`)).status, "EM_EXPEDICAO");
+
+    assert.deepEqual(await cancelar(segunda.id, "cancelar-0014b", coordenacaoNaBtg, "Cliente adiou o evento"), { id: segunda.id, resultado: "cancelada" });
+    assert.equal((await dados(`orders/${segunda.orderId}`)).status, "CANCELADO");
+    assert.deepEqual(await naExpedicao(), { [POLO]: 5, [BONE]: 4 });
+    const guardas = await db.collection("putaway_tasks").where("order_id", "==", segunda.orderId).get();
+    assert.deepEqual(guardas.docs.map((guarda) => String(guarda.get("destination_location_id"))).sort(), ["A-01", "A-02"]);
+    const separadaCancelada = await gravada(segunda.id);
+    assert.equal(separadaCancelada.status, "cancelado");
+    assert.match(separadaCancelada.pedido.cancelado_em, ISO);
+    canceladas = await eventosDoTipo(segunda.id, "evento.edicao_cancelada");
+    assert.equal(canceladas.length, 1);
+    assert.deepEqual(canceladas[0].payload, { edition_id: segunda.id, status_anterior: "separado" });
+  });
+
+  it("15. o cancelamento do pedido cuja edição já está cancelada não grava de novo; o pedido sem event_edition_id separa, entrega e cancela como sempre, sem evento evento.*", async () => {
+    const { id, orderId, pickTaskId, linhaPolo, linhaBone } = await confirmadaComPedido("0015");
+    // A edição cancelada por fora do pedido, gravada direto.
+    await db.collection(EDICOES_COLLECTION).doc(id).update({ status: "cancelado", "pedido.cancelado_em": "2027-01-20T12:00:00.000Z" });
+    await separar(pickTaskId, linhaPolo);
+    await separar(pickTaskId, linhaBone);
+    await recusa(concluir(pickTaskId), "failed-precondition", "A edição do evento está cancelada e não recebe o pedido.");
+    assert.equal((await db.collection("packages").where("order_id", "==", orderId).get()).size, 0);
+
+    const antes = await gravada(id);
+    const canceladasAntes = (await eventosDoTipo(id, "evento.edicao_cancelada")).length;
+    const cancelado = await cancelWarehouseOrderTransaction(db, { order_id: orderId, reason: "Evento cancelado", idempotency_key: "cancelar-pedido-0015" }, coordenacao);
+    assert.equal(cancelado.status, "CANCELADO");
+    assert.equal((await dados(`orders/${orderId}`)).status, "CANCELADO");
+    const depois = await gravada(id);
+    assert.equal(depois.status, "cancelado");
+    assert.equal(depois.edicao, antes.edicao);
+    assert.equal(depois.pedido.cancelado_em, "2027-01-20T12:00:00.000Z");
+    assert.equal((await eventosDoTipo(id, "evento.edicao_cancelada")).length, canceladasAntes);
+
+    // O pedido comum: separa, entrega e cancela como sempre, sem evento evento.*.
+    const dosEventos = await eventosDosEventos();
+    const comum = async (sufixo: string) => {
+      const criada = await createCustomerRequestTransaction(
+        db,
+        {
+          type: "retirada",
+          priority: "normal",
+          title: "Uniformes do evento",
+          customer_code: BTG,
+          idempotency_key: `pedido-comum-${sufixo}`,
+          items: [
+            { sku_code: POLO, product_name: "Camiseta polo G", quantity: 5 },
+            { sku_code: BONE, product_name: "Boné", quantity: 4 },
+          ],
+        },
+        cliente,
+      );
+      const aprovada = await aprovar(String(criada.id), `aprova-comum-${sufixo}`);
+      const pedidoComum = String(aprovada.order_id);
+      assert.equal("event_edition_id" in (await dados(`orders/${pedidoComum}`)), false);
+      return { orderId: pedidoComum, ...(await linhasDoPedido(pedidoComum)) };
+    };
+    const entregue = await comum("0015a");
+    await separar(entregue.pickTaskId, entregue.linhaPolo);
+    await separar(entregue.pickTaskId, entregue.linhaBone);
+    const concluido = await concluir(entregue.pickTaskId);
+    await entregar(String(concluido.shipment_id));
+    assert.equal((await dados(`orders/${entregue.orderId}`)).status, "ENTREGUE");
+    const cancelavel = await comum("0015b");
+    const comumCancelado = await cancelWarehouseOrderTransaction(db, { order_id: cancelavel.orderId, reason: "Cliente desistiu", idempotency_key: "cancelar-pedido-0015b" }, coordenacao);
+    assert.equal(comumCancelado.status, "CANCELADO");
+    assert.equal(await eventosDosEventos(), dosEventos);
+  });
+
+  it("16. a coordenação muda o separar até em confirmado e em separado; o cliente não: o patch de saveEventEditionTransaction com separar_ate, depois da confirmação e depois do packing, grava a data na raiz da edição; o do cliente em confirmado recusa 'A edição não aceita mudança neste status' e a data fica", async () => {
+    const { id, pickTaskId, linhaPolo, linhaBone } = await confirmadaComPedido("0016");
+    assert.equal((await gravada(id)).separar_ate, "2027-01-27");
+
+    await mudar(id, 3, { separar_ate: "2027-01-25" });
+    let edicao = await gravada(id);
+    assert.equal(edicao.separar_ate, "2027-01-25");
+    assert.equal(edicao.edicao, 4);
+    assert.equal("separar_ate" in edicao.pedido, false);
+
+    await recusa(mudar(id, 4, { separar_ate: "2027-01-20" }, cliente), "failed-precondition", "A edição não aceita mudança neste status");
+    assert.equal((await gravada(id)).separar_ate, "2027-01-25");
+
+    await separar(pickTaskId, linhaPolo);
+    await separar(pickTaskId, linhaBone);
+    await concluir(pickTaskId);
+    edicao = await gravada(id);
+    assert.equal(edicao.status, "separado");
+    assert.equal(edicao.edicao, 5);
+
+    await mudar(id, 5, { separar_ate: "2027-01-26" });
+    edicao = await gravada(id);
+    assert.equal(edicao.separar_ate, "2027-01-26");
+    assert.equal(edicao.status, "separado");
+    assert.equal(edicao.edicao, 6);
+  });
+
+  it("17. depois da confirmação, a coordenação muda o onde, e a solicitação, o portal, o pedido e o acompanhamento ficam com o destino novo", async () => {
+    const { id, requestId, orderId } = await confirmadaComPedido("0017");
+    const caminhos = [`customer_requests/${requestId}`, `client_request_status/${requestId}`, `orders/${orderId}`, `client_order_tracking/${orderId}`];
+    for (const caminho of caminhos) assert.equal((await dados(caminho)).destination, "Hotel Unique", caminho);
+
+    // O cliente avisa a troca de local: a coordenação grava o onde novo na confirmada.
+    await mudar(id, 3, { onde: { local: "Expo Center Norte", endereco: "R. José Bernardo Pinto, 333" } });
+    for (const caminho of caminhos) assert.equal((await dados(caminho)).destination, "Expo Center Norte · R. José Bernardo Pinto, 333", caminho);
+
+    // Só o contato no local, com o local e o endereço iguais: o pedido e o acompanhamento não se regravam.
+    const doPedido = [`orders/${orderId}`, `client_order_tracking/${orderId}`];
+    const carimbos = async () => Promise.all(doPedido.map(async (caminho) => carimbo((await dados(caminho)).updated_at)));
+    const antes = await carimbos();
+    await mudar(id, 4, {
+      onde: { local: "Expo Center Norte", endereco: "R. José Bernardo Pinto, 333", contato: { nome: "Paula", telefone: "11 98888-0000" } },
+    });
+    assert.equal((await gravada(id)).onde.contato.nome, "Paula");
+    assert.deepEqual(await carimbos(), antes);
+    for (const caminho of doPedido) assert.equal((await dados(caminho)).destination, "Expo Center Norte · R. José Bernardo Pinto, 333", caminho);
+  });
+
+  it("18. a coordenação cancela a edição confirmada sem pedido, com o motivo; a cliente não", async () => {
+    const criada = await criar({
+      idempotency_key: "necton-confirma-0018",
+      name: "B2B Conference Necton",
+      patch: {
+        onde: { local: "Hotel Unique" },
+        coleta: { quantidade: 300 },
+        cronograma: [momento("coleta_no_cliente", "2027-01-27", "07:00"), momento("evento", "2027-01-28", "09:00")],
+      },
+    });
+    assert.equal((await enviar(criada.id, "enviar-confirma-0018")).request_id, null);
+    await confirmar({ id: criada.id, expected_edicao: 2, idempotency_key: "confirmar-0018" });
+    assert.equal((await gravada(criada.id)).status, "confirmado");
+
+    await recusa(cancelar(criada.id, "cancelar-0018c", cliente), "failed-precondition", "Só a coordenação cancela uma edição confirmada.");
+    await recusa(cancelar(criada.id, "cancelar-0018a"), "invalid-argument", "Informe o motivo");
+    assert.equal((await gravada(criada.id)).status, "confirmado");
+    assert.equal(await recibosDoCancelamento(), 0);
+
+    const entrada = ["cancelar-0018", coordenacaoNaBtg, "O cliente desistiu por telefone"] as const;
+    assert.deepEqual(await cancelar(criada.id, ...entrada), { id: criada.id, resultado: "cancelada" });
+    const edicao = await gravada(criada.id);
+    assert.equal(edicao.status, "cancelado");
+    assert.equal(edicao.edicao, 4);
+    assert.equal(edicao.cancelamento_motivo, "O cliente desistiu por telefone");
+    assert.deepEqual(edicao.cancelada_por, autorDe(coordenacaoNaBtg));
+    assert.equal(edicao.pedido, null);
+    const canceladas = await eventosDoTipo(criada.id, "evento.edicao_cancelada");
+    assert.equal(canceladas.length, 1);
+    assert.deepEqual(canceladas[0].payload, { edition_id: criada.id, status_anterior: "confirmado" });
+    const recibo = await dados(`${OPERATIONS_COLLECTION}/${reciboDoCancelamento("cancelar-0018")}`);
+    assert.equal(recibo.kind, "evento.cancel");
+    assert.deepEqual(recibo.result, { id: criada.id, resultado: "cancelada" });
+
+    // A repetição devolve o recibo, sem gravar de novo.
+    assert.deepEqual(await cancelar(criada.id, ...entrada), { id: criada.id, resultado: "cancelada" });
+    assert.equal((await gravada(criada.id)).edicao, 4);
+    assert.equal((await eventosDoTipo(criada.id, "evento.edicao_cancelada")).length, 1);
   });
 });
