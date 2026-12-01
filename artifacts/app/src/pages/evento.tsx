@@ -355,7 +355,13 @@ export default function PaginaEvento() {
     estado: gravar.isPending ? ("andamento" as const) : ("repouso" as const),
     erro,
     onConfirmar: () => {
-      if (!gravar.isPending) gravar.mutate(alvo);
+      if (gravar.isPending) return;
+      // A entrega pela ficha precisa de quem levou e da placa: sem eles, nem chama (a frase é a do servidor).
+      if (alvo.tipo === "registro" && alvo.form.modo === "entrega" && (!alvo.form.quem_levou.trim() || !alvo.form.placa.trim())) {
+        setErro("Informe quem levou e a placa.");
+        return;
+      }
+      gravar.mutate(alvo);
     },
     onFechar: fechar,
   });

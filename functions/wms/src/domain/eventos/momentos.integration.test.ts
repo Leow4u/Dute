@@ -11,6 +11,7 @@ import { ConfirmarEdicaoSchema, ROTULOS_DA_CONFIRMACAO, confirmEventEditionTrans
 import { entradaDe, entradaDoSalvar } from "./edicao.js";
 import { EDICOES_COLLECTION, OPERATIONS_COLLECTION, saveEventEditionTransaction, sendEventEditionTransaction } from "./edicao-gravacao.js";
 import { criarSolicitacaoDaEdicao } from "./envio.js";
+import { SalvarEquipeSchema, saveEventEditionTeamTransaction } from "./equipe.js";
 import { ROTULOS_DO_REGISTRO, RegistrarMomentoSchema, registerEventMomentTransaction } from "./momentos.js";
 
 /**
@@ -634,5 +635,124 @@ describe("o registro dos momentos da edição do evento", () => {
     assert.equal(await recibos("op_advance_"), passosAntes + 2);
     assert.equal((await eventosDoTipo(edicao.id, "evento.edicao_no_evento")).length, 1);
     assert.equal((await eventosDoTipo(edicao.id, "evento.momento_registrado")).length, 1);
+  });
+
+  it("8. a remessa já em dispatched: só o passo delivered roda; a repetição com outra chave não cria segundo op_advance_ nem segunda SAÍDA", async () => {
+    const edicao = await separadaPelaBancada("0008");
+    // A saída por Pedidos, sem a ficha: a remessa saiu e não chegou.
+    await avancar(`shipping:${edicao.shipmentId}`, "ready_to_dispatch", { carrier: "Dutelog", driver_name: "Paulo", vehicle_plate: "DUT-0002" });
+    assert.equal((await dados(`shipments/${edicao.shipmentId}`)).status, "dispatched");
+    const passosAntes = await recibos("op_advance_");
+    const saidas = async () => (await db.collection("movements").where("tipo_mov", "==", "SAIDA").get()).size;
+    const saidasAntes = await saidas();
+
+    const entrada = {
+      edition_id: edicao.id,
+      momento_id: edicao.entrega,
+      entrega: { quem_levou: "Rafael", placa: "DUT-0001", quem_recebeu: "Ana" },
+      idempotency_key: "entregar-0008-a",
+    };
+    const entregue = await registrar(entrada);
+    assert.deepEqual(entregue.entrega, { dispatched: false, delivered: true });
+    assert.equal(entregue.status, "no_evento");
+    assert.equal(await recibos("op_advance_"), passosAntes + 1);
+
+    const remessa = await dados(`shipments/${edicao.shipmentId}`);
+    assert.equal(remessa.status, "delivered");
+    // Quem levou e a placa ficam os da saída por Pedidos: a ficha só fez a chegada.
+    assert.equal(remessa.driver_name, "Paulo");
+    assert.equal(remessa.vehicle_plate, "DUT-0002");
+    assert.equal(remessa.proof_reference, "Ana");
+    assert.equal(remessa.delivery_notes, "Recebido pelo cliente.");
+    assert.equal((await dados(`orders/${edicao.orderId}`)).status, "ENTREGUE");
+    assert.equal((await feitoDe(edicao.id, edicao.entrega))?.origem, "pedido");
+    const saidasDepois = await saidas();
+
+    await recusa(registrar({ ...entrada, idempotency_key: "entregar-0008-b" }), "failed-precondition", "Entrega no local já foi registrado.");
+    assert.equal(await recibos("op_advance_"), passosAntes + 1);
+    assert.equal(await saidas(), saidasDepois);
+    // A SAÍDA das duas linhas nasce na chegada, uma vez só.
+    assert.deepEqual([saidasAntes, saidasDepois], [0, 2]);
+    assert.equal((await eventosDoTipo(edicao.id, "evento.edicao_no_evento")).length, 1);
+  });
+
+  it("9. a equipe: grava equipe e observacoes_dutelog com edicao + 1 e o evento edicao_salva com criada false; expected_edicao velho recusa; a enviada e a fechada recusam", async () => {
+    const salvar = (raw: Record<string, unknown>, ator: Ator = guilherme) => saveEventEditionTeamTransaction(db, entradaDe(SalvarEquipeSchema, raw), ator);
+    const edicao = await confirmadaSemPedido("0009");
+    const salvo = await salvar({
+      edition_id: edicao.id,
+      expected_edicao: 3,
+      equipe: { estoquistas: "Rafael e Paulo", do_cliente: "", veiculo: "Fiorino DUT-0001", contato_no_local: "Ana · 11 99999-0000" },
+      observacoes_dutelog: "Levar a escada",
+    });
+    assert.equal(salvo.id, edicao.id);
+    assert.equal(salvo.edicao, 4);
+    const gravadaDepois = await gravada(edicao.id);
+    assert.equal(gravadaDepois.edicao, 4);
+    assert.deepEqual(gravadaDepois.equipe, { estoquistas: "Rafael e Paulo", do_cliente: null, veiculo: "Fiorino DUT-0001", contato_no_local: "Ana · 11 99999-0000" });
+    assert.equal(gravadaDepois.observacoes_dutelog, "Levar a escada");
+    assert.deepEqual(gravadaDepois.updated_by, autorDe(guilherme));
+    assert.deepEqual(salvo.edition.equipe, gravadaDepois.equipe);
+
+    const salvos = await eventosDoTipo(edicao.id, "evento.edicao_salva");
+    const doSalvar = salvos.find((evento) => evento.payload.criada === false && evento.actor?.uid === guilherme.uid);
+    assert.ok(doSalvar);
+    assert.deepEqual(doSalvar.payload, { edition_id: edicao.id, event_id: String(gravadaDepois.event_id), criada: false, itens: 0, momentos: 4 });
+
+    // Só as observações: a equipe fica; o vazio apaga as observações.
+    const soObservacoes = await salvar({ edition_id: edicao.id, expected_edicao: 4, observacoes_dutelog: "" }, coordenacao);
+    assert.equal(soObservacoes.edicao, 5);
+    assert.equal((await gravada(edicao.id)).observacoes_dutelog, null);
+    assert.deepEqual((await gravada(edicao.id)).equipe, gravadaDepois.equipe);
+
+    await recusa(salvar({ edition_id: edicao.id, expected_edicao: 4, observacoes_dutelog: "Outra" }), "failed-precondition", "A edição mudou em outra aba");
+    assert.equal((await gravada(edicao.id)).edicao, 5);
+
+    const enviada = await enviadaComPedido("0009");
+    await recusa(salvar({ edition_id: enviada, expected_edicao: 2, observacoes_dutelog: "Cedo" }), "failed-precondition", "A edição ainda não foi confirmada.");
+
+    await db.collection(EDICOES_COLLECTION).doc(edicao.id).update({ status: "fechado" });
+    await recusa(salvar({ edition_id: edicao.id, expected_edicao: 5, observacoes_dutelog: "Tarde" }), "failed-precondition", "A edição já está fechada.");
+    assert.equal((await gravada(edicao.id)).edicao, 5);
+  });
+
+  it("10. o wms registra e salva a equipe na edição de outro cliente: a equipe opera todos os clientes, e o evento leva o cliente da edição", async () => {
+    const ITAU = "Itaú";
+    const clienteDoItau = { uid: "client-itau", email: "eventos@itau.com.br", name: "Eventos Itaú", role: "cliente", customer_code: ITAU };
+    await db.collection("customers").doc("Itau").set({ code: ITAU, customer_code: ITAU, name: "Itaú Unibanco", sku_prefix: "ITAU", status: "active" });
+    const criada = await saveEventEditionTransaction(
+      db,
+      {
+        ...entradaDoSalvar({
+          idempotency_key: "convencao-itau-0010",
+          name: "Convenção regional",
+          patch: {
+            onde: { local: "Expo Center Norte" },
+            coleta: { quantidade: 40 },
+            cronograma: [momento("coleta_no_cliente", "2027-02-09", "07:00"), momento("montagem", "2027-02-10", "07:00", { ate: "09:00" }), momento("evento", "2027-02-10", "10:00", { ate: "18:00" })],
+          },
+        }),
+        customer_code: ITAU,
+      },
+      clienteDoItau,
+    );
+    await sendEventEditionTransaction(db, { id: criada.id, expected_edicao: 1, idempotency_key: "enviar-itau-0010", customer_code: ITAU }, clienteDoItau, {
+      criarSolicitacao: criarSolicitacaoDaEdicao(db, clienteDoItau),
+    });
+    await confirmar({ id: criada.id, expected_edicao: 2, idempotency_key: "confirmar-itau-0010" });
+    const { montagem } = await momentosDe(criada.id);
+
+    const registrado = await registrar({ edition_id: criada.id, momento_id: montagem, inicio: "2027-02-10T07:05:00-03:00", idempotency_key: "registrar-itau-0010" });
+    assert.equal(registrado.edition.customer_code, ITAU);
+    assert.equal((await feitoDe(criada.id, montagem))?.origem, "registro");
+    const [registro] = await eventosDoTipo(criada.id, "evento.momento_registrado");
+    assert.equal(registro?.customer_code, ITAU);
+    const recibo = await dados(`${OPERATIONS_COLLECTION}/${reciboDoRegistro(criada.id, montagem, "registrar-itau-0010")}`);
+    assert.equal(recibo.customer_code, ITAU);
+
+    const salvo = await saveEventEditionTeamTransaction(db, entradaDe(SalvarEquipeSchema, { edition_id: criada.id, expected_edicao: 4, observacoes_dutelog: "Portão 3" }), guilherme);
+    assert.equal(salvo.edicao, 5);
+    assert.equal((await gravada(criada.id)).observacoes_dutelog, "Portão 3");
+    assert.ok((await eventosDoTipo(criada.id, "evento.edicao_salva")).every((evento) => evento.customer_code === ITAU));
   });
 });

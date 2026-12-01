@@ -1,0 +1,528 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Router } from "wouter";
+import { ROTULO_DO_MOMENTO } from "@workspace/dominio";
+
+import type { EdicaoView } from "@/lib/eventos/tipos";
+import { violacoesDeAcessibilidade } from "@/test/acessibilidade";
+import { botaoPeloRotulo, rotuloDoBotao } from "@/test/botoes";
+import { pedidoDaEdicao } from "@/test/eventos-agenda";
+import { NECTON_FECHADA, NECTON_NO_EVENTO, SO_COLETA_CONFIRMADA, cronogramaNoEvento } from "@/test/eventos-ficha";
+import { textosForaDaLista } from "@/test/textos";
+
+/**
+ * Armazenagem › Eventos › a ficha da edição, pelo caminho de verdade
+ * (eventos, parte 8): a página abre a edição da busca (`?id=`), lida ao vivo,
+ * e cada ação manda a callable dela com a chave da tentativa e sem campo
+ * vazio. A recusa do servidor fica no diálogo, que não fecha em andamento;
+ * a foto que subiu e a callable que falhou repetem o mesmo arquivo e a mesma
+ * chave. Dados sintéticos; as callables, o Storage e a leitura simulados.
+ */
+
+const estado = vi.hoisted(() => ({
+  edicao: null as EdicaoView | null,
+  busca: { atual: "" },
+  papel: { atual: "admin" },
+  toast: vi.fn(),
+  registrar: vi.fn(),
+  salvarEdicao: vi.fn(),
+  salvarEquipe: vi.fn(),
+  anexarFoto: vi.fn(),
+  anexarDocumento: vi.fn(),
+  compactar: vi.fn(),
+  enviar: vi.fn(),
+}));
+
+vi.mock("wouter", async (original) => ({
+  ...(await original<typeof import("wouter")>()),
+  useSearch: () => estado.busca.atual,
+}));
+vi.mock("@/lib/auth", () => ({ useAppUser: () => ({ user: { uid: "u_1", fullName: "Guilherme Dantas", publicMetadata: { role: estado.papel.atual } }, isLoaded: true }) }));
+vi.mock("@/lib/active-customer-context", () => ({
+  useActiveCustomer: () => ({
+    code: "BTG",
+    isLoading: false,
+    falhou: false,
+    options: [
+      { code: "BTG", name: "BTG Pactual" },
+      { code: "Itau", name: "Itaú" },
+    ],
+  }),
+}));
+vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: estado.toast }) }));
+vi.mock("@/lib/firebase", () => ({ firestore: {}, firebaseApp: {}, firebaseAuth: null, firebaseStorage: {} }));
+vi.mock("firebase/storage", () => ({
+  ref: (_storage: unknown, caminho: string) => ({ fullPath: caminho }),
+  getDownloadURL: async (alvo: { fullPath: string }) => `https://fotos.test/${alvo.fullPath}`,
+}));
+vi.mock("@/lib/envio-de-fotos", () => ({ compactarFoto: estado.compactar, enviarComProgresso: estado.enviar }));
+vi.mock("@/lib/wms/eventos", () => ({
+  registrarMomento: estado.registrar,
+  salvarEdicao: estado.salvarEdicao,
+  salvarEquipe: estado.salvarEquipe,
+  anexarFoto: estado.anexarFoto,
+  anexarDocumento: estado.anexarDocumento,
+}));
+vi.mock("@/lib/operacao/leitura", async (original) => ({
+  ...(await original<object>()),
+  useDocumento: (chave: string | null, _referencia: unknown, mapear: (id: string, data: Record<string, unknown>) => unknown) => {
+    const id = chave?.replace(/^evento:/, "") ?? "";
+    const lida = chave && estado.edicao && estado.edicao.id === id ? mapear(id, { ...estado.edicao }) : chave ? null : undefined;
+    return { item: lida, erro: false, tentando: false, tentar: async () => undefined, falta: null, lidaEm: null };
+  },
+  useLeitura: () => ({ itens: [], erro: false, tentando: false, tentar: async () => undefined, falta: null, lidaEm: null }),
+}));
+
+import PaginaEvento from "./evento";
+
+const recusa = (mensagem: string, code = "failed-precondition") => Object.assign(new Error(mensagem), { code });
+
+/** A promessa que o teste resolve: a gravação em andamento. */
+function adiada<T = unknown>() {
+  let resolver!: (valor: T) => void;
+  const promessa = new Promise<T>((pronto) => {
+    resolver = pronto;
+  });
+  return { promessa, resolver };
+}
+
+/** A Necton separada pela bancada, por entregar: nenhum momento feito. */
+const NECTON_SEPARADA: EdicaoView = {
+  ...NECTON_NO_EVENTO,
+  status: "separado",
+  edicao: 7,
+  cronograma: cronogramaNoEvento().map((item) => ({ ...item, feito: null })),
+  pedido: { ...NECTON_NO_EVENTO.pedido!, entregue_em: null, entregue_por: null, comprovante: null },
+  fotos: [],
+};
+
+/** A Necton confirmada: o pedido por separar, nenhum momento feito. */
+const NECTON_CONFIRMADA: EdicaoView = {
+  ...NECTON_SEPARADA,
+  status: "confirmado",
+  edicao: 6,
+  pedido: pedidoDaEdicao({ request_id: "creq_0000000000000007", request_number: "PED-0007", order_id: "ord_creq_0000000000000007", order_number: "PED-0007" }),
+};
+
+/** A confirmada com a Desmontagem lida sem a hora prevista. */
+const SEM_HORA: EdicaoView = {
+  ...NECTON_CONFIRMADA,
+  cronograma: NECTON_CONFIRMADA.cronograma.map((item) => (item.tipo === "desmontagem" ? { ...item, previsto: { ...item.previsto, hora: null } } : item)),
+};
+
+let raiz: Root | null = null;
+let container: HTMLDivElement;
+
+/** O relógio falso anda 1 s: as respostas simuladas chegam e o Radix liga o diálogo. */
+async function esperar() {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1_000);
+  });
+}
+
+async function montar(edicao: EdicaoView) {
+  estado.edicao = edicao;
+  estado.busca.atual = `id=${edicao.id}`;
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  raiz = createRoot(container);
+  await act(async () => {
+    raiz!.render(
+      <QueryClientProvider client={queryClient}>
+        <Router ssrPath="/eventos/edicao">
+          <PaginaEvento />
+        </Router>
+      </QueryClientProvider>,
+    );
+  });
+  await esperar();
+}
+
+async function tocar(elemento: Element | null | undefined) {
+  if (!elemento) throw new Error("Nada para tocar.");
+  await act(async () => (elemento as HTMLElement).click());
+  await esperar();
+}
+
+const dialogo = () => document.querySelector<HTMLElement>('[role="dialog"]');
+const peloNome = (nome: string) => document.querySelector<HTMLElement>(`[aria-label="${nome}"]`);
+
+/** O campo do diálogo pelo rótulo dele. */
+function campo(rotulo: string): HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement {
+  const label = [...dialogo()!.querySelectorAll("label")].find((item) => item.textContent === rotulo);
+  const alvo = label ? document.getElementById(label.htmlFor) : null;
+  if (!alvo) throw new Error(`Sem o campo ${rotulo}.`);
+  return alvo as HTMLInputElement;
+}
+
+/** Escreve no campo controlado do React. */
+async function escrever(rotulo: string, valor: string) {
+  const alvo = campo(rotulo);
+  const prototipo = alvo instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : alvo instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(prototipo, "value")!.set!.call(alvo, valor);
+    alvo.dispatchEvent(new Event(alvo instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
+  });
+}
+
+/** O input escondido dentro do rótulo ("Adicionar fotos", "Anexar"), com os arquivos escolhidos. */
+async function escolher(rotulo: string, arquivos: File[]) {
+  const label = [...container.querySelectorAll("label")].find((item) => item.textContent?.trim() === rotulo);
+  const input = label?.querySelector<HTMLInputElement>('input[type="file"]');
+  if (!input) throw new Error(`Sem o seletor ${rotulo}.`);
+  Object.defineProperty(input, "files", { configurable: true, value: arquivos });
+  await act(async () => {
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await esperar();
+}
+
+/** Escape no diálogo: em andamento, ele não fecha. */
+async function escapar() {
+  await act(async () => {
+    dialogo()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  await esperar();
+}
+
+const semUndefined = (valor: unknown): boolean =>
+  valor === undefined ? false : valor && typeof valor === "object" ? Object.values(valor).every(semUndefined) : true;
+
+/** Os nomes das ações da tela: botões, links e os rótulos dos seletores de arquivo. */
+function nomesDasAcoes(): string[] {
+  const botoes = [...container.querySelectorAll("button, a")].map((item) => item.getAttribute("aria-label") ?? rotuloDoBotao(item));
+  const seletores = [...container.querySelectorAll("label")].filter((item) => item.querySelector('input[type="file"]')).map((item) => item.textContent?.trim() ?? "");
+  return [...botoes, ...seletores];
+}
+
+const SEM_ACAO = /^(Registrar|Registrar fim|Registrar momento|Adicionar fotos|Adicionar|Anexar|Editar)\b/;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(Date.parse("2027-01-28T13:00:00Z"));
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  estado.papel.atual = "admin";
+  for (const simulada of [estado.toast, estado.registrar, estado.salvarEdicao, estado.salvarEquipe, estado.anexarFoto, estado.anexarDocumento, estado.compactar, estado.enviar]) simulada.mockReset();
+  estado.compactar.mockImplementation(async (arquivo: File) => new File([arquivo], "foto.jpg", { type: "image/jpeg" }));
+  estado.enviar.mockResolvedValue(undefined);
+  container = document.createElement("div");
+  document.body.appendChild(container);
+});
+
+afterEach(() => {
+  act(() => raiz?.unmount());
+  vi.useRealTimers();
+  raiz = null;
+  container.remove();
+  document.body.innerHTML = "";
+  vi.unstubAllGlobals();
+});
+
+describe("a ficha da edição pela página", () => {
+  it("abre a edição da busca (?id=) e 'Registrar' em Montagem manda registrarMomento com edition_id, momento_id, inicio, observacao e a chave, sem campo undefined; o diálogo não fecha em andamento e fecha no sucesso", async () => {
+    const gravacao = adiada();
+    estado.registrar.mockReturnValue(gravacao.promessa);
+    await montar(SO_COLETA_CONFIRMADA);
+    expect(container.textContent).toContain("Encontro de clientes");
+    await tocar(peloNome("Registrar Montagem"));
+    expect(dialogo()?.textContent).toContain("Montagem");
+    await escrever("Início", "2027-01-28T07:10");
+    await escrever("Observação", "Doca B");
+    await tocar(botaoPeloRotulo(dialogo()!, "Salvar"));
+    expect(estado.registrar).toHaveBeenCalledTimes(1);
+    const [entrada] = estado.registrar.mock.calls[0]!;
+    expect(entrada).toEqual({
+      edition_id: SO_COLETA_CONFIRMADA.id,
+      momento_id: "mo_000000b2",
+      inicio: "2027-01-28T07:10:00-03:00",
+      observacao: "Doca B",
+      idempotency_key: expect.any(String),
+    });
+    expect(semUndefined(entrada)).toBe(true);
+    // Em andamento, o Escape não fecha.
+    await escapar();
+    expect(dialogo()).not.toBeNull();
+    await act(async () => gravacao.resolver({ id: SO_COLETA_CONFIRMADA.id }));
+    await esperar();
+    expect(dialogo()).toBeNull();
+    expect(estado.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Salvo." }));
+  });
+
+  it("Entrega no local com o pedido separado e sem entregue_em: Quem levou, Placa e Quem recebeu; sem a placa não manda; manda entrega e não manda inicio", async () => {
+    estado.registrar.mockResolvedValue({ id: NECTON_SEPARADA.id });
+    await montar(NECTON_SEPARADA);
+    await tocar(peloNome("Registrar Entrega no local"));
+    expect(() => campo("Início")).toThrow();
+    await escrever("Quem levou", "Rafael");
+    await tocar(botaoPeloRotulo(dialogo()!, "Salvar"));
+    expect(estado.registrar).not.toHaveBeenCalled();
+    expect(dialogo()?.querySelector('[role="alert"]')?.textContent).toBe("Informe quem levou e a placa.");
+    await escrever("Placa", "DUT-0001");
+    await escrever("Quem recebeu", "Ana");
+    await tocar(botaoPeloRotulo(dialogo()!, "Salvar"));
+    expect(estado.registrar).toHaveBeenCalledTimes(1);
+    const [entrada] = estado.registrar.mock.calls[0]!;
+    expect(entrada).toEqual({
+      edition_id: NECTON_SEPARADA.id,
+      momento_id: "mo_00000002",
+      entrega: { quem_levou: "Rafael", placa: "DUT-0001", quem_recebeu: "Ana" },
+      idempotency_key: expect.any(String),
+    });
+    expect(semUndefined(entrada)).toBe(true);
+    expect(dialogo()).toBeNull();
+  });
+
+  it("'Registrar fim' manda fim; 'Editar' do feito manda corrigir e expected_edicao; a recusa 'A edição mudou em outra aba' aparece no diálogo", async () => {
+    estado.registrar.mockResolvedValueOnce({ id: NECTON_NO_EVENTO.id }).mockRejectedValueOnce(recusa("A edição mudou em outra aba"));
+    await montar(NECTON_NO_EVENTO);
+    await tocar(peloNome("Registrar fim de Evento"));
+    await escrever("Fim", "2027-01-29T19:30");
+    await tocar(botaoPeloRotulo(dialogo()!, "Salvar"));
+    expect(estado.registrar.mock.calls[0]![0]).toEqual({ edition_id: NECTON_NO_EVENTO.id, momento_id: "mo_00000004", fim: "2027-01-29T19:30:00-03:00", idempotency_key: expect.any(String) });
+    expect(dialogo()).toBeNull();
+
+    await tocar(peloNome("Editar Montagem"));
+    // A correção abre com o que está gravado, na hora de São Paulo.
+    expect((campo("Início") as HTMLInputElement).value).toBe("2027-01-28T10:05");
+    expect((campo("Fim") as HTMLInputElement).value).toBe("2027-01-28T18:40");
+    await escrever("Início", "2027-01-28T10:00");
+    await tocar(botaoPeloRotulo(dialogo()!, "Salvar"));
+    const correcao = estado.registrar.mock.calls[1]![0];
+    expect(correcao).toEqual({
+      edition_id: NECTON_NO_EVENTO.id,
+      momento_id: "mo_00000003",
+      inicio: "2027-01-28T10:00:00-03:00",
+      fim: "2027-01-28T18:40:00-03:00",
+      observacao: "",
+      corrigir: true,
+      expected_edicao: 9,
+      idempotency_key: expect.any(String),
+    });
+    expect(semUndefined(correcao)).toBe(true);
+    expect(dialogo()?.querySelector('[role="alert"]')?.textContent).toBe("A edição mudou em outra aba");
+    expect(botaoPeloRotulo(dialogo()!, "Salvar")).toBeTruthy();
+  });
+
+  it("'Adicionar fotos' pede o momento, compacta, sobe em eventos/<code>/<edition>/fotos/ft_<16 hex>.jpg e chama anexarFoto com edition_id, arquivo (o ft_<16 hex>.jpg), momento_id e a chave; a callable que falha deixa 'Tentar de novo' com o mesmo arquivo e a mesma chave", async () => {
+    estado.anexarFoto.mockRejectedValueOnce(recusa("Sem conexão.", "unavailable")).mockResolvedValueOnce({ id: NECTON_NO_EVENTO.id });
+    await montar(NECTON_NO_EVENTO);
+    await escolher("Adicionar fotos", [new File(["x"], "IMG_0001.jpg", { type: "image/jpeg" })]);
+    expect(dialogo()?.textContent).toContain("Adicionar fotos");
+    expect(estado.compactar).not.toHaveBeenCalled();
+    await escrever("Momento", "mo_00000003");
+    await tocar(botaoPeloRotulo(dialogo()!, "Enviar"));
+    expect(dialogo()).toBeNull();
+    expect(estado.compactar).toHaveBeenCalledTimes(1);
+    expect(estado.enviar).toHaveBeenCalledTimes(1);
+    const caminho = estado.enviar.mock.calls[0]![0].fullPath as string;
+    expect(caminho).toMatch(/^eventos\/BTG\/ced_0123456789abcdef\/fotos\/ft_[a-f0-9]{16}\.jpg$/);
+    const arquivo = caminho.split("/").at(-1);
+    expect(estado.anexarFoto).toHaveBeenCalledTimes(1);
+    const [primeira] = estado.anexarFoto.mock.calls[0]!;
+    expect(primeira).toEqual({ edition_id: NECTON_NO_EVENTO.id, arquivo, momento_id: "mo_00000003", idempotency_key: expect.any(String) });
+    expect(semUndefined(primeira)).toBe(true);
+
+    // A foto já subiu: a nova tentativa chama só a callable, com o mesmo arquivo e a mesma chave.
+    await tocar(botaoPeloRotulo(container, "Tentar de novo"));
+    expect(estado.enviar).toHaveBeenCalledTimes(1);
+    expect(estado.anexarFoto).toHaveBeenCalledTimes(2);
+    expect(estado.anexarFoto.mock.calls[1]![0]).toEqual(primeira);
+    expect(estado.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Foto anexada." }));
+  });
+
+  it("a nova tentativa da foto que já subiu e cujo envio falhou depois do bucket: storage/unauthorized conta como subida, com o mesmo arquivo", async () => {
+    estado.enviar.mockRejectedValueOnce(recusa("Sem conexão.", "storage/retry-limit-exceeded")).mockRejectedValueOnce(recusa("Sem permissão.", "storage/unauthorized"));
+    estado.anexarFoto.mockResolvedValue({ id: NECTON_NO_EVENTO.id });
+    await montar(NECTON_NO_EVENTO);
+    await escolher("Adicionar fotos", [new File(["x"], "IMG_0002.jpg", { type: "image/jpeg" })]);
+    await tocar(botaoPeloRotulo(dialogo()!, "Enviar"));
+    expect(estado.anexarFoto).not.toHaveBeenCalled();
+    await tocar(botaoPeloRotulo(container, "Tentar de novo"));
+    expect(estado.enviar).toHaveBeenCalledTimes(2);
+    expect(estado.enviar.mock.calls[1]![0].fullPath).toBe(estado.enviar.mock.calls[0]![0].fullPath);
+    expect(estado.anexarFoto).toHaveBeenCalledTimes(1);
+    expect(estado.anexarFoto.mock.calls[0]![0].arquivo).toBe(estado.enviar.mock.calls[0]![0].fullPath.split("/").at(-1));
+  });
+
+  it("'Anexar' sobe o .xlsx em eventos/<code>/<edition>/docs/dc_<16 hex>.xlsx e chama anexarDocumento com edition_id, arquivo e nome, sem tipo, tamanho nem momento; o .exe recusa antes de subir com 'Use PDF, imagem ou planilha (.xlsx).'", async () => {
+    estado.anexarDocumento.mockResolvedValue({ id: NECTON_NO_EVENTO.id });
+    await montar(NECTON_NO_EVENTO);
+    await escolher("Anexar", [new File(["x"], "programa.exe", { type: "application/x-msdownload" })]);
+    expect(estado.enviar).not.toHaveBeenCalled();
+    expect(estado.anexarDocumento).not.toHaveBeenCalled();
+    expect(estado.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Documento não anexado", description: "Use PDF, imagem ou planilha (.xlsx).", variant: "destructive" }));
+
+    // O .xlsx sem tipo no navegador: o tipo vem da extensão.
+    await escolher("Anexar", [new File(["x"], " Lista de produtos.xlsx ", { type: "" })]);
+    expect(estado.enviar).toHaveBeenCalledTimes(1);
+    const caminho = estado.enviar.mock.calls[0]![0].fullPath as string;
+    expect(caminho).toMatch(/^eventos\/BTG\/ced_0123456789abcdef\/docs\/dc_[a-f0-9]{16}\.xlsx$/);
+    expect(estado.enviar.mock.calls[0]![2]).toEqual({ contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    const [entrada] = estado.anexarDocumento.mock.calls[0]!;
+    expect(entrada).toEqual({ edition_id: NECTON_NO_EVENTO.id, arquivo: caminho.split("/").at(-1), nome: "Lista de produtos.xlsx", idempotency_key: expect.any(String) });
+    expect(semUndefined(entrada)).toBe(true);
+    expect(estado.toast).toHaveBeenLastCalledWith(expect.objectContaining({ title: "Documento anexado." }));
+  });
+
+  it("'Editar' de 'Onde' manda salvarEdicao com id, expected_edicao, customer_code e patch.onde (local, endereço, contato e telefone), sem campo undefined", async () => {
+    estado.salvarEdicao.mockResolvedValue({ id: SO_COLETA_CONFIRMADA.id });
+    await montar(SO_COLETA_CONFIRMADA);
+    await tocar(peloNome("Editar onde"));
+    expect((campo("Local") as HTMLInputElement).value).toBe("Casa Fasano");
+    await escrever("Endereço", "Rua Vittorio Fasano, 88 · portão 2");
+    await escrever("Telefone", "");
+    await tocar(botaoPeloRotulo(dialogo()!, "Salvar"));
+    const [entrada] = estado.salvarEdicao.mock.calls[0]!;
+    expect(entrada).toEqual({
+      id: SO_COLETA_CONFIRMADA.id,
+      expected_edicao: 5,
+      customer_code: "Itau",
+      patch: { onde: { local: "Casa Fasano", endereco: "Rua Vittorio Fasano, 88 · portão 2", contato: { nome: "Marina" } } },
+    });
+    expect(semUndefined(entrada)).toBe(true);
+    expect(dialogo()).toBeNull();
+  });
+
+  it("'Editar' do 'Separar até' manda salvarEdicao com expected_edicao e patch.separar_ate; o do previsto manda patch.cronograma com o id de cada momento e só o previsto da linha mudado", async () => {
+    estado.salvarEdicao.mockResolvedValue({ id: NECTON_CONFIRMADA.id });
+    await montar(NECTON_CONFIRMADA);
+    await tocar(peloNome("Editar o Separar até"));
+    await escrever("Separar até", "2027-01-25");
+    await tocar(botaoPeloRotulo(dialogo()!, "Salvar"));
+    expect(estado.salvarEdicao.mock.calls[0]![0]).toEqual({ id: NECTON_CONFIRMADA.id, expected_edicao: 6, customer_code: NECTON_CONFIRMADA.customer_code, patch: { separar_ate: "2027-01-25" } });
+
+    await tocar(peloNome("Editar o previsto de Montagem"));
+    await escrever("Até", "20:00");
+    await tocar(botaoPeloRotulo(dialogo()!, "Salvar"));
+    const entrada = estado.salvarEdicao.mock.calls[1]![0];
+    expect(semUndefined(entrada)).toBe(true);
+    expect(Object.keys(entrada.patch)).toEqual(["cronograma"]);
+    const cronograma = entrada.patch.cronograma as Array<Record<string, unknown>>;
+    expect(cronograma.map((item) => item.id)).toEqual(NECTON_CONFIRMADA.cronograma.map((item) => item.id));
+    for (const [indice, lido] of NECTON_CONFIRMADA.cronograma.entries()) {
+      const esperado = { data: lido.previsto.data, hora: lido.previsto.hora, ate: lido.previsto.ate, local: lido.previsto.local, observacao: lido.previsto.observacao };
+      expect(cronograma[indice]).toEqual({ id: lido.id, tipo: lido.tipo, ...esperado, ...(lido.tipo === "montagem" ? { ate: "20:00" } : {}) });
+    }
+  });
+
+  it("o previsto sem hora, na edição confirmada com a Desmontagem lida com previsto.hora null: o 'Editar' dela abre com a Hora vazia; a Hora apagada em Montagem manda patch.cronograma com hora null nela e na Desmontagem, sem '' nem undefined; em Entrega no local a Hora apagada também manda hora null, e a recusa do servidor aparece no diálogo, que não fecha", async () => {
+    estado.salvarEdicao.mockResolvedValueOnce({ id: SEM_HORA.id }).mockRejectedValueOnce(recusa("Informe a data e a hora da entrega no local"));
+    await montar(SEM_HORA);
+    await tocar(peloNome("Editar o previsto de Desmontagem e coleta"));
+    expect((campo("Hora") as HTMLInputElement).value).toBe("");
+    await tocar(botaoPeloRotulo(dialogo()!, "Voltar"));
+    expect(dialogo()).toBeNull();
+
+    await tocar(peloNome("Editar o previsto de Montagem"));
+    await escrever("Hora", "");
+    await tocar(botaoPeloRotulo(dialogo()!, "Salvar"));
+    const montagem = estado.salvarEdicao.mock.calls[0]![0];
+    expect(semUndefined(montagem)).toBe(true);
+    const horas = Object.fromEntries((montagem.patch.cronograma as Array<{ tipo: string; hora: unknown }>).map((item) => [item.tipo, item.hora]));
+    expect(horas.montagem).toBeNull();
+    expect(horas.desmontagem).toBeNull();
+    expect(Object.values(horas)).not.toContain("");
+    expect(dialogo()).toBeNull();
+
+    const avisos = estado.toast.mock.calls.length;
+    await tocar(peloNome("Editar o previsto de Entrega no local"));
+    await escrever("Hora", "");
+    await tocar(botaoPeloRotulo(dialogo()!, "Salvar"));
+    const entrega = estado.salvarEdicao.mock.calls[1]![0];
+    expect((entrega.patch.cronograma as Array<{ tipo: string; hora: unknown }>).find((item) => item.tipo === "entrega_no_local")?.hora).toBeNull();
+    expect(dialogo()?.querySelector('[role="alert"]')?.textContent).toBe("Informe a data e a hora da entrega no local");
+    expect(estado.toast).toHaveBeenCalledTimes(avisos);
+  });
+
+  it("'Editar' da equipe manda salvarEquipe com expected_edicao e os quatro campos, null no vazio", async () => {
+    estado.salvarEquipe.mockResolvedValue({ id: NECTON_NO_EVENTO.id, edicao: 10 });
+    await montar(NECTON_NO_EVENTO);
+    await tocar(peloNome("Editar a equipe"));
+    expect((campo("Estoquistas") as HTMLInputElement).value).toBe("Rafael, Marcos");
+    await escrever("Do cliente", "");
+    await escrever("Observações da Dutelog", "Levar a escada");
+    await tocar(botaoPeloRotulo(dialogo()!, "Salvar"));
+    const [entrada] = estado.salvarEquipe.mock.calls[0]!;
+    expect(entrada).toEqual({
+      edition_id: NECTON_NO_EVENTO.id,
+      expected_edicao: 9,
+      equipe: { estoquistas: "Rafael, Marcos", do_cliente: null, veiculo: "Fiorino · ABC-1D23", contato_no_local: "Cristiane" },
+      observacoes_dutelog: "Levar a escada",
+    });
+    expect(semUndefined(entrada)).toBe(true);
+  });
+
+  it("o suporte não vê Registrar, Adicionar fotos, Anexar nem Editar; a fechada não tem ação", async () => {
+    estado.papel.atual = "suporte";
+    await montar(NECTON_NO_EVENTO);
+    expect(container.textContent).toContain("B2B Conference Necton");
+    expect(nomesDasAcoes().filter((nome) => SEM_ACAO.test(nome))).toEqual([]);
+    act(() => raiz?.unmount());
+
+    estado.papel.atual = "admin";
+    await montar(NECTON_FECHADA);
+    expect(nomesDasAcoes().filter((nome) => SEM_ACAO.test(nome))).toEqual([]);
+  });
+
+  it("os diálogos só têm rótulos, campos e ações, e passam no axe", async () => {
+    const PERMITIDOS: ReadonlyArray<string | RegExp> = [
+      "Registrar",
+      "Registrar fim",
+      "Corrigir",
+      "Registrar a entrega",
+      "Editar o previsto",
+      "Separar até",
+      "Onde",
+      "Equipe e veículo",
+      "Adicionar fotos",
+      "1 foto",
+      "Momento",
+      ...Object.values(ROTULO_DO_MOMENTO),
+      ...["Quem levou", "Placa", "Quem recebeu", "Início", "Fim", "Observação", "Data", "Hora", "Até", "Local", "Endereço", "Contato", "Telefone"],
+      ...["Estoquistas", "Do cliente", "Veículo", "Contato no local", "Observações da Dutelog"],
+      "Voltar",
+      "Salvar",
+      "Salvando…",
+      "Enviar",
+      "Enviando…",
+      "Salvo",
+      "Enviado",
+      "Não salvo",
+      "Não enviado",
+      "Conferir",
+      "Fechar",
+    ];
+    const abertos: string[] = [];
+    const conferir = async (abrir: () => Promise<void>) => {
+      await abrir();
+      const html = dialogo()!.outerHTML;
+      abertos.push(html);
+      await tocar(botaoPeloRotulo(dialogo()!, "Voltar"));
+    };
+    await montar(NECTON_SEPARADA);
+    await conferir(() => tocar(peloNome("Registrar Entrega no local")));
+    await conferir(() => tocar(peloNome("Registrar Montagem")));
+    await conferir(() => tocar(peloNome("Editar o Separar até")));
+    await conferir(() => tocar(peloNome("Editar a equipe")));
+    await conferir(() => escolher("Adicionar fotos", [new File(["x"], "IMG.jpg", { type: "image/jpeg" })]));
+    act(() => raiz?.unmount());
+    await montar(NECTON_NO_EVENTO);
+    await conferir(() => tocar(peloNome("Registrar fim de Evento")));
+    await conferir(() => tocar(peloNome("Editar Montagem")));
+    act(() => raiz?.unmount());
+    await montar(SO_COLETA_CONFIRMADA);
+    await conferir(() => tocar(peloNome("Editar o previsto de Montagem")));
+    await conferir(() => tocar(peloNome("Editar onde")));
+    expect(abertos).toHaveLength(9);
+    // O axe espera pelo relógio de verdade: a tela já foi lida, o relógio falso sai.
+    act(() => raiz?.unmount());
+    raiz = null;
+    vi.useRealTimers();
+    for (const html of abertos) {
+      expect(textosForaDaLista(html, PERMITIDOS)).toEqual([]);
+      expect(await violacoesDeAcessibilidade(html)).toEqual([]);
+    }
+  }, 60_000);
+});
