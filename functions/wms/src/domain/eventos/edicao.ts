@@ -280,6 +280,13 @@ export const ROTULO_DO_CAMPO: Record<string, Rotulo> = {
   "entrega.quem_levou": "quem levou",
   "entrega.placa": "a placa",
   "entrega.quem_recebeu": "quem recebeu",
+  // A equipe e as observações da Dutelog (parte 8): saveEventEditionTeam.
+  equipe: "a equipe",
+  "equipe.estoquistas": "os estoquistas",
+  "equipe.do_cliente": "a equipe do cliente",
+  "equipe.veiculo": "o veículo",
+  "equipe.contato_no_local": "o contato no local",
+  observacoes_dutelog: "as observações da Dutelog",
 };
 
 /** A unidade de cada lista, pelo nome dela: "O cronograma leva até 12 momentos". */
