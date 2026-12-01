@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
+import { memoryLocation } from "wouter/memory-location";
 
 import type { EdicaoView } from "@/lib/eventos/tipos";
 import { botaoPeloRotulo } from "@/test/botoes";
@@ -215,7 +216,28 @@ describe("a agenda dos eventos", () => {
     await montar();
     expect(container.textContent).toContain("B2B Conference Necton");
     expect(confirmarDaLinha()).toBeUndefined();
-    expect(container.textContent).toContain("Ver pedido");
+    expect(container.textContent).not.toContain("Ver pedido");
+    expect(container.textContent).toContain("Abrir");
+  });
+
+  it("o Abrir da linha leva à ficha da edição (parte 8)", async () => {
+    const local = memoryLocation({ path: "/eventos", record: true });
+    queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    raiz = createRoot(container);
+    await act(async () => {
+      raiz!.render(
+        <QueryClientProvider client={queryClient}>
+          <Router hook={local.hook}>
+            <PaginaEventos />
+          </Router>
+        </QueryClientProvider>,
+      );
+    });
+    await esperar();
+    const abrir = [...container.querySelectorAll<HTMLAnchorElement>("a")].find((link) => link.textContent === "Abrir" && link.getAttribute("href")?.includes("ced_1"));
+    expect(abrir?.getAttribute("href")).toBe("/eventos/edicao?id=ced_1");
+    await tocar(abrir);
+    expect(local.history.at(-1)).toBe("/eventos/edicao?id=ced_1");
   });
 
   it("a busca filtra as linhas de todos os grupos à vista", async () => {

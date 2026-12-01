@@ -79,7 +79,8 @@ import { useAtualizarLista } from "@/lib/carregando/use-atualizar-lista";
 import { useEspera } from "@/lib/carregando/use-espera";
 import { usePalcoSemSaltos } from "@/lib/carregando/palco-sem-saltos";
 import { useListaSemSaltos } from "@/lib/carregando/use-lista-sem-saltos";
-import { OPERACAO_LIBERADO } from "@/lib/liberacao";
+import { EVENTOS_LIBERADO, OPERACAO_LIBERADO } from "@/lib/liberacao";
+import { hrefDaFicha } from "@/lib/eventos/ficha";
 import { chamarOperacao, novaChave } from "@/lib/operacao/api";
 import { hojeIso } from "@/lib/operacao/fila";
 import { useDocumento, useLeitura } from "@/lib/operacao/leitura";
@@ -948,6 +949,7 @@ export default function Pedidos() {
                       icon={Package}
                       tone="pick"
                       paraQuando={paraQuandoDoPedido(order, requests.data?.items)}
+                      eventoDaFila={eventoDoPedido(order, requests.data?.items)}
                       lerParaQuando={!decider}
                       novaTentativaDoPrazo={novaTentativaDoPrazo}
                       // O pedido por separar abre com os itens; o que já está em separação, fechado (a bancada mostra).
@@ -993,6 +995,7 @@ export default function Pedidos() {
                       icon={Truck}
                       tone="deliver"
                       paraQuando={paraQuandoDoPedido(order, requests.data?.items)}
+                      eventoDaFila={eventoDoPedido(order, requests.data?.items)}
                       lerParaQuando={!decider}
                       novaTentativaDoPrazo={novaTentativaDoPrazo}
                       onTreat={operador ? () => setTreating(order) : undefined}
@@ -1366,6 +1369,8 @@ function LinhaParaAprovar({
   // Com o foco no botão travado pelo saldo, o saldo que chega com falta tira os botões: o foco vai ao "Ver itens" que
   // entra no lugar deles, nunca ao body (WCAG 2.4.3).
   const daLinha = useRef<HTMLDivElement>(null);
+  // A solicitação do evento leva à ficha da edição (eventos, parte 8), só com a liberação.
+  const evento = <LinkDoEvento editionId={request.event_edition_id} />;
   const focoAoSairDoSaldo = esperandoSaldo ? () => daLinha.current?.querySelector<HTMLElement>("[data-ver-itens]") : undefined;
 
   return (
@@ -1393,6 +1398,7 @@ function LinhaParaAprovar({
         actions={
           comAcoes ? (
             <>
+              {evento}
               {/* No celular, 48 px, com os 8 px da fila entre os dois (carregamento v2, seção 7 e momento 3; parte 13i). */}
               <BotaoDeAcao
                 variant="outline"
@@ -1424,11 +1430,14 @@ function LinhaParaAprovar({
               />
             </>
           ) : (
-            <Button asChild variant="outline">
-              <Link href={`/solicitacoes?id=${encodeURIComponent(request.id)}`} data-ver-itens="">
-                Ver itens
-              </Link>
-            </Button>
+            <>
+              {evento}
+              <Button asChild variant="outline">
+                <Link href={`/solicitacoes?id=${encodeURIComponent(request.id)}`} data-ver-itens="">
+                  Ver itens
+                </Link>
+              </Button>
+            </>
           )
         }
       />
@@ -1447,12 +1456,21 @@ function LinhaParaAprovar({
  * toque); sem conexão, o estado da conexão já avisa, e a linha não repete
  * (carregamento v2, parte 13m).
  */
-function useParaQuandoDoPedido(order: Pick<OrderGroup, "requestId">, daFila: string | undefined, ler: boolean, novaTentativa = 0): string | undefined {
+function useParaQuandoDoPedido(
+  order: Pick<OrderGroup, "requestId">,
+  daFila: string | undefined,
+  ler: boolean,
+  novaTentativa = 0,
+): { paraQuando: string | undefined; evento: string | null } {
   const requestId = !daFila && ler ? order.requestId : undefined;
   const solicitacao = useDocumento(
     requestId ? `customer_requests/${requestId}:para-quando` : null,
     (db) => doc(db, "customer_requests", requestId ?? "-"),
-    (_id, data) => ({ dueAt: data.due_at as unknown }),
+    (_id, data) => ({
+      dueAt: data.due_at as unknown,
+      // A edição do evento da solicitação (eventos, parte 8): o "Evento" do pedido para quem não lê a lista.
+      evento: typeof data.event_edition_id === "string" && data.event_edition_id.trim() ? data.event_edition_id.trim() : null,
+    }),
   );
   const falhou = solicitacao.erro && solicitacao.falta !== "conexao";
   const pedida = useRef(novaTentativa);
@@ -1465,9 +1483,26 @@ function useParaQuandoDoPedido(order: Pick<OrderGroup, "requestId">, daFila: str
     pedida.current = novaTentativa;
     if (solicitacao.erro) void tentar.current();
   }, [novaTentativa, solicitacao.erro]);
-  if (daFila) return daFila;
-  if (solicitacao.item) return linhaDoParaQuando(solicitacao.item.dueAt);
-  return falhou ? "Prazo não carregado" : undefined;
+  const evento = solicitacao.item?.evento ?? null;
+  if (daFila) return { paraQuando: daFila, evento };
+  if (solicitacao.item) return { paraQuando: linhaDoParaQuando(solicitacao.item.dueAt), evento };
+  return { paraQuando: falhou ? "Prazo não carregado" : undefined, evento };
+}
+
+/** O evento do pedido pela lista das solicitações (a coordenação lê a lista): o `event_edition_id` da solicitação dele. */
+function eventoDoPedido(order: Pick<OrderGroup, "requestId">, requests?: ReadonlyArray<{ id: string; event_edition_id?: string | null }>): string | null {
+  if (!order.requestId) return null;
+  return requests?.find((item) => item.id === order.requestId)?.event_edition_id ?? null;
+}
+
+/** "Evento": a ficha da edição do evento (eventos, parte 8), só com a liberação dos Eventos e a solicitação de um evento. */
+function LinkDoEvento({ editionId }: { editionId: string | null | undefined }) {
+  if (!EVENTOS_LIBERADO || !editionId) return null;
+  return (
+    <Button asChild variant="outline">
+      <Link href={hrefDaFicha(editionId)}>Evento</Link>
+    </Button>
+  );
 }
 
 /** A linha do pedido em separação ou entrega. Exportada para o teste (pedidos.lista.test.tsx). */
@@ -1480,6 +1515,7 @@ export function OrderRow({
   menu,
   detail,
   paraQuando: paraQuandoDaFila,
+  eventoDaFila = null,
   lerParaQuando = false,
   novaTentativaDoPrazo = 0,
   defaultOpen = false,
@@ -1499,6 +1535,8 @@ export function OrderRow({
   detail?: ReactNode;
   /** "Para quando Qui 05/11 09:00", a data que o cliente pediu, antes da entrega. */
   paraQuando?: string;
+  /** A edição do evento da solicitação do pedido, pela lista das solicitações (eventos, parte 8). */
+  eventoDaFila?: string | null;
   /** Quem não lê a lista das solicitações (o armazém) lê o prazo da solicitação do pedido, pelo id. */
   lerParaQuando?: boolean;
   /** Muda a cada toque no Atualizar da tela: o prazo que não chegou assina de novo (parte 13m). */
@@ -1524,7 +1562,9 @@ export function OrderRow({
   const items = orderItems(order);
   const blocked = Boolean(order.blockedReason || order.exceptionCount);
   const meta = orderMeta(order);
-  const paraQuando = useParaQuandoDoPedido(order, paraQuandoDaFila, lerParaQuando, novaTentativaDoPrazo);
+  const lido = useParaQuandoDoPedido(order, paraQuandoDaFila, lerParaQuando, novaTentativaDoPrazo);
+  const paraQuando = lido.paraQuando;
+  const evento = EVENTOS_LIBERADO && (eventoDaFila ?? lido.evento) ? <LinkDoEvento editionId={eventoDaFila ?? lido.evento} /> : null;
   // O selo só no pedido ainda para separar: depois de concluída, a separação não é mais notícia.
   const selo = order.stage === "separar" ? seloDaSeparacao(order.pick, items) : null;
   // "Imprimir lista" (docs/mockups/WmsSepararLista.dc.html): no computador, um botão antes das ações do pedido.
@@ -1586,8 +1626,9 @@ export function OrderRow({
           ) : undefined
         }
         actions={
-          imprimir || volumes || acoes || menu ? (
+          imprimir || volumes || acoes || menu || evento ? (
             <>
+              {evento}
               {imprimir}
               {volumes ? (
                 <>
@@ -1612,8 +1653,9 @@ export function OrderRow({
       {/* A caixa só aparece enquanto o pedido está para separar: depois, o item já saiu dela. */}
       {open && items.length && !volumes ? <ItemList items={items} cliente={order.stage === "separar" ? order.pick?.customer_code : undefined} /> : null}
       {/* No celular os botões vêm depois da lista do que separar. */}
-      {acoes || menu ? (
+      {acoes || menu || evento ? (
         <div className="flex gap-2 px-4 pb-4 pt-3 sm:hidden">
+          {evento}
           {acoes ? <div className="flex flex-1 gap-2 [&>*]:flex-1">{acoes}</div> : null}
           {menu}
         </div>

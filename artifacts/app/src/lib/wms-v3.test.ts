@@ -18,6 +18,7 @@ describe("telas do WMS na v3", () => {
 
   it("as telas na v3, na ordem da pergunta 18, e as telas novas: os alertas (parte 5.4e), a lista de separação, a bancada, a contagem por caixa e a agenda dos Eventos (parte 7)", () => {
     expect(telaDoWmsNaV3("/eventos")).toBe(true);
+    expect(telaDoWmsNaV3("/eventos/edicao")).toBe(true);
     expect(TELAS_DO_WMS_NA_V3).toEqual([
       "/dashboard",
       "/pedidos",
@@ -34,6 +35,7 @@ describe("telas do WMS na v3", () => {
       "/wms/contagem",
       "/estoque/mapa/mover",
       "/eventos",
+      "/eventos/edicao",
     ]);
   });
 

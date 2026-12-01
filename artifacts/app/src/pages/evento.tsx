@@ -1,0 +1,499 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { collection, query, where, type DocumentData } from "firebase/firestore";
+import { getDownloadURL, ref } from "firebase/storage";
+import { useSearch } from "wouter";
+
+import { Button } from "@/components/ui/button";
+import { ProgressoDasFotos } from "@/components/ui/progresso-das-fotos";
+import {
+  EquipeDialogo,
+  FotosDialogo,
+  OndeDialogo,
+  PrevistoDialogo,
+  RegistroDialogo,
+  SepararAteDialogo,
+  type EquipeDoFormulario,
+  type OndeDoFormulario,
+  type OpcaoDeMomento,
+} from "@/features/eventos/ficha-dialogos";
+import { useToast } from "@/hooks/use-toast";
+import { useActiveCustomer } from "@/lib/active-customer-context";
+import { useAppUser } from "@/lib/auth";
+import { avisoDoErroDaEscrita, useTentativaDaEscrita } from "@/lib/carregando/tentativa-da-escrita";
+import { desfechoDoErro } from "@/lib/carregando/use-acao-na-linha";
+import { useEnvioDeFotos } from "@/lib/carregando/use-envio-de-fotos";
+import { compactarFoto, enviarComProgresso } from "@/lib/envio-de-fotos";
+import { tipoDoArquivo } from "@/lib/eventos/anexos";
+import { caminhoDoArquivoDaEdicao, nomeDoArquivo, problemaDoArquivoDaEdicao } from "@/lib/eventos/arquivos";
+import {
+  cronogramaComPrevisto,
+  formDoRegistro,
+  historicoDaEdicao,
+  linhasDaFicha,
+  modoDaAcao,
+  pedidoDoRegistro,
+  previstoDoFormulario,
+  tituloDoMomento,
+  type EventoLido,
+  type FormDoRegistro,
+  type PrevistoDoFormulario,
+} from "@/lib/eventos/ficha";
+import { edicaoDaLeitura, referenciaDaEdicao } from "@/lib/eventos/leitura";
+import { idDaEdicaoNaBusca } from "@/lib/eventos/navegacao";
+import type { DocumentoView, EdicaoView, MomentoView } from "@/lib/eventos/tipos";
+import { firebaseStorage } from "@/lib/firebase";
+import { novaChave } from "@/lib/operacao/api";
+import { novaTentativaDe, useDocumento, useLeitura } from "@/lib/operacao/leitura";
+import { canOperateWarehouse } from "@/lib/permissions";
+import { anexarDocumento, anexarFoto, registrarMomento, salvarEdicao, salvarEquipe } from "@/lib/wms/eventos";
+
+import { EventoView, type AcaoDaFicha, type EstadoDaFicha, type FotoNaFicha } from "./evento-view";
+
+/**
+ * Armazenagem › Eventos › a ficha da edição (docs/superpowers/specs/2026-11-26-eventos-design.md,
+ * "As telas › Armazenagem"; prancha docs/mockups/EventosWmsFicha.dc.html;
+ * eventos, parte 8). Lê a edição e os `events` dela ao vivo, pelas regras
+ * (uma igualdade, sem índice composto). Cada diálogo grava pela callable dele
+ * e fica aberto em andamento; a recusa do servidor fica no diálogo; o
+ * resultado incerto do registro repete a mesma chave ("Tentar de novo"). As
+ * fotos e o documento sobem pelo SDK e depois entram na edição pela callable;
+ * a nova tentativa repete o mesmo arquivo e a mesma chave, e o arquivo que já
+ * subiu (a regra só cria o que não existe: `storage/unauthorized`) conta como
+ * subido. Nenhuma chamada manda campo vazio.
+ */
+
+const ID_DA_EDICAO = /^ced_[a-f0-9]{16}$/;
+
+type Aberto =
+  | { tipo: "registro"; form: FormDoRegistro; escolhe: boolean }
+  | { tipo: "previsto"; momento: MomentoView; previsto: PrevistoDoFormulario }
+  | { tipo: "separar_ate"; valor: string }
+  | { tipo: "onde"; onde: OndeDoFormulario }
+  | { tipo: "equipe"; equipe: EquipeDoFormulario }
+  | { tipo: "fotos"; arquivos: File[]; momento_id: string };
+
+/** O arquivo de cada foto e de cada documento, guardado entre as tentativas. */
+type ArquivoNoEnvio = { nome: string; chave: string; momento_id: string | null; subiu: boolean };
+
+function textoOuNulo(valor: unknown): string | null {
+  return typeof valor === "string" && valor.trim() ? valor.trim() : null;
+}
+
+function eventoLido(id: string, data: DocumentData): EventoLido | null {
+  const occurredAt = textoOuNulo(data.occurred_at);
+  if (!occurredAt) return null;
+  const ator = data.actor && typeof data.actor === "object" ? (data.actor as Record<string, unknown>) : {};
+  return { id, type: String(data.type ?? ""), title: String(data.title ?? ""), occurred_at: occurredAt, actor: { name: textoOuNulo(ator.name) } };
+}
+
+/** "storage/unauthorized" na nova tentativa: o arquivo já subiu, e a regra não deixa regravar. */
+function jaSubiu(erro: unknown): boolean {
+  return (erro as { code?: string } | null)?.code === "storage/unauthorized";
+}
+
+/** O momento das fotos que a ficha propõe: o que está acontecendo, o último feito, ou o primeiro. */
+function momentoDasFotos(edicao: EdicaoView): string {
+  const emCurso = edicao.cronograma.find((momento) => momento.feito && !momento.feito.fim && (momento.previsto.ate || momento.tipo === "outro"));
+  const feitos = edicao.cronograma.filter((momento) => momento.feito);
+  return (emCurso ?? feitos[feitos.length - 1] ?? edicao.cronograma[0])?.id ?? "";
+}
+
+/** O texto vazio não vai: o servidor recusa o campo só opcional com null (o SDK troca o undefined por null). */
+function semVazios<T extends Record<string, string>>(campos: T): Partial<T> {
+  return Object.fromEntries(Object.entries(campos).filter(([, valor]) => valor.trim() !== "").map(([chave, valor]) => [chave, valor.trim()])) as Partial<T>;
+}
+
+export default function PaginaEvento() {
+  const lido = idDaEdicaoNaBusca(useSearch());
+  const id = lido && ID_DA_EDICAO.test(lido) ? lido : null;
+  const { user } = useAppUser();
+  const papel = user?.publicMetadata.role ?? null;
+  const opera = canOperateWarehouse(papel);
+  const { options } = useActiveCustomer();
+  const { toast } = useToast();
+  const tentativa = useTentativaDaEscrita();
+
+  const leituraDaEdicao = useDocumento(id ? `evento:${id}` : null, (db) => referenciaDaEdicao(db, id ?? "-"), edicaoDaLeitura);
+  const leituraDoHistorico = useLeitura(
+    id ? `evento-historico:${id}` : null,
+    (db) => query(collection(db, "events"), where("entity_id", "==", id ?? "-")),
+    eventoLido,
+  );
+  const edicao = leituraDaEdicao.item ?? null;
+
+  const [aberto, setAberto] = useState<Aberto | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [urls, setUrls] = useState<Record<string, string>>({});
+  const [anexoQueFalhou, setAnexoQueFalhou] = useState<File | null>(null);
+  const arquivos = useRef(new Map<File, ArquivoNoEnvio>());
+  const ultimaEdicao = useRef(edicao);
+  ultimaEdicao.current = edicao;
+
+  // As fotos abrem pelo endereço do Storage; a que não abriu fica sem a miniatura.
+  useEffect(() => {
+    if (!edicao || !firebaseStorage) return;
+    const storage = firebaseStorage;
+    const faltam = edicao.fotos.filter((foto) => foto.caminho && !urls[foto.caminho]);
+    if (!faltam.length) return;
+    let vivo = true;
+    void Promise.all(
+      faltam.map((foto) =>
+        getDownloadURL(ref(storage, foto.caminho)).then(
+          (url) => [foto.caminho, url] as const,
+          () => null,
+        ),
+      ),
+    ).then((pares) => {
+      if (!vivo) return;
+      const novos = pares.filter((par): par is readonly [string, string] => par !== null);
+      if (novos.length) setUrls((atuais) => ({ ...atuais, ...Object.fromEntries(novos) }));
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [edicao, urls]);
+
+  const envioDasFotos = useEnvioDeFotos<void>({
+    enviarUma: async (arquivo, aoProgredir, sinal) => {
+      const atual = ultimaEdicao.current;
+      if (!atual || !firebaseStorage) throw new Error("Firebase não configurado.");
+      const guardado = arquivos.current.get(arquivo);
+      if (!guardado?.momento_id) throw new Error("Escolha o momento das fotos.");
+      if (!guardado.subiu) {
+        const pronta = await compactarFoto(arquivo);
+        if (!guardado.nome) {
+          const nome = nomeDoArquivo("ft", pronta.type);
+          if (!nome) throw new Error("Use foto JPG, PNG ou WebP.");
+          guardado.nome = nome;
+        }
+        const problema = problemaDoArquivoDaEdicao(pronta, "foto");
+        if (problema) throw new Error(problema);
+        await enviarComProgresso(ref(firebaseStorage, caminhoDoArquivoDaEdicao("foto", atual.customer_code, atual.id, guardado.nome)), pronta, { contentType: pronta.type }, aoProgredir, sinal).catch(
+          (falha: unknown) => {
+            if (!jaSubiu(falha)) throw falha;
+          },
+        );
+        guardado.subiu = true;
+      }
+      // A nova tentativa chama só a callable, com o mesmo arquivo e a mesma chave.
+      await anexarFoto({ edition_id: atual.id, arquivo: guardado.nome, momento_id: guardado.momento_id, idempotency_key: guardado.chave });
+      arquivos.current.delete(arquivo);
+    },
+    aoConcluir: (feitas) => {
+      if (feitas.length) toast({ title: feitas.length === 1 ? "Foto anexada." : `${feitas.length} fotos anexadas.` });
+    },
+    aoFalhar: (falha) => toast({ title: "Foto não anexada", description: falha instanceof Error ? falha.message : undefined, variant: "destructive" }),
+  });
+
+  const anexar = useMutation({
+    mutationFn: async (arquivo: File) => {
+      const atual = ultimaEdicao.current;
+      if (!atual || !firebaseStorage) throw new Error("Firebase não configurado.");
+      const tipo = tipoDoArquivo(arquivo);
+      const problema = problemaDoArquivoDaEdicao({ type: tipo, size: arquivo.size }, "documento");
+      if (problema) throw Object.assign(new Error(problema), { code: "invalid-argument" });
+      let guardado = arquivos.current.get(arquivo);
+      if (!guardado) {
+        const nome = nomeDoArquivo("dc", tipo);
+        if (!nome) throw Object.assign(new Error("Use PDF, imagem ou planilha (.xlsx)."), { code: "invalid-argument" });
+        guardado = { nome, chave: novaChave(), momento_id: null, subiu: false };
+        arquivos.current.set(arquivo, guardado);
+      }
+      if (!guardado.subiu) {
+        const pronto = await compactarFoto(arquivo, { manterTipo: true });
+        await enviarComProgresso(ref(firebaseStorage, caminhoDoArquivoDaEdicao("documento", atual.customer_code, atual.id, guardado.nome)), pronto, { contentType: tipo }).catch((falha: unknown) => {
+          if (!jaSubiu(falha)) throw falha;
+        });
+        guardado.subiu = true;
+      }
+      await anexarDocumento({ edition_id: atual.id, arquivo: guardado.nome, nome: arquivo.name.trim().slice(0, 120) || guardado.nome, idempotency_key: guardado.chave });
+      arquivos.current.delete(arquivo);
+    },
+    onMutate: () => setAnexoQueFalhou(null),
+    onSuccess: () => toast({ title: "Documento anexado." }),
+    onError: (falha: Error, arquivo) => {
+      if (desfechoDoErro(falha) !== "recusado") setAnexoQueFalhou(arquivo);
+      else arquivos.current.delete(arquivo);
+      toast({ ...avisoDoErroDaEscrita(falha, "Documento não anexado"), description: falha.message });
+    },
+  });
+
+  const gravar = useMutation({
+    mutationFn: async (alvo: Aberto) => {
+      const atual = ultimaEdicao.current;
+      if (!atual) throw new Error("Edição não encontrada.");
+      const base = { id: atual.id, expected_edicao: atual.edicao, customer_code: atual.customer_code };
+      switch (alvo.tipo) {
+        case "registro": {
+          const { idempotency_key: _chave, ...corpo } = pedidoDoRegistro(atual, alvo.form, "");
+          return tentativa.enviar({ tipo: "registro", corpo }, () => corpo, (comChave) => registrarMomento(comChave));
+        }
+        case "previsto":
+          return salvarEdicao({ ...base, patch: { cronograma: cronogramaComPrevisto(atual, alvo.momento.id, alvo.previsto) } });
+        case "separar_ate":
+          return salvarEdicao({ ...base, patch: { separar_ate: alvo.valor.trim() || null } });
+        case "onde": {
+          const { contato, telefone, ...lugar } = semVazios(alvo.onde);
+          return salvarEdicao({ ...base, patch: { onde: { ...lugar, contato: { ...(contato ? { nome: contato } : {}), ...(telefone ? { telefone } : {}) } } } });
+        }
+        case "equipe": {
+          const texto = (valor: string) => valor.trim() || null;
+          return salvarEquipe({
+            edition_id: atual.id,
+            expected_edicao: atual.edicao,
+            equipe: { estoquistas: texto(alvo.equipe.estoquistas), do_cliente: texto(alvo.equipe.do_cliente), veiculo: texto(alvo.equipe.veiculo), contato_no_local: texto(alvo.equipe.contato_no_local) },
+            observacoes_dutelog: alvo.equipe.observacoes_dutelog.trim(),
+          });
+        }
+        default:
+          throw new Error("Nada para gravar.");
+      }
+    },
+    onMutate: () => setErro(null),
+    onSuccess: () => {
+      setAberto(null);
+      toast({ title: "Salvo." });
+    },
+    onError: (falha: Error) => {
+      // A recusa fica no diálogo, com a frase do servidor (a entrega no local sem hora, a versão que mudou).
+      if (desfechoDoErro(falha) === "recusado") {
+        setErro(falha.message);
+        return;
+      }
+      toast({ ...avisoDoErroDaEscrita(falha, "Não salvo"), description: falha.message });
+    },
+  });
+
+  const cliente = useMemo(() => (edicao ? options.find((opcao) => opcao.code === edicao.customer_code)?.name ?? "" : ""), [edicao, options]);
+
+  const fotos: FotoNaFicha[] = useMemo(() => {
+    if (!edicao) return [];
+    const nomes = new Map(edicao.cronograma.map((momento) => [momento.id, tituloDoMomento(momento)]));
+    return edicao.fotos.map((foto) => ({ id: foto.id, momento: (foto.momento_id && nomes.get(foto.momento_id)) || "Foto", url: urls[foto.caminho] ?? null }));
+  }, [edicao, urls]);
+
+  const estado: EstadoDaFicha = !id
+    ? { fase: "nao_encontrada" }
+    : leituraDaEdicao.item === undefined
+      ? leituraDaEdicao.erro
+        ? { fase: "falha" }
+        : { fase: "carregando" }
+      : !edicao
+        ? { fase: "nao_encontrada" }
+        : { fase: "pronta", edicao, cliente, historico: historicoDaEdicao(leituraDoHistorico.itens ?? []), fotos };
+
+  const momentosParaRegistrar = (atual: EdicaoView): OpcaoDeMomento[] =>
+    linhasDaFicha(atual, papel)
+      .filter((linha) => linha.momento_id && (linha.acao === "registrar" || linha.acao === "registrar_fim"))
+      .map((linha) => ({ id: linha.momento_id!, titulo: linha.titulo }));
+
+  const formPara = (atual: EdicaoView, momentoId: string, acao: "registrar" | "registrar_fim" | "editar"): FormDoRegistro | null => {
+    const momento = atual.cronograma.find((item) => item.id === momentoId);
+    return momento ? formDoRegistro(atual, momento, modoDaAcao(atual, momento, acao)) : null;
+  };
+
+  const abrir = (acao: AcaoDaFicha) => {
+    if (!edicao) return;
+    setErro(null);
+    tentativa.esquecer();
+    switch (acao.tipo) {
+      case "registrar":
+      case "registrar_fim":
+      case "editar_feito": {
+        const form = formPara(edicao, acao.momento_id, acao.tipo === "editar_feito" ? "editar" : acao.tipo);
+        if (form) setAberto({ tipo: "registro", form, escolhe: false });
+        return;
+      }
+      case "registrar_momento": {
+        const opcoes = momentosParaRegistrar(edicao);
+        const primeiro = opcoes[0];
+        if (!primeiro) {
+          toast({ title: "Todos os momentos já foram registrados." });
+          return;
+        }
+        const acaoDoPrimeiro = linhasDaFicha(edicao, papel).find((linha) => linha.momento_id === primeiro.id)?.acao === "registrar_fim" ? "registrar_fim" : "registrar";
+        const form = formPara(edicao, primeiro.id, acaoDoPrimeiro);
+        if (form) setAberto({ tipo: "registro", form, escolhe: true });
+        return;
+      }
+      case "editar_previsto": {
+        const momento = edicao.cronograma.find((item) => item.id === acao.momento_id);
+        if (momento) setAberto({ tipo: "previsto", momento, previsto: previstoDoFormulario(momento) });
+        return;
+      }
+      case "editar_separar_ate":
+        setAberto({ tipo: "separar_ate", valor: edicao.separar_ate ?? "" });
+        return;
+      case "editar_onde":
+        setAberto({
+          tipo: "onde",
+          onde: { local: edicao.onde.local ?? "", endereco: edicao.onde.endereco ?? "", contato: edicao.onde.contato.nome ?? "", telefone: edicao.onde.contato.telefone ?? "" },
+        });
+        return;
+      case "editar_equipe":
+        setAberto({
+          tipo: "equipe",
+          equipe: {
+            estoquistas: edicao.equipe.estoquistas ?? "",
+            do_cliente: edicao.equipe.do_cliente ?? "",
+            veiculo: edicao.equipe.veiculo ?? "",
+            contato_no_local: edicao.equipe.contato_no_local ?? "",
+            observacoes_dutelog: edicao.observacoes_dutelog ?? "",
+          },
+        });
+        return;
+    }
+  };
+
+  const fechar = () => {
+    setAberto(null);
+    setErro(null);
+  };
+
+  const base = (alvo: Aberto) => ({
+    estado: gravar.isPending ? ("andamento" as const) : ("repouso" as const),
+    erro,
+    onConfirmar: () => {
+      if (!gravar.isPending) gravar.mutate(alvo);
+    },
+    onFechar: fechar,
+  });
+
+  let dialogo = null;
+  if (aberto && edicao) {
+    switch (aberto.tipo) {
+      case "registro": {
+        const momento = edicao.cronograma.find((item) => item.id === aberto.form.momento_id);
+        const { idempotency_key: _chave, ...corpo } = pedidoDoRegistro(edicao, aberto.form, "");
+        dialogo = (
+          <RegistroDialogo
+            {...base(aberto)}
+            rotulo={tentativa.repete({ tipo: "registro", corpo }) ? "Tentar de novo" : undefined}
+            momento={momento ? tituloDoMomento(momento) : ""}
+            form={aberto.form}
+            onForm={(form) => {
+              setAberto({ ...aberto, form });
+              setErro(null);
+            }}
+            momentos={aberto.escolhe ? momentosParaRegistrar(edicao) : undefined}
+            onMomento={(momentoId) => {
+              const acao = linhasDaFicha(edicao, papel).find((linha) => linha.momento_id === momentoId)?.acao === "registrar_fim" ? "registrar_fim" : "registrar";
+              const form = formPara(edicao, momentoId, acao);
+              if (form) setAberto({ ...aberto, form });
+              setErro(null);
+            }}
+          />
+        );
+        break;
+      }
+      case "previsto":
+        dialogo = (
+          <PrevistoDialogo
+            {...base(aberto)}
+            momento={tituloDoMomento(aberto.momento)}
+            comFim={Boolean(aberto.momento.previsto.ate) || ["montagem", "evento", "outro"].includes(aberto.momento.tipo)}
+            previsto={aberto.previsto}
+            onPrevisto={(previsto) => {
+              setAberto({ ...aberto, previsto });
+              setErro(null);
+            }}
+          />
+        );
+        break;
+      case "separar_ate":
+        dialogo = (
+          <SepararAteDialogo
+            {...base(aberto)}
+            separarAte={aberto.valor}
+            onSepararAte={(valor) => {
+              setAberto({ ...aberto, valor });
+              setErro(null);
+            }}
+          />
+        );
+        break;
+      case "onde":
+        dialogo = (
+          <OndeDialogo
+            {...base(aberto)}
+            onde={aberto.onde}
+            onOnde={(onde) => {
+              setAberto({ ...aberto, onde });
+              setErro(null);
+            }}
+          />
+        );
+        break;
+      case "equipe":
+        dialogo = (
+          <EquipeDialogo
+            {...base(aberto)}
+            equipe={aberto.equipe}
+            onEquipe={(equipe) => {
+              setAberto({ ...aberto, equipe });
+              setErro(null);
+            }}
+          />
+        );
+        break;
+      case "fotos":
+        dialogo = (
+          <FotosDialogo
+            quantas={aberto.arquivos.length}
+            momentos={edicao.cronograma.map((momento) => ({ id: momento.id, titulo: tituloDoMomento(momento) }))}
+            momentoId={aberto.momento_id}
+            onMomento={(momento_id) => setAberto({ ...aberto, momento_id })}
+            onFechar={fechar}
+            onEnviar={() => {
+              for (const arquivo of aberto.arquivos) arquivos.current.set(arquivo, { nome: "", chave: novaChave(), momento_id: aberto.momento_id, subiu: false });
+              envioDasFotos.enviar(aberto.arquivos);
+              setAberto(null);
+            }}
+          />
+        );
+        break;
+    }
+  }
+
+  const envio = (
+    <>
+      <ProgressoDasFotos fotos={envioDasFotos} />
+      {anexoQueFalhou ? (
+        <div className="flex flex-wrap items-center gap-3 text-sm font-semibold text-foreground">
+          <span>{anexoQueFalhou.name}</span>
+          <Button type="button" variant="outline" size="sm" onClick={() => anexar.mutate(anexoQueFalhou)}>
+            Tentar de novo
+          </Button>
+        </div>
+      ) : null}
+    </>
+  );
+
+  return (
+    <EventoView
+      estado={estado}
+      leitura={novaTentativaDe([leituraDaEdicao, leituraDoHistorico])}
+      papel={papel}
+      opera={opera}
+      onAcao={abrir}
+      onFotos={(escolhidas) => {
+        if (!edicao) return;
+        setErro(null);
+        setAberto({ tipo: "fotos", arquivos: escolhidas, momento_id: momentoDasFotos(edicao) });
+      }}
+      onAnexar={(arquivo) => {
+        if (!anexar.isPending) anexar.mutate(arquivo);
+      }}
+      onAbrirDocumento={(documento: DocumentoView) => {
+        if (!firebaseStorage) return;
+        getDownloadURL(ref(firebaseStorage, documento.caminho)).then(
+          (url) => window.open(url, "_blank", "noopener"),
+          () => toast({ title: "Não foi possível abrir o documento.", variant: "destructive" }),
+        );
+      }}
+      envio={envio}
+      dialogo={dialogo}
+    />
+  );
+}

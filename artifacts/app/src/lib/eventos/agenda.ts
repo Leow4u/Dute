@@ -6,6 +6,7 @@ import { ROTULO_DO_STATUS, separarAteDoCronograma, type StatusDaEdicao, type Tip
 import { lerDocsDoServidor } from "../cloud-api";
 import { firestore } from "../firebase";
 import { formatarDia, formatarInstante, periodoDaEdicao } from "./cronograma";
+import { hrefDaFicha } from "./ficha";
 import { resumoDosItens } from "./itens";
 import { EDICOES_COLLECTION, edicaoDaLeitura } from "./leitura";
 import { semAcento } from "./lista";
@@ -194,6 +195,21 @@ export function podeConfirmar(role: string | null | undefined): boolean {
   return (CONFIRMA_EDICAO_ROLES as readonly string[]).includes(String(role ?? ""));
 }
 
+/** Quem opera o armazém (o Registrar da ficha); o suporte só lê. */
+const OPERA_O_ARMAZEM = ["owner", "admin", "interno", "wms"];
+
+/**
+ * O rótulo do link da linha para a ficha (prancha EventosWmsLista.dc.html):
+ * "Registrar" no evento para quem opera, "Fechar edição" na retornada para a
+ * coordenação (o botão entra na ficha na parte 10) e "Abrir" no resto. Pelo
+ * status da linha: cada status cai num grupo só.
+ */
+export function rotuloDaFichaNaAgenda(status: StatusDaEdicao, papel: string | null | undefined): string {
+  if (status === "no_evento" && OPERA_O_ARMAZEM.includes(String(papel ?? ""))) return "Registrar";
+  if (status === "retornado" && podeConfirmar(papel)) return "Fechar edição";
+  return "Abrir";
+}
+
 export type LinhaDaAgenda = {
   id: string;
   evento: string;
@@ -211,8 +227,8 @@ export type LinhaDaAgenda = {
   prazo: string | null;
   /** A solicitação, raiz do pedido da edição. */
   pedidoId: string | null;
-  /** O pedido aprovado, o do "Ver pedido" (a parte 8 o leva para a ficha). */
-  orderId: string | null;
+  /** A ficha da edição (parte 8): o "Ver pedido" fica nela. */
+  href: string;
   /** O `edicao` lido, o `expected_edicao` da confirmação. */
   expectedEdicao: number;
   /** O "separar até" que o diálogo propõe. */
@@ -233,7 +249,7 @@ export function linhaDaAgenda(view: EdicaoView, nomeDoCliente: string, hoje: str
     resumo: resumoDaLinha(view),
     prazo: prazoDaLinha(view, hoje),
     pedidoId: view.pedido?.request_id ?? null,
-    orderId: view.pedido?.order_id ?? null,
+    href: hrefDaFicha(view.id),
     expectedEdicao: view.edicao,
     separarAtePadrao: separarAteProposto(view),
   };

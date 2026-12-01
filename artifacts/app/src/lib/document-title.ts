@@ -33,6 +33,8 @@ const EXTRA_RULES: TitleRule[] = [
   { path: "/pedidos/lista", label: "Lista de separação" },
   { path: "/pedidos/separar", label: "Separar" },
   { path: "/pedidos/romaneio", label: "Romaneio" },
+  // A ficha da edição do evento (parte 8), aberta pela agenda e por Pedidos.
+  { path: "/eventos/edicao", label: "Evento" },
   { path: "/wms/qualidade", label: "Qualidade" },
   { path: "/wms/devolucoes", label: "Devoluções" },
   { path: "/faturamento/fatura", label: "Fatura" },

@@ -34,14 +34,22 @@ const estado = vi.hoisted(() => ({
   leituras: [] as string[],
   /** Com a lista, a leitura das filas espera até o teste soltar (a releitura que chega depois). */
   opsPresas: null as Array<() => void> | null,
+  papel: "admin",
+  /** As solicitações lidas pelo id (o "Para quando" de quem não lê a lista), pela chave da leitura. */
+  documentos: {} as Record<string, Record<string, unknown>>,
 }));
 
-vi.mock("@/lib/auth", () => ({ useAppUser: () => ({ user: { publicMetadata: { role: "admin" } } }) }));
+vi.mock("@/lib/auth", () => ({ useAppUser: () => ({ user: { publicMetadata: { role: estado.papel } } }) }));
+// Como na produção: os Eventos ligados e a Operação desligada (o link da ficha não depende da Operação).
+vi.mock("@/lib/liberacao", async (importOriginal) => ({ ...(await importOriginal<object>()), EVENTOS_LIBERADO: true, OPERACAO_LIBERADO: false }));
 vi.mock("@/lib/active-customer-context", () => ({ useActiveCustomer: () => ({ active: { code: "BTG", name: "BTG Pactual" }, code: "BTG" }) }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: estado.toast }) }));
 vi.mock("@/lib/operacao/leitura", () => ({
   useLeitura: () => ({ itens: [], erro: false }),
-  useDocumento: () => ({ item: undefined, erro: false }),
+  useDocumento: (chave: string | null, _referencia: unknown, mapear: (id: string, data: Record<string, unknown>) => unknown) => {
+    const data = chave ? estado.documentos[chave] : undefined;
+    return { item: data ? mapear(String(data.id), data) : undefined, erro: false, tentando: false, tentar: async () => undefined, falta: null, lidaEm: null };
+  },
 }));
 vi.mock("@/features/warehouse-ops/opening-inventory-status", () => ({
   useOpeningInventorySession: () => ({ data: undefined }),
@@ -183,6 +191,8 @@ beforeEach(async () => {
   estado.avancos.length = 0;
   estado.respostasDoAvanco.length = 0;
   estado.opsPresas = null;
+  estado.papel = "admin";
+  estado.documentos = {};
   estado.ops = { queues: {}, alerts: [] };
   estado.solicitacoes = [solicitacao("1042", 12), solicitacaoDoEvento()];
   cliente = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
@@ -243,7 +253,7 @@ describe("a solicitação do evento em Para aprovar", () => {
     expect(grupo.textContent).not.toContain("entrega em Hotel Unique");
     expect(grupo.contains(linha("Pedido 1042"))).toBe(true);
     expect(grupo.textContent).not.toContain("Kit boas-vindas");
-    expect(textosForaDaLista(grupo.outerHTML, [...PERMITIDOS, "Evento · B2B Conference Necton · 2027", /^Retirada · BTG Pactual · 1 item · 1\.200 un\.$/])).toEqual([]);
+    expect(textosForaDaLista(grupo.outerHTML, [...PERMITIDOS, "Evento", "Evento · B2B Conference Necton · 2027", /^Retirada · BTG Pactual · 1 item · 1\.200 un\.$/])).toEqual([]);
     const html = grupo.outerHTML;
     // O axe usa o relógio de verdade.
     vi.useRealTimers();
@@ -253,5 +263,69 @@ describe("a solicitação do evento em Para aprovar", () => {
   it("requestTitle prefere o título só na solicitação do evento", () => {
     expect(requestTitle({ id: "a", title: "T", description: "D" })).toBe("D");
     expect(requestTitle({ id: "a", title: "T", description: "D", event_edition_id: "ced_x" })).toBe("T");
+  });
+});
+
+/** A tarefa de separação do pedido que nasceu da solicitação do evento. */
+const SEPARACAO_DO_EVENTO = {
+  id: "pick_ord_evento",
+  reference: "pick_ord_evento",
+  order_id: "ord_evento",
+  customer_request_id: "req_evento_aprovada",
+  title: "PED-0007",
+  status: "planned",
+  can_advance: true,
+  exception_count: 0,
+  customer_code: "BTG",
+  items: [],
+};
+
+/** Monta Pedidos de novo, com o papel e as filas de agora. */
+async function remontar(esperado: string) {
+  act(() => raiz?.unmount());
+  raiz = createRoot(container!);
+  cliente.clear();
+  await act(async () => {
+    raiz!.render(
+      <QueryClientProvider client={cliente}>
+        <Anunciador />
+        <Pedidos />
+      </QueryClientProvider>,
+    );
+  });
+  for (let vez = 0; vez < 20 && !container!.textContent?.includes(esperado); vez += 1) await passar(10);
+  expect(container!.textContent).toContain(esperado);
+}
+
+/** Os links "Evento" de cada grupo; a linha do pedido o repete no celular, embaixo dos itens. */
+function linksDoEvento(grupo?: string): string[] {
+  const raiz = grupo ? Array.from(container!.querySelectorAll("section")).find((section) => section.querySelector("h2")?.textContent?.startsWith(grupo)) : container!;
+  return [
+    ...new Set(
+      Array.from(raiz?.querySelectorAll("a") ?? [])
+        .filter((link) => link.textContent?.trim() === "Evento")
+        .map((link) => link.getAttribute("href") ?? ""),
+    ),
+  ];
+}
+
+describe("o link da ficha do evento em Pedidos (eventos, parte 8)", () => {
+  it("a solicitação do evento em Para aprovar e o pedido dela em Para separar levam à ficha; a comum não", async () => {
+    estado.solicitacoes = [solicitacao("1042", 12), solicitacaoDoEvento(), { ...solicitacaoDoEvento(), id: "req_evento_aprovada", status: "approved" }];
+    estado.ops = { alerts: [], queues: { picking: { key: "picking", tasks: [SEPARACAO_DO_EVENTO] } } };
+    await remontar("PED-0007");
+    expect(linksDoEvento("Para aprovar")).toEqual(["/eventos/edicao?id=ced_0123456789abcdef"]);
+    expect(linksDoEvento("Para separar")).toEqual(["/eventos/edicao?id=ced_0123456789abcdef"]);
+    expect(linha("Pedido 1042").textContent).not.toContain("Evento");
+  });
+
+  it("o wms, que não lê a lista das solicitações, chega à ficha pela solicitação lida pelo id", async () => {
+    estado.papel = "wms";
+    estado.ops = { alerts: [], queues: { picking: { key: "picking", tasks: [SEPARACAO_DO_EVENTO] } } };
+    estado.documentos = {
+      "customer_requests/req_evento_aprovada:para-quando": { id: "req_evento_aprovada", due_at: "2027-01-26T12:00:00.000Z", event_edition_id: "ced_0123456789abcdef" },
+    };
+    await remontar("PED-0007");
+    expect(linksDoEvento("Para separar")).toEqual(["/eventos/edicao?id=ced_0123456789abcdef"]);
   });
 });

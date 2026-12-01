@@ -84,6 +84,8 @@ const ROUTE_ACCESS: Array<[string, ProfileRole[]]> = [
   ["/pedidos/romaneio", ["owner", "admin", "interno", "wms", "suporte"]],
   // A agenda dos Eventos (parte 7), só com a liberação: os papéis do WMS; o Confirmar é só da coordenação.
   ["/eventos", ["owner", "admin", "interno", "wms", "suporte"]],
+  // A ficha da edição (parte 8), aberta pela agenda e por Pedidos: os papéis do WMS; o suporte só lê.
+  ["/eventos/edicao", ["owner", "admin", "interno", "wms", "suporte"]],
   ["/orders", ["owner", "admin", "interno", "suporte"]],
   ["/faturamento", ["owner", "admin", "financeiro"]],
   ["/faturamento/tabela", ["owner", "admin", "financeiro"]],
@@ -212,6 +214,8 @@ describe("permissões por rota", () => {
     const app = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
     expect(app).toMatch(/\.\.\.\(EVENTOS_LIBERADO \? \[[^\]]*protectedRoute\("\/eventos", Eventos\)[^\]]*\] : \[\]\)/);
     expect(app.match(/protectedRoute\("\/eventos"/g)).toHaveLength(1);
+    // A ficha da edição (parte 8) vem antes da agenda, sob a mesma liberação.
+    expect(app).toMatch(/\.\.\.\(EVENTOS_LIBERADO \? \[protectedRoute\("\/eventos\/edicao", Evento\), protectedRoute\("\/eventos", Eventos\)\] : \[\]\)/);
   });
 
   // O painel e o conhecimento leem a memória e a base do agente direto do
@@ -279,6 +283,8 @@ describe("menu interno", () => {
     expect(getNavigationForProfileRole("wms", null, false, false, true).map((module) => module.label)).toContain("Eventos");
     // O grupo ativo, com a liberação: sem ela, a agenda não está no menu e /eventos acenderia o Início.
     expect(getActiveModule(getNavigationForProfileRole("admin", null, false, false, true), "/eventos").label).toBe("Eventos");
+    // A ficha da edição (parte 8) acende Eventos também.
+    expect(getActiveModule(getNavigationForProfileRole("admin", null, false, false, true), "/eventos/edicao").label).toBe("Eventos");
     // O financeiro e o cliente não têm a agenda; todo link do menu com a liberação abre uma rota permitida.
     expect(getNavigationForProfileRole("financeiro", null, false, false, true).map((module) => module.label)).not.toContain("Eventos");
     expect(getNavigationForProfileRole("cliente", null, false, false, true).map((module) => module.href)).not.toContain("/eventos");

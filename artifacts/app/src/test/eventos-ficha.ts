@@ -1,0 +1,124 @@
+import type { ActorRef, DocumentoView, EdicaoView, FeitoDoMomentoView, FotoView, MomentoView } from "@/lib/eventos/tipos";
+
+import { pedidoDaEdicao } from "./eventos-agenda";
+import { edicao, edicaoDaNecton, momento } from "./eventos-necton";
+
+/**
+ * A ficha da edição na Armazenagem como dado dos testes
+ * (docs/mockups/EventosWmsFicha.dc.html; eventos, parte 8): a Necton no
+ * evento, como a prancha (a coleta, a entrega do pedido e a montagem feitas, o
+ * evento começado, 11 fotos), e as edições dos outros estados da ficha. Os
+ * instantes em UTC; a tela os mostra na hora de São Paulo. Dados sintéticos.
+ */
+
+export const GUILHERME: ActorRef = { uid: "u_guilherme", name: "Guilherme", role: "admin" };
+
+/** O registro feito pela ficha, por quem registrou. */
+export function feitoPor(inicio: string, fim: string | null = null, extra: Partial<FeitoDoMomentoView> = {}): FeitoDoMomentoView {
+  return { inicio, fim, observacao: null, origem: "registro", registrado_por: GUILHERME, registrado_em: inicio, corrigido_em: null, ...extra };
+}
+
+function fotosDo(momentoId: string, quantas: number, desde: number): FotoView[] {
+  return Array.from({ length: quantas }, (_, indice) => ({
+    id: `ft_${String(desde + indice).padStart(16, "0")}`,
+    caminho: `eventos/BTG/ced_0123456789abcdef/fotos/ft_${String(desde + indice).padStart(16, "0")}.jpg`,
+    momento_id: momentoId,
+    legenda: null,
+    instante: "2027-01-28T21:45:00.000Z",
+    registrado_por: GUILHERME,
+    registrado_em: "2027-01-28T21:45:00.000Z",
+  }));
+}
+
+export const LAYOUT_DO_EVENTO: DocumentoView = {
+  id: "an_00000000000000a1",
+  caminho: "portal/BTG/eventos/ced_0123456789abcdef/an_00000000000000a1.pdf",
+  nome: "Layout do evento",
+  tipo: "application/pdf",
+  tamanho: 1_200_000,
+  origem: "cliente",
+  momento_id: null,
+  registrado_por: null,
+  registrado_em: "2026-11-24T18:14:00.000Z",
+};
+
+/** O cronograma da prancha: a coleta, a entrega do pedido e a montagem feitas; o evento começou. */
+export function cronogramaNoEvento(): MomentoView[] {
+  return [
+    momento("coleta_no_cliente", { data: "2027-01-28", hora: "05:00", local: "Faria Lima" }, { id: "mo_00000001", feito: feitoPor("2027-01-28T08:10:00.000Z") }),
+    momento(
+      "entrega_no_local",
+      { data: "2027-01-28", hora: "08:30", local: "doca do hotel" },
+      { id: "mo_00000002", feito: feitoPor("2027-01-28T11:20:00.000Z", null, { origem: "pedido" }) },
+    ),
+    momento("montagem", { data: "2027-01-28", hora: "10:00", ate: "19:00" }, { id: "mo_00000003", feito: feitoPor("2027-01-28T13:05:00.000Z", "2027-01-28T21:40:00.000Z") }),
+    momento("evento", { data: "2027-01-29", hora: "08:00", ate: "20:00" }, { id: "mo_00000004", feito: feitoPor("2027-01-29T11:00:00.000Z") }),
+    momento("desmontagem", { data: "2027-01-29", hora: "20:00" }, { id: "mo_00000005" }),
+    momento("retorno_ao_estoque", { data: "2027-01-30", hora: "09:00" }, { id: "mo_00000006" }),
+    momento("entrega_de_volta", { data: "2027-02-02", hora: "10:00", local: "Faria Lima" }, { id: "mo_00000007" }),
+  ];
+}
+
+/** A Necton no evento, a da prancha. */
+export const NECTON_NO_EVENTO: EdicaoView = edicaoDaNecton({
+  status: "no_evento",
+  edicao: 9,
+  cronograma: cronogramaNoEvento(),
+  separar_ate: "2027-01-26",
+  confirmada_em: "2026-12-05T14:02:00.000Z",
+  enviada_em: "2026-11-24T18:14:00.000Z",
+  onde: { local: "Hotel Unique", endereco: "Av. Brigadeiro Luís Antônio, 4700", contato: { nome: "Cristiane", telefone: "(11) 99999-0000" } },
+  pedido: pedidoDaEdicao({
+    request_id: "creq_0000000000000007",
+    request_number: "PED-0007",
+    order_id: "ord_creq_0000000000000007",
+    order_number: "PED-0007",
+    separado_em: "2027-01-26T19:40:00.000Z",
+    lacre: "88412",
+    volumes_total: 38,
+    entregue_em: "2027-01-28T11:20:00.000Z",
+    comprovante: "eventos/BTG/ced_0123456789abcdef/docs/comprovante.pdf",
+  }),
+  fotos: [...fotosDo("mo_00000001", 1, 0), ...fotosDo("mo_00000003", 6, 1), ...fotosDo("mo_00000004", 4, 7)],
+  documentos: [LAYOUT_DO_EVENTO],
+  equipe: { estoquistas: "Rafael, Marcos", do_cliente: "2", veiculo: "Fiorino · ABC-1D23", contato_no_local: "Cristiane" },
+});
+
+/** A Necton enviada: o pedido só com a solicitação, sem confirmação nem separar até. */
+export const NECTON_ENVIADA: EdicaoView = edicaoDaNecton({
+  status: "enviado",
+  edicao: 4,
+  enviada_em: "2026-11-24T18:14:00.000Z",
+  pedido: pedidoDaEdicao({ request_id: "creq_0000000000000007", request_number: "PED-0007" }),
+});
+
+/** O rascunho da Necton, ainda do cliente. */
+export const NECTON_RASCUNHO: EdicaoView = edicaoDaNecton();
+
+/** Uma edição confirmada sem pedido, só com a coleta; a montagem sem a hora prevista. */
+export const SO_COLETA_CONFIRMADA: EdicaoView = edicao({
+  id: "ced_00000000000000b2",
+  customer_code: "Itau",
+  event_id: "cve_00000000000000b2",
+  event_name: "Encontro de clientes",
+  label: "2027",
+  status: "confirmado",
+  edicao: 5,
+  onde: { local: "Casa Fasano", endereco: "Rua Vittorio Fasano, 88", contato: { nome: "Marina", telefone: "(11) 98888-0000" } },
+  cronograma: [
+    momento("coleta_no_cliente", { data: "2027-01-27", hora: "09:00" }, { id: "mo_000000b1" }),
+    momento("montagem", { data: "2027-01-28", hora: null, ate: "19:00" }, { id: "mo_000000b2" }),
+    momento("evento", { data: "2027-01-29", hora: "08:00" }, { id: "mo_000000b3" }),
+  ],
+  coleta: { onde: "Itaú · Faria Lima", quantidade: 120, voltou: null, distribuidos: null },
+  separar_ate: "2027-01-26",
+  confirmada_em: "2026-12-05T14:02:00.000Z",
+});
+
+/** A Necton fechada: tudo registrado. */
+export const NECTON_FECHADA: EdicaoView = {
+  ...NECTON_NO_EVENTO,
+  status: "fechado",
+  cronograma: NECTON_NO_EVENTO.cronograma.map((item) => (item.feito ? item : { ...item, feito: feitoPor("2027-01-30T12:00:00.000Z") })),
+  fechada_em: "2027-02-03T12:00:00.000Z",
+};

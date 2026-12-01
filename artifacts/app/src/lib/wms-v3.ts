@@ -38,6 +38,8 @@ export const TELAS_DO_WMS_NA_V3: readonly string[] = [
   "/estoque/mapa/mover",
   // Eventos, parte 7: a agenda da Armazenagem, tela nova já na v3.
   "/eventos",
+  // Eventos, parte 8: a ficha da edição.
+  "/eventos/edicao",
 ];
 
 /**
