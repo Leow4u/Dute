@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { Router } from "wouter";
 import { ROTULO_DO_MOMENTO } from "@workspace/dominio";
 
-import { historicoDaEdicao } from "@/lib/eventos/ficha";
+import { historicoDaEdicao, podeRetirarFoto, rotuloDaFoto } from "@/lib/eventos/ficha";
 import type { EdicaoView } from "@/lib/eventos/tipos";
 import { violacoesDeAcessibilidade } from "@/test/acessibilidade";
 import { acoesPrincipais } from "@/test/botoes";
@@ -49,6 +49,8 @@ function props(extra: Partial<Props> = {}): Props {
     onFotos: () => undefined,
     onAnexar: () => undefined,
     onAbrirDocumento: () => undefined,
+    retiraFoto: false,
+    onRetirarFoto: () => undefined,
     ...extra,
   };
 }
@@ -157,6 +159,21 @@ function acoes(html: string): string[] {
   dom.window.close();
   return rotulos;
 }
+
+/** Os aria-label dos botões de retirar a foto, na ordem da tela. */
+function rotulosDeRetirar(html: string): string[] {
+  const dom = new JSDOM(`<!doctype html><body>${html}</body>`);
+  const rotulos = [...dom.window.document.querySelectorAll('button[aria-label^="Retirar foto "]')].map((botao) => botao.getAttribute("aria-label") ?? "");
+  dom.window.close();
+  return rotulos;
+}
+
+/** A Necton no evento com três fotos: uma na Coleta no cliente e duas na Montagem. */
+const fotoEm = (id: string, momentoId: string) => ({ ...NECTON_NO_EVENTO.fotos[0]!, id, caminho: `eventos/BTG/${NECTON_NO_EVENTO.id}/fotos/${id}.jpg`, momento_id: momentoId });
+const NO_EVENTO_COM_TRES_FOTOS: EdicaoView = {
+  ...NECTON_NO_EVENTO,
+  fotos: [fotoEm("ft_0000000000000001", "mo_00000001"), fotoEm("ft_0000000000000002", "mo_00000003"), fotoEm("ft_0000000000000003", "mo_00000003")],
+};
 
 const SEM_ACAO = ["Registrar", "Registrar fim", "Registrar momento", "Adicionar fotos", "Adicionar", "Anexar", "Editar"];
 
@@ -277,5 +294,29 @@ describe("a ficha da edição na Armazenagem", () => {
     const nenhuma = tela({ estado: { fase: "nao_encontrada" } });
     expect(nenhuma).toContain("Edição não encontrada.");
     expect(await violacoesDeAcessibilidade(nenhuma)).toEqual([]);
+  });
+
+  it("com retiraFoto, as miniaturas de Fotos têm o botão de retirar com o rótulo da foto, só ícone: os textos da tela não mudam", async () => {
+    const html = tela({ retiraFoto: true });
+    const rotulos = rotulosDeRetirar(html);
+    const nomes = NECTON_NO_EVENTO.fotos.map((foto) => `Retirar ${rotuloDaFoto(NECTON_NO_EVENTO, foto.id)}`);
+    expect(rotulos.length).toBeGreaterThan(0);
+    expect(new Set(rotulos).size).toBe(rotulos.length);
+    expect(rotulos.filter((rotulo) => !nomes.includes(rotulo))).toEqual([]);
+    expect(textosForaDaLista(html, PERMITIDOS)).toEqual([]);
+    expect(await violacoesDeAcessibilidade(html)).toEqual([]);
+  });
+
+  it("com três fotos, cada miniatura tem o seu botão", () => {
+    expect(rotulosDeRetirar(tela({ estado: pronta(NO_EVENTO_COM_TRES_FOTOS), retiraFoto: true })).sort()).toEqual([
+      "Retirar foto 1 de Coleta no cliente",
+      "Retirar foto 1 de Montagem",
+      "Retirar foto 2 de Montagem",
+    ]);
+  });
+
+  it("sem retiraFoto (o wms e o suporte) e na fechada, nenhum botão de retirar", () => {
+    for (const papel of ["wms", "suporte"]) expect(rotulosDeRetirar(tela({ papel, retiraFoto: podeRetirarFoto(papel, "no_evento") }))).toEqual([]);
+    expect(rotulosDeRetirar(tela({ estado: pronta(NECTON_FECHADA), retiraFoto: podeRetirarFoto("admin", "fechado") }))).toEqual([]);
   });
 });

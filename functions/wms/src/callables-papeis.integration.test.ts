@@ -241,6 +241,7 @@ const MATRIZ: Record<string, Linha> = {
   removeOpeningConferenceLine: { passam: ARMAZEM, recusa: SO_ARMAZEM },
   removeOpeningInventoryLine: { passam: ARMAZEM, recusa: SO_ARMAZEM },
   removeEventDocument: { passam: [...ARMAZEM, "cliente"], recusa: SO_ARMAZEM },
+  removeEventPhoto: { passam: COORDENACAO, recusa: SO_COORDENACAO },
   removeWarehouseBox: { passam: ARMAZEM, recusa: SO_ARMAZEM },
   removeWarehousePosition: { passam: COORDENACAO, recusa: SO_POSICOES, entrada: { code: "Z-99" } },
   resolveWarehouseException: { passam: ARMAZEM, recusa: SO_ARMAZEM },

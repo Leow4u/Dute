@@ -21,6 +21,7 @@ import {
   confirmarEdicao,
   enviarEdicao,
   registrarMomento,
+  retirarFoto,
   salvarEdicao,
   salvarEquipe,
   tirarDocumento,
@@ -102,6 +103,12 @@ describe("os arquivos da edição (eventos, parte 3)", () => {
     expect(enviado()).toEqual({ edition_id: EDICAO, arquivo: "an_0123456789abcdef.pdf", nome: "layout-necton.pdf", idempotency_key: "anexo-0001" });
   });
 
+  it("retirarFoto chama removeEventPhoto com a edição, a foto e a chave", async () => {
+    await retirarFoto({ edition_id: EDICAO, foto_id: "ft_0123456789abcdef", idempotency_key: "retirar-foto-0001" });
+    expect(nome.atual).toBe("removeEventPhoto");
+    expect(enviado()).toEqual({ edition_id: EDICAO, foto_id: "ft_0123456789abcdef", idempotency_key: "retirar-foto-0001" });
+  });
+
   it("tirarDocumento chama removeEventDocument com o id do documento", async () => {
     await tirarDocumento({ edition_id: EDICAO, documento_id: "an_0123456789abcdef", idempotency_key: "tirar-0001", customer_code: undefined });
     expect(nome.atual).toBe("removeEventDocument");
@@ -162,7 +169,7 @@ describe("o registro dos momentos e a equipe (eventos, parte 8)", () => {
   });
 });
 
-describe("as dez chamadas são as dez callables da lista", () => {
+describe("as onze chamadas são as onze callables da lista", () => {
   it("cada wrapper chama a callable do mesmo nome, e a lista não tem outra", async () => {
     const chamadas: Record<(typeof CALLABLES_DOS_EVENTOS)[number], () => Promise<unknown>> = {
       saveEventEdition: () => salvarEdicao({ id: EDICAO, expected_edicao: 1, patch: {} }),
@@ -171,13 +178,14 @@ describe("as dez chamadas são as dez callables da lista", () => {
       attachEventDocument: () => anexarDocumento({ edition_id: EDICAO, arquivo: "dc_0123456789abcdef.xlsx", nome: "planilha.xlsx", idempotency_key: "anexo-0002" }),
       removeEventDocument: () => tirarDocumento({ edition_id: EDICAO, documento_id: "dc_0123456789abcdef", idempotency_key: "tirar-0002" }),
       attachEventPhoto: () => anexarFoto({ edition_id: EDICAO, arquivo: "ft_0123456789abcdef.webp", momento_id: "mo_0a1b2c3d", idempotency_key: "foto-0002" }),
+      removeEventPhoto: () => retirarFoto({ edition_id: EDICAO, foto_id: "ft_0123456789abcdef", idempotency_key: "retirar-foto-0002" }),
       confirmEventEdition: () => confirmarEdicao({ id: EDICAO, expected_edicao: 3, separar_ate: null, idempotency_key: "confirmar-0001" }),
       registerEventMoment: () => registrarMomento({ edition_id: EDICAO, momento_id: "mo_0a1b2c3d", inicio: "2027-01-28T10:05:00-03:00", idempotency_key: "registro-0002" }),
       saveEventEditionTeam: () => salvarEquipe({ edition_id: EDICAO, expected_edicao: 5, observacoes_dutelog: "Levar a escada" }),
       archiveClientEvent: () => arquivarEvento({ event_id: "cve_fedcba9876543210", idempotency_key: "arquivar-0001" }),
     };
     expect(Object.keys(chamadas).sort()).toEqual([...CALLABLES_DOS_EVENTOS].sort());
-    expect(CALLABLES_DOS_EVENTOS).toHaveLength(10);
+    expect(CALLABLES_DOS_EVENTOS).toHaveLength(11);
     for (const [callable, chamar] of Object.entries(chamadas)) {
       await chamar();
       expect(nome.atual).toBe(callable);

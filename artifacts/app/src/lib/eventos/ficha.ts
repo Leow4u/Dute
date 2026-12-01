@@ -250,6 +250,25 @@ export function podeEditarPrevisto(papel: string | null | undefined, status: Sta
   return ehCoordenacao(papel) && (status === "enviado" || status === "confirmado");
 }
 
+/** A foto anexada por engano sai só pela coordenação, de confirmado a retornado (decisão 16 da spec). */
+export function podeRetirarFoto(papel: string | null | undefined, status: StatusDaEdicao): boolean {
+  return ehCoordenacao(papel) && janelaDoRegistro(status);
+}
+
+/**
+ * "foto 2 de Montagem": a posição da foto entre as do mesmo momento, na ordem
+ * de `fotos`, com o nome do momento. A foto que não está na edição, e a sem
+ * momento no cronograma, não têm rótulo (e ficam sem o botão de retirar).
+ */
+export function rotuloDaFoto(edicao: Pick<EdicaoView, "cronograma" | "fotos">, fotoId: string): string | null {
+  const foto = edicao.fotos.find((item) => item.id === fotoId);
+  if (!foto?.momento_id) return null;
+  const momento = edicao.cronograma.find((item) => item.id === foto.momento_id);
+  if (!momento) return null;
+  const posicao = edicao.fotos.filter((item) => item.momento_id === foto.momento_id).findIndex((item) => item.id === fotoId) + 1;
+  return `foto ${posicao} de ${tituloDoMomento(momento)}`;
+}
+
 /** "BTG Pactual · edição 2027 · 28 e 29/01 · Hotel Unique · PED-0007 separado · lacre 88412". */
 export function subtituloDaFicha(edicao: EdicaoView, nomeDoCliente: string): string {
   const periodo = periodoDaEdicao(edicao.cronograma)?.replace(/\/\d{4}$/, "") ?? null;

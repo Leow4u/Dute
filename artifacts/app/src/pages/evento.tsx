@@ -5,6 +5,7 @@ import { getDownloadURL, ref } from "firebase/storage";
 import { useSearch } from "wouter";
 
 import { Button } from "@/components/ui/button";
+import { Confirmacao } from "@/components/ui/confirmacao";
 import { ProgressoDasFotos } from "@/components/ui/progresso-das-fotos";
 import {
   EquipeDialogo,
@@ -33,6 +34,8 @@ import {
   linhasDaFicha,
   modoDaAcao,
   pedidoDoRegistro,
+  podeRetirarFoto,
+  rotuloDaFoto,
   previstoDoFormulario,
   tituloDoMomento,
   type EventoLido,
@@ -46,9 +49,9 @@ import { firebaseStorage } from "@/lib/firebase";
 import { novaChave } from "@/lib/operacao/api";
 import { novaTentativaDe, useDocumento, useLeitura } from "@/lib/operacao/leitura";
 import { canOperateWarehouse } from "@/lib/permissions";
-import { anexarDocumento, anexarFoto, registrarMomento, salvarEdicao, salvarEquipe } from "@/lib/wms/eventos";
+import { anexarDocumento, anexarFoto, registrarMomento, retirarFoto, salvarEdicao, salvarEquipe } from "@/lib/wms/eventos";
 
-import { EventoView, type AcaoDaFicha, type EstadoDaFicha, type FotoNaFicha } from "./evento-view";
+import { EventoView, ID_DO_ADICIONAR_FOTOS, type AcaoDaFicha, type EstadoDaFicha, type FotoNaFicha } from "./evento-view";
 
 /**
  * Armazenagem › Eventos › a ficha da edição (docs/superpowers/specs/2026-11-26-eventos-design.md,
@@ -113,6 +116,7 @@ export default function PaginaEvento() {
   const { options } = useActiveCustomer();
   const { toast } = useToast();
   const tentativa = useTentativaDaEscrita();
+  const tentativaDaRetirada = useTentativaDaEscrita();
 
   const leituraDaEdicao = useDocumento(id ? `evento:${id}` : null, (db) => referenciaDaEdicao(db, id ?? "-"), edicaoDaLeitura);
   const leituraDoHistorico = useLeitura(
@@ -126,6 +130,8 @@ export default function PaginaEvento() {
   const [erro, setErro] = useState<string | null>(null);
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [anexoQueFalhou, setAnexoQueFalhou] = useState<File | null>(null);
+  /** A foto em confirmação: o id e o rótulo lidos no clique (a foto pode sair da leitura ao vivo com a confirmação aberta). */
+  const [aRetirar, setARetirar] = useState<{ id: string; rotulo: string } | null>(null);
   const arquivos = useRef(new Map<File, ArquivoNoEnvio>());
   const ultimaEdicao = useRef(edicao);
   ultimaEdicao.current = edicao;
@@ -263,6 +269,20 @@ export default function PaginaEvento() {
       }
       toast({ ...avisoDoErroDaEscrita(falha, "Não salvo"), description: falha.message });
     },
+  });
+
+  const retirar = useMutation({
+    mutationFn: async (foto: { id: string }) => {
+      const atual = ultimaEdicao.current;
+      if (!atual) throw new Error("Edição não encontrada.");
+      const pedido = { tipo: "retirar_foto", edition_id: atual.id, foto_id: foto.id };
+      return tentativaDaRetirada.enviar(pedido, () => ({ edition_id: atual.id, foto_id: foto.id }), (corpo) => retirarFoto(corpo));
+    },
+    onSuccess: () => {
+      setARetirar(null);
+      toast({ title: "Foto retirada" });
+    },
+    onError: (falha: Error) => toast({ ...avisoDoErroDaEscrita(falha, "Foto não retirada"), description: falha.message }),
   });
 
   const cliente = useMemo(() => (edicao ? options.find((opcao) => opcao.code === edicao.customer_code)?.name ?? "" : ""), [edicao, options]);
@@ -498,8 +518,33 @@ export default function PaginaEvento() {
           () => toast({ title: "Não foi possível abrir o documento.", variant: "destructive" }),
         );
       }}
+      retiraFoto={edicao ? podeRetirarFoto(papel, edicao.status) : false}
+      onRetirarFoto={(fotoId) => {
+        if (!edicao) return;
+        const rotulo = rotuloDaFoto(edicao, fotoId);
+        if (!rotulo) return;
+        tentativaDaRetirada.esquecer();
+        setARetirar({ id: fotoId, rotulo });
+      }}
       envio={envio}
-      dialogo={dialogo}
+      dialogo={
+        <>
+          {dialogo}
+          <Confirmacao
+            aberta={Boolean(aRetirar)}
+            ocupada={retirar.isPending}
+            titulo={aRetirar ? `Retirar a ${aRetirar.rotulo}?` : ""}
+            confirmar="Retirar foto"
+            confirmando="Retirando…"
+            perigo
+            onConfirmar={() => {
+              if (aRetirar && !retirar.isPending) retirar.mutate({ id: aRetirar.id });
+            }}
+            onFechar={() => setARetirar(null)}
+            focoAoFechar={() => document.getElementById(ID_DO_ADICIONAR_FOTOS)}
+          />
+        </>
+      }
     />
   );
 }

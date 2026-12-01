@@ -14,12 +14,14 @@ import type {
   ResultadoDaEquipe,
   ResultadoDaFoto,
   ResultadoDaRetirada,
+  ResultadoDaRetiradaDaFoto,
   ResultadoDoAnexo,
   ResultadoDoArquivamento,
   ResultadoDoCancelamento,
   ResultadoDoEnvio,
   ResultadoDoRegistro,
   ResultadoDoSalvar,
+  RetirarFoto,
   SalvarEquipe,
   TirarDocumento,
 } from "../eventos/tipos";
@@ -49,6 +51,7 @@ export const CALLABLES_DOS_EVENTOS = [
   "attachEventDocument",
   "removeEventDocument",
   "attachEventPhoto",
+  "removeEventPhoto",
   "confirmEventEdition",
   "registerEventMoment",
   "saveEventEditionTeam",
@@ -96,6 +99,11 @@ export function tirarDocumento(entrada: TirarDocumento): Promise<ResultadoDaReti
 /** A foto que já subiu entra na edição, no momento dela. */
 export function anexarFoto(entrada: AnexarFoto): Promise<ResultadoDaFoto> {
   return chamarEventos("attachEventPhoto", entrada);
+}
+
+/** A coordenação retira a foto anexada por engano; o arquivo fica no bucket. */
+export function retirarFoto(entrada: RetirarFoto): Promise<ResultadoDaRetiradaDaFoto> {
+  return chamarEventos("removeEventPhoto", entrada);
 }
 
 /** A coordenação confirma a edição enviada, com o separar até; o `null` vai de propósito e pede o padrão. */

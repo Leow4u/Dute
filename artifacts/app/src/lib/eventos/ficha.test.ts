@@ -16,6 +16,8 @@ import {
   linhasDaFicha,
   oQueFalta,
   podeEditarPrevisto,
+  podeRetirarFoto,
+  rotuloDaFoto,
   subtituloDaFicha,
   textoDasFotos,
   textoDoFeito,
@@ -42,6 +44,16 @@ const soEntregaDeVolta: EdicaoView = {
   status: "retornado",
   cronograma: necton.cronograma.map((item) => (item.tipo === "entrega_de_volta" || item.feito ? item : { ...item, feito: feitoPor("2027-01-30T12:00:00.000Z") })),
 };
+/** A Necton com três fotos: uma na Coleta no cliente e duas na Montagem, nesta ordem. */
+const fotoEm = (id: string, momentoId: string) => ({ ...necton.fotos[0]!, id, caminho: `eventos/BTG/${necton.id}/fotos/${id}.jpg`, momento_id: momentoId });
+const comTresFotos: EdicaoView = {
+  ...necton,
+  fotos: [fotoEm("ft_0000000000000001", coleta.id), fotoEm("ft_0000000000000002", montagem.id), fotoEm("ft_0000000000000003", montagem.id)],
+};
+/** E mais um momento "outro", o Ensaio, com a quarta foto. */
+const ensaio: MomentoView = { id: "mo_000000e1", tipo: "outro", rotulo: "Ensaio", previsto: { data: "2027-01-28", hora: "17:00", ate: null, local: null, observacao: null }, feito: null };
+const comOutro: EdicaoView = { ...comTresFotos, cronograma: [...comTresFotos.cronograma, ensaio], fotos: [...comTresFotos.fotos, fotoEm("ft_0000000000000004", ensaio.id)] };
+
 const tudoFeito = NECTON_FECHADA;
 const rascunho = NECTON_RASCUNHO;
 const enviadaComSolicitacao = NECTON_ENVIADA;
@@ -243,5 +255,25 @@ describe("o que cada diálogo manda (nenhum campo undefined)", () => {
     ]);
     semUndefined(cronograma);
     expect(JSON.stringify(cronograma)).not.toContain('""');
+  });
+});
+
+describe("a retirada da foto (decisão 16 da spec)", () => {
+  it("retira a foto só a coordenação, de confirmado a retornado", () => {
+    for (const papel of ["owner", "admin", "interno"]) {
+      expect((["confirmado", "separado", "no_evento", "retornado"] as const).map((status) => podeRetirarFoto(papel, status))).toEqual([true, true, true, true]);
+      expect((["rascunho", "enviado", "fechado", "cancelado"] as const).map((status) => podeRetirarFoto(papel, status))).toEqual([false, false, false, false]);
+    }
+    expect(["wms", "suporte", "cliente", null].map((papel) => podeRetirarFoto(papel, "no_evento"))).toEqual([false, false, false, false]);
+  });
+
+  it("o rótulo da foto: a posição entre as do mesmo momento, com o nome dele; a foto de fora da edição e a sem momento no cronograma não têm rótulo", () => {
+    expect(rotuloDaFoto(comTresFotos, "ft_0000000000000003")).toBe("foto 2 de Montagem");
+    expect(rotuloDaFoto(comTresFotos, "ft_0000000000000002")).toBe("foto 1 de Montagem");
+    expect(rotuloDaFoto(comTresFotos, "ft_0000000000000001")).toBe("foto 1 de Coleta no cliente");
+    expect(rotuloDaFoto(comOutro, "ft_0000000000000004")).toBe("foto 1 de Ensaio");
+    expect(rotuloDaFoto(comTresFotos, "ft_ffffffffffffffff")).toBeNull();
+    expect(rotuloDaFoto({ ...comTresFotos, fotos: comTresFotos.fotos.map((foto) => ({ ...foto, momento_id: null })) }, "ft_0000000000000001")).toBeNull();
+    expect(rotuloDaFoto({ ...comTresFotos, fotos: comTresFotos.fotos.map((foto) => ({ ...foto, momento_id: "mo_ffffffff" })) }, "ft_0000000000000001")).toBeNull();
   });
 });

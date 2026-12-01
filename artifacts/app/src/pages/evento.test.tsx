@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
 import { ROTULO_DO_MOMENTO } from "@workspace/dominio";
 
+import { rotuloDaFoto } from "@/lib/eventos/ficha";
 import type { EdicaoView } from "@/lib/eventos/tipos";
 import { violacoesDeAcessibilidade } from "@/test/acessibilidade";
 import { botaoPeloRotulo, rotuloDoBotao } from "@/test/botoes";
@@ -32,6 +33,7 @@ const estado = vi.hoisted(() => ({
   salvarEquipe: vi.fn(),
   anexarFoto: vi.fn(),
   anexarDocumento: vi.fn(),
+  retirarFoto: vi.fn(),
   compactar: vi.fn(),
   enviar: vi.fn(),
 }));
@@ -65,6 +67,7 @@ vi.mock("@/lib/wms/eventos", () => ({
   salvarEquipe: estado.salvarEquipe,
   anexarFoto: estado.anexarFoto,
   anexarDocumento: estado.anexarDocumento,
+  retirarFoto: estado.retirarFoto,
 }));
 vi.mock("@/lib/operacao/leitura", async (original) => ({
   ...(await original<object>()),
@@ -111,6 +114,13 @@ const NECTON_CONFIRMADA: EdicaoView = {
 const SEM_HORA: EdicaoView = {
   ...NECTON_CONFIRMADA,
   cronograma: NECTON_CONFIRMADA.cronograma.map((item) => (item.tipo === "desmontagem" ? { ...item, previsto: { ...item.previsto, hora: null } } : item)),
+};
+
+/** A Necton no evento com três fotos: uma na Coleta no cliente e duas na Montagem. */
+const fotoEm = (id: string, momentoId: string) => ({ ...NECTON_NO_EVENTO.fotos[0]!, id, caminho: `eventos/BTG/${NECTON_NO_EVENTO.id}/fotos/${id}.jpg`, momento_id: momentoId });
+const COM_TRES_FOTOS: EdicaoView = {
+  ...NECTON_NO_EVENTO,
+  fotos: [fotoEm("ft_0000000000000001", "mo_00000001"), fotoEm("ft_0000000000000002", "mo_00000003"), fotoEm("ft_0000000000000003", "mo_00000003")],
 };
 
 let raiz: Root | null = null;
@@ -204,7 +214,7 @@ beforeEach(() => {
   vi.setSystemTime(Date.parse("2027-01-28T13:00:00Z"));
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   estado.papel.atual = "admin";
-  for (const simulada of [estado.toast, estado.registrar, estado.salvarEdicao, estado.salvarEquipe, estado.anexarFoto, estado.anexarDocumento, estado.compactar, estado.enviar]) simulada.mockReset();
+  for (const simulada of [estado.toast, estado.registrar, estado.salvarEdicao, estado.salvarEquipe, estado.anexarFoto, estado.anexarDocumento, estado.retirarFoto, estado.compactar, estado.enviar]) simulada.mockReset();
   estado.compactar.mockImplementation(async (arquivo: File) => new File([arquivo], "foto.jpg", { type: "image/jpeg" }));
   estado.enviar.mockResolvedValue(undefined);
   container = document.createElement("div");
@@ -466,6 +476,55 @@ describe("a ficha da edição pela página", () => {
     expect(nomesDasAcoes().filter((nome) => SEM_ACAO.test(nome))).toEqual([]);
   });
 
+  it("o admin retira a foto: 'Retirar foto 2 de Montagem' abre a confirmação 'Retirar a foto 2 de Montagem?'; 'Retirar foto' chama retirarFoto com edition_id, foto_id e a chave, sem campo undefined; a confirmação não fecha em andamento e fecha no sucesso, com o toast 'Foto retirada'", async () => {
+    const gravacao = adiada();
+    estado.retirarFoto.mockReturnValue(gravacao.promessa);
+    await montar(COM_TRES_FOTOS);
+    await tocar(peloNome("Retirar foto 2 de Montagem"));
+    const confirmacao = () => document.querySelector<HTMLElement>('[role="alertdialog"]');
+    expect(confirmacao()?.textContent).toContain("Retirar a foto 2 de Montagem?");
+    await tocar(botaoPeloRotulo(confirmacao()!, "Retirar foto"));
+    expect(estado.retirarFoto).toHaveBeenCalledTimes(1);
+    const [entrada] = estado.retirarFoto.mock.calls[0]!;
+    expect(entrada).toEqual({ edition_id: COM_TRES_FOTOS.id, foto_id: "ft_0000000000000003", idempotency_key: expect.any(String) });
+    expect(Object.keys(entrada)).toHaveLength(3);
+    expect(semUndefined(entrada)).toBe(true);
+    await act(async () => {
+      confirmacao()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    await esperar();
+    expect(confirmacao()).not.toBeNull();
+    await act(async () => gravacao.resolver({ id: COM_TRES_FOTOS.id, edicao: 9, fotos: 2 }));
+    await esperar();
+    expect(confirmacao()).toBeNull();
+    expect(estado.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Foto retirada" }));
+  });
+
+  it("a recusa do servidor (not-found, 'Foto não encontrada.') deixa a confirmação aberta, e o toast diz 'Foto não retirada' com a frase na descrição", async () => {
+    estado.retirarFoto.mockRejectedValue(recusa("Foto não encontrada.", "not-found"));
+    await montar(COM_TRES_FOTOS);
+    await tocar(peloNome("Retirar foto 1 de Coleta no cliente"));
+    const confirmacao = () => document.querySelector<HTMLElement>('[role="alertdialog"]');
+    await tocar(botaoPeloRotulo(confirmacao()!, "Retirar foto"));
+    expect(confirmacao()).not.toBeNull();
+    expect(estado.toast).toHaveBeenCalledWith({ title: "Foto não retirada", variant: "destructive", description: "Foto não encontrada." });
+  });
+
+  it("o wms não vê o botão de retirar a foto", async () => {
+    estado.papel.atual = "wms";
+    await montar(COM_TRES_FOTOS);
+    expect(nomesDasAcoes().filter((nome) => nome.startsWith("Retirar foto"))).toEqual([]);
+    expect(nomesDasAcoes()).toContain("Adicionar fotos");
+  });
+
+  it("com as onze fotos da Necton, 'Ver as 11 fotos' deixa as onze com o botão de retirar", async () => {
+    await montar(NECTON_NO_EVENTO);
+    await tocar(botaoPeloRotulo(container, "Ver as 11 fotos"));
+    const nomes = new Set(nomesDasAcoes().filter((nome) => nome.startsWith("Retirar foto")));
+    expect([...nomes].sort()).toEqual(NECTON_NO_EVENTO.fotos.map((foto) => `Retirar ${rotuloDaFoto(NECTON_NO_EVENTO, foto.id)}`).sort());
+    expect(nomes.size).toBe(11);
+  });
+
   it("os diálogos só têm rótulos, campos e ações, e passam no axe", async () => {
     const PERMITIDOS: ReadonlyArray<string | RegExp> = [
       "Registrar",
@@ -493,6 +552,10 @@ describe("a ficha da edição pela página", () => {
       "Não enviado",
       "Conferir",
       "Fechar",
+      "Retirar a foto 2 de Montagem?",
+      "Cancelar",
+      "Retirar foto",
+      "Retirando…",
     ];
     const abertos: string[] = [];
     const conferir = async (abrir: () => Promise<void>) => {
@@ -515,7 +578,15 @@ describe("a ficha da edição pela página", () => {
     await montar(SO_COLETA_CONFIRMADA);
     await conferir(() => tocar(peloNome("Editar o previsto de Montagem")));
     await conferir(() => tocar(peloNome("Editar onde")));
-    expect(abertos).toHaveLength(9);
+    act(() => raiz?.unmount());
+    // A confirmação da retirada da foto.
+    await montar(COM_TRES_FOTOS);
+    await tocar(peloNome("Retirar foto 2 de Montagem"));
+    const confirmacao = document.querySelector<HTMLElement>('[role="alertdialog"]')!;
+    abertos.push(confirmacao.outerHTML);
+    await tocar(botaoPeloRotulo(confirmacao, "Cancelar"));
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(abertos).toHaveLength(10);
     // O axe espera pelo relógio de verdade: a tela já foi lida, o relógio falso sai.
     act(() => raiz?.unmount());
     raiz = null;

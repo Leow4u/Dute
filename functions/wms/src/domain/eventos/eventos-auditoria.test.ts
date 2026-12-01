@@ -48,6 +48,7 @@ const EXEMPLOS: Record<EventoEventType, Record<string, unknown>> = {
     para: { inicio: "2027-01-27T12:00:00.000Z", fim: "2027-01-27T18:00:00.000Z" },
   },
   "evento.foto_anexada": { edition_id: EDICAO, momento_id: "mo_0a1b2c3d", fotos: 3 },
+  "evento.foto_retirada": { edition_id: EDICAO, foto_id: "ft_0123456789abcdef", momento_id: "mo_0a1b2c3d", fotos: 2 },
   "evento.documento_anexado": { edition_id: EDICAO, documento_id: "dc_0123456789abcdef", origem: "cliente" },
   "evento.documento_retirado": { edition_id: EDICAO, documento_id: "dc_0123456789abcdef" },
   "evento.retorno_registrado": { edition_id: EDICAO, return_id: "ret_1", itens: 100, voltaram: 1994, avariadas: 3, nao_voltaram: 3 },
@@ -85,7 +86,7 @@ function falsoBanco() {
 const cristiane = { uid: "cli-1", role: "cliente", customer_code: "BTG Pactual", name: "Cristiane" };
 
 describe("os eventos de auditoria dos Eventos", () => {
-  it("são os dezessete tipos, na ordem da spec, e o da adoção por último", () => {
+  it("são os dezoito tipos, na ordem da spec, e o da adoção por último", () => {
     assert.deepEqual(
       [...EVENTO_EVENT_TYPES],
       [
@@ -97,6 +98,7 @@ describe("os eventos de auditoria dos Eventos", () => {
         "evento.momento_registrado",
         "evento.momento_corrigido",
         "evento.foto_anexada",
+        "evento.foto_retirada",
         "evento.documento_anexado",
         "evento.documento_retirado",
         "evento.retorno_registrado",
@@ -132,6 +134,7 @@ describe("os eventos de auditoria dos Eventos", () => {
     assert.equal(TITULO_DO_EVENTO["evento.edicao_excluida"], "Rascunho excluído");
     assert.equal(TITULO_DO_EVENTO["evento.arquivado"], "Evento arquivado");
     assert.equal(TITULO_DO_EVENTO["evento.pedido_adotado"], "Pedido adotado pela edição");
+    assert.equal(TITULO_DO_EVENTO["evento.foto_retirada"], "Foto retirada");
   });
 
   it("nenhum payload leva dinheiro, nome de pessoa ou contato", () => {

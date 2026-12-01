@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { ArrowLeft, Camera, Check, FileText, Paperclip } from "lucide-react";
+import { ArrowLeft, Camera, Check, FileText, Paperclip, Trash2 } from "lucide-react";
 import { Link } from "wouter";
 import { ROTULO_DO_STATUS, edicaoAberta } from "@workspace/dominio";
 
@@ -11,6 +11,7 @@ import {
   janelaDoRegistro,
   linhasDaFicha,
   podeEditarPrevisto,
+  rotuloDaFoto,
   subtituloDaFicha,
   textoDasFotos,
   type LinhaDaFicha,
@@ -61,6 +62,9 @@ export type PropsDaFicha = {
   onFotos: (arquivos: File[]) => void;
   onAnexar: (arquivo: File) => void;
   onAbrirDocumento: (documento: DocumentoView) => void;
+  /** A coordenação retira a foto anexada por engano: cada miniatura com rótulo ganha o botão. */
+  retiraFoto: boolean;
+  onRetirarFoto: (foto_id: string) => void;
   /** O progresso das fotos e do documento que sobem. */
   envio?: ReactNode;
   /** O diálogo aberto, montado pela página. */
@@ -70,8 +74,12 @@ export type PropsDaFicha = {
 const FOTOS_A_VISTA = 6;
 const SEM_VALOR = "—";
 
+/** O seletor do "Adicionar" das Fotos: o foco volta a ele quando a foto retirada sai da tela. */
+export const ID_DO_ADICIONAR_FOTOS = "ficha-fotos-adicionar";
+
 /** O botão que abre o seletor de arquivos: o input fica dentro do rótulo, escondido. */
 function BotaoDeArquivo({
+  id,
   rotulo,
   icone,
   accept,
@@ -81,6 +89,7 @@ function BotaoDeArquivo({
   pequeno = false,
   onArquivos,
 }: {
+  id?: string;
   rotulo: string;
   icone: ReactNode;
   accept: string;
@@ -101,6 +110,7 @@ function BotaoDeArquivo({
       {icone}
       {rotulo}
       <input
+        id={id}
         type="file"
         accept={accept}
         capture={capture}
@@ -280,7 +290,7 @@ function Cabecalho({ titulo, selo, descricao, acoes }: { titulo: ReactNode; selo
 
 function Pronta({ props, estado }: { props: PropsDaFicha; estado: Extract<EstadoDaFicha, { fase: "pronta" }> }) {
   const { edicao, cliente, historico, fotos } = estado;
-  const { papel, opera, onAcao, onFotos, onAnexar, onAbrirDocumento, envio, leitura } = props;
+  const { papel, opera, onAcao, onFotos, onAnexar, onAbrirDocumento, envio, leitura, retiraFoto, onRetirarFoto } = props;
   const [todasAsFotos, setTodasAsFotos] = useState(false);
   const aberta = edicaoAberta(edicao.status);
   const registra = opera && janelaDoRegistro(edicao.status);
@@ -339,17 +349,30 @@ function Pronta({ props, estado }: { props: PropsDaFicha; estado: Extract<Estado
           <Cartao
             titulo="Fotos"
             contagem={fotos.length ? `${fotos.length} até agora` : undefined}
-            acao={registra ? <BotaoDeArquivo rotulo="Adicionar" icone={<Camera className="size-3.5" aria-hidden="true" />} accept="image/*" capture="environment" multiple pequeno onArquivos={onFotos} /> : undefined}
+            acao={registra ? <BotaoDeArquivo id={ID_DO_ADICIONAR_FOTOS} rotulo="Adicionar" icone={<Camera className="size-3.5" aria-hidden="true" />} accept="image/*" capture="environment" multiple pequeno onArquivos={onFotos} /> : undefined}
           >
             {fotos.length ? (
               <div className="flex flex-col gap-3 px-4 py-3 md:px-5">
                 <ul className="grid grid-cols-3 gap-2">
-                  {fotosVistas.map((foto) => (
-                    <li key={foto.id} className="relative aspect-video overflow-hidden rounded-lg border border-border bg-muted">
-                      {foto.url ? <img src={foto.url} alt={`Foto de ${foto.momento}`} className="size-full object-cover" /> : null}
-                      <span className="absolute bottom-1 left-1 rounded-sm border border-border bg-card px-1 text-xs font-extrabold text-foreground">{foto.momento}</span>
-                    </li>
-                  ))}
+                  {fotosVistas.map((foto) => {
+                    const rotulo = retiraFoto ? rotuloDaFoto(edicao, foto.id) : null;
+                    return (
+                      <li key={foto.id} className="relative aspect-video overflow-hidden rounded-lg border border-border bg-muted">
+                        {foto.url ? <img src={foto.url} alt={`Foto de ${foto.momento}`} className="size-full object-cover" /> : null}
+                        <span className="absolute bottom-1 left-1 rounded-sm border border-border bg-card px-1 text-xs font-extrabold text-foreground">{foto.momento}</span>
+                        {rotulo ? (
+                          <button
+                            type="button"
+                            className="absolute right-1 top-1 flex size-7 items-center justify-center rounded-full bg-card text-foreground shadow-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-foco"
+                            aria-label={`Retirar ${rotulo}`}
+                            onClick={() => onRetirarFoto(foto.id)}
+                          >
+                            <Trash2 className="size-3.5" aria-hidden="true" />
+                          </button>
+                        ) : null}
+                      </li>
+                    );
+                  })}
                 </ul>
                 {fotos.length > FOTOS_A_VISTA && !todasAsFotos ? (
                   <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => setTodasAsFotos(true)}>

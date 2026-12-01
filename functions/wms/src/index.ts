@@ -196,10 +196,12 @@ import { ConfirmarEdicaoSchema, ROTULOS_DA_CONFIRMACAO, confirmEventEditionTrans
 import {
   AnexarDocumentoSchema,
   AnexarFotoSchema,
+  RetirarFotoSchema,
   TirarDocumentoSchema,
   attachEventDocumentTransaction,
   attachEventPhotoTransaction,
   removeEventDocumentTransaction,
+  removeEventPhotoTransaction,
   type BucketDosEventos,
 } from "./domain/eventos/arquivos.js";
 import { assertEventosLiberado } from "./domain/eventos/liberacao.js";
@@ -7392,6 +7394,14 @@ export const attachEventPhoto = onCall(async (request) => {
   assertEventosLiberado(PROJECT_ID);
   const input = entradaDe(AnexarFotoSchema, request.data ?? {});
   return attachEventPhotoTransaction(db, input, profile, bucketDosEventos());
+});
+
+/** A coordenação retira a foto anexada por engano (o arquivo fica no bucket; a edicao não sobe). Recibo e evento. */
+export const removeEventPhoto = onCall(async (request) => {
+  const profile = await getProfile(request);
+  requireOperationsCoordinator(profile);
+  assertEventosLiberado(PROJECT_ID);
+  return removeEventPhotoTransaction(db, entradaDe(RetirarFotoSchema, request.data ?? {}), profile);
 });
 
 /** A coordenação confirma a edição enviada, com o separar até; com pedido, a solicitação é aprovada na mesma transação. Recibo e evento. */

@@ -226,6 +226,17 @@ export function problemaParaTirarDocumento(status: string, actor: { uid: string;
   return null;
 }
 
+/**
+ * Quem retira a foto anexada por engano (decisão 16 da spec, revista em
+ * 27/11/2026): só a coordenação, na edição aberta. O wms não retira nem a
+ * que anexou. O status vem antes do papel.
+ */
+export function problemaParaRetirarFoto(status: string, actor: { role: string }): RecusaDaRetirada | null {
+  if (!edicaoAberta(status)) return { code: "failed-precondition", mensagem: "A edição já está fechada." };
+  if (!COORDENACAO.includes(actor.role)) return { code: "permission-denied", mensagem: "Só a coordenação retira fotos." };
+  return null;
+}
+
 // ------------------------------------------------------------------ entradas
 
 const idempotencyKey = z.string().trim().min(8).max(200);
@@ -265,9 +276,19 @@ export const AnexarFotoSchema = z
   })
   .strict();
 
+/** A foto anexada por engano sai pelo id; sem customer_code, como o anexo da foto. */
+export const RetirarFotoSchema = z
+  .object({
+    edition_id: idDaEdicao,
+    foto_id: z.string().trim().regex(/^ft_[a-f0-9]{16}$/),
+    idempotency_key: idempotencyKey,
+  })
+  .strict();
+
 export type AnexarDocumento = z.output<typeof AnexarDocumentoSchema>;
 export type TirarDocumento = z.output<typeof TirarDocumentoSchema>;
 export type AnexarFoto = z.output<typeof AnexarFotoSchema>;
+export type RetirarFoto = z.output<typeof RetirarFotoSchema>;
 
 // ------------------------------------------------------------------ leitura
 
@@ -559,5 +580,52 @@ export async function attachEventPhotoTransaction(
     const result: ReciboDaFoto = { id: ref.id, edicao, foto_id: id, fotos: fotos.length };
     transaction.create(opRef, reciboDe(opRef.id, "evento.foto.attach", codigo, inputHash, actor, result));
     return { id: ref.id, edicao, foto, fotos: fotos.length };
+  });
+}
+
+export type ResultadoDaRetiradaDaFoto = { id: string; edicao: number; fotos: number };
+
+/**
+ * removeEventPhoto: a coordenação retira a foto anexada por engano. O
+ * registro sai de `fotos[]`, a `edicao` não sobe (decisão 14: os arquivos não
+ * mexem no CAS) e o arquivo fica no bucket, como o do documento retirado. O
+ * status e o papel vêm antes da foto, porque não dependem dela.
+ */
+export async function removeEventPhotoTransaction(db: Firestore, input: RetirarFoto, actor: OperationalActor): Promise<ResultadoDaRetiradaDaFoto> {
+  const codigo = await codigoDaEdicao(db, input.edition_id, actor);
+  const opRef = db.collection(OPERATIONS_COLLECTION).doc(`op_evento_remove_photo_${digest({ customer: codigo, nonce: input.idempotency_key })}`);
+  const inputHash = digest({ ...input, customer_code: codigo }, 64);
+
+  return db.runTransaction(async (transaction) => {
+    const previous = await transaction.get(opRef);
+    if (previous.exists) {
+      if (previous.get("input_hash") !== inputHash) throw chaveUsada();
+      return previous.get("result") as ResultadoDaRetiradaDaFoto;
+    }
+    const { ref, data } = await lerEdicaoParaArquivos(transaction, db, input.edition_id, actor);
+    const recusa = problemaParaRetirarFoto(String(data.status ?? ""), actor);
+    if (recusa) throw new HttpsError(recusa.code, recusa.mensagem);
+    const atuais = fotosLidas(data);
+    const foto = atuais.find((registrada) => registrada.id === input.foto_id);
+    if (!foto) throw new HttpsError("not-found", "Foto não encontrada.");
+
+    const fotos = atuais.filter((registrada) => registrada.id !== foto.id);
+    const edicao = Number(data.edicao ?? 0);
+    transaction.update(ref, { fotos, updated_by: actorRef(actor), updated_at: FieldValue.serverTimestamp() });
+    createEventoEvent(
+      transaction,
+      db,
+      {
+        type: "evento.foto_retirada",
+        customer_code: codigo,
+        edition_id: ref.id,
+        descricao: descricaoDaEdicao(data.event_name, data.label),
+        payload: { edition_id: ref.id, foto_id: foto.id, momento_id: foto.momento_id, fotos: fotos.length },
+      },
+      actor,
+    );
+    const result: ResultadoDaRetiradaDaFoto = { id: ref.id, edicao, fotos: fotos.length };
+    transaction.create(opRef, reciboDe(opRef.id, "evento.foto.remove", codigo, inputHash, actor, result));
+    return result;
   });
 }

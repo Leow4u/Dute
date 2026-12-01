@@ -246,6 +246,9 @@ export type AnexarFoto = { edition_id: string; arquivo: string; momento_id: stri
 export type ResultadoDoAnexo = { id: string; edicao: number; documento: DocumentoDaEdicao; documentos: number };
 export type ResultadoDaRetirada = { id: string; edicao: number; documentos: number };
 export type ResultadoDaFoto = { id: string; edicao: number; foto: FotoDaEdicao; fotos: number };
+/** Só a coordenação retira a foto anexada por engano (eventos, parte 8); o arquivo fica no bucket. */
+export type RetirarFoto = { edition_id: string; foto_id: string; idempotency_key: string };
+export type ResultadoDaRetiradaDaFoto = { id: string; edicao: number; fotos: number };
 
 // A confirmação (parte 7): o espelho de functions/wms/src/domain/eventos/confirmacao.ts.
 
