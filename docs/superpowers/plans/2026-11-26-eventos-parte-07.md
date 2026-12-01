@@ -1609,6 +1609,18 @@ Esta seção vale por cima do texto acima, e os nomes novos estão no índice.
    não as que foram (`foi`). O cartão do portal faz o mesmo, e a escolha
    vale para os dois.
 9. "Fechados" lê as 50 edições mais recentes, e a contagem para em 50.
+10. O filtro: com Próximos marcado, a prancha mostra também Em andamento e
+    Para fechar. A agenda mostra "Para confirmar" e só o grupo do filtro.
+11. O subtítulo diz "da mais próxima à mais distante", mas só Próximos segue
+    a data (`separar_ate`). Os outros grupos seguem a última mudança.
+12. O menu da prancha tem "Eventos 2". O app conta só a edição para
+    confirmar; o "Registrar" da parte 8 pode contar.
+
+**As fotos.** As fotos da agenda contra a prancha, em
+`docs/mockups/eventos-wms-agenda/`, foram aprovadas pelo Leonardo em
+01/12/2026. Antes delas, duas conferências independentes acharam dois
+defeitos, corrigidos com teste: a linha sem ação desalinhava as colunas, e o
+filtro não cabia no celular (agora quebra em duas linhas).
 
 **Para as próximas partes.**
 - Parte 8: a ficha `/eventos/edicao` precisa de uma regra própria em
