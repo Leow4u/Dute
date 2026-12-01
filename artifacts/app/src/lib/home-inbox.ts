@@ -101,6 +101,17 @@ function listPreview(values: ReadonlyArray<string | null | undefined>, max = 2) 
 }
 
 /**
+ * A edição para confirmar no detalhe: "B2B Conference Necton (BTG)". O cliente
+ * vai entre parênteses porque a lista junta as edições com " · ", e o par com
+ * o mesmo separador não diria de quem é cada evento. Sem o nome, só o cliente;
+ * sem o cliente, só o nome.
+ */
+function edicaoNoDetalhe(edition: HomeEventEdition): string {
+  if (edition.event_name && edition.customer_code) return `${edition.event_name} (${edition.customer_code})`;
+  return edition.event_name || edition.customer_code;
+}
+
+/**
  * O Início da Armazenagem. As pendências do Comercial ficam no Início do
  * Comercial desde a parte 2.5 (lib/comercial/pendencias.ts).
  */
@@ -192,10 +203,7 @@ export function buildHomeInbox({
       id: "event-editions",
       tone: "attention",
       title: `${plural(toConfirm.length, "evento", "eventos")} para confirmar`,
-      detail: listPreview(
-        toConfirm.map((edition) => [edition.event_name, edition.customer_code].filter(Boolean).join(" · ")),
-        2,
-      ),
+      detail: listPreview(toConfirm.map(edicaoNoDetalhe), 2),
       href: "/eventos",
       actionLabel: "Confirmar",
     });

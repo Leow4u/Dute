@@ -95,7 +95,7 @@ describe("o evento para confirmar no Início da Armazenagem", () => {
     await esperar(() => !ultimo().carregando, "as edições chegarem");
     expect(ultimo().relendo).toBe(false);
     expect(ultimo().items.map((item) => item.id)).toEqual(["triage", "event-editions"]);
-    expect(ultimo().items[1]).toEqual({ id: "event-editions", tone: "attention", title: "1 evento para confirmar", detail: "B2B Conference Necton · BTG", href: "/eventos", actionLabel: "Confirmar" });
+    expect(ultimo().items[1]).toEqual({ id: "event-editions", tone: "attention", title: "1 evento para confirmar", detail: "B2B Conference Necton (BTG)", href: "/eventos", actionLabel: "Confirmar" });
     expect(ultimo().falhas).toEqual([]);
     lerEdicoes.mockResolvedValue([EDICAO]);
     await act(async () => ultimo().reler());

@@ -146,10 +146,20 @@ describe("o evento para confirmar (eventos, parte 7)", () => {
   const solicitacaoDaEdicao = { id: "q5", status: "open", title: "Retirada do evento", event_edition_id: "ced_1" };
 
   it("a edição enviada vira 'Evento para confirmar' para a coordenação, leva a /eventos e não aparece para o wms; a de outro status não conta", () => {
-    expect(buildHomeInbox({ role: "admin", eventEditions: [edicao] }).items).toContainEqual({ id: "event-editions", tone: "attention", title: "1 evento para confirmar", detail: "B2B Conference Necton · BTG Pactual", href: "/eventos", actionLabel: "Confirmar" });
+    expect(buildHomeInbox({ role: "admin", eventEditions: [edicao] }).items).toContainEqual({ id: "event-editions", tone: "attention", title: "1 evento para confirmar", detail: "B2B Conference Necton (BTG Pactual)", href: "/eventos", actionLabel: "Confirmar" });
     expect(buildHomeInbox({ role: "admin", eventEditions: [edicao, { ...edicao, id: "ced_2", event_name: "Convenção regional" }] }).items.find((item) => item.id === "event-editions")?.title).toBe("2 eventos para confirmar");
     expect(buildHomeInbox({ role: "wms", eventEditions: [edicao] }).items.map((item) => item.id)).not.toContain("event-editions");
     expect(buildHomeInbox({ role: "admin", eventEditions: [{ ...edicao, status: "no_evento" as const }] }).items.map((item) => item.id)).not.toContain("event-editions");
+  });
+
+  it("com duas edições, o detalhe separa uma da outra: o evento e o cliente entre parênteses, e ' · ' entre as edições; sem o nome, só o cliente; sem o cliente, só o nome", () => {
+    const detalhe = (eventEditions: (typeof edicao)[]) => buildHomeInbox({ role: "admin", eventEditions }).items.find((item) => item.id === "event-editions")?.detail;
+    const necton = { ...edicao, customer_code: "BTG" };
+    const convencao = { ...edicao, id: "ced_2", event_name: "Convenção regional", customer_code: "Itau" };
+    expect(detalhe([necton, convencao])).toBe("B2B Conference Necton (BTG) · Convenção regional (Itau)");
+    expect(detalhe([necton, convencao, { ...necton, id: "ced_3", event_name: "Feira de Investimentos" }])).toBe("B2B Conference Necton (BTG) · Convenção regional (Itau) e mais 1");
+    expect(detalhe([{ ...necton, event_name: "" }, convencao])).toBe("BTG · Convenção regional (Itau)");
+    expect(detalhe([{ ...necton, customer_code: "" }])).toBe("B2B Conference Necton");
   });
 
   it("só quem confirma a edição (owner, admin e interno) vê o item; o suporte e o financeiro, não", () => {
