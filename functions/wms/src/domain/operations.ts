@@ -9414,6 +9414,7 @@ export async function advanceWarehouseTaskTransaction(
           itensGravados.push({
             package_id: volume.id,
             sku_code: text(row.data.sku_code),
+            line_number: number(row.data.line_number) || index + 1,
             client_item_code: text(row.data.client_item_code) || null,
             product_name: text(row.data.product_name),
             qty_packed: qty,

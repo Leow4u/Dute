@@ -307,14 +307,28 @@ export type VolumeDaEdicao = VolumeView;
 /** Um `packages` como o packing concluído o grava. */
 export type PacoteDoPacking = { id: string; volume_number: number; packed_units: number; weight_kg?: number | null };
 
-/** Um `package_items` como o packing concluído o grava. */
-export type ItemDoPacote = { package_id: string; sku_code: string; client_item_code?: string | null; product_name: string; qty_packed: number };
+/**
+ * Um `package_items` como o packing concluído o grava, com o line_number da
+ * linha do pedido (order_items), que dá a ordem do romaneio.
+ */
+export type ItemDoPacote = {
+  package_id: string;
+  sku_code: string;
+  line_number: number;
+  client_item_code?: string | null;
+  product_name: string;
+  qty_packed: number;
+};
 
 /**
  * Os volumes do packing concluído como a edição os guarda, na ordem do
- * número, e o que foi de cada SKU (a soma do qty_packed dele nos volumes). O
- * tamanho vem do item da edição com o mesmo SKU. Puro: o packing recolhe os
- * dados nos laços que gravam packages e package_items.
+ * número, e o que foi de cada SKU (a soma do qty_packed dele nos volumes). Em
+ * cada volume, um item por SKU, com o qty_packed das linhas dele somado (o SKU
+ * alocado de duas prateleiras tem duas linhas no pedido), na ordem da menor
+ * linha do pedido de cada SKU: o romaneio do WMS faz igual (itensEmOrdem, em
+ * artifacts/app/src/lib/warehouse-ops/volumes-do-pedido.ts). O tamanho vem do
+ * item da edição com o mesmo SKU. Puro: o packing recolhe os dados nos laços
+ * que gravam packages e package_items.
  */
 export function volumesDaEdicao(
   view: EdicaoView,
@@ -329,18 +343,26 @@ export function volumesDaEdicao(
       numero: pacote.volume_number,
       unidades: pacote.packed_units,
       peso_kg: typeof pacote.weight_kg === "number" && pacote.weight_kg > 0 ? pacote.weight_kg : null,
-      itens: packageItems
-        .filter((item) => item.package_id === pacote.id)
-        .map((item) => ({
-          client_item_code: item.client_item_code ?? null,
-          product_name: item.product_name,
-          size: tamanhos.get(item.sku_code) ?? null,
-          quantidade: item.qty_packed,
-        })),
+      itens: itensDoVolume(packageItems.filter((item) => item.package_id === pacote.id)).map((item) => ({
+        client_item_code: item.client_item_code ?? null,
+        product_name: item.product_name,
+        size: tamanhos.get(item.sku_code) ?? null,
+        quantidade: item.qty_packed,
+      })),
     }));
   const foiPorSku = new Map<string, number>();
   for (const item of packageItems) foiPorSku.set(item.sku_code, (foiPorSku.get(item.sku_code) ?? 0) + item.qty_packed);
   return { volumes, foiPorSku };
+}
+
+/** Os itens de um volume, um por SKU, com o qty_packed somado, na ordem da menor linha do pedido de cada um. */
+function itensDoVolume(itens: readonly ItemDoPacote[]): ItemDoPacote[] {
+  const porSku = new Map<string, ItemDoPacote>();
+  for (const item of [...itens].sort((a, b) => a.line_number - b.line_number)) {
+    const anterior = porSku.get(item.sku_code);
+    porSku.set(item.sku_code, anterior ? { ...anterior, qty_packed: anterior.qty_packed + item.qty_packed } : item);
+  }
+  return [...porSku.values()];
 }
 
 /**

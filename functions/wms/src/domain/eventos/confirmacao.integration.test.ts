@@ -232,12 +232,22 @@ function separar(pickTaskId: string, pickLineId: string) {
   return setPickLineSeparated(db, { pick_task_id: pickTaskId, pick_line_id: pickLineId, separated: true, idempotency_key: chave("separar") }, guilherme) as Promise<Record<string, unknown>>;
 }
 
+/** "Separar menos", como pick-progress.integration.test.ts: o separado de fato, com o motivo. */
+function separarMenos(pickTaskId: string, pickLineId: string, separado: number, motivo: string) {
+  return setPickLineSeparated(
+    db,
+    { pick_task_id: pickTaskId, pick_line_id: pickLineId, separated: true, separated_qty: separado, shortage_reason: motivo, idempotency_key: chave("separar-menos") },
+    guilherme,
+  ) as Promise<Record<string, unknown>>;
+}
+
 function fecharVolume(pickTaskId: string, volumeId: string, pesoKg?: number) {
   return closeOrderVolume(db, { pick_task_id: pickTaskId, volume_id: volumeId, weight_kg: pesoKg, idempotency_key: chave("fechar-volume") }, guilherme) as Promise<Record<string, unknown>>;
 }
 
-function concluir(pickTaskId: string) {
-  return completeOrderSeparation(db, { pick_task_id: pickTaskId, seal_code: "L-0101", idempotency_key: chave("concluir") }, guilherme) as Promise<Record<string, unknown>>;
+/** A conclusão com diferença (a linha separada a menos) é só da coordenação. */
+function concluir(pickTaskId: string, ator: typeof guilherme | typeof coordenacao = guilherme) {
+  return completeOrderSeparation(db, { pick_task_id: pickTaskId, seal_code: "L-0101", idempotency_key: chave("concluir") }, ator) as Promise<Record<string, unknown>>;
 }
 
 /** O avanço genérico da tarefa: o segundo argumento é o status de agora, não o de destino. */
@@ -1201,5 +1211,59 @@ describe("a confirmação da edição do evento", () => {
     assert.equal((await dados("stock_balances/bal-polo")).qty_reserved, 5);
     assert.equal(await recibosDoCancelamento(), 0);
     assert.equal((await eventosDoTipo(id, "evento.edicao_cancelada")).length, 0);
+  });
+
+  it("24. a polo de duas prateleiras (6 em A-01 e 4 em A-02) no mesmo volume e o boné zerado por 'Separar menos': o volume da edição leva a polo uma vez, com 10; foi POLO 10 e BONE 0; evento edicao_separada { volumes: 1, pecas: 10 }", async () => {
+    // A polo em duas prateleiras: o envio reserva de cada uma, e o pedido tem uma linha por prateleira.
+    const polo = await dados("stock_balances/bal-polo");
+    await db.collection("stock_balances").doc("bal-polo").set({ ...polo, qty_on_hand: 6, qty_available: 6 });
+    await db.collection("stock_balances").doc("bal-polo-a02").set({ ...polo, id: "bal-polo-a02", location_id: "A-02", qty_on_hand: 4, qty_available: 4 });
+    const criada = await criar({
+      idempotency_key: "necton-duas-prateleiras-0024",
+      name: "B2B Conference Necton",
+      patch: {
+        onde: { local: "Hotel Unique" },
+        cronograma: [
+          momento("entrega_no_local", "2027-01-28", "08:00"),
+          momento("evento", "2027-01-28", "10:00", { ate: "18:00" }),
+          momento("retorno_ao_estoque", "2027-01-30", "09:00"),
+        ],
+        itens: [
+          { sku_code: POLO, client_item_code: POLO, product_name: "Camiseta polo G", size: "G", quantity: 10 },
+          { sku_code: BONE, client_item_code: BONE, product_name: "Boné", quantity: 4 },
+        ],
+      },
+    });
+    await enviar(criada.id, "enviar-duas-prateleiras-0024");
+    const confirmada = await confirmar({ id: criada.id, expected_edicao: 2, idempotency_key: "confirmar-duas-prateleiras-0024" });
+    const orderId = String(confirmada.order_id);
+    const pickTaskId = `pick_${orderId}`;
+    const linhas = (await db.collection("pick_lines").where("pick_task_id", "==", pickTaskId).get()).docs;
+    const daPolo = linhas.filter((linha) => linha.get("sku_code") === POLO);
+    assert.deepEqual(daPolo.map((linha) => Number(linha.get("qty_to_pick"))).sort((a, b) => a - b), [4, 6]);
+
+    // As duas linhas da polo no volume aberto; o boné, avariado, não segue.
+    for (const linha of daPolo) await separar(pickTaskId, linha.id);
+    await separarMenos(pickTaskId, linhas.find((linha) => linha.get("sku_code") === BONE)!.id, 0, "avaria");
+    await concluir(pickTaskId, coordenacao);
+
+    const pacotes = await db.collection("package_items").where("order_id", "==", orderId).get();
+    assert.deepEqual(pacotes.docs.map((pacote) => pacote.get("sku_code")), [POLO, POLO]);
+    const edicao = await gravada(criada.id);
+    assert.equal(edicao.status, "separado");
+    assert.equal(edicao.pedido.volumes_total, 1);
+    assert.deepEqual(edicao.pedido.volumes, [
+      { numero: 1, unidades: 10, peso_kg: null, itens: [{ client_item_code: POLO, product_name: "Camiseta polo G", size: "G", quantidade: 10 }] },
+    ]);
+    assert.deepEqual(
+      edicao.itens.map((item: Record<string, unknown>) => [item.sku_code, item.quantity, item.foi]),
+      [
+        [POLO, 10, 10],
+        [BONE, 4, 0],
+      ],
+    );
+    const separadas = await eventosDoTipo(criada.id, "evento.edicao_separada");
+    assert.equal(separadas.length, 1);
+    assert.deepEqual(separadas[0].payload, { edition_id: criada.id, order_id: orderId, volumes: 1, pecas: 10 });
   });
 });
