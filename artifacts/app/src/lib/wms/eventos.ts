@@ -5,9 +5,11 @@ import type {
   AnexarFoto,
   ArquivarEvento,
   CancelarEdicao,
+  ConfirmarEdicao,
   CriarEdicao,
   EnviarEdicao,
   PatchDaEdicao,
+  ResultadoDaConfirmacao,
   ResultadoDaFoto,
   ResultadoDaRetirada,
   ResultadoDoAnexo,
@@ -43,6 +45,7 @@ export const CALLABLES_DOS_EVENTOS = [
   "attachEventDocument",
   "removeEventDocument",
   "attachEventPhoto",
+  "confirmEventEdition",
 ] as const;
 export type CallableDosEventos = (typeof CALLABLES_DOS_EVENTOS)[number];
 
@@ -87,4 +90,9 @@ export function tirarDocumento(entrada: TirarDocumento): Promise<ResultadoDaReti
 /** A foto que já subiu entra na edição, no momento dela. */
 export function anexarFoto(entrada: AnexarFoto): Promise<ResultadoDaFoto> {
   return chamarEventos("attachEventPhoto", entrada);
+}
+
+/** A coordenação confirma a edição enviada, com o separar até; o `null` vai de propósito e pede o padrão. */
+export function confirmarEdicao(entrada: ConfirmarEdicao): Promise<ResultadoDaConfirmacao> {
+  return chamarEventos("confirmEventEdition", entrada);
 }

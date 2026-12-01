@@ -192,6 +192,7 @@ import {
   sendEventEditionTransaction,
 } from "./domain/eventos/edicao-gravacao.js";
 import { cancelarEdicaoComSolicitacao, chaveDaSolicitacaoDaEdicao, criarSolicitacaoDaEdicao } from "./domain/eventos/envio.js";
+import { ConfirmarEdicaoSchema, ROTULOS_DA_CONFIRMACAO, confirmEventEditionTransaction } from "./domain/eventos/confirmacao.js";
 import {
   AnexarDocumentoSchema,
   AnexarFotoSchema,
@@ -7389,6 +7390,14 @@ export const attachEventPhoto = onCall(async (request) => {
   assertEventosLiberado(PROJECT_ID);
   const input = entradaDe(AnexarFotoSchema, request.data ?? {});
   return attachEventPhotoTransaction(db, input, profile, bucketDosEventos());
+});
+
+/** A coordenação confirma a edição enviada, com o separar até; com pedido, a solicitação é aprovada na mesma transação. Recibo e evento. */
+export const confirmEventEdition = onCall(async (request) => {
+  const profile = await getProfile(request);
+  requireOperationsCoordinator(profile);
+  assertEventosLiberado(PROJECT_ID);
+  return confirmEventEditionTransaction(db, entradaDe(ConfirmarEdicaoSchema, request.data ?? {}, ROTULOS_DA_CONFIRMACAO), profile);
 });
 
 const CancelShipmentNoticeSchema = z.object({

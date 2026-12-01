@@ -119,6 +119,8 @@ const MATRIZ: Record<string, Linha> = {
   completeOpeningInventorySession: { passam: ARMAZEM, recusa: SO_ARMAZEM },
   // Concluir a separação, com o lacre (separação com caixas, parte 2a): quem opera o armazém.
   completeOrderSeparation: { passam: ARMAZEM, recusa: SO_ARMAZEM },
+  // Eventos, parte 7: só a coordenação confirma a edição.
+  confirmEventEdition: { passam: COORDENACAO, recusa: SO_COORDENACAO },
   confirmInboundBoxDestination: { passam: ARMAZEM, recusa: SO_ARMAZEM },
   // Qualquer papel do WMS abre solicitação (pergunta 55 do plano de implantação).
   createCustomerRequest: {
