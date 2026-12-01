@@ -1477,3 +1477,165 @@ sem o "Confirmar"; `corepack pnpm run typecheck`,
 registra em `docs/superpowers/plans/2026-11-26-eventos.md` o que mudou de
 nome, se mudou, e pede ao Leonardo, como escolha a conferir, o OK do
 celular: Eventos em "Mais", com a barra do operador igual.
+
+## Executado, revisto e corrigido (01/12/2026)
+
+A execução fez seis commits, um por tarefa (`9355ec74` a `a6488a62`). Uma
+revisão independente olhou o resultado por cinco lentes e achou 17 pontos.
+Os verificadores de cada lente confirmaram 12, acharam 2 plausíveis e
+refutaram 3, e o crítico de completude achou mais um. As correções vieram
+em oito commits, de `3779327f` a `e98c2d57`:
+- cinco correções de código, cada uma com o teste que falhava antes;
+- um commit só de testes, que travam guardas sem prova;
+- os documentos.
+
+Uma verificação independente conferiu cada achado e não achou regressão.
+Esta seção vale por cima do texto acima, e os nomes novos estão no índice.
+
+**O que a execução mudou do plano.**
+- T1:
+  - as recusas da decisão (item 21) ficaram na função pura
+    `problemaDaAprovacao`, em `confirmacao.ts`;
+  - `vesperaDe` conta o calendário sem `Date`, porque o `lib/dominio` não
+    usa `Date`. O texto que não é um dia volta como veio;
+  - o PATCH /pedidos/{id} da API só aceita `approve` e `close`. Por isso o
+    "`reject` pela API segue" da decisão 12 não tem caminho.
+- T2:
+  - `EdicaoDoPedido` ganhou `data`, o documento como está gravado. Os
+    ganchos regravam `itens` e `cronograma` a partir dele;
+  - `separarEdicaoNoPacking` recebe `volumes_total` em `dados`;
+  - os ramos `enviado`, `confirmado` e `separado` de
+    `cancelEventEditionTransaction` viraram um só, com as recusas na ordem do
+    item 37;
+  - o motivo mínimo da porta é `MOTIVO_MINIMO_DO_PEDIDO = 3`;
+  - o caso 15 de `confirmacao` não é trava pura, porque o passo do
+    `concluir` depende do gancho do packing.
+- T4:
+  - a linha no evento sem o começo do evento registrado diz "Entregue no
+    local 24/11 07:10", e não "Evento começou" com a hora da entrega. Até a
+    parte 8, que registra os momentos, toda edição no evento aparece assim;
+  - as linhas são uma grade própria (`LinhaDaAgendaView`), com as cinco
+    colunas da prancha, e não o `QueueRow`;
+  - o `Segmented` e a busca ficam no `PageHeader`, à vista também enquanto a
+    tela lê e na falha;
+  - os dados de teste estão em `src/test/eventos-agenda.ts`;
+  - os selos seguem a escala da v3. A prancha não tem as cores de separado,
+    fechado e cancelado.
+- T5: `home-inbox.ts` confere o papel por `podeConfirmar(role)`, de
+  `agenda.ts`.
+- T6: entrou uma trava a mais em `modules.test.ts`: a rota `/eventos` só
+  entra no `App.tsx` dentro de `...(EVENTOS_LIBERADO ? [...] : [])`. A parte
+  12, que tira a liberação, precisa tirar essa trava junto.
+
+**As correções da revisão.**
+- **O mesmo item em duas linhas** (L1-1 e L3-1, o único achado important).
+  O servidor aceitava o mesmo `sku_code` em duas linhas da edição, e o
+  gancho do packing gravava em cada uma o total do SKU. O `foi` saía
+  dobrado, e a parte 9 o usa como teto do retorno por linha. Agora:
+  - o array `itens` de `ConteudoDaEdicaoSchema` recusa a segunda linha do
+    mesmo SKU com "O item <nome> se repete." (`invalid-argument`);
+  - `problemaParaEnviar` recusa a edição já gravada com a duplicata
+    (`failed-precondition`);
+  - `nomeDoItem` saiu de `envio.ts` e é exportada de `edicao.ts`.
+
+  Testes: o caso 19 e os unitários de `edicao.test.ts`.
+- **O motivo da recusa em Pedidos** (L2-2). O gancho grava o
+  `cancelamento_motivo` cortado em `LIMITES.motivo` (500). A solicitação
+  continua com o motivo inteiro, como antes (caso 20).
+- **As guardas sem prova** (L3-2, L5-5 e L3-3). Três casos travam as guardas
+  de `confirmacao.ts` (176 e 218) e de `edicao-gravacao.ts` (790):
+  - o caso 21, a edição de outro cliente;
+  - o caso 22, a solicitação que não é a da edição;
+  - o caso 23, o cancelamento direto da edição confirmada com pedido.
+
+  Sem cada guarda, só o caso dela falha.
+- **Os volumes da edição** (C-1 e L5-1):
+  - `ItemDoPacote` ganhou `line_number`, que o packing já calcula;
+  - `volumesDaEdicao` junta o mesmo SKU em cada volume, somando o
+    `qty_packed`, e ordena pela menor linha do pedido, como o romaneio do
+    WMS;
+  - o unitário novo `confirmacao.test.ts`, no `test:unit`, prova a soma, a
+    ordem e o SKU sem volume;
+  - o caso 24 prova a polo de duas prateleiras num volume só e o `foi` 0 do
+    item zerado por "Separar menos".
+- **O app** (L4-3, L4-5 e L4-2):
+  - a edição cancelada não mostra "Ver pedido", porque o pedido cancelado não
+    aparece em /pedidos;
+  - a linha retornada diz "voltou 1" quando volta uma peça;
+  - o detalhe do Início diz "B2B Conference Necton (BTG) · Convenção
+    regional (Itau)".
+- **O hash da confirmação com pedido** (L5-2, um defeito que só aparece
+  quando o preço entrar). Na rota com pedido, o hash da decisão cobre só
+  `edition_id`, `expected_edicao` e `separar_ate`. O índice e o plano da
+  parte 10 registram que a parte 10 precisa fazer o hash cobrir o preço,
+  com um `conteudo?` em `eventEdition`, e o caso de teste da mesma chave com
+  outro preço.
+
+**Conferido.**
+- O "Pronto quando", pelos testes:
+  - a confirmação com o "separar até" e a solicitação aprovada na mesma
+    transação: T1, casos 1 a 6;
+  - a bancada com dois volumes, e a edição `separado` com os volumes e o
+    `foi`: T2, caso 9, e o caso 24;
+  - a entrega, que deixa a edição `no_evento` com o `feito` da entrega:
+    casos 11 e 12;
+  - a recusa e o cancelamento, que deixam a edição `cancelado` com o motivo:
+    casos 8, 13 e 14;
+  - "1 evento para confirmar" e "Eventos 1": `home-inbox.test.ts`,
+    `use-inicio-do-wms.eventos.test.tsx` e `resumo-do-modulo.test.ts`;
+  - o `wms` vê a agenda sem o "Confirmar": `eventos-view.test.tsx` e
+    `eventos.test.tsx`.
+- As suítes, depois das correções:
+  - o `test:unit` de `functions/wms`: 861 de 861;
+  - o `test:integration` inteiro: 1.070 de 1.070, em 19 minutos. Na corrida
+    da verificação deu 1.069 de 1.070. Caiu "duas últimas guardas", um dos
+    casos que oscilam nesta máquina, que passou sozinho (51 de 51);
+  - os typechecks das Functions e do app;
+  - no app, os arquivos da parte e os vizinhos, em quatro grupos: 150, 45,
+    396 e 24 testes, todos verdes.
+- Não rodaram aqui a suíte inteira do vitest nem o build do vite. A suíte
+  inteira falha nesta máquina por tempo e por fuso, e o CI a roda.
+
+**Perguntas do PR ao Leonardo.**
+1. O celular: Eventos vai para "Mais", e a barra do operador não muda.
+2. A frase de legenda dos grupos saiu (decisão 7).
+3. O "a partir de 2026" do rascunho saiu (decisão 10).
+4. O motivo do "Cancelar pedido" vai à edição, e o cliente o lê (decisão
+   16).
+5. O retorno pela Dutelog no pedido de evento (decisão 17).
+6. A linha no evento diz "Entregue no local <instante>" até a parte 8.
+7. As cores dos selos de separado, fechado e cancelado.
+8. Em `separado` e `no_evento`, o resumo da linha conta as peças pedidas, e
+   não as que foram (`foi`). O cartão do portal faz o mesmo, e a escolha
+   vale para os dois.
+9. "Fechados" lê as 50 edições mais recentes, e a contagem para em 50.
+
+**Para as próximas partes.**
+- Parte 8: a ficha `/eventos/edicao` precisa de uma regra própria em
+  `EXTRA_RULES` de `document-title.ts`. Sem ela, o título sai "Dutelog |
+  Eventos".
+- Parte 9:
+  - `edicao.ts` exporta `nomeDoItem` ("nome · tamanho"), e o plano da parte
+    9 planeja outro em `retorno.ts`, com `nomeComTamanho`. A parte 9 escolhe
+    um;
+  - o portal ainda diz "voltaram 1" com uma peça
+    (`lib/eventos/itens.ts`), um texto de antes desta parte.
+- Parte 10: o plano dela ainda traz `EdicaoDoPedido` sem `data` e "os casos
+  1 a 16" de `confirmacao.integration`, que hoje vão de 1 a 24, com 4b, 4c e
+  4d.
+- Parte 12: tirar a trava da rota em `modules.test.ts` (T6).
+- Parte 13:
+  - a adoção precisa juntar os itens da solicitação por SKU (o índice já
+    diz) e passar o `line_number` a `volumesDaEdicao`;
+  - se ela puser a conferência da volta (o pedido da edição) nos ganchos da
+    recusa, do cancelamento, do packing e da entrega, o gancho do
+    cancelamento devolve null, sem mexer na edição, em vez de recusar;
+  - o caso 21 muda se `lerEdicaoDoPedido` passar a devolver null.
+- Uma edição gravada com o mesmo item em duas linhas antes desta correção
+  só nasce por chamada direta, no `dute-homolog`, e não se espera nenhuma.
+  Se existir, ainda dobra o `foi` quando for confirmada. Ela também passa a
+  recusar o patch de onde e de cronograma depois do envio.
+- O texto acima tem dois pontos velhos que esta seção corrige:
+  - na T5, o detalhe do Início ("<nome> · <cliente>");
+  - o Review Focus 2, que diz que os casos 9 e 10 provam a soma. Quem prova
+    é o `confirmacao.test.ts`, com o caso 24.
