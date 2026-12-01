@@ -151,6 +151,899 @@ domínio", na parte 6. O que segue vale por cima do texto das tarefas.
    idempotente. O teste do estado antigo semeia a solicitação `rejected` ou
    `cancelled` direto no documento, com a edição `enviado`.
 
+## Conferido contra o código e corrigido antes da execução (30/11/2026)
+
+O rascunho abaixo foi escrito antes das partes 2 a 6. A sessão da parte 7 o
+conferiu contra a `main` no `9274b286` (a parte 6, PR 657), em cinco frentes,
+com um revisor cético por frente e uma passada de completude. Das 68
+divergências, 67 foram confirmadas, e 38 delas quebrariam a execução. A
+passada de completude achou mais 17 faltas. O que segue vale por cima do
+texto das tarefas, das Global Constraints, do Review Focus, da seção "O que
+a parte 6 deixou para esta parte" e do "Pronto quando". Onde a conferência
+deu duas saídas, a escolha está em "As decisões". O que difere da prancha
+vai ao PR como pergunta.
+
+**Os comandos**
+
+1. Tudo roda no worktree `C:\DEV\Dute\.claude\worktrees\eventos-parte-04-teste`,
+   na branch `claude/eventos-parte-07`. Troque todo `cd C:\DEV\Dute` (T1 a T6
+   e o "Pronto quando") por esse caminho, com `\functions\wms` ou
+   `\artifacts\app` quando for o caso. O `npm --prefix functions/wms …` roda
+   na raiz do worktree. O `C:\DEV\Dute` é a `main` no `212c786d`, sem as
+   partes 6 e 7, e tem um `.env.local`: nada se edita nem se roda lá. Não
+   crie `.env.local` no worktree, porque a liberação desligada no vitest
+   depende disso.
+2. O emulador pede o Java 21, que está só no `JAVA_HOME`. O `java` do PATH é
+   o 1.8. Antes de todo `firebase emulators:exec` e de todo
+   `test:integration`, no mesmo comando, rode
+   `$env:PATH = "$env:JAVA_HOME\bin;$env:PATH"`. Se aparecer "port taken", é
+   o emulador de outra sessão: não mate o processo dela. Use um
+   `firebase.json` só de emuladores no scratchpad, com outras portas, e
+   `--config`.
+3. Mais de um arquivo de integração vai num único
+   `node --test --test-concurrency=1 …` dentro do `emulators:exec`. Cada
+   arquivo apaga o banco inteiro no `beforeEach` (ou no `before`), e em
+   paralelo um apaga os dados do outro. Os comandos são estes:
+   - passos 2 e 4 do T1 e passo 2 do T2: `lib/domain/eventos/confirmacao.integration.test.js` e
+     `lib/domain/eventos/envio.integration.test.js`;
+   - passo 4 do T1, além desses dois: `lib/customer-request.integration.test.js`,
+     `lib/domain/pick-progress.integration.test.js`,
+     `lib/domain/operations.integration.test.js`,
+     `lib/domain/order-cancel.integration.test.js`,
+     `lib/domain/short-pick.integration.test.js` e
+     `lib/api/module.integration.test.js`, as suítes que passam pela decisão;
+   - passos 2 e 4 do T3: `lib/callables-papeis.integration.test.js` e, no 4,
+     também `lib/callables-auth.integration.test.js`.
+
+   O que vale é a linha `ℹ pass`/`ℹ fail`. No Windows, o "Timed out" do
+   desligamento, depois de "Script exited successfully", não é falha. No
+   `test:integration` inteiro, três casos oscilam nesta máquina:
+   `inbound-cancel`, "duas últimas guardas" em `operations` e "duas pessoas
+   concluem" em `pick-progress`. Confirme a falha rodando o arquivo sozinho.
+4. O `npm run build:test` emite o JS mesmo com erro de tipo, porque o
+   `tsconfig.test.json` não tem `noEmitOnError`. A saída dele não pode ter
+   `error TS`. Antes de cada commit das Functions, rode `npm run typecheck`
+   em `functions\wms`. No app, no lugar de todo `corepack pnpm run typecheck`,
+   rode `npx tsc --build` na raiz do worktree e
+   `npx tsc -p tsconfig.json --noEmit` em `artifacts\app`. O `typecheck` da
+   raiz chama `pnpm`, que não está no PATH, e o `corepack pnpm` trava aqui.
+   O `npx tsc --build` também gera o `dist` de `lib/dominio`, que o app lê.
+   Por isso, rode-o depois de mudar `lib/dominio/src/eventos.ts`.
+5. Os commits levam, depois do título, um segundo `-m` com o
+   `Co-Authored-By` do lembrete de atribuição da sessão.
+
+**As decisões**
+
+6. O subtítulo da prancha fica: "As edições dos clientes, da mais próxima à
+   mais distante, e o que a Armazenagem faz antes de cada uma.". Ele está
+   na prancha aprovada, e as partes 4 e 5 puseram os subtítulos das
+   pranchas do portal (`pages/client/eventos.tsx:56`).
+7. Os grupos da agenda ficam sem a frase de legenda. Cada um é um
+   `QueueGroup` com `title`, `count` (o número de linhas) e `empty`, sem
+   `hint`, sem `rolarContagem` e sem `carregando`. É como "Para aprovar" em
+   Pedidos (`pages/pedidos.tsx:880-882`) e como os grupos do Receber, que
+   tiraram a dica por ser legenda (`pages/receber.test.tsx:46`).
+   `legendaDoGrupo` sai do plano: de `agenda.ts`, do teste e da view. O
+   `QueueGroup` junta `hint` e `count` num texto só, "1 edição enviada pelo
+   cliente · 1" (`queue-list.tsx:310-323`), e a prancha só tem a frase. O PR
+   pergunta ao Leonardo se ele quer a frase de volta, ao lado do número.
+8. A busca da prancha entra. Ao lado do `Segmented` "Situação", fica o
+   `<Input type="search" placeholder="Evento, cliente ou local" aria-label="Buscar evento, cliente ou local">`,
+   como na prancha (`EventosWmsLista.dc.html:102-110`) e no portal
+   (`pages/client/eventos.tsx:228-229`). `filtrarLinhas(linhas, busca)`, em
+   `agenda.ts` e pura, fica com as linhas cujo evento, cliente ou local
+   contém o texto, sem acento. Ela usa o `semAcento` de
+   `lib/eventos/lista.ts` (38), que passa a ser exportado. A busca vale em
+   todos os grupos à vista e não muda a contagem do `Segmented`. O grupo que
+   ela esvazia mostra "Nenhuma edição encontrada.".
+9. O "Separar até" da linha enviada é a proposta. Em `enviado`,
+   `prazoDaLinha` devolve "Separar até " + `diaCurto` de
+   `separarAteDoCronograma`: a véspera da entrega no local ou, sem ela, a
+   do evento. É o mesmo valor que o diálogo propõe. Sem proposta, devolve
+   null. A prancha mostra o prazo na linha enviada
+   (`EventosWmsLista.dc.html:118`). Na Necton de `src/test/eventos-necton.ts`
+   (entrega em 28/01), sai "Separar até Qua 27/01".
+10. O resumo do rascunho não diz a edição de origem. A view só tem o id da
+    origem (`origem_edicao_id`). Para mostrar "a partir de 2026", a linha
+    pediria mais um parâmetro, e a parte 10 já usa o quarto de
+    `linhaDaAgenda` para o preço. O rascunho fica "Edição 2027 · 18 itens ·
+    ainda sem envio" e, sem o label, "18 itens · ainda sem envio". O PR
+    leva a diferença da prancha como pergunta.
+11. O Início conta a edição enviada uma vez só, em "evento para confirmar".
+    `HomeRequest` ganha `event_edition_id?: string | null`, que a rota
+    `/api/customer-requests` já devolve (`pages/customer-requests.tsx:74`), e
+    `triage` deixa de fora a solicitação com o campo. Sem isso, a mesma
+    edição apareceria duas vezes: "1 solicitação para aprovar" e "1 evento
+    para confirmar". O menu contaria 2 no Início. Pedidos › Para aprovar
+    continua listando a solicitação, e aprovar lá confirma a edição.
+12. A API fica fora dos Eventos, como manda a spec (159-160). O PATCH
+    /pedidos/{id} (`functions/wms/src/api/module.ts`, 156-167) recusa o
+    `approve` da solicitação com `event_edition_id`, com
+    `failed-precondition` "O pedido de um evento se aprova na confirmação da
+    edição.". A recusa vem no `guardedDb`, depois do `target` que lê a
+    solicitação e antes da decisão. A chave legada age com o papel `wms`, e
+    confirmar é só da coordenação (decisão 7 da spec). O `reject` pela API
+    segue e, com o gancho do T2, cancela a edição. A guarda entra no T1,
+    junto da troca da recusa pelo gancho.
+13. A confirmação da edição cuja solicitação já foi decidida (item 5 da
+    seção da parte 6) recusa com uma destas frases: "O pedido desta edição
+    foi recusado: cancele a edição." (`rejected`) e "O pedido desta edição
+    foi cancelado pelo cliente: cancele a edição." (`cancelled`). Na
+    callable de decisão da equipe, as ações são `approve`, `reject` e
+    `close` (`index.ts:473-479`). Só o cliente cancela, mas a recusa vem
+    também da porta do cancelamento e da API. Por isso a frase não diz "em
+    Pedidos".
+14. `vesperaDe(data: string): string` e
+    `separarAteDoCronograma(momentos: readonly MomentoPrevisto[]): string | null`
+    (a véspera da entrega no local; sem ela, a do evento; sem as duas, null)
+    moram em `lib/dominio/src/eventos.ts`, como o `labelPadrao` (198). A
+    cópia literal fica em `functions/wms/src/domain/eventos/dominio.ts`, e
+    os casos ficam em `lib/dominio/src/eventos.casos.json`. Os casos são a
+    véspera de 2027-01-28 e de 2027-03-01 e o padrão com a entrega no local,
+    só com o evento e sem nenhum dos dois. Eles rodam no `dominio.test.ts`
+    das Functions (`test:unit`) e em `artifacts/app/src/lib/eventos.test.ts`.
+    `confirmacao.ts` mantém `separarAtePadrao(view)` como embrulho, sobre os
+    previstos do cronograma, porque a parte 13 consome o nome. `agenda.ts`
+    importa as duas de `@workspace/dominio`.
+15. O rótulo do `separar_ate` na raiz: `confirmacao.ts` exporta
+    `ROTULOS_DA_CONFIRMACAO: Record<string, string> = { separar_ate: "o separar até" }`,
+    sem mexer em `edicao.ts`, e a linha da callable passa o mapa (T3). A
+    data fora de AAAA-MM-DD recusa "O separar até inválido", e não "O campo
+    separar_ate inválido".
+16. O motivo do "Cancelar pedido" de um pedido de evento vai à edição, em
+    `cancelamento_motivo`, como diz a spec (437, "com o motivo"). O cliente
+    o lê, porque a regra abre a edição inteira a ele, e a parte 11 mostra o
+    motivo. Já o portal, em Pedidos, mostra só "Cancelado pela Dutelog". O PR
+    pergunta ao Leonardo.
+17. `setOrderDelivery` com o retorno pela Dutelog, a pergunta que a parte 6
+    deixou: o código não muda nesta parte. Como a aprovação agora cria o
+    pedido de evento, o PR pergunta de novo se esse pedido recusa o retorno
+    pela Dutelog, já que o retorno do evento vem pela edição (parte 9).
+18. O Início se refaz quando a solicitação muda.
+    `COLLECTION_QUERY_KEYS.customer_requests` (`realtime-sync.tsx:202-207`)
+    ganha `["eventos"]`, e a página invalida `["eventos"]` no sucesso do
+    `confirmarEdicao`, porque a edição sem pedido não muda solicitação. O
+    título da trava de `realtime-sync.test.ts` (136-145) e o índice passam a
+    dizer que o Início lê as edições enviadas pelo react-query, a cada 60 s
+    e quando a solicitação muda, sem assinar `client_event_editions`.
+
+**T1**
+
+19. Os Files do T1 ganham mais arquivos, todos no `git add` do passo 5:
+    - `functions/wms/src/domain/eventos/envio.integration.test.ts`: os
+      casos 2, 10, 13 e 15 e a parte do cabeçalho (14-29) sobre a aprovação;
+    - `functions/wms/src/domain/eventos/edicao-gravacao.ts`, que exporta
+      `idDeDocumento` (109);
+    - `lib/dominio/src/eventos.ts`, `lib/dominio/src/eventos.casos.json`,
+      `functions/wms/src/domain/eventos/dominio.ts`,
+      `functions/wms/src/domain/eventos/dominio.test.ts` e
+      `artifacts/app/src/lib/eventos.test.ts` (decisão 14);
+    - `functions/wms/src/api/module.ts`,
+      `functions/wms/src/api/module.integration.test.ts` e
+      `docs/api-cobertura.md` (10 e 39), que registra a exceção (decisão 12).
+20. As linhas de hoje em `operations.ts`:
+    - `decideCustomerRequestTransaction`: 5674–6811;
+    - o hash: 5691–5694;
+    - o recibo: 5703–5715 (`releasesRequest` na 5707);
+    - a solicitação lida: 5719–5723;
+    - o "Status divergente": 5724–5730;
+    - as recusas da parte 6: 5755–5773;
+    - o `customerCode`: 5775;
+    - a primeira escrita: 6161–6162;
+    - o `events`: 6164;
+    - `if (input.action === "approve" && kind.outbound)`: 6165, com
+      `orderId` e `orderNumber` em 6166–6167;
+    - o `Object.assign(created, …)` da retirada: 6338–6345;
+    - o `created`, que vai também ao payload do evento da decisão (6722) e
+      ao `created_entities` (6757);
+    - o `transaction.update(requestRef, …)`: 6749–6767;
+    - o resultado: 6793–6799;
+    - o recibo: 6800–6808.
+
+    Nos Consumes: `OperationalActor` 138, `OperationalEventSummary` 401,
+    `createEvent` 582 e `decideCustomerRequestTransaction` 5674.
+21. A leitura da edição na decisão: suba
+    `const customerCode = text(request.customer_code) || LEGACY_CUSTOMER_CODE;`
+    da 5775 para logo depois da 5723. Chame ali
+    `const edicaoDoEvento = await lerEdicaoDoPedido(transaction, db, request.event_edition_id, customerCode);`,
+    antes do "Status divergente" e da primeira escrita. As recusas da parte 6
+    (5755–5773) saem. Logo depois da leitura vêm as recusas, só com
+    `input.action === "approve"`, todas `failed-precondition`, nesta ordem:
+    1. com `options.eventEdition` e `edicaoDoEvento?.id !== options.eventEdition.edition_id`:
+       "O pedido não é desta edição.";
+    2. com `edicaoDoEvento` e `view.status !== "enviado"`: "A edição não
+       está enviada.";
+    3. com `edicaoDoEvento` e a solicitação `rejected` ou `cancelled`: as
+       frases da decisão 13.
+
+    As recusas ficam depois do recibo, para a repetição com a mesma chave
+    devolvê-lo. E ficam antes do "Status divergente", que diria "esperado
+    open, encontrado …". O caminho sem edição não muda.
+22. O hash da decisão: com `options.eventEdition`, o `inputHash` (5691–5694)
+    leva também
+    `event_edition: { edition_id, expected_edicao: expected_edicao ?? null, separar_ate: separar_ate ?? null }`.
+    O `aoConfirmar` nunca entra nele, e sem a opção o hash fica como hoje. A
+    mesma chave com outro "separar até" recusa `already-exists` "A chave de
+    idempotência já foi usada com outro conteúdo.", como na rota própria.
+23. O gancho da aprovação: antes da 6165, declare
+    `let edicaoConfirmada: { id: string; status: "confirmado"; separar_ate: string | null } | undefined;`.
+    Dentro do `if` da aprovação de retirada, logo depois do
+    `Object.assign(created, …)` (6338–6345), chame
+    `confirmarEdicaoNaAprovacao(transaction, db, edicaoDoEvento, { request_id: requestId, order_id: orderId, order_number: orderNumber }, options.eventEdition ?? {}, actor, occurredAt)`.
+    Ponha os eventos em `events` e preencha `edicaoConfirmada`. O resultado
+    é
+    `{ ok: true, id: requestId, status: nextStatus, ...created, ...(edicaoConfirmada ? { event_edition: edicaoConfirmada } : {}), events }`,
+    montado antes do recibo, para a repetição o devolver. O
+    `event_edition` não entra no `created`, que vai ao payload do evento e
+    ao `created_entities`.
+24. O roteador de `confirmEventEditionTransaction`:
+    1. Antes da leitura, roda
+       `if (!idDeDocumento(input.id)) throw new HttpsError("not-found", "Edição não encontrada.")`:
+       o id com barra daria um erro comum do SDK, e a callable devolveria
+       `internal`.
+    2. Lê a edição fora da transação e recusa `not-found` quando ela não
+       existe.
+    3. Escolhe a rota. Com `pedido.request_id`, vai à rota com pedido; sem
+       ele, à rota própria. O roteador não confere status: a repetição
+       precisa chegar ao recibo.
+
+    Na rota própria, a transação segue esta ordem:
+    1. o recibo `op_evento_confirm_…`, com o `customer` da leitura de rota;
+    2. a releitura por
+       `lerEdicaoDoCliente(transaction, db, input.id, view.customer_code)`;
+    3. as recusas, nesta ordem, todas `failed-precondition`:
+       - `status !== "enviado"`: "A edição não está enviada.";
+       - a releitura tem `pedido.request_id`, porque a edição ganhou pedido
+         depois da leitura de rota: "A edição mudou em outra aba";
+       - `view.itens.length > 0` sem `pedido.request_id`: "Esta edição foi
+         enviada antes do pedido: cancele e envie de novo." (item 4 da
+         seção da parte 6);
+       - o `expected_edicao` diferente: "A edição mudou em outra aba";
+    4. as escritas, o evento e o recibo;
+    5. o `deps.aoConfirmar`, quando veio.
+
+    O recibo guarda
+    `{ id, status: "confirmado", separar_ate, order_id: null, order_number: null }`,
+    sem a edição: o índice proíbe a edição no recibo, que tem o contato no
+    local. Depois da transação, as duas rotas releem
+    `client_event_editions/{id}` e devolvem `edition: viewDaEdicao(…)`. A
+    repetição também relê, como faz o envio (`edicao-gravacao.ts:613-620`).
+
+    Na rota com pedido, depois da decisão:
+    - o `separar_ate` sai de `resultado.event_edition?.separar_ate ?? null`;
+    - o `order_id` e o `order_number` saem do próprio resultado.
+25. Os carimbos dos ganchos e da transação própria:
+    - `confirmada_em`, `cancelada_em` e `updated_at` são
+      `FieldValue.serverTimestamp()`, como o `carimbar` de
+      `edicao-gravacao.ts` (117-119);
+    - `pedido.separado_em`, `pedido.entregue_em`, `pedido.cancelado_em`,
+      `feito.inicio` e `feito.registrado_em` são o `occurredAt`, em ISO.
+
+    Com `updated_at` em texto, a coleção misturaria texto e Timestamp, e o
+    `orderBy("updated_at", "desc")` da agenda e do portal poria as edições
+    tocadas pelo gancho na frente, seja qual for a data. Os casos 1, 8, 9 e
+    11 conferem `typeof edicao.updated_at?.toDate === "function"`.
+26. O teste novo (`confirmacao.integration.test.ts`):
+    - Os atores são declarados sem a anotação `OperationalActor`, como em
+      `envio.integration.test.ts:37-38`. `saveEventEditionTransaction` e
+      `sendEventEditionTransaction` pedem `customer_code: string`:
+      `const coordenacao = { uid: "coord-1", email: "coord@dutelog.com.br", name: "Mariana Lopes", role: "interno", customer_code: "Dutelog" };`,
+      `const guilherme = { uid: "wms-1", email: "guilherme@dutelog.com.br", name: "Guilherme Dantas", role: "wms", customer_code: "Dutelog" };`,
+      `const cliente = { uid: "client-1", email: "compras@btg.com.br", name: "Compras BTG", role: "cliente", customer_code: BTG };`
+      e `const coordenacaoNaBtg = { ...coordenacao, customer_code: BTG };`.
+      Toda chamada de edição leva o cliente da edição na entrada, como a
+      callable faz: `{ ...entradaDoSalvar(…), customer_code: BTG }` e
+      `{ ...entradaDe(CancelarEdicaoSchema, …), customer_code: BTG }`, com o
+      `coordenacaoNaBtg` como ator. Nunca use
+      `customer_code: ator.customer_code` com a `coordenacao`.
+    - Do `envio.integration.test.ts`, copie o `criar` (56-58, com o
+      `entradaDoSalvar`), o `momento` (86), o `enviar` (125-129, com
+      `cliente` no lugar de `cristiane`) e o `recusa` (74-80).
+    - O `beforeEach` é o de `pick-progress.integration.test.ts:47-75`, com o
+      saldo maior: `balance("bal-polo", POLO, "Camiseta polo G", "A-01", 20)`
+      e `balance("bal-bone", BONE, "Boné", "A-02", 12)`. Com 8 e 4, o
+      segundo envio de um mesmo caso recusaria por saldo, porque o envio
+      reserva e gravar `rejected` direto não solta a reserva. Não semeie o
+      `client_inventory`: sem a projeção, o envio passa e o tamanho fica o
+      do item.
+    - A edição nasce por
+      `criar({ idempotency_key: "necton-confirma-0001", name: "B2B Conference Necton", patch: { onde: { local: "Hotel Unique" }, cronograma: [momento("entrega_no_local", "2027-01-28", "08:00"), momento("evento", "2027-01-28", "10:00", { ate: "18:00" }), momento("retorno_ao_estoque", "2027-01-30", "09:00")], itens: [{ sku_code: "BTG-POLO-G", client_item_code: "BTG-POLO-G", product_name: "Camiseta polo G", size: "G", quantity: 5 }, { sku_code: "BTG-BONE", client_item_code: "BTG-BONE", product_name: "Boné", quantity: 4 }] } })`,
+      com o código do item igual ao dos saldos.
+27. Os casos do T1 mudam assim:
+    - Caso 3: a tentativa com o `expected_edicao` velho vem antes da
+      confirmação, e a solicitação continua `open`. A repetição com a mesma
+      chave vem depois da confirmação. A mesma chave com outro `separar_ate`
+      recusa `already-exists` (item 22).
+    - Caso 4: recusam "A edição não está enviada." o rascunho com itens, pela
+      rota própria, e a edição do caso 1, já confirmada, com outra chave,
+      pela rota com pedido. "O pedido não é desta edição." sai na
+      `decideCustomerRequestTransaction` com a opção de outra edição.
+    - Caso 5: a edição leva `coleta: { quantidade: 300 }` e
+      `cronograma: [momento("coleta_no_cliente", "2027-01-27", "07:00"), momento("evento", "2027-01-28", "09:00")]`,
+      sem `entrega_no_local`, e o `separar_ate` esperado é "2027-01-27".
+
+    E entram três casos novos (os nomes não colidem com os 8 a 18 da T2):
+    - "4b. a edição com itens enviada antes da parte 6, sem pedido, recusa
+      'Esta edição foi enviada antes do pedido: cancele e envie de novo.'":
+      ela é enviada por
+      `sendEventEditionTransaction(db, { id, expected_edicao: 1, idempotency_key, customer_code: BTG }, cliente)`,
+      sem o quarto argumento. Depois da recusa, ela continua `enviado`, com
+      `edicao` 2, sem `op_evento_confirm_`, sem `evento.edicao_confirmada` e
+      sem `customer_requests`.
+    - "4c. a solicitação recusada ou cancelada antes do gancho: a
+      confirmação diz o estado e o caminho": a edição é enviada com o
+      pedido, e o teste grava `status: "rejected"` direto em
+      `customer_requests/<id>`. Numa segunda edição, grava `"cancelled"`. A
+      confirmação recusa cada uma com a frase dela (decisão 13). A edição
+      continua `enviado`, sem `orders/ord_<id>` e sem
+      `evento.edicao_confirmada`.
+    - "4d. o separar até fora de AAAA-MM-DD recusa 'O separar até
+      inválido'": é um caso puro. Com
+      `entradaDe(ConfirmarEdicaoSchema, { id: "ced_0123456789abcdef", expected_edicao: 1, separar_ate: "28/01/2027", idempotency_key: "confirmar-0001" }, ROTULOS_DA_CONFIRMACAO)`,
+      a recusa é `invalid-argument` "O separar até inválido".
+28. Em `envio.integration.test.ts`, os casos 2, 10, 13 e 15 já quebram com
+    o T1 e mudam no T1:
+    - Caso 2: o título fica. A edição nasce por `criar` e é enviada antes
+      da aprovação, porque a solicitação com `event_edition_id` sem
+      documento recusaria "Edição não encontrada.". O manoel aprova a
+      solicitação dela com `{ eventEdition: { edition_id: id } }` (chave
+      "aprova-evento-2"). A comum, com a mesma opção, recusa "O pedido não é
+      desta edição." (chave "aprova-comum-2b"), e sem a opção aprova (chave
+      "aprova-comum-2"). As asserções de hoje ficam, com `id` no lugar de
+      `EDICAO`.
+    - Caso 10, "10. a aprovação em Pedidos confirma a edição, e a cliente
+      não a cancela": o manoel aprova sem a opção, e a edição fica
+      `confirmado`. A cristiane recebe `failed-precondition` "Só a
+      coordenação cancela uma edição confirmada.", e a edição continua
+      `confirmado`. O trecho do manoel (444-448) sai, porque o caso 14 da T2
+      cobre esse cancelamento.
+    - Caso 13, "13. a aprovação em Pedidos e na tela antiga confirma a edição
+      com o separar até padrão; a opção de outra edição recusa antes e nada
+      grava":
+      1. A opção `{ eventEdition: { edition_id: "ced_outra" } }` recusa "O
+         pedido não é desta edição.". A solicitação continua `open`, sem
+         `orders/ord_<requestId>`, com a reserva de 1200 e a edição em
+         `enviado`.
+      2. O manoel aprova sem a opção (chave "aprova-envio-0013"), o que cria
+         `orders/ord_<requestId>` com `event_edition_id`.
+      3. A edição fica `confirmado`, com `separar_ate` "2027-01-27",
+         `pedido.order_id` `ord_<requestId>` e `pedido.order_number`, e há um
+         `evento.edicao_confirmada`.
+      4. A cristiane recebe "Só a coordenação cancela uma edição
+         confirmada.".
+    - Caso 15: só a linha 587 muda, para
+      `assert.equal(edicao.status, "confirmado")`.
+
+    O cabeçalho (14-29) passa a dizer que a aprovação em Pedidos e na tela
+    antiga confirma a edição, e que a API recusa (decisão 12). No passo 2 do
+    T1, o esperado é FAIL também nos casos 10, 13 e 15 novos. O caso 2 novo
+    passa antes e depois.
+29. A guarda da API (decisão 12) ganha um caso em
+    `api/module.integration.test.ts`. O caso aprova pelo PATCH uma
+    solicitação com `event_edition_id` e espera a recusa. A solicitação
+    continua `open`. Hoje o caso passa pela recusa da decisão; depois da
+    troca pelo gancho, só a guarda o mantém verde. Escreva o caso antes de
+    tirar a recusa da decisão.
+30. No passo 4 do T1, rode também
+    `node --test lib/domain/eventos/dominio.test.js` (depois do
+    `build:test`) e, em `artifacts\app`,
+    `npx vitest run src/lib/eventos.test.ts`, depois do `npx tsc --build`
+    na raiz.
+
+**T2**
+
+31. As linhas de hoje:
+    - a decisão: 5674–6811, com o `transaction.update(requestRef, …)` em
+      6749–6767;
+    - `cancelWarehouseOrderTransaction`: 6825–7363, com o pedido em
+      6848–6852, o `customerCode` na 6863, a primeira escrita na 7009, o
+      `CANCELADO` em 7205–7213 e o `events` na 7256;
+    - `advanceWarehouseTaskTransaction`: 7432–9808, com o `customerCode`
+      na 7489, o `orderRow` em 7576–7587, a primeira escrita na 8328, o
+      `events` na 8190, o packing em 9156–9378 (`sealCode` na 9173,
+      `packages` em 9220–9244 e `package_items` em 9296–9309), o
+      `proofReference` na 9427 e o `ENTREGUE` em 9583–9589;
+    - `envio.ts`: `cancelarEdicaoComSolicitacao` em 175–216;
+    - `edicao-gravacao.ts`: `mudarEdicao` em 473–586 e
+      `cancelEventEditionTransaction` em 701–830;
+    - `pick-progress.integration.test.ts`: `separar` na 113, `concluir` na
+      130, `avancar` em 134–140 e `fecharVolume` em 898–900.
+32. Na Architecture, o trecho "só quando a solicitação, o pedido ou a
+    tarefa apontam `event_edition_id`" passa a "só quando a solicitação ou o
+    pedido apontam `event_edition_id`". No avanço, a edição vem de
+    `orderRow?.data.event_edition_id`, porque as tarefas não levam o campo.
+33. Os ganchos ficam assim:
+    - Na decisão, antes da 6749, com `releasesRequest` e `edicaoDoEvento`:
+      `const cancelada = cancelarEdicaoPeloPedido(transaction, db, edicaoDoEvento, input.reason ?? null, actor, occurredAt); if (cancelada) events.push(cancelada);`.
+    - No cancelamento do pedido, a leitura vem logo depois da 6863, antes
+      do `Promise.all` da 6868. O pedido já cancelado devolve o recibo antes,
+      sem ler nem tocar a edição. O gancho vem depois do `const events`
+      (7256) e antes do `events.push` do `order.cancelled`. A leitura não
+      cabe onde o plano dizia (6794–6798), porque usaria o `customerCode`
+      antes da declaração (TS2448).
+    - No avanço, a leitura vem logo depois do `orderRow` (7587), antes da
+      primeira escrita (8328).
+34. O `pedido.volumes_total` é o `packageCount` da mesma transação, o
+    `package_count` da remessa, e o payload `edicao_separada.volumes` usa o
+    mesmo número. `volumes[]` continua com um item por `packages`. Pelo
+    avanço genérico, a pessoa digita o número de volumes
+    (`task-detail.tsx:937-940`), e o packing grava um `packages` só.
+35. A frase de `separarEdicaoNoPacking` e de `entregarEdicaoNaExpedicao`
+    concorda com "edição" e vem de um mapa local em `confirmacao.ts`:
+    `{ rascunho: "em rascunho", enviado: "enviada", confirmado: "confirmada", separado: "separada", no_evento: "no evento", retornado: "retornada", fechado: "fechada", cancelado: "cancelada" }`.
+    Fica "A edição do evento está cancelada e não recebe o pedido.". O
+    `ROTULO_DO_STATUS` é masculino e com maiúscula ("Cancelado").
+36. `cancelarEdicaoComSolicitacao` roteia pela edição lida, nesta ordem:
+    1. A edição que não existe (`edicaoParaCancelar` devolve null) vai a
+       `cancelEventEditionTransaction`.
+    2. A edição em `cancelado` com `pedido.cancelado_em` devolve
+       `{ id, resultado: "cancelada" }` sem gravar.
+    3. A coordenação sem motivo em `enviado`, `confirmado` ou `separado`
+       recusa `invalid-argument` "Informe o motivo". O rascunho continua
+       sendo excluído sem motivo, como manda a spec.
+    4. Em `enviado` com `pedido.request_id`, o caminho depende da
+       solicitação:
+       - `open`: a decisão (`cancel` da cliente, `reject` da coordenação,
+         chave `evento-cancel:<id>`), que devolve
+         `{ id, resultado: "cancelada" }` quando grava. No `catch` de hoje
+         (200-210), o que não relança segue para
+         `cancelEventEditionTransaction`, como hoje (215), e essa transação
+         recusa "A edição já foi cancelada." (811) quando o gancho da outra
+         decisão já a cancelou.
+       - `cancelled`, `rejected` ou sem o documento (null):
+         `cancelEventEditionTransaction`.
+       - outro status: `solicitacaoJaDecidida(actor, status)`, sem decidir.
+    5. Em `confirmado` ou `separado` com `pedido.order_id`, a cliente recusa
+       "Só a coordenação cancela uma edição confirmada.". O motivo da
+       coordenação com menos de 3 letras recusa `invalid-argument` "Informe
+       o motivo do cancelamento.", a frase de `interpretarCancelamento`
+       (`order-cancel.ts:58`). Passando nisso, a coordenação chama
+       `cancelWarehouseOrderTransaction(db, { order_id, reason: motivo.replace(/\s+/g, " "), idempotency_key: \`evento:cancel:${input.idempotency_key}\` }, actor)`
+       e devolve `{ id, resultado: "cancelada" }`. Não chame
+       `interpretarCancelamento` inteiro: com a chave de 187 a 200
+       caracteres, `evento:cancel:<chave>` passa do máximo de 200.
+    6. O resto vai a `cancelEventEditionTransaction`, com a frase de cada
+       status: o rascunho, a enviada ou confirmada sem pedido, `no_evento`,
+       `retornado`, `fechado` e a cancelada sem pedido.
+
+    A primeira transação da porta é `edicaoParaCancelar`, só de leitura. A
+    segunda é a decisão ou o `cancelWarehouseOrderTransaction`. Nenhuma
+    leitura nova por `runTransaction` entra antes delas, porque os casos 15,
+    16 e 21 de `envio.integration` contam as transações
+    (`dbComGancho({ antesDa: 2 })`). O caso 17 continua igual. O JSDoc de
+    `cancelarEdicaoComSolicitacao` (153-174) e o comentário de
+    `DecideCustomerRequestOptions` (`operations.ts:253-256`) passam a
+    descrever o que entrou, no commit da T2.
+37. O ramo `confirmado` e `separado` de `cancelEventEditionTransaction`
+    (806-807) recusa, nesta ordem:
+    - a cliente: "Só a coordenação cancela uma edição confirmada.";
+    - a coordenação sem motivo: `invalid-argument` "Informe o motivo";
+    - a edição lida com `pedido.order_id` ou `pedido.request_id`: "A edição
+      mudou em outra aba", sem gravar. O pedido se cancela por
+      `cancelWarehouseOrderTransaction`, pela porta.
+
+    Passando nas recusas, grava como o ramo `enviado`, sem
+    `pedido.cancelado_em`, e o evento leva `status_anterior: status`.
+38. O item 3 da seção da parte 6 entra no T2. Nos Files fica
+    `edicao-gravacao.ts` (`mudarEdicao`, 473–586). Em `mudarEdicao`, com
+    `acompanha` e `pedido.order_id`, o mesmo `getAll` (497-499) lê também
+    `orders/{order_id}` e `client_order_tracking/{order_id}`. Depois da
+    escrita da edição, cada um que existe e cujo
+    `(get("destination") ?? null) !== campos.destination` grava
+    `{ destination: campos.destination, updated_at: FieldValue.serverTimestamp() }`.
+    O null fica null, sem `FieldValue.delete()`, como a aprovação grava. O
+    comentário da 534 muda.
+39. Os casos da T2 mudam assim:
+    - Casos 9 e 10: copie também o `fecharVolume` (898-900), com
+      `closeOrderVolume` importado de `../pick-progress.js`. A tarefa é
+      `pick_${orderId}`, com o `order_id` do resultado da confirmação. As
+      linhas saem de `pick_lines` por `pick_task_id`, achadas pelo
+      `sku_code`, como o `linhaDe` em `pedidoAprovado` (78-103).
+      - Caso 9: `separar(pickTaskId, linhaPolo)`,
+        `fecharVolume(pickTaskId, "v1", 2.3)`, `separar(pickTaskId, linhaBone)`
+        e `concluir(pickTaskId)`, com o lacre L-0101. O esperado é
+        `volumes_total` 2, `volumes` [{ numero: 1, unidades: 5, peso_kg: 2.3,
+        itens: [a polo, 5] }, { numero: 2, unidades: 4, peso_kg: null,
+        itens: [o boné, 4] }], `foi` POLO 5 e BONE 4 e o evento
+        `{ volumes: 2, pecas: 9 }`.
+      - Caso 10: a cadeia de `operations.integration.test.ts:264-310`.
+        Primeiro, `avancar(`picking:${pickTaskId}`, "planned")` e
+        `avancar(`picking:${pickTaskId}`, "in_progress", { picking_lines })`,
+        com `{ pick_line_id, qty_picked: qty_to_pick, status: "confirmed" }`
+        de cada `pick_lines`. Depois,
+        `avancar(`packing:pack_${orderId}`, "ready")` e
+        `avancar(`packing:pack_${orderId}`, "in_progress", { seal_code: "L-0101", package_count: 1, packing_lines })`,
+        com `{ order_item_id, qty_packed: picked_qty, status: "confirmed" }`
+        de cada `order_items`. O esperado é um volume: `numero` 1, `unidades`
+        9 e `peso_kg` null. Uma variante com `package_count: 3` dá
+        `volumes_total` 3 e um volume em `volumes` (item 34).
+
+      O segundo argumento do `avancar` é sempre o status de agora, não o de
+      destino.
+    - Casos 11 e 12: depois da conclusão, use
+      `const shipmentId = String(concluido.shipment_id);`. Depois,
+      `avancar(`shipping:${shipmentId}`, "ready_to_dispatch", { carrier: "Dutelog", driver_name: "Rafael", vehicle_plate: "DUTE-001" })`
+      e
+      `avancar(`shipping:${shipmentId}`, "dispatched", { proof_reference: "Recebido por Ana", delivery_notes: "Recebido no local." })`:
+      a saída recusa sem transportador, motorista e placa, e a entrega
+      recusa sem a observação. O `pedido.comprovante` é "Recebido por Ana", e
+      o `pedido.entregue_por` é o ator do segundo `avancar`.
+    - Caso 12, "12. a entrega com entrega_no_local já registrado à mão leva
+      a edição ao evento sem mudar o feito": dentro do caso, depois do
+      packing e antes da saída, leia a edição e troque no array `cronograma`
+      o momento `entrega_no_local` por
+      `{ ...momento, feito: { inicio: "2027-01-28T10:45:00.000Z", fim: null, observacao: "Registrado à mão", origem: "registro", registrado_por: { uid: "coord-1", name: "Mariana Lopes", role: "interno" }, registrado_em: "2027-01-28T10:46:00.000Z", corrigido_em: null } }`.
+      Grave o array inteiro (`update({ cronograma })`): o Firestore não
+      atualiza item de array por caminho, e o `before` da suíte roda antes
+      do `beforeEach` que apaga o banco. Depois da entrega, o `feito` é o
+      mesmo, e a edição está `no_evento`, com `pedido.entregue_em`,
+      `entregue_por` e `comprovante`, `edicao + 1` e um
+      `evento.edicao_no_evento`. O Review Focus 3 passa a dizer "não mexe no
+      `feito`: grava o status `no_evento` e o pedido".
+    - Caso 14: depois do que o plano pede, uma segunda edição é confirmada,
+      separada e concluída (L-0101). Depois,
+      `cancelarEdicaoComSolicitacao` pela `coordenacaoNaBtg`, com motivo,
+      deixa:
+      - o pedido `CANCELADO`;
+      - na EXPEDICAO, POLO 5 e BONE 4;
+      - uma `putaway_tasks` por posição (A-01 e A-02);
+      - a edição `cancelado`, com `pedido.cancelado_em`;
+      - um `evento.edicao_cancelada` com `status_anterior: "separado"`.
+
+      O motivo "ok" recusa "Informe o motivo do cancelamento." sem gravar
+      nada. O Review Focus 4 passa a citar os casos 13 e 14.
+    - Caso 15: é trava, e passa antes e depois. A ordem é esta:
+      1. Confirme a edição.
+      2. Grave direto nela `status: "cancelado"` e `pedido.cancelado_em`.
+      3. Rode `concluir`, que recusa "A edição do evento está cancelada e
+         não recebe o pedido." sem nascer `packages`.
+      4. Guarde o `edicao` e a contagem de `evento.edicao_cancelada`.
+      5. Cancele o pedido por `cancelWarehouseOrderTransaction`.
+
+      O esperado é o pedido `CANCELADO`, com o mesmo `edicao` e sem
+      `evento.edicao_cancelada` novo. A metade do pedido comum continua.
+    - Caso novo "17. depois da confirmação, a coordenação muda o onde, e a
+      solicitação, o portal, o pedido e o acompanhamento ficam com o destino
+      novo": `saveEventEditionTransaction` pela `coordenacaoNaBtg`, com
+      `onde: { local: "Expo Center Norte", endereco: "R. José Bernardo Pinto, 333" }`,
+      deixa os quatro documentos com "Expo Center Norte · R. José Bernardo
+      Pinto, 333". Um patch só do contato no local não regrava `orders` nem
+      `client_order_tracking`, e o `updated_at` deles não muda.
+    - Caso novo "18. a coordenação cancela a edição confirmada sem pedido,
+      com o motivo; a cliente não": a edição só com coleta do caso 5,
+      confirmada pela rota própria, é cancelada pela coordenação com motivo.
+      Fica `cancelado`, com `status_anterior: "confirmado"` e o recibo
+      `op_evento_cancel_`. A cliente recebe "Só a coordenação cancela uma
+      edição confirmada.".
+40. Em `envio.integration.test.ts`, o 9 e o 21 mudam na T2, e o 22 é novo:
+    - Caso 9: como o plano diz.
+    - Caso 21: as linhas 759-760 passam a esperar a edição já `cancelado`
+      pela decisão da cristiane, com `cancelada_por.uid` dela,
+      `cancelamento_motivo` null e um `evento.edicao_cancelada`. O comentário
+      da 762 diz que a chamada da 763 resolve "cancelada" pela rota
+      idempotente, sem segundo evento e sem mudar o `edicao`.
+    - Caso 22, novo e trava da rota: a solicitação é gravada `rejected`
+      direto
+      (`db.doc(`customer_requests/${requestId}`).update({ status: "rejected" })`),
+      com a edição `enviado`. A cristiane cancela por
+      `cancelEventEditionTransaction`, com o recibo `op_evento_cancel_` e um
+      `evento.edicao_cancelada`. O caso passa antes e depois da T2.
+
+    O caso 12 passa sem mudar, pela rota idempotente, e o 17 continua indo a
+    `cancelEventEditionTransaction`. O cabeçalho (14-29) passa a dizer que a
+    recusa e o cancelamento da solicitação cancelam a edição na mesma
+    transação. Nas Global Constraints e no item 2 da seção da parte 6, a
+    lista de `envio.integration` passa a ser: os casos 2, 10, 13 e 15 no T1,
+    o 9 e o 21 na T2, e o 22 novo.
+41. No passo 2 da T2, o esperado é FAIL nos casos 8 a 14 e de 16 a 18 de
+    `confirmacao.integration` e no 9 e no 21 de `envio.integration`. O 15 e o
+    22 são travas. No passo 4, "os outros, iguais" vale para todos os casos
+    de `envio.integration` menos o 2, o 10, o 13 e o 15 (T1), o 9 e o 21 e o
+    22 novo.
+42. O índice ficou em dia no mesmo commit desta seção. Ele registra o
+    `PATCH` da API, os recibos, `ROTULOS_DA_CONFIRMACAO`, a regra de
+    `lib/dominio`, o realtime e a `LinhaDaAgenda`. No fim da T6, confira que
+    o índice diz o que entrou, mude o que a execução mudou e ponha
+    `docs/superpowers/plans/2026-11-26-eventos.md` no `git add`.
+
+**T3**
+
+43. No passo 1, mude também o describe de `eventos.test.ts:109`:
+    - O título passa a "as oito chamadas são as oito callables da lista".
+    - No objeto `chamadas` (111-119) entra
+      `confirmEventEdition: () => confirmarEdicao({ id: EDICAO, expected_edicao: 3, separar_ate: null, idempotency_key: "confirmar-0001" }),`,
+      antes de `archiveClientEvent`, porque a linha 126 confere que a última
+      chamada é o arquivamento.
+    - A linha 121 passa a `expect(CALLABLES_DOS_EVENTOS).toHaveLength(8);`.
+    - `confirmarEdicao` entra no import de `./eventos`.
+44. Ainda no passo 1, escreva as duas travas que o passo 2 espera ver
+    falhar:
+    - a linha `confirmEventEdition: { passam: COORDENACAO, recusa: SO_COORDENACAO },`
+      na `MATRIZ`, entre `completeOrderSeparation` (121) e
+      `confirmInboundBoxDestination` (122), com o comentário
+      `// Eventos, parte 7: só a coordenação confirma a edição.`;
+    - `"confirmEventEdition"` ao fim de `CALLABLES_DOS_EVENTOS`
+      (`lib/wms/eventos.ts:38-46`).
+
+    No passo 2, falham estes casos:
+    - em `eventos.test.ts`, o `it` novo e o describe das oito chamadas;
+    - em `platform-lists.test.ts`, os casos de 338 e de 348;
+    - em `callables-papeis`, o caso de 353 e o da linha nova (368).
+
+    O passo 3 fica com a callable, os tipos e o wrapper.
+45. Os comandos do T3:
+    - App, nos passos 2 e 4: `npx vitest run src/lib/wms/eventos.test.ts src/lib/platform-lists.test.ts`
+      em `artifacts\app`.
+    - Functions: os do item 3.
+    - Typecheck, no passo 4, em três comandos:
+      - `npm run typecheck` em `functions\wms`, que cobre o `index.ts`. No
+        emulador, a callable para em `assertEventosLiberado`, e o corpo dela
+        não roda;
+      - `npx tsc --build` na raiz;
+      - `npx tsc -p tsconfig.json --noEmit` em `artifacts\app`.
+    - No passo 4, confira também que a linha chama a função:
+      `Select-String -Path src\index.ts -Pattern 'confirmEventEditionTransaction\(db'`
+      em `functions\wms`.
+46. O wrapper segue os sete de `lib/wms/eventos.ts`, não o corpo de
+    `mover-caixa.ts`:
+    `export function confirmarEdicao(entrada: ConfirmarEdicao): Promise<ResultadoDaConfirmacao> { return chamarEventos("confirmEventEdition", entrada); }`,
+    depois de `anexarFoto` (90), com um JSDoc de uma linha. O `chamarEventos`
+    (49-57) já faz o `firebaseApp`, o `functionsDoApp`, o
+    `semCamposVazios`, que mantém o `null`, e o `erroDaCallable`. No
+    Consumes, ele fica no lugar de "como em `lib/wms/mover-caixa.ts`".
+47. A callable entra depois de `attachEventPhoto` (`index.ts:7386-7392`) e
+    antes de `const CancelShipmentNoticeSchema` (7394). Ela leva um JSDoc de
+    uma linha, sem o texto `onCall(`, porque a conferência do invoker
+    reprova:
+    `return confirmEventEditionTransaction(db, entradaDe(ConfirmarEdicaoSchema, request.data ?? {}, ROTULOS_DA_CONFIRMACAO), profile);`.
+    O import entra logo depois do de `./domain/eventos/envio.js` (194):
+    `import { ConfirmarEdicaoSchema, ROTULOS_DA_CONFIRMACAO, confirmEventEditionTransaction } from "./domain/eventos/confirmacao.js";`.
+    Nos Consumes, as linhas são `getProfile` 1434, `requireOperationsCoordinator`
+    1539–1546, `COORDENACAO` 46, `SO_COORDENACAO` 57 e a `MATRIZ` de 80 a
+    296.
+
+**T4**
+
+48. Nos Consumes:
+    - `ROTULO_DO_MOMENTO` sai, e entra `ROTULO_CURTO_DO_MOMENTO`
+      (`lib/eventos/rotulos.ts`, parte 4: "Montagem", "Evento",
+      "Desmontagem"). O do domínio daria "Desmontagem e coleta".
+    - `FalhaNaLeitura` sai, e entram `FalhaAoVivo` e `FaixaAoVivo`
+      (`components/ui/erro-na-leitura`), `novaTentativaDe` e `NovaTentativa`
+      (`lib/operacao/leitura.ts`).
+    - O `QueueGroup` não usa `hint` nem `carregando` (decisão 7).
+    - Entram ainda `vesperaDe` e `separarAteDoCronograma`
+      (`@workspace/dominio`, decisão 14), `hojeIso` (`lib/operacao/fila.ts:78`)
+      e o `semAcento` exportado de `lib/eventos/lista.ts` (decisão 8).
+
+    Nos Files entram `lib/eventos/lista.ts` e
+    `src/lib/cloud-api-indices.test.ts`.
+49. `LinhaDaAgenda` ganha os campos que podem faltar: `label: string | null`
+    e `local: string | null` (`view.label` e `view.onde.local`, que a
+    leitura dá null). A linha mostra "<cliente> · <local>" com local e só o
+    cliente sem ele. `HomeEventEdition` (T5) também tem
+    `label: string | null`.
+50. As regras puras de `agenda.ts`:
+    - `resumoDaLinha(view)`: o número é
+      `view.pedido?.order_number ?? view.pedido?.request_number ?? null`.
+      Na enviada, o `order_number` é null, e o número está no
+      `request_number`. Sem número, o pedaço sai. O rascunho segue a decisão
+      10.
+    - `prazoDaLinha(view, hoje: string)` e
+      `linhaDaAgenda(view, nomeDoCliente, hoje: string)` recebem `hoje` em
+      AAAA-MM-DD, como o `cartoesDaLista` da parte 4, e a página passa
+      `hojeIso()`. "Hoje" é `momento.previsto.data === hoje`. Nunca use
+      `toISOString().slice(0, 10)`. Em `enviado`, o prazo é o da decisão 9.
+    - `diaCurto` conta o dia da semana em UTC, como
+      `lib/campo/os-no-campo.ts:20-26`
+      (`new Date(`${data}T12:00:00Z`).getUTCDay()`), com a inicial
+      maiúscula e sem ponto. `new Date("2027-01-26")` cai na segunda,
+      25/01, em São Paulo.
+    - `vesperaDe` sai de `agenda.ts` e vem de `@workspace/dominio`.
+    - `legendaDoGrupo` sai (decisão 7).
+    - Entra `filtrarLinhas` (decisão 8).
+51. Os props finais de `EventosView` seguem a `ListaDeEventosView` do
+    portal (`pages/client/eventos.tsx:204`):
+    `EventosView({ estado, leitura, filtro, onFiltro, contagens, busca, onBusca, grupos, podeConfirmar, confirmacao, onConfirmar })`,
+    com estes tipos:
+    - `estado: "carregando" | "erro" | "pronto"`;
+    - `leitura: NovaTentativa`, de
+      `novaTentativaDe([para_confirmar, …as leituras da seção do filtro])`.
+      A seção Próximos lê `proximos` e `rascunhos`;
+    - `contagens: Record<FiltroDaAgenda, number | null | "falhou">`. Próximos
+      conta `para_confirmar`, `proximos` e `rascunhos`, como o "3" da
+      prancha, e cada outro filtro conta as linhas do seu grupo. A contagem é
+      null antes de ler e `"falhou"` na leitura que falhou sem nada lido;
+    - `grupos: Record<GrupoDaAgenda, { linhas: LinhaDaAgenda[] }>`.
+
+    Os estados aparecem assim:
+    - "carregando":
+      `<CarregandoNaRegiao rotulo="Carregando as edições…" continuaARota onTentar={leitura.tentar} />`
+      sob o cabeçalho, sem "Nenhuma…" antes de ler;
+    - "erro", quando alguma leitura tem `erro` e `itens === null`:
+      `<FalhaAoVivo leitura={leitura} mensagem="Não foi possível carregar as edições." />`;
+    - "pronto": `<FaixaAoVivo leitura={leitura} />` e os grupos.
+
+    Os vazios são estes:
+    - "Nenhuma edição enviada pelo cliente.";
+    - "Nenhuma edição confirmada ou em rascunho.";
+    - "Nenhuma edição no evento.";
+    - "Nenhuma edição retornada.";
+    - "Nenhuma edição fechada ou cancelada.";
+    - com busca, "Nenhuma edição encontrada.".
+
+    A linha com `orderId` tem "Ver pedido", também em Em andamento e em
+    Para fechar.
+52. O diálogo ganha a prop `rotulo?: string`, com o padrão "Confirmar". A
+    página passa `rotulo={tentativa.repete(pedido) ? "Tentar de novo" : undefined}`,
+    com `pedido = { id, expected_edicao, separar_ate }`, o mesmo objeto do
+    envio. O diálogo é
+    `<Dialog open ocupado={estado === "andamento"} onOpenChange={(aberto) => { if (!aberto) onFechar(); }}>`,
+    com `<DialogCancelar>Voltar</DialogCancelar>`.
+53. Os testes de T4:
+    - `confirmar-edicao-dialogo.test.tsx` roda em jsdom
+      (`// @vitest-environment jsdom`, `createRoot` e `act`), no molde de
+      `pages/client/evento-itens-dialogo.test.tsx`. O portal do Radix não
+      monta no `renderToStaticMarkup`, e o diálogo sairia vazio. O teste lê
+      `document.querySelector('[role="dialog"]')` e passa a lista dos
+      textos e o `axe` no `outerHTML`. A lista leva "Fechar" (o texto do X,
+      `dialog.tsx:273`), as camadas "Confirmando…" e "Conferir" do
+      `BotaoDeAcao` e "Tentar de novo" com o `rotulo`. Com
+      `estado: "andamento"`, Escape, o X e o "Voltar" não chamam `onFechar`,
+      como `dialogo-em-acao.test.tsx:116-125`. A assinatura não muda além do
+      `rotulo`, porque as partes 10 e 13 a consomem.
+    - `eventos-view.test.tsx` (SSR) monta as linhas por `linhaDaAgenda`, com
+      as edições feitas pelos ajudantes de `src/test/eventos-necton.ts`. A
+      lista dos textos é o que a regra produz. Os períodos contam a
+      montagem: "11 e 12/03/2027" e "13 a 16/05/2027", e não os da prancha.
+      As opções do `Segmented` com contagem saem como "Próximos ·", "Em
+      andamento ·", "Para fechar ·" e "Fechados ·", com o número à parte
+      (`/^\d+$/`). As frases de legenda dos grupos não entram. O
+      `aria-label="Buscar evento, cliente ou local"` entra no HTML. O dado
+      novo fora de `*.test.ts(x)` usa o código "BTG"
+      (`customer-literals.test.ts`).
+    - O caso de carregando confere o `data-carregando-na-regiao` e a falta
+      de "Nenhuma edição enviada pelo cliente.". O rótulo se confere em
+      jsdom com relógio falso, aos 300 ms, como
+      `pages/client/eventos.test.tsx:127-158`. A falha com
+      `falta: "servidor"` mostra "Não foi possível carregar as edições." e
+      "Tentar de novo", e a falta de conexão mostra "Sem conexão.".
+    - Em `eventos.test.tsx`, o mock de `@/lib/operacao/leitura` guarda o
+      original
+      (`async (original) => ({ ...(await original<object>()), useLeitura: … })`)
+      e devolve `{ itens, erro, tentando, tentar, falta, lidaEm }`, como
+      `estoque-contagem-prateleira.test.tsx:40-46`. O `code` das `options`
+      de `useActiveCustomer` é o `customer_code` do dado. A página roda
+      dentro de um `QueryClientProvider`. Mais três casos:
+      - o resultado incerto (erro sem código, ou `unavailable`) dá o toast
+        "Sem confirmação do servidor" e o botão "Tentar de novo", e o
+        segundo toque leva a mesma `idempotency_key`;
+      - no sucesso, o toast é "Edição confirmada.", e `["eventos"]` é
+        invalidada;
+      - a busca filtra as linhas.
+    - `agenda.test.ts` segue os itens 49 e 50:
+      - a linha enviada com `request_number: "PED-0007"` e
+        `order_number: null` dá "PED-0007 · 100 itens · 2.000 peças · coleta
+        no cliente 2.190";
+      - a enviada da Necton dá o prazo "Separar até Qua 27/01", e sem
+        proposta o prazo é null;
+      - o caso puro com `separar_ate` "2027-01-26" é de uma edição
+        `confirmado`;
+      - o rascunho tem e não tem label;
+      - o local é null;
+      - entram os casos de `filtrarLinhas`;
+      - `vesperaDe`, `legendaDoGrupo` e a trava dos índices saem.
+    - A trava dos índices fica em `src/lib/cloud-api-indices.test.ts`, ao
+      lado do caso do portal (169-174). O `it` "Armazenagem › Eventos: a
+      agenda de todos os clientes, ao vivo, tem índice" chama
+      `consultaDaAgenda(db, grupo)` para cada um dos `GRUPOS_DA_AGENDA`, com
+      `const db = {} as Parameters<typeof consultaDaAgenda>[0]` e os mocks
+      do arquivo. Ele confere que todas são de `client_event_editions` e
+      que `indiceQueFalta` dá vazio. As consultas da agenda escritas à mão
+      (183-185) saem. O arquivo entra no passo 4 e no `git add`.
+
+**T5**
+
+54. As linhas de hoje:
+    - `home-inbox.ts`: `buildHomeInbox` em 104-120, `triage` em 163-174. O
+      item novo entra logo depois do `triage` e antes do
+      `const alerts` (176);
+    - `inicio-do-wms.ts`: `ICONE_DO_ITEM` em 12-21;
+    - `use-inicio-do-wms.ts`: as leituras em 59-95 e o retorno em 119-148.
+55. `edicoesEnviadas` (em `agenda.ts`) lê por `lerDocsDoServidor`, de
+    `"../cloud-api"`. Ela começa com
+    `if (!firestore) throw new Error("Firebase não configurado.")`, com o
+    `firestore` de `"../firebase"`, e lê como `lib/comercial/inicio.ts:74`.
+    Sem rede, o `getDocs` direto responde com o cache, vazio na primeira
+    visita: o Início diria que não há evento para confirmar. Em
+    `agenda.inicio.test.ts`, use as três simulações de
+    `lib/comercial/inicio.sem-rede.test.ts:12-27`:
+    `vi.mock("../firebase", () => ({ firebaseAuth: null, firestore: {} }))`,
+    `vi.mock("../functions-api", () => ({ callFunctionsApi: vi.fn(async () => null) }))`
+    e `firebase/firestore` com o original e `getDocs: lerDocs`. O teste
+    ganha o caso sem rede: com `navigator.onLine` falso e
+    `{ docs: [], metadata: { fromCache: true } }`, a promessa rejeita com
+    `SemConexao` e nunca devolve `[]`. No hook, a leitura fica fora de
+    `leiturasDaApi` e entra em `falhas` ("eventos"). O "como as anotações"
+    sai do plano.
+56. A decisão 11 entra na T5. `HomeRequest` ganha
+    `event_edition_id?: string | null`, `triage` deixa de fora a solicitação
+    com o campo, e `home-inbox.test.ts` ganha esse caso.
+57. A decisão 18 entra na T5. Os Files ganham `src/lib/realtime-sync.tsx` e
+    `src/lib/realtime-sync.test.ts`, e o título da trava (136-145) muda.
+58. O teste do hook é novo:
+    `artifacts/app/src/lib/use-inicio-do-wms.eventos.test.tsx`, em jsdom,
+    com `QueryClientProvider` e o `fetch` simulado devolvendo
+    `{ items: [] }`. Ele simula `./liberacao` com o original e
+    `EVENTOS_LIBERADO: true`, e `./eventos/agenda` com o original e
+    `edicoesEnviadas: vi.fn()`. Os casos são estes:
+    - o admin com uma edição enviada tem o item `event-editions`;
+    - com a leitura recusada, `falhas` contém "eventos", e `semConexao` não
+      muda;
+    - o `wms` não chama `edicoesEnviadas`.
+
+    O teste falha no passo 2 e entra no comando e no `git add`. Não ligue
+    `EVENTOS_LIBERADO` em `entrada-leituras.test.tsx`, porque a linha 141
+    dele exige que a entrada do interno não leia nada.
+
+**T6**
+
+59. Não ponha `["/eventos", "Eventos"]` no `it.each` do "grupo ativo"
+    (`modules.test.ts:277-315`). Ele usa o menu sem a liberação, e
+    `getActiveModule` devolveria "Início". O grupo ativo se confere no `it`
+    novo do menu, com a liberação:
+    `expect(getActiveModule(getNavigationForProfileRole("admin", null, false, false, true), "/eventos").label).toBe("Eventos");`.
+60. `navigationForAmbiente` ganha `eventos: boolean = EVENTOS_LIBERADO` como
+    décimo parâmetro, depois de `omie` (`modules.ts:1125`). O filtro
+    `(module.liberacao !== "eventos" || eventos) &&` entra junto dos de
+    1135-1138. `getNavigationForProfileRole` tem o quinto parâmetro
+    `eventos: boolean = EVENTOS_LIBERADO`. A chamada da 1167 vira
+    `navigationForAmbiente("wms", role, operation, comercial, OPERACAO_LIBERADO, FINANCEIRO_LIBERADO, AGENTE_LIBERADO, RH_LIBERADO, OMIE_LIBERADA, eventos)`.
+    `EVENTOS_LIBERADO` entra no import de `./liberacao` (68). O `financeiro`
+    continua só no `VOLTA_AO_FINANCEIRO` (1171), e as chamadas de 1196,
+    1222, 1253 e 1293 não mudam.
+61. As linhas de hoje:
+    - `modules.ts`: `AppModule.liberacao` na 216. O módulo `eventos`
+      entra entre o fim de `inventory` (378) e o começo de `billing` (379).
+      `navigationForAmbiente` está em 1116–1154, `getNavigationForProfileRole`
+      em 1161–1174, o comentário de `MobileNavigation` em 1313–1319,
+      `MOBILE_BAR_PRIORITY` em 1325–1334, o laço em 1351–1354 e
+      `ROUTE_PROFILE_ROLES` em 1036–1051.
+    - `App.tsx`: o `telaSobDemanda` dos Eventos entra logo depois de
+      `EstoqueMapaMover` (82). `protectedRoute` está em 329–340. A rota
+      entra logo depois de `/pedidos/romaneio` (390), com o precedente
+      `MEMORIA_LIBERADA` na 411, e o `EVENTOS_LIBERADO` já importado (176).
+    - `modules.test.ts`: `ROUTE_ACCESS` em 35–183, o "grupo ativo" em
+      277–315 e a barra do celular em 458–499.
+    - `wms-v3.test.ts`: o array exato em 20–35.
+    - `wms-v3.ts`: a lista em 11–39.
+
+**Pronto quando**
+
+62. O "Pronto quando" fica assim:
+    - No emulador, pelos testes do domínio: a edição enviada é confirmada
+      por `confirmEventEditionTransaction` com o "separar até" (T1, casos 1
+      a 6). A bancada separa com dois volumes, e a edição fica `separado`,
+      com os volumes e o `foi`. A entrega a deixa `no_evento`, com o
+      `feito` da entrega. A recusa e o cancelamento a deixam `cancelado`,
+      com o motivo.
+    - Com o wrapper simulado (T4), a agenda chama `confirmarEdicao` com o
+      corpo certo e mostra a recusa no diálogo.
+    - O Início da coordenação mostra "1 evento para confirmar", e o menu,
+      "Eventos 1".
+    - O `wms` vê a agenda sem o "Confirmar".
+    - Os comandos do item 4, o `test:unit` e o `test:integration` passam.
+
+    O PR pergunta ao Leonardo, como escolhas a conferir:
+    - o OK do celular: Eventos em "Mais", com a barra do operador igual;
+    - a frase de legenda dos grupos (decisão 7);
+    - o "a partir de 2026" do rascunho (decisão 10);
+    - o motivo do "Cancelar pedido" na edição (decisão 16);
+    - o retorno pela Dutelog no pedido de evento (decisão 17).
+
+    O texto e as fotos da agenda contra a prancha `EventosWmsLista` vão
+    junto, como nas partes 4 e 5.
+
 ---
 
 ### Task 1: `confirmacao.ts`: confirmar com o "separar até", a aprovação na mesma transação
