@@ -203,6 +203,8 @@ import {
   type BucketDosEventos,
 } from "./domain/eventos/arquivos.js";
 import { assertEventosLiberado } from "./domain/eventos/liberacao.js";
+import { ROTULOS_DO_REGISTRO, RegistrarMomentoSchema, registerEventMomentTransaction } from "./domain/eventos/momentos.js";
+import { SalvarEquipeSchema, saveEventEditionTeamTransaction } from "./domain/eventos/equipe.js";
 import { assignMissingRequestNumbers } from "./domain/request-numbers.js";
 import { billingReportWorkbook, buildBillingReport } from "./domain/billing-report.js";
 import {
@@ -7398,6 +7400,22 @@ export const confirmEventEdition = onCall(async (request) => {
   requireOperationsCoordinator(profile);
   assertEventosLiberado(PROJECT_ID);
   return confirmEventEditionTransaction(db, entradaDe(ConfirmarEdicaoSchema, request.data ?? {}, ROTULOS_DA_CONFIRMACAO), profile);
+});
+
+/** O início, o fim ou a observação de um momento, a correção com a versão, ou a entrega do pedido pela ficha, de confirmado a retornado. Recibo e evento. */
+export const registerEventMoment = onCall(async (request) => {
+  const profile = await getProfile(request);
+  requireWarehouseWrite(profile);
+  assertEventosLiberado(PROJECT_ID);
+  return registerEventMomentTransaction(db, entradaDe(RegistrarMomentoSchema, request.data ?? {}, ROTULOS_DO_REGISTRO), profile);
+});
+
+/** A equipe, o veículo e as observações da Dutelog, de confirmado a retornado, pelo CAS da edição. Evento. */
+export const saveEventEditionTeam = onCall(async (request) => {
+  const profile = await getProfile(request);
+  requireWarehouseWrite(profile);
+  assertEventosLiberado(PROJECT_ID);
+  return saveEventEditionTeamTransaction(db, entradaDe(SalvarEquipeSchema, request.data ?? {}), profile);
 });
 
 const CancelShipmentNoticeSchema = z.object({

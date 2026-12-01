@@ -260,3 +260,42 @@ export type ResultadoDaConfirmacao = {
   order_number: string | null;
   edition: EdicaoView;
 };
+
+// O registro dos momentos e a equipe (parte 8): o espelho de functions/wms/src/domain/eventos/momentos.ts e equipe.ts.
+
+/** O que a ficha leva à entrega do pedido: a remessa sai e chega pela ficha; a hora vem do pedido. */
+export type EntregaDoMomento = { quem_levou: string; placa: string; quem_recebeu?: string | null };
+
+/** `inicio` e `fim` em ISO com fuso; a correção leva `corrigir` e a versão lida. A entrega com pedido não leva início nem fim. */
+export type RegistrarMomento = {
+  edition_id: string;
+  momento_id: string;
+  inicio?: string | null;
+  fim?: string | null;
+  observacao?: string | null;
+  entrega?: EntregaDoMomento;
+  corrigir?: boolean;
+  expected_edicao?: number;
+  idempotency_key: string;
+};
+
+/** Os passos da remessa que esta chamada rodou. */
+export type PassosDaEntrega = { dispatched: boolean; delivered: boolean };
+
+/** O `feito` é o do momento como está gravado na edição relida. */
+export type ResultadoDoRegistro = {
+  id: string;
+  momento_id: string;
+  status: StatusDaEdicao;
+  feito: FeitoDoMomentoView;
+  entrega: PassosDaEntrega | null;
+  edition: EdicaoView;
+};
+
+/** A equipe vai inteira; o texto vazio vira null no servidor. */
+export type Equipe = { estoquistas: string | null; do_cliente: string | null; veiculo: string | null; contato_no_local: string | null };
+
+/** Sem `observacoes_dutelog`, ficam como estão; com o texto vazio, apagam. */
+export type SalvarEquipe = { edition_id: string; expected_edicao: number; equipe?: Equipe; observacoes_dutelog?: string | null };
+
+export type ResultadoDaEquipe = { id: string; edicao: number; edition: EdicaoView };

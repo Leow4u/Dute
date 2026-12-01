@@ -9,14 +9,18 @@ import type {
   CriarEdicao,
   EnviarEdicao,
   PatchDaEdicao,
+  RegistrarMomento,
   ResultadoDaConfirmacao,
+  ResultadoDaEquipe,
   ResultadoDaFoto,
   ResultadoDaRetirada,
   ResultadoDoAnexo,
   ResultadoDoArquivamento,
   ResultadoDoCancelamento,
   ResultadoDoEnvio,
+  ResultadoDoRegistro,
   ResultadoDoSalvar,
+  SalvarEquipe,
   TirarDocumento,
 } from "../eventos/tipos";
 import { firebaseApp } from "../firebase";
@@ -46,6 +50,8 @@ export const CALLABLES_DOS_EVENTOS = [
   "removeEventDocument",
   "attachEventPhoto",
   "confirmEventEdition",
+  "registerEventMoment",
+  "saveEventEditionTeam",
 ] as const;
 export type CallableDosEventos = (typeof CALLABLES_DOS_EVENTOS)[number];
 
@@ -95,4 +101,14 @@ export function anexarFoto(entrada: AnexarFoto): Promise<ResultadoDaFoto> {
 /** A coordenação confirma a edição enviada, com o separar até; o `null` vai de propósito e pede o padrão. */
 export function confirmarEdicao(entrada: ConfirmarEdicao): Promise<ResultadoDaConfirmacao> {
   return chamarEventos("confirmEventEdition", entrada);
+}
+
+/** O início, o fim ou a observação do momento, a correção (com a versão) ou a entrega do pedido pela ficha. */
+export function registrarMomento(entrada: RegistrarMomento): Promise<ResultadoDoRegistro> {
+  return chamarEventos("registerEventMoment", entrada);
+}
+
+/** A equipe, o veículo e as observações da Dutelog; o `null` da equipe vai de propósito. */
+export function salvarEquipe(entrada: SalvarEquipe): Promise<ResultadoDaEquipe> {
+  return chamarEventos("saveEventEditionTeam", entrada);
 }
