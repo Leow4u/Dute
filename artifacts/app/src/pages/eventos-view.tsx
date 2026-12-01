@@ -23,9 +23,9 @@ import { cn } from "@/lib/utils";
  * para ler), Em andamento, Para fechar ou Fechados. A linha diz o evento, o
  * cliente e o local, as datas e os momentos, o selo, o resumo e o prazo; o
  * "Confirmar" é da coordenação, e a linha com o pedido aprovado tem "Ver
- * pedido". Sem legenda: os grupos têm só o título e o número. A ficha de cada
- * linha entra na parte 8. Os dados e as ações chegam por props
- * (pages/eventos.tsx).
+ * pedido", menos a cancelada. Sem legenda: os grupos têm só o título e o
+ * número. A ficha de cada linha entra na parte 8. Os dados e as ações chegam
+ * por props (pages/eventos.tsx).
  */
 
 export type EstadoDaAgenda = "carregando" | "erro" | "pronto";
@@ -138,7 +138,9 @@ export function EventosView({
 
   const acoesDa = (linha: LinhaDaAgenda): ReactNode => {
     const confirmar = podeConfirmar && linha.status === "enviado";
-    if (!confirmar && !linha.orderId) return null;
+    // O pedido cancelado não está em Pedidos (nem em "Em aberto" nem em "Entregues"): a cancelada fica sem o link.
+    const verPedido = Boolean(linha.orderId) && linha.status !== "cancelado";
+    if (!confirmar && !verPedido) return null;
     return (
       <>
         {confirmar ? (
@@ -146,7 +148,7 @@ export function EventosView({
             Confirmar
           </Button>
         ) : null}
-        {linha.orderId ? (
+        {verPedido ? (
           <Button asChild variant="outline" size="sm" className="max-md:min-h-11">
             <Link href="/pedidos">Ver pedido</Link>
           </Button>

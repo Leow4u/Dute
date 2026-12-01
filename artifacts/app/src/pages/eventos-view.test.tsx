@@ -15,6 +15,7 @@ import {
   HOJE_DA_AGENDA,
   NECTON_ENVIADA_COM_PEDIDO,
   WORKSHOP_NO_EVENTO,
+  pedidoDaEdicao,
 } from "@/test/eventos-agenda";
 import { CANCELADA } from "@/test/eventos-lista";
 import { estadosDaFalta, rotulosDaFalta } from "@/test/sem-conexao";
@@ -188,6 +189,15 @@ describe("Armazenagem › Eventos, a agenda", () => {
     expect(linhaNoHtml(coordenacao, "B2B Conference Necton")).toContain(">Confirmar<");
     // A enviada ainda não tem pedido: nada de Ver pedido nela.
     expect(linhaNoHtml(coordenacao, "B2B Conference Necton")).not.toContain("Ver pedido");
+  });
+
+  it("a edição cancelada com o pedido, em Fechados, fica sem o Ver pedido: o pedido cancelado não está em Pedidos", () => {
+    const cancelada = linha({ ...CANCELADA, pedido: pedidoDaEdicao({ request_id: "creq_1", order_id: "ord_creq_1", order_number: "PED-0001" }) });
+    expect(cancelada.orderId).toBe("ord_creq_1");
+    const html = tela({ filtro: "fechados", grupos: { ...GRUPOS, fechados: { linhas: [cancelada] } } });
+    expect(linhaNoHtml(html, "Lançamento do Fundo")).toContain(">Cancelado<");
+    expect(linhaNoHtml(html, "Lançamento do Fundo")).not.toContain('href="/pedidos"');
+    expect(linhaNoHtml(html, "Lançamento do Fundo")).not.toMatch(/<(button|a)\b/);
   });
 
   it("o Confirmar da linha abre o diálogo dela", async () => {
