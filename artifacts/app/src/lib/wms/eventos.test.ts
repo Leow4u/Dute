@@ -18,6 +18,7 @@ import {
   anexarFoto,
   arquivarEvento,
   cancelarEdicao,
+  confirmarEdicao,
   enviarEdicao,
   salvarEdicao,
   tirarDocumento,
@@ -106,7 +107,30 @@ describe("os arquivos da edição (eventos, parte 3)", () => {
   });
 });
 
-describe("as sete chamadas são as sete callables da lista", () => {
+describe("a confirmação da edição (eventos, parte 7)", () => {
+  it("confirmarEdicao chama confirmEventEdition com o separar até null de propósito e sem campo vazio; a recusa vira o erro da callable", async () => {
+    await confirmarEdicao({ id: "ced_1", expected_edicao: 3, separar_ate: null, idempotency_key: "k-1" });
+    expect(nome.atual).toBe("confirmEventEdition");
+    expect(enviado()).toEqual({ id: "ced_1", expected_edicao: 3, separar_ate: null, idempotency_key: "k-1" });
+    expect(Object.values(enviado())).not.toContain(undefined);
+
+    await confirmarEdicao({ id: "ced_1", expected_edicao: 3, separar_ate: undefined, idempotency_key: "k-2" });
+    expect(nome.atual).toBe("confirmEventEdition");
+    expect(enviado()).toEqual({ id: "ced_1", expected_edicao: 3, idempotency_key: "k-2" });
+    expect(Object.keys(enviado())).not.toContain("separar_ate");
+
+    chamada.mockRejectedValueOnce(Object.assign(new Error("A edição não está enviada."), { code: "functions/failed-precondition" }));
+    const erro = await confirmarEdicao({ id: "ced_1", expected_edicao: 3, separar_ate: "2027-01-27", idempotency_key: "k-3" }).catch((falha: unknown) => falha);
+    expect(erro).toBeInstanceOf(Error);
+    expect((erro as Error).message).toBe("A edição não está enviada.");
+    expect((erro as { code?: string }).code).toBe("failed-precondition");
+    expect(detalheDaRecusa(erro)).toBe("");
+
+    expect(CALLABLES_DOS_EVENTOS).toContain("confirmEventEdition");
+  });
+});
+
+describe("as oito chamadas são as oito callables da lista", () => {
   it("cada wrapper chama a callable do mesmo nome, e a lista não tem outra", async () => {
     const chamadas: Record<(typeof CALLABLES_DOS_EVENTOS)[number], () => Promise<unknown>> = {
       saveEventEdition: () => salvarEdicao({ id: EDICAO, expected_edicao: 1, patch: {} }),
@@ -115,10 +139,11 @@ describe("as sete chamadas são as sete callables da lista", () => {
       attachEventDocument: () => anexarDocumento({ edition_id: EDICAO, arquivo: "dc_0123456789abcdef.xlsx", nome: "planilha.xlsx", idempotency_key: "anexo-0002" }),
       removeEventDocument: () => tirarDocumento({ edition_id: EDICAO, documento_id: "dc_0123456789abcdef", idempotency_key: "tirar-0002" }),
       attachEventPhoto: () => anexarFoto({ edition_id: EDICAO, arquivo: "ft_0123456789abcdef.webp", momento_id: "mo_0a1b2c3d", idempotency_key: "foto-0002" }),
+      confirmEventEdition: () => confirmarEdicao({ id: EDICAO, expected_edicao: 3, separar_ate: null, idempotency_key: "confirmar-0001" }),
       archiveClientEvent: () => arquivarEvento({ event_id: "cve_fedcba9876543210", idempotency_key: "arquivar-0001" }),
     };
     expect(Object.keys(chamadas).sort()).toEqual([...CALLABLES_DOS_EVENTOS].sort());
-    expect(CALLABLES_DOS_EVENTOS).toHaveLength(7);
+    expect(CALLABLES_DOS_EVENTOS).toHaveLength(8);
     for (const [callable, chamar] of Object.entries(chamadas)) {
       await chamar();
       expect(nome.atual).toBe(callable);

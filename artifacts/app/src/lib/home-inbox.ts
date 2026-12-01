@@ -1,4 +1,5 @@
 import { abreAgenteDoNucleo } from "./agente/navegacao";
+import { podeConfirmar, type HomeEventEdition } from "./eventos/agenda";
 import {
   canAccessModule,
   getRouteProfileRoles,
@@ -29,6 +30,8 @@ export type HomeRequest = {
   title?: string | null;
   type?: string | null;
   customer_code?: string | null;
+  /** A edição do evento cujo envio criou a solicitação (eventos, parte 6): ela conta como evento para confirmar. */
+  event_edition_id?: string | null;
 };
 
 export type HomeSummary = {
@@ -98,6 +101,17 @@ function listPreview(values: ReadonlyArray<string | null | undefined>, max = 2) 
 }
 
 /**
+ * A edição para confirmar no detalhe: "B2B Conference Necton (BTG)". O cliente
+ * vai entre parênteses porque a lista junta as edições com " · ", e o par com
+ * o mesmo separador não diria de quem é cada evento. Sem o nome, só o cliente;
+ * sem o cliente, só o nome.
+ */
+function edicaoNoDetalhe(edition: HomeEventEdition): string {
+  if (edition.event_name && edition.customer_code) return `${edition.event_name} (${edition.customer_code})`;
+  return edition.event_name || edition.customer_code;
+}
+
+/**
  * O Início da Armazenagem. As pendências do Comercial ficam no Início do
  * Comercial desde a parte 2.5 (lib/comercial/pendencias.ts).
  */
@@ -106,6 +120,7 @@ export function buildHomeInbox({
   ops,
   requests,
   stockAlerts,
+  eventEditions,
   agentDecisions,
   agenteDoNucleo = abreAgenteDoNucleo(role),
 }: {
@@ -113,6 +128,8 @@ export function buildHomeInbox({
   ops?: WarehouseOpsResponse;
   requests?: HomeRequest[];
   stockAlerts?: HomeStockAlert[];
+  /** As edições de evento lidas para o Início (eventos, parte 7): contam as enviadas, para quem as confirma. */
+  eventEditions?: HomeEventEdition[];
   /** As anotações e os playbooks do agente do núcleo para aprovar (só de quem os decide). */
   agentDecisions?: HomeAgentDecisions;
   /** A pessoa tem o agente do núcleo (liberação e papel); padrão: abreAgenteDoNucleo(role). */
@@ -139,9 +156,17 @@ export function buildHomeInbox({
       task.can_advance !== false &&
       !TERMINAL_RECEIPT_STATUSES.has(String(task.status ?? "")),
   );
-  const triage = (requests ?? []).filter((request) =>
-    isAwaitingTriage(request.status),
+  // A solicitação de uma edição de evento conta uma vez só, como evento para
+  // confirmar (eventos, parte 7): ela continua em Pedidos, e aprovar lá
+  // confirma a edição.
+  const triage = (requests ?? []).filter(
+    (request) => isAwaitingTriage(request.status) && !request.event_edition_id,
   );
+  // A edição enviada espera a coordenação (owner, admin e interno) confirmar
+  // na agenda; as de outro status ficam para as partes seguintes.
+  const toConfirm = podeConfirmar(role)
+    ? (eventEditions ?? []).filter((edition) => edition.status === "enviado")
+    : [];
   const agentAlerts = ops?.alerts ?? [];
   const agentCount = Number(ops?.metrics?.agent_alerts ?? agentAlerts.length);
 
@@ -170,6 +195,17 @@ export function buildHomeInbox({
         "Enviadas pelos clientes",
       href: "/solicitacoes",
       actionLabel: "Aprovar",
+    });
+  }
+
+  if (toConfirm.length) {
+    items.push({
+      id: "event-editions",
+      tone: "attention",
+      title: `${plural(toConfirm.length, "evento", "eventos")} para confirmar`,
+      detail: listPreview(toConfirm.map(edicaoNoDetalhe), 2),
+      href: "/eventos",
+      actionLabel: "Confirmar",
     });
   }
 

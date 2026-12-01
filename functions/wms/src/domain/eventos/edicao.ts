@@ -73,6 +73,27 @@ export const ItemDaEdicaoSchema = z
   })
   .strict();
 
+/** O item da edição nas frases: o nome, com o tamanho quando há. */
+export function nomeDoItem(item: { product_name: string; size: string | null }): string {
+  return item.size ? `${item.product_name} · ${item.size}` : item.product_name;
+}
+
+/**
+ * A primeira linha cujo SKU já veio numa linha de cima, e a frase dela, ou
+ * null. A edição leva cada item uma vez: o packing grava em cada linha o que
+ * foi do SKU no pedido, e o retorno (parte 9) acha a linha pelo sku_code.
+ * Recusam o salvar (ConteudoDaEdicaoSchema) e o envio (problemaParaEnviar),
+ * este pela edição gravada antes da recusa do salvar.
+ */
+function itemRepetido(itens: ReadonlyArray<{ sku_code: string; product_name: string; size: string | null }>): { indice: number; frase: string } | null {
+  const vistos = new Set<string>();
+  for (const [indice, item] of itens.entries()) {
+    if (vistos.has(item.sku_code)) return { indice, frase: `O item ${nomeDoItem(item)} se repete.` };
+    vistos.add(item.sku_code);
+  }
+  return null;
+}
+
 /** A coleta no cliente: quantidade 0 é sem coleta. O valor declarado vai a client_event_prices, nunca à edição. */
 export const ColetaSchema = z
   .object({
@@ -105,14 +126,22 @@ export const EventoDoPatchSchema = z
 /**
  * O conteúdo de um patch. Cada campo presente substitui o gravado inteiro
  * (o cronograma se funde pelo id do momento); o ausente fica como está. Sem
- * transform na raiz: o ausente não pode virar null.
+ * transform na raiz: o ausente não pode virar null. Os itens levam cada SKU
+ * uma vez (itemRepetido), com a recusa do campo antes da do item repetido.
  */
 export const ConteudoDaEdicaoSchema = z
   .object({
     label: z.string().trim().max(LIMITES.label).nullish(),
     onde: OndeSchema.nullish(),
     cronograma: z.array(MomentoPrevistoSchema).max(LIMITES.momentos).optional(),
-    itens: z.array(ItemDaEdicaoSchema).max(LIMITES.itens).optional(),
+    itens: z
+      .array(ItemDaEdicaoSchema)
+      .max(LIMITES.itens)
+      .superRefine((itens, ctx) => {
+        const repetido = itemRepetido(itens);
+        if (repetido) ctx.addIssue({ code: z.ZodIssueCode.custom, message: repetido.frase, path: [repetido.indice, "sku_code"] });
+      })
+      .optional(),
     coleta: ColetaSchema.nullish(),
     observacoes: z.string().trim().max(LIMITES.observacoes).nullish(),
     separar_ate: z.string().trim().regex(DATA).nullish(),
@@ -735,12 +764,14 @@ export function previstoDoMomento(momento: MomentoView): MomentoPrevisto {
   };
 }
 
-/** O que falta para enviar, na ordem da tela: o local, um item ou a coleta, e o cronograma. */
+/** O que falta para enviar, na ordem da tela: o local, um item ou a coleta, cada item uma vez, e o cronograma. */
 export function problemaParaEnviar(edicao: EdicaoView): string | null {
   if (!edicao.onde.local) return "Informe o local";
   const comItensDoEstoque = edicao.itens.length > 0;
   const comColeta = edicao.coleta.quantidade > 0;
   if (!comItensDoEstoque && !comColeta) return "Escolha ao menos um item ou informe a coleta no cliente";
+  const repetido = itemRepetido(edicao.itens);
+  if (repetido) return repetido.frase;
   return problemaDoCronograma(edicao.cronograma.map(previstoDoMomento), { comItensDoEstoque, comColeta });
 }
 

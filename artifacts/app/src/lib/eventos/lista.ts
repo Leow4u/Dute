@@ -35,7 +35,8 @@ export type CartaoDoEvento = {
   acoes: { abrir: boolean; continuar: boolean; excluirRascunho: boolean; novaEdicaoAPartirDe: string | null };
 };
 
-function semAcento(valor: string): string {
+/** O texto da busca sem acento e em minúsculas (a lista do portal e a agenda da Armazenagem). */
+export function semAcento(valor: string): string {
   return valor.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 }
 

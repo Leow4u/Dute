@@ -156,6 +156,8 @@ export const armazenagemApi: ModuleDefinition = {
     route("PATCH", "/pedidos/{id}", "armazenagem:pedidos:gravar", "Aprovar ou encerrar pedido", async (ctx, params, request) => {
       const input = parse(decisionSchema, request.body);
       const database = guardedDb(ctx, async ctx => { const pedido = await target(ctx, "customer_requests", params.id!);
+      // Os Eventos ficam fora da API (eventos, parte 7): o pedido de um evento se aprova na confirmação da edição, pela coordenação.
+      if (input.action === "approve" && typeof pedido.event_edition_id === "string" && pedido.event_edition_id.trim()) throw new HttpsError("failed-precondition", "O pedido de um evento se aprova na confirmação da edição.");
       await related(ctx, pedido, String(pedido.customer_code));
       const items = Array.isArray(pedido.items) ? pedido.items : [];
       for (const entry of items) { const line = object(entry); if (typeof line.sku_code === "string" && line.sku_code) {

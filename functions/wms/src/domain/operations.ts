@@ -99,6 +99,18 @@ import {
 import { HttpsError } from "firebase-functions/https";
 import { nomeComTamanho } from "./nome-do-produto.js";
 import { nomeParaGravar } from "./nome-para-gravar.js";
+import {
+  cancelarEdicaoPeloPedido,
+  confirmarEdicaoNaAprovacao,
+  entregarEdicaoNaExpedicao,
+  lerEdicaoDoPedido,
+  problemaDaAprovacao,
+  separarEdicaoNoPacking,
+  volumesDaEdicao,
+  type DepsDaConfirmacao,
+  type ItemDoPacote,
+  type PacoteDoPacking,
+} from "./eventos/confirmacao.js";
 
 const collections = {
   events: "events",
@@ -251,11 +263,17 @@ export type DecideOperationalRequestInput = {
 };
 
 /**
- * A aprovação da solicitação de um evento vem da confirmação da edição
- * (eventos, parte 6); a parte 7 completa o tipo, como está no plano dela.
+ * A aprovação da solicitação de um evento confirma a edição na mesma
+ * transação (eventos, parte 7, domain/eventos/confirmacao.ts). A confirmação
+ * da agenda passa a opção, com a versão lida, o "separar até" e o
+ * aoConfirmar (a costura do preço, parte 10); a aprovação de Pedidos e da
+ * tela antiga vem sem ela e confirma com o "separar até" padrão. A opção de
+ * outra edição, ou no pedido comum, recusa. A recusa (Pedidos) e o
+ * cancelamento (Portal › Pedidos) da solicitação de um evento cancelam a
+ * edição na mesma transação, com o motivo da decisão, sem opção nenhuma.
  */
 export type DecideCustomerRequestOptions = {
-  eventEdition?: { edition_id: string };
+  eventEdition?: { edition_id: string; expected_edicao?: number; separar_ate?: string | null } & DepsDaConfirmacao;
 };
 
 export type AdvanceOperationalTaskInput = {
@@ -5688,8 +5706,25 @@ export async function decideCustomerRequestTransaction(
   const operationNonce =
     input.idempotency_key ?? `${input.action}:${expectedStatus}`;
   const operationId = `op_decision_${digest({ requestId, operationNonce })}`;
+  const eventEdition = options.eventEdition;
   const inputHash = digest(
-    { ...input, request_id: requestId, expected_status: expectedStatus },
+    {
+      ...input,
+      request_id: requestId,
+      expected_status: expectedStatus,
+      // A confirmação da edição (eventos, parte 7): a mesma chave com outro
+      // "separar até" é outra operação. O aoConfirmar não entra; sem a
+      // opção, o hash é o de sempre.
+      ...(eventEdition
+        ? {
+            event_edition: {
+              edition_id: eventEdition.edition_id,
+              expected_edicao: eventEdition.expected_edicao ?? null,
+              separar_ate: eventEdition.separar_ate ?? null,
+            },
+          }
+        : {}),
+    },
     64,
   );
   const operationRef = db.collection(collections.operations).doc(operationId);
@@ -5721,7 +5756,26 @@ export async function decideCustomerRequestTransaction(
       throw new HttpsError("not-found", "Solicitação não encontrada.");
     }
     const request = asRecord(requestSnapshot.data());
+    const customerCode = text(request.customer_code) || LEGACY_CUSTOMER_CODE;
+    // O pedido de um evento (eventos, parte 7): a edição, lida antes de
+    // qualquer escrita. A aprovação a confirma no gancho, mais abaixo.
+    const edicaoDoEvento = await lerEdicaoDoPedido(
+      transaction,
+      db,
+      request.event_edition_id,
+      customerCode,
+    );
     const currentStatus = text(request.status || "open").toLowerCase();
+    if (input.action === "approve") {
+      // Antes do "Status divergente": a edição fora de enviado e a
+      // solicitação já recusada ou cancelada dizem o estado e o caminho.
+      const problema = problemaDaAprovacao(
+        edicaoDoEvento,
+        currentStatus,
+        eventEdition,
+      );
+      if (problema) throw new HttpsError("failed-precondition", problema);
+    }
     if (currentStatus !== expectedStatus) {
       throw new HttpsError(
         "failed-precondition",
@@ -5752,27 +5806,7 @@ export async function decideCustomerRequestTransaction(
         `Solicitação em ${currentStatus} não pode ser encerrada.`,
       );
     }
-    // A solicitação de um evento só se aprova pela confirmação da edição
-    // (eventos, parte 6): Pedidos, a tela antiga e a API não passam a opção.
-    if (
-      input.action === "approve" &&
-      text(request.event_edition_id) &&
-      !options.eventEdition
-    ) {
-      throw new HttpsError(
-        "failed-precondition",
-        "O pedido de um evento se aprova na confirmação da edição.",
-      );
-    }
-    if (
-      input.action === "approve" &&
-      options.eventEdition &&
-      options.eventEdition.edition_id !== text(request.event_edition_id)
-    ) {
-      throw new HttpsError("failed-precondition", "O pedido não é desta edição.");
-    }
 
-    const customerCode = text(request.customer_code) || LEGACY_CUSTOMER_CODE;
     const items = normalizeStoredItems(request);
     const total = items.reduce((sum, item) => sum + item.quantity, 0);
     const kind = requestType(request.type);
@@ -6162,6 +6196,11 @@ export async function decideCustomerRequestTransaction(
     inboundSkuAllocator?.commit();
 
     const events: OperationalEventSummary[] = [];
+    // A edição do evento confirmada na aprovação: vai ao resultado, fora do
+    // `created` (que vai ao evento da decisão e à solicitação).
+    let edicaoConfirmada:
+      | { id: string; status: "confirmado"; separar_ate: string | null }
+      | undefined;
     if (input.action === "approve" && kind.outbound) {
       const orderId = `ord_${requestId}`;
       const orderNumber = text(request.request_number) || `SOL-${requestId.slice(-8).toUpperCase()}`;
@@ -6343,6 +6382,26 @@ export async function decideCustomerRequestTransaction(
         quantity_total: total,
         allocation_count: allocations.length,
       });
+      // A aprovação do pedido de um evento confirma a edição na mesma
+      // transação (eventos, parte 7): a da agenda com o "separar até" e a
+      // versão lida; a de Pedidos, sem a opção, com o padrão.
+      if (edicaoDoEvento) {
+        const confirmada = confirmarEdicaoNaAprovacao(
+          transaction,
+          db,
+          edicaoDoEvento,
+          { request_id: requestId, order_id: orderId, order_number: orderNumber },
+          eventEdition ?? {},
+          actor,
+          occurredAt,
+        );
+        events.push(...confirmada.eventos);
+        edicaoConfirmada = {
+          id: edicaoDoEvento.id,
+          status: "confirmado",
+          separar_ate: confirmada.separar_ate,
+        };
+      }
       updateClientTracking(transaction, db, orderId, {
         customer_code: customerCode,
         order_number: orderNumber,
@@ -6746,6 +6805,19 @@ export async function decideCustomerRequestTransaction(
       (conferenceModeOf(linkedReceipt?.data) !== "per_box" ||
         text(linkedReceipt?.data.putaway_status) === "completed");
     const inboundStatus = linkedReceived ? "received" : "receiving_created";
+    // A recusa e o cancelamento da solicitação de um evento cancelam a edição
+    // na mesma transação, com o motivo (eventos, parte 7).
+    if (releasesRequest && edicaoDoEvento) {
+      const cancelada = cancelarEdicaoPeloPedido(
+        transaction,
+        db,
+        edicaoDoEvento,
+        input.reason ?? null,
+        actor,
+        occurredAt,
+      );
+      if (cancelada) events.push(cancelada);
+    }
     transaction.update(
       requestRef,
       compact({
@@ -6795,6 +6867,8 @@ export async function decideCustomerRequestTransaction(
       id: requestId,
       status: nextStatus,
       ...created,
+      // No recibo também: a repetição com a mesma chave devolve a edição confirmada.
+      ...(edicaoConfirmada ? { event_edition: edicaoConfirmada } : {}),
       events,
     };
     createOperationReceipt(
@@ -6820,7 +6894,9 @@ export async function decideCustomerRequestTransaction(
  *   movimento é interna: não conta na cobrança nem no relógio do estoque);
  * - as tarefas abertas, os volumes e a remessa ficam cancelados.
  * O motivo fica no pedido, na solicitação e no evento, que são da equipe; o
- * portal mostra "Cancelado pela Dutelog" e a data.
+ * portal mostra "Cancelado pela Dutelog" e a data. O pedido de um evento
+ * cancela a edição na mesma transação, com o motivo (eventos, parte 7); o
+ * pedido já cancelado devolve o recibo sem ler nem tocar a edição.
  */
 export async function cancelWarehouseOrderTransaction(
   db: Firestore,
@@ -6861,6 +6937,14 @@ export async function cancelWarehouseOrderTransaction(
     if (problem) throw new HttpsError("failed-precondition", problem);
 
     const customerCode = text(order.customer_code) || LEGACY_CUSTOMER_CODE;
+    // O pedido de um evento (eventos, parte 7): a edição, lida antes de
+    // qualquer escrita; o gancho a cancela mais abaixo.
+    const edicaoDoEvento = await lerEdicaoDoPedido(
+      transaction,
+      db,
+      order.event_edition_id,
+      customerCode,
+    );
     const requestId = text(order.customer_request_id);
     const requestRef = requestId
       ? db.collection(collections.customerRequests).doc(requestId)
@@ -7254,6 +7338,19 @@ export async function cancelWarehouseOrderTransaction(
     });
 
     const events: OperationalEventSummary[] = [];
+    // A edição do evento cancelada com o pedido, com o mesmo motivo; a já
+    // cancelada não grava de novo.
+    if (edicaoDoEvento) {
+      const cancelada = cancelarEdicaoPeloPedido(
+        transaction,
+        db,
+        edicaoDoEvento,
+        input.reason,
+        actor,
+        occurredAt,
+      );
+      if (cancelada) events.push(cancelada);
+    }
     // A descrição vai ao rascunho de aviso ao cliente: só o número do pedido.
     events.push(
       createEvent(
@@ -7585,6 +7682,15 @@ export async function advanceWarehouseTaskTransaction(
         };
       }
     }
+    // O pedido de um evento (eventos, parte 7): a edição, lida antes da
+    // primeira escrita. As tarefas não levam o campo; o pedido leva. O
+    // packing concluído a separa e a entrega a leva ao evento, mais abaixo.
+    const edicaoDoEvento = await lerEdicaoDoPedido(
+      transaction,
+      db,
+      orderRow?.data.event_edition_id,
+      customerCode,
+    );
 
     if (type === "receiving" && targetStatus === "received") {
       if (!boxEntry) assertLineConference(task, "concluir");
@@ -9217,7 +9323,17 @@ export async function advanceWarehouseTaskTransaction(
           ? volumes[0]!.label
           : `${volumes.length} volumes`
         : volumes[0]!.label;
+      // Os volumes e os itens como se gravam: a edição do evento os copia
+      // (eventos, parte 7, volumesDaEdicao).
+      const volumesGravados: PacoteDoPacking[] = [];
+      const itensGravados: ItemDoPacote[] = [];
       for (const volume of volumes) {
+        volumesGravados.push({
+          id: volume.id,
+          volume_number: volume.number,
+          packed_units: volume.units,
+          weight_kg: volume.weightKg ?? null,
+        });
         transaction.create(
           db.collection(collections.packages).doc(volume.id),
           compact({
@@ -9295,6 +9411,14 @@ export async function advanceWarehouseTaskTransaction(
           .filter((entry) => entry.qty > 0);
         for (const { volume, qty } of inside) {
           const packageItemId = `pki_${safeDocId(volume.id)}_${line}`;
+          itensGravados.push({
+            package_id: volume.id,
+            sku_code: text(row.data.sku_code),
+            line_number: number(row.data.line_number) || index + 1,
+            client_item_code: text(row.data.client_item_code) || null,
+            product_name: text(row.data.product_name),
+            qty_packed: qty,
+          });
           transaction.create(
             db.collection(collections.packageItems).doc(packageItemId),
             {
@@ -9375,6 +9499,25 @@ export async function advanceWarehouseTaskTransaction(
           actor,
         ),
       );
+      // A edição do evento fica separada, com o lacre, o número de volumes da
+      // remessa, os volumes e o que foi de cada item (eventos, parte 7).
+      if (edicaoDoEvento) {
+        events.push(
+          separarEdicaoNoPacking(
+            transaction,
+            db,
+            edicaoDoEvento,
+            {
+              order_id: orderId,
+              lacre: sealCode || null,
+              volumes_total: packageCount,
+              ...volumesDaEdicao(edicaoDoEvento.view, volumesGravados, itensGravados),
+            },
+            actor,
+            occurredAt,
+          ),
+        );
+      }
     }
 
     if (type === "shipping" && targetStatus === "dispatched") {
@@ -9586,6 +9729,20 @@ export async function advanceWarehouseTaskTransaction(
           delivered_at: FieldValue.serverTimestamp(),
           updated_at: FieldValue.serverTimestamp(),
         });
+      }
+      // A edição do evento vai ao evento, com o instante, quem entregou e o
+      // comprovante (eventos, parte 7).
+      if (edicaoDoEvento) {
+        events.push(
+          entregarEdicaoNaExpedicao(
+            transaction,
+            db,
+            edicaoDoEvento,
+            { order_id: orderId, comprovante: proofReference || null },
+            actor,
+            occurredAt,
+          ),
+        );
       }
       if (requestRow) {
         transaction.update(requestRow.ref, {

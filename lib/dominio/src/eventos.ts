@@ -9,7 +9,8 @@
  *
  * Funções puras, sem Firestore nem Date: a ordem do cronograma compara o
  * dia (AAAA-MM-DD) e, quando os dois momentos têm hora, o texto
- * `${data}T${hora}` (HH:MM). functions/wms guarda uma
+ * `${data}T${hora}` (HH:MM); a véspera do "separar até" conta o calendário,
+ * sem fuso. functions/wms guarda uma
  * cópia literal (domain/eventos/dominio.ts), e os dois rodam os mesmos casos
  * de eventos.casos.json.
  */
@@ -198,6 +199,43 @@ export function naoVoltaram(foi: number, voltou: number, avariadas: number): num
 export function labelPadrao(momentos: readonly MomentoPrevisto[]): string | null {
   const data = momentos.find((momento) => momento.tipo === "evento")?.data;
   return /^(\d{4})-/.exec(data ?? "")?.[1] ?? null;
+}
+
+/** Um dia do cronograma: AAAA-MM-DD. */
+const DIA = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** Os dias do mês no ano dado: fevereiro tem 29 no ano bissexto. */
+function diasDoMes(ano: number, mes: number): number {
+  if (mes === 2) return ano % 4 === 0 && (ano % 100 !== 0 || ano % 400 === 0) ? 29 : 28;
+  return mes === 4 || mes === 6 || mes === 9 || mes === 11 ? 30 : 31;
+}
+
+/**
+ * A véspera de um dia AAAA-MM-DD, pelo calendário, sem fuso: "2027-03-01" →
+ * "2027-02-28". O texto que não é um dia do calendário volta como veio.
+ */
+export function vesperaDe(data: string): string {
+  const partes = DIA.exec(data);
+  if (!partes) return data;
+  const ano = Number(partes[1]);
+  const mes = Number(partes[2]);
+  const dia = Number(partes[3]);
+  if (mes < 1 || mes > 12 || dia < 1 || dia > diasDoMes(ano, mes)) return data;
+  const doisDigitos = (valor: number) => String(valor).padStart(2, "0");
+  if (dia > 1) return `${partes[1]}-${partes[2]}-${doisDigitos(dia - 1)}`;
+  if (mes > 1) return `${partes[1]}-${doisDigitos(mes - 1)}-${doisDigitos(diasDoMes(ano, mes - 1))}`;
+  return `${String(ano - 1).padStart(4, "0")}-12-31`;
+}
+
+/**
+ * O "separar até" que a confirmação propõe (spec, "A confirmação, o 'separar
+ * até' e o preço"): a véspera da entrega no local; sem ela, a do evento; sem
+ * as duas, null. A agenda propõe o mesmo dia que o servidor grava.
+ */
+export function separarAteDoCronograma(momentos: readonly MomentoPrevisto[]): string | null {
+  const diaDo = (tipo: TipoDeMomento) => momentos.find((momento) => momento.tipo === tipo && DIA.test(momento.data))?.data ?? null;
+  const dia = diaDo("entrega_no_local") ?? diaDo("evento");
+  return dia === null ? null : vesperaDe(dia);
 }
 
 function preenchido(texto: string | null | undefined): boolean {

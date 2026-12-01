@@ -11,6 +11,8 @@ import {
   naoVoltaram,
   podeTransitar,
   problemaDoCronograma,
+  separarAteDoCronograma,
+  vesperaDe,
   type MomentoPrevisto,
   type StatusDaEdicao,
 } from "./dominio.js";
@@ -49,6 +51,8 @@ type Casos = {
   }[];
   retornos: { caso: string; foi: number; voltou: number; avariadas: number; naoVoltaram: number }[];
   labels: { caso: string; momentos: MomentoPrevisto[]; label: string | null }[];
+  vesperas: { caso: string; data: string; vespera: string }[];
+  separarAte: { caso: string; momentos: MomentoPrevisto[]; separarAte: string | null }[];
 };
 
 const casos = JSON.parse(read(CASOS)) as Casos;
@@ -75,6 +79,8 @@ describe("eventos no WMS: casos de referência", () => {
     assert.deepEqual([...TIPOS_DE_MOMENTO], ["coleta_no_cliente", "entrega_no_local", "montagem", "evento", "desmontagem", "retorno_ao_estoque", "entrega_de_volta", "outro"]);
     assert.ok(casos.transicoes.length >= 12);
     assert.ok(casos.cronogramas.length >= 12);
+    assert.ok(casos.vesperas.length >= 2);
+    assert.ok(casos.separarAte.length >= 3);
   });
 
   for (const caso of casos.transicoes) {
@@ -88,6 +94,12 @@ describe("eventos no WMS: casos de referência", () => {
   }
   for (const caso of casos.labels) {
     it(`label: ${caso.caso}`, () => assert.equal(labelPadrao(caso.momentos), caso.label));
+  }
+  for (const caso of casos.vesperas) {
+    it(`véspera: ${caso.caso}`, () => assert.equal(vesperaDe(caso.data), caso.vespera));
+  }
+  for (const caso of casos.separarAte) {
+    it(`separar até: ${caso.caso}`, () => assert.equal(separarAteDoCronograma(caso.momentos), caso.separarAte));
   }
 
   it("edicaoAberta é verdadeiro de rascunho a retornado", () => {

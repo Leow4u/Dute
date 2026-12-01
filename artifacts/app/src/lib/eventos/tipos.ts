@@ -246,3 +246,17 @@ export type AnexarFoto = { edition_id: string; arquivo: string; momento_id: stri
 export type ResultadoDoAnexo = { id: string; edicao: number; documento: DocumentoDaEdicao; documentos: number };
 export type ResultadoDaRetirada = { id: string; edicao: number; documentos: number };
 export type ResultadoDaFoto = { id: string; edicao: number; foto: FotoDaEdicao; fotos: number };
+
+// A confirmação (parte 7): o espelho de functions/wms/src/domain/eventos/confirmacao.ts.
+
+/** Só a coordenação confirma; sem `separar_ate` (ausente ou `null`), o servidor grava o padrão: a véspera da entrega no local ou, sem ela, a do evento. */
+export type ConfirmarEdicao = { id: string; expected_edicao: number; separar_ate?: string | null; idempotency_key: string };
+/** Com pedido, `order_id` e `order_number` são os do pedido que a aprovação criou; sem pedido, `null`. */
+export type ResultadoDaConfirmacao = {
+  id: string;
+  status: "confirmado";
+  separar_ate: string | null;
+  order_id: string | null;
+  order_number: string | null;
+  edition: EdicaoView;
+};

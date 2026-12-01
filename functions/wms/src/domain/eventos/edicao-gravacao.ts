@@ -38,7 +38,9 @@ import { createEventoEvent } from "./eventos-auditoria.js";
  * à edição. O envio cria a solicitação na mesma transação, pelo
  * deps.criarSolicitacao de envio.ts (parte 6); depois dele, o patch do onde,
  * do cronograma, do label ou do evento regrava na mesma transação o título,
- * a descrição, o destino e o prazo da solicitação e do portal, quando mudam.
+ * a descrição, o destino e o prazo da solicitação e do portal, quando mudam,
+ * e, depois da confirmação, o destino do pedido e do acompanhamento dele
+ * (parte 7).
  */
 
 export const EVENTOS_COLLECTION = "client_events";
@@ -49,6 +51,9 @@ const CLIENT_INVENTORY_COLLECTION = "client_inventory";
 const SOLICITACOES_COLLECTION = "customer_requests";
 /** A solicitação como o portal a lê (Portal › Pedidos), com os mesmos campos da edição. */
 const SOLICITACOES_DO_PORTAL_COLLECTION = "client_request_status";
+/** O pedido aprovado e o acompanhamento dele no portal: o romaneio e a etiqueta do volume leem o destino do pedido. */
+const PEDIDOS_COLLECTION = "orders";
+const ACOMPANHAMENTO_COLLECTION = "client_order_tracking";
 /** O limite de valores de um filtro `in` do Firestore. */
 const BLOCO_DO_IN = 30;
 
@@ -105,8 +110,8 @@ function texto(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-/** O id que a callable recebe vira caminho de documento: barra e os nomes reservados não são id de nada. */
-function idDeDocumento(id: string): boolean {
+/** O id que a callable recebe vira caminho de documento: barra e os nomes reservados não são id de nada (confirmacao.ts também o usa). */
+export function idDeDocumento(id: string): boolean {
   return Boolean(id) && !id.includes("/") && id !== "." && id !== ".." && !/^__.*__$/.test(id);
 }
 
@@ -489,14 +494,20 @@ async function mudarEdicao(db: Firestore, input: NoCliente<PatchDaEdicao>, actor
       ? await tamanhoETipoDosItens(transaction, db, customerCode, patch.itens.map((item) => item.sku_code))
       : new Map<string, { size: string | null; category: string | null }>();
     // Depois do envio, a solicitação e o portal acompanham o onde, o cronograma, o label e o nome
-    // (camposDaSolicitacao): lidos aqui, antes de qualquer escrita, e regravados depois da edição.
+    // (camposDaSolicitacao); depois da confirmação, o pedido e o acompanhamento dele, o destino.
+    // Lidos aqui, numa leitura só, antes de qualquer escrita, e regravados depois da edição.
     const acompanha =
       data.status !== "rascunho" &&
       (patch.onde !== undefined || patch.cronograma !== undefined || patch.label !== undefined || patch.evento !== undefined);
     const requestId = acompanha ? texto(registro(data.pedido).request_id) : null;
-    const solicitacoes = requestId
-      ? await transaction.getAll(db.collection(SOLICITACOES_COLLECTION).doc(requestId), db.collection(SOLICITACOES_DO_PORTAL_COLLECTION).doc(requestId))
-      : [];
+    const orderId = acompanha ? texto(registro(data.pedido).order_id) : null;
+    const referencias = [
+      ...(requestId ? [db.collection(SOLICITACOES_COLLECTION).doc(requestId), db.collection(SOLICITACOES_DO_PORTAL_COLLECTION).doc(requestId)] : []),
+      ...(orderId ? [db.collection(PEDIDOS_COLLECTION).doc(orderId), db.collection(ACOMPANHAMENTO_COLLECTION).doc(orderId)] : []),
+    ];
+    const lidos = referencias.length ? await transaction.getAll(...referencias) : [];
+    const solicitacoes = requestId ? lidos.slice(0, 2) : [];
+    const pedidos = orderId ? lidos.slice(requestId ? 2 : 0) : [];
 
     const agora = new Date();
     const autor = actorRef(actor);
@@ -531,8 +542,7 @@ async function mudarEdicao(db: Firestore, input: NoCliente<PatchDaEdicao>, actor
       if (falta) throw new HttpsError("failed-precondition", falta);
     }
     transaction.update(ref, carimbar(mudancas, agora));
-    // Só a solicitação e o portal: o pedido e o acompanhamento (orders, client_order_tracking), depois da aprovação, ficam para a parte 7.
-    if (solicitacoes.length) {
+    if (lidos.length) {
       const campos = camposDaSolicitacao(viewDaEdicao(ref.id, depois));
       for (const solicitacao of solicitacoes) {
         if (!solicitacao.exists) continue;
@@ -546,6 +556,11 @@ async function mudarEdicao(db: Firestore, input: NoCliente<PatchDaEdicao>, actor
           due_at: campos.due_at ?? FieldValue.delete(),
           updated_at: FieldValue.serverTimestamp(),
         });
+      }
+      // O pedido e o acompanhamento só levam o destino, e o null fica null, como a aprovação o grava.
+      for (const pedido of pedidos) {
+        if (!pedido.exists || (pedido.get("destination") ?? null) === campos.destination) continue;
+        transaction.update(pedido.ref, { destination: campos.destination, updated_at: FieldValue.serverTimestamp() });
       }
     }
 
@@ -689,14 +704,17 @@ export type ResultadoDoCancelamento = { id: string; resultado: "excluida" | "can
  * O rascunho é excluído (pelo cliente ou pela coordenação em nome dele): a
  * edição e o preço somem, e o evento que fica sem edição some junto. A
  * enviada é cancelada; a coordenação diz o motivo. Com pedido, a enviada
- * guarda pedido.cancelado_em, e a solicitação já foi decidida antes, por
- * cancelarEdicaoComSolicitacao (envio.ts, parte 6), a porta da callable.
- * Quem garante isso é esta transação: ela lê a solicitação e recusa "A
- * edição mudou em outra aba", sem gravar nada, enquanto ela não estiver
- * cancelada nem recusada. É o caso do envio que entra depois da leitura da
- * porta: a nova tentativa decide a solicitação. A solicitação que não existe
- * não tem o que decidir. Confirmada em diante, nesta parte, não cancela por
- * aqui (a parte 7 traz o pedido).
+ * guarda pedido.cancelado_em, e a solicitação já foi decidida antes do
+ * gancho da parte 7 (cancelarEdicaoComSolicitacao, envio.ts, a porta da
+ * callable, só traz aqui a solicitação já cancelada ou recusada, ou a que
+ * não existe). Quem garante isso é esta transação: ela lê a solicitação e
+ * recusa "A edição mudou em outra aba", sem gravar nada, enquanto ela não
+ * estiver cancelada nem recusada. É o caso do envio que entra depois da
+ * leitura da porta: a nova tentativa decide a solicitação. A confirmada e a
+ * separada sem pedido (só com coleta) se cancelam aqui, só pela coordenação
+ * e com o motivo; com pedido, a porta cancela o pedido
+ * (cancelWarehouseOrderTransaction), cujo gancho cancela a edição, e aqui
+ * recusa "A edição mudou em outra aba", sem gravar nada.
  */
 export async function cancelEventEditionTransaction(
   db: Firestore,
@@ -761,16 +779,24 @@ export async function cancelEventEditionTransaction(
         actor,
       );
       result = { id: ref.id, resultado: "excluida" };
-    } else if (status === "enviado") {
+    } else if (status === "enviado" || status === "confirmado" || status === "separado") {
+      const confirmada = status !== "enviado";
+      if (confirmada && !COORDENACAO.includes(actor.role)) throw new HttpsError("failed-precondition", "Só a coordenação cancela uma edição confirmada.");
       if (COORDENACAO.includes(actor.role) && !input.motivo) throw new HttpsError("invalid-argument", "Informe o motivo");
+      const pedido = registro(data.pedido);
       const comPedido = Boolean(data.pedido) && typeof data.pedido === "object";
-      // Lida na transação: a edição só cancela com a solicitação já cancelada ou recusada, ou sem ela.
-      const requestId = texto(registro(data.pedido).request_id);
-      if (requestId) {
-        const solicitacao = await transaction.get(db.collection(SOLICITACOES_COLLECTION).doc(requestId));
-        const daSolicitacao = String(solicitacao.get("status") || "open").trim().toLowerCase();
-        if (solicitacao.exists && daSolicitacao !== "cancelled" && daSolicitacao !== "rejected") {
-          throw new HttpsError("failed-precondition", "A edição mudou em outra aba");
+      if (confirmada) {
+        // Com pedido, o pedido se cancela pela porta (cancelWarehouseOrderTransaction), e o gancho cancela a edição.
+        if (texto(pedido.order_id) || texto(pedido.request_id)) throw new HttpsError("failed-precondition", "A edição mudou em outra aba");
+      } else {
+        // Lida na transação: a enviada só cancela com a solicitação já cancelada ou recusada, ou sem ela.
+        const requestId = texto(pedido.request_id);
+        if (requestId) {
+          const solicitacao = await transaction.get(db.collection(SOLICITACOES_COLLECTION).doc(requestId));
+          const daSolicitacao = String(solicitacao.get("status") || "open").trim().toLowerCase();
+          if (solicitacao.exists && daSolicitacao !== "cancelled" && daSolicitacao !== "rejected") {
+            throw new HttpsError("failed-precondition", "A edição mudou em outra aba");
+          }
         }
       }
       transaction.update(
@@ -781,7 +807,7 @@ export async function cancelEventEditionTransaction(
             cancelada_em: agora,
             cancelada_por: autor,
             cancelamento_motivo: input.motivo ?? null,
-            // Só a chave dentro do pedido que existe: a enviada sem pedido continua com pedido null.
+            // Só a chave dentro do pedido que existe: a edição sem pedido continua com pedido null.
             ...(comPedido ? { "pedido.cancelado_em": agora.toISOString() } : {}),
             edicao: Number(data.edicao) + 1,
             updated_by: autor,
@@ -798,13 +824,11 @@ export async function cancelEventEditionTransaction(
           customer_code: customerCode,
           edition_id: ref.id,
           descricao: descricaoDaEdicao(data.event_name, data.label),
-          payload: { edition_id: ref.id, status_anterior: "enviado" },
+          payload: { edition_id: ref.id, status_anterior: status },
         },
         actor,
       );
       result = { id: ref.id, resultado: "cancelada" };
-    } else if (status === "confirmado" || status === "separado") {
-      throw new HttpsError("failed-precondition", "Só a coordenação cancela uma edição confirmada.");
     } else if (status === "no_evento" || status === "retornado") {
       throw new HttpsError("failed-precondition", "Os itens já saíram: registre o retorno e feche a edição.");
     } else if (status === "cancelado") {

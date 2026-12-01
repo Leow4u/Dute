@@ -204,6 +204,9 @@ const COLLECTION_QUERY_KEYS: Record<string, readonly (readonly string[])[]> = {
     ["warehouse-ops"],
     ["ai-overview"],
     ["support-customer-requests"],
+    // As edições enviadas do Início (eventos, parte 7): a aprovação em Pedidos confirma a edição e muda a
+    // solicitação; client_event_editions não se assina aqui.
+    ["eventos"],
   ],
   customers: [["admin-customers"], ["documents-customers"], ["support-customers"]],
   customer_accounts: [["admin-customer-accounts"]],

@@ -2,13 +2,14 @@ import type { Firestore, Transaction } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/https";
 
 import {
+  cancelWarehouseOrderTransaction,
   createCustomerRequestInTransaction,
   decideCustomerRequestTransaction,
   type CreateOperationalRequestInput,
   type OperationalActor,
 } from "../operations.js";
 
-import { camposDaSolicitacao, viewDaEdicao, type CancelarEdicao, type EdicaoView, type ItemView } from "./edicao.js";
+import { camposDaSolicitacao, nomeDoItem, viewDaEdicao, type CancelarEdicao, type EdicaoView } from "./edicao.js";
 import {
   COORDENACAO,
   cancelEventEditionTransaction,
@@ -29,8 +30,10 @@ import {
  * envio inteiro, com a frase de createCustomerRequestTransaction. O código e
  * o nome de cada item são os do estoque de agora (client_inventory): o item
  * cujo código mudou depois que entrou no evento recusa o envio. O
- * cancelamento da enviada decide a solicitação antes da transação da edição
- * (cancelarEdicaoComSolicitacao, a porta de cancelEventEdition).
+ * cancelamento (cancelarEdicaoComSolicitacao, a porta de cancelEventEdition)
+ * vai pela edição lida: com a solicitação aberta, é a decisão dela; com o
+ * pedido aprovado, o cancelamento do pedido; nos dois, o gancho da parte 7
+ * cancela a edição na mesma transação.
  */
 
 const SOLICITACOES_COLLECTION = "customer_requests";
@@ -75,11 +78,6 @@ export function solicitacaoDaEdicao(
     idempotency_key: chaveDaSolicitacaoDaEdicao(edicao.id),
     event_edition_id: edicao.id,
   };
-}
-
-/** O item da edição nas frases: o nome, com o tamanho quando há. */
-function nomeDoItem(item: ItemView): string {
-  return item.size ? `${item.product_name} · ${item.size}` : item.product_name;
 }
 
 /**
@@ -150,27 +148,37 @@ function solicitacaoJaDecidida(actor: AtorDoCliente, status: string): HttpsError
   );
 }
 
+/** O motivo curto recusa como o "Cancelar pedido" (interpretarCancelamento, order-cancel.ts): ao menos 3 letras. */
+const MOTIVO_MINIMO_DO_PEDIDO = 3;
+
 /**
- * O cancelEventEdition (spec, "Os status e quem move cada um", `cancelado`):
- * a enviada com pedido decide antes a solicitação aberta, pela
- * decideCustomerRequestTransaction de cancelCustomerOrder (o cliente a
- * cancela; a coordenação, com o motivo, a recusa), e só então a transação da
- * edição (parte 2) a cancela, com pedido.cancelado_em. A ordem é de
- * propósito: se a transação da edição falhar, a edição continua enviada e a
- * repetição a cancela, com a solicitação já decidida; na ordem inversa, o
- * armazém poderia aprovar a solicitação de uma edição já cancelada. A
- * transação da edição relê a solicitação e recusa "A edição mudou em outra
- * aba" com ela aberta: o envio que entra depois da leitura daqui não deixa a
- * edição cancelada com a solicitação aberta. A solicitação já cancelada em
- * Portal › Pedidos, ou recusada em Pedidos, não trava, nem a que não existe;
- * a aprovada recusa sem decidir nada, com a frase de cada papel. A decisão
- * que entra entre a leitura e o decide (a aprovação, ou a outra pessoa que
- * cancela) dá a frase do estado de agora, e não a técnica do decide. Quando
- * a cliente e a coordenação cancelam a mesma edição ao mesmo tempo, quem
- * decide a solicitação primeiro fica com o cancelamento inteiro: quem perde
- * lê "A edição já foi cancelada." e não grava a edição, para o autor e o
- * motivo da edição serem os da solicitação. O rascunho, a enviada sem pedido
- * e os outros status são só a transação da parte 2.
+ * O cancelEventEdition (spec, "Os status e quem move cada um", `cancelado`),
+ * pela edição lida numa transação só de leitura, nesta ordem:
+ * - a edição que não existe para o cliente vai à transação da parte 2, que
+ *   devolve o recibo da exclusão ou recusa "Edição não encontrada.";
+ * - a edição já cancelada com pedido.cancelado_em (pelo gancho da decisão ou
+ *   do cancelamento do pedido, parte 7) resolve "cancelada" sem gravar: é a
+ *   repetição de um cancelamento com pedido, cujo recibo é o da decisão ou o
+ *   do pedido, ou o cancelamento já feito em Pedidos ou em Portal › Pedidos;
+ * - a coordenação precisa do motivo em enviado, confirmado e separado, antes
+ *   de qualquer escrita; o rascunho continua sendo excluído sem ele;
+ * - a enviada com a solicitação aberta: a decisão dela é o ato inteiro (o
+ *   cliente a cancela, como cancelCustomerOrder; a coordenação, com o motivo,
+ *   a recusa), porque o gancho cancela a edição na mesma transação. A decisão
+ *   que entra entre a leitura e o decide (a aprovação, ou a outra pessoa que
+ *   cancela) dá a frase do estado de agora, e não a técnica do decide; quem
+ *   perde a corrida da mesma edição lê "A edição já foi cancelada.", para o
+ *   autor e o motivo da edição serem os da solicitação. A solicitação já
+ *   cancelada ou recusada antes dos ganchos, e a que não existe, ficam com a
+ *   transação da parte 2, que a relê e recusa "A edição mudou em outra aba"
+ *   com ela aberta; a aprovada recusa sem decidir nada, com a frase do papel;
+ * - a confirmada e a separada com pedido: só a coordenação, com o motivo de ao
+ *   menos 3 letras, pelo cancelamento do pedido (cancelWarehouseOrderTransaction,
+ *   com a chave evento:cancel:<chave>), que devolve o separado à EXPEDICAO e
+ *   cancela a edição no gancho;
+ * - o resto (o rascunho, a enviada e a confirmada sem pedido, no_evento em
+ *   diante) é a transação da parte 2, com a frase de cada status.
+ * A primeira transação é a leitura; a segunda, a que cancela.
  */
 export async function cancelarEdicaoComSolicitacao(
   db: Firestore,
@@ -178,10 +186,17 @@ export async function cancelarEdicaoComSolicitacao(
   actor: AtorDoCliente,
 ): Promise<ResultadoDoCancelamento> {
   const edicao = await edicaoParaCancelar(db, input);
-  const requestId = edicao?.status === "enviado" ? edicao.pedido?.request_id ?? null : null;
+  if (!edicao) return cancelEventEditionTransaction(db, input, actor);
+  const cancelada: ResultadoDoCancelamento = { id: input.id, resultado: "cancelada" };
+  if (edicao.status === "cancelado" && edicao.pedido?.cancelado_em) return cancelada;
+  const daCoordenacao = COORDENACAO.includes(actor.role);
+  // O motivo antes de qualquer decisão: sem ele, a solicitação seria recusada, ou o pedido cancelado, sem o porquê.
+  if (daCoordenacao && !input.motivo && (edicao.status === "enviado" || edicao.status === "confirmado" || edicao.status === "separado")) {
+    throw new HttpsError("invalid-argument", "Informe o motivo");
+  }
+
+  const requestId = edicao.status === "enviado" ? edicao.pedido?.request_id ?? null : null;
   if (requestId) {
-    // O motivo antes da decisão: sem ele, a solicitação seria recusada e a edição ficaria enviada.
-    if (COORDENACAO.includes(actor.role) && !input.motivo) throw new HttpsError("invalid-argument", "Informe o motivo");
     // A solicitação que não existe não tem o que decidir: a transação da edição segue sem ela.
     const status = await statusDaSolicitacao(db, requestId);
     if (status === "open") {
@@ -197,6 +212,7 @@ export async function cancelarEdicaoComSolicitacao(
           },
           actor,
         );
+        return cancelada;
       } catch (erro) {
         // Outra decisão entrou entre a leitura e o decide ("Status divergente…", ou a chave
         // evento-cancel:<id> usada pela outra pessoa): vale o estado de agora.
@@ -205,12 +221,27 @@ export async function cancelarEdicaoComSolicitacao(
         if (agora === "open") throw erro;
         if (agora !== null && agora !== "cancelled" && agora !== "rejected") throw solicitacaoJaDecidida(actor, agora);
         // A chave usada com outro conteúdo é o cancelamento desta mesma edição pela outra pessoa,
-        // que decidiu a solicitação e cancela a edição em seguida: quem perde não grava a edição.
+        // cuja decisão já cancelou a edição: quem perde não grava a edição.
         if (erro.code === "already-exists") throw new HttpsError("failed-precondition", "A edição já foi cancelada.");
       }
     } else if (status !== null && status !== "cancelled" && status !== "rejected") {
       throw solicitacaoJaDecidida(actor, status);
     }
+    return cancelEventEditionTransaction(db, input, actor);
+  }
+
+  const orderId = edicao.status === "confirmado" || edicao.status === "separado" ? edicao.pedido?.order_id ?? null : null;
+  if (orderId) {
+    if (!daCoordenacao) throw new HttpsError("failed-precondition", "Só a coordenação cancela uma edição confirmada.");
+    const motivo = input.motivo ?? "";
+    if (motivo.length < MOTIVO_MINIMO_DO_PEDIDO) throw new HttpsError("invalid-argument", "Informe o motivo do cancelamento.");
+    // Sem interpretarCancelamento: a chave dele vai até 200, e evento:cancel:<chave> passaria disso.
+    await cancelWarehouseOrderTransaction(
+      db,
+      { order_id: orderId, reason: motivo.replace(/\s+/g, " "), idempotency_key: `evento:cancel:${input.idempotency_key}` },
+      actor,
+    );
+    return cancelada;
   }
   return cancelEventEditionTransaction(db, input, actor);
 }

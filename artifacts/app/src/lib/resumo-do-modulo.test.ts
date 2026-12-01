@@ -96,6 +96,18 @@ describe("contadores do menu do módulo", () => {
     });
   });
 
+  it("Armazenagem: o evento para confirmar conta em Eventos, onde se confirma, só com a liberação (eventos, parte 7)", () => {
+    const itens = [{ tone: "attention" as const, title: "1 evento para confirmar", href: "/eventos" }];
+    expect(contadoresDoMenu(itens, getNavigationForProfileRole("admin", null, false, false, true), "home")).toEqual({
+      home: { n: 1, alerta: false },
+      eventos: { n: 1, alerta: false },
+    });
+    // Sem a liberação, a agenda não está no menu: a linha conta só no Início.
+    expect(contadoresDoMenu(itens, getNavigationForProfileRole("admin", null, false, false, false), "home")).toEqual({
+      home: { n: 1, alerta: false },
+    });
+  });
+
   it("sem linha, sem contador", () => {
     expect(contadoresDoMenu([], menuDoComercial("owner", true), "comercial-inicio")).toEqual({});
   });

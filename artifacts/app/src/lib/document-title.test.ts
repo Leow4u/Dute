@@ -48,6 +48,8 @@ describe("título da aba do navegador", () => {
     ["/pedidos/lista", "Dutelog | Lista de separação"],
     ["/pedidos/separar", "Dutelog | Separar"],
     ["/pedidos/romaneio", "Dutelog | Romaneio"],
+    // A agenda dos Eventos da Armazenagem (parte 7): o nome vem do item do menu, com ou sem a liberação.
+    ["/eventos", "Dutelog | Eventos"],
     ["/faturamento", "Dutelog | Faturamento"],
     ["/faturamento/tabela", "Dutelog | Faturamento"],
     ["/faturamento/fatura", "Dutelog | Fatura"],

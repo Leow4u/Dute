@@ -7,7 +7,7 @@ Este inventário descreve o código proposto, não confirma publicação. A API 
 | Módulo | Implementado | Explicitamente fora desta versão |
 |---|---|---|
 | Operação | Demandas, OS, agenda, recursos; demanda direta, abertura, planejamento e agendamento já existentes | Novos endpoints de execução/revisão e escrita de equipe/veículos |
-| Armazenagem | Catálogo/posições/estoque/pedidos/recebimentos/movimentos; criar, aprovar e encerrar pedido; criar/conferir/concluir recebimento; movimentar pelo ledger | Escrita de catálogo/posições; anexos/custos; cancelar/rejeitar/estornar; picking/packing/shipping/putaway e devoluções |
+| Armazenagem | Catálogo/posições/estoque/pedidos/recebimentos/movimentos; criar, aprovar e encerrar pedido; criar/conferir/concluir recebimento; movimentar pelo ledger | Escrita de catálogo/posições; anexos/custos; cancelar/rejeitar/estornar; picking/packing/shipping/putaway e devoluções; aprovar o pedido de um evento (os Eventos ficam fora da API: o pedido se aprova na confirmação da edição, pela coordenação) |
 | Comercial | Cadastro de clientes/locais/contatos, contratos/aditivos, cadastro e listagem de LPU do contrato, orçamento rascunho com itens da tabela, medição/linhas, consultas/revisões | Aprovações/transições de orçamento e medição; excluir/arquivar; alterar preços de tabelas imutáveis; documentos/anexos; importação direta de XLSX |
 | Financeiro | A faturar por demanda/armazenagem/medição, faturas/pagamentos; registrar NF externa, documentar envio e recebido | Emitir NF ou baixa Omie; operação bancária; cancelar/estornar; acima de 250 vínculos/pagamentos por fatura é recusado |
 | RH | Colaboradores, pessoais separados, registros/vínculos, arquivo com abertura auditada; criar/alterar registros e vínculos | Upload/anexo/exportações, resultados clínicos e CRUD do cadastro operacional de colaboradores |
@@ -36,7 +36,7 @@ Este inventário descreve o código proposto, não confirma publicação. A API 
 | GET | `/api/v1/armazenagem/recebimentos/{id}` | `armazenagem:ler` |
 | GET | `/api/v1/armazenagem/recebimentos/{id}/itens` | `armazenagem:ler` |
 | POST | `/api/v1/armazenagem/pedidos` | `armazenagem:pedidos:gravar` |
-| PATCH | `/api/v1/armazenagem/pedidos/{id}` | `armazenagem:pedidos:gravar` |
+| PATCH | `/api/v1/armazenagem/pedidos/{id}` | `armazenagem:pedidos:gravar` (o `approve` do pedido de um evento recusa com `failed-precondition`) |
 | POST | `/api/v1/armazenagem/recebimentos` | `armazenagem:recebimentos:gravar` |
 | PATCH | `/api/v1/armazenagem/recebimentos/{id}` | `armazenagem:recebimentos:gravar` |
 | POST | `/api/v1/armazenagem/recebimentos/{id}/avancar` | `armazenagem:recebimentos:gravar` |

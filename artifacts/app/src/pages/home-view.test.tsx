@@ -144,6 +144,10 @@ describe("Início da Armazenagem", () => {
     expect(itensDoInicioDoWms([{ ...ITENS[0], id: "blocked:x" }])[0].icon.displayName).toBe("TriangleAlert");
   });
 
+  it("o evento para confirmar tem o calendário (eventos, parte 7)", () => {
+    expect(itensDoInicioDoWms([{ ...ITENS[0], id: "event-editions" }])[0].icon.displayName).toBe("CalendarDays");
+  });
+
   it("passa nas regras WCAG 2.1 A e AA do axe", async () => {
     expect(await violacoesDeAcessibilidade(render())).toEqual([]);
     expect(await violacoesDeAcessibilidade(render({ itens: [], carregando: true }))).toEqual([]);

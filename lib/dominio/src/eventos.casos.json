@@ -1,5 +1,5 @@
 {
-  "_leia": "Casos de referência dos Eventos (lib/dominio/src/eventos.ts, spec docs/superpowers/specs/2026-11-26-eventos-design.md). Rodam no vitest do app e no node --test de functions/wms, contra a cópia de lá. problema: null quando o cronograma vale; label: null quando não há o momento evento com data. O cronograma da Necton é o da prancha EventosPortalNovo.",
+  "_leia": "Casos de referência dos Eventos (lib/dominio/src/eventos.ts, spec docs/superpowers/specs/2026-11-26-eventos-design.md). Rodam no vitest do app e no node --test de functions/wms, contra a cópia de lá. problema: null quando o cronograma vale; label: null quando não há o momento evento com data; separarAte: null sem a entrega no local e sem o evento com data. O cronograma da Necton é o da prancha EventosPortalNovo.",
   "transicoes": [
     { "de": "rascunho", "para": "enviado", "pode": true },
     { "de": "enviado", "para": "confirmado", "pode": true },
@@ -419,6 +419,39 @@
         { "tipo": "evento", "data": "", "hora": "08:00" }
       ],
       "label": null
+    }
+  ],
+  "vesperas": [
+    { "caso": "a véspera da entrega da Necton", "data": "2027-01-28", "vespera": "2027-01-27" },
+    { "caso": "a virada do mês", "data": "2027-03-01", "vespera": "2027-02-28" },
+    { "caso": "a virada do ano", "data": "2027-01-01", "vespera": "2026-12-31" },
+    { "caso": "março do ano bissexto", "data": "2028-03-01", "vespera": "2028-02-29" },
+    { "caso": "o texto que não é um dia volta como veio", "data": "28/01/2027", "vespera": "28/01/2027" }
+  ],
+  "separarAte": [
+    {
+      "caso": "a véspera da entrega no local, não a do evento",
+      "momentos": [
+        { "tipo": "entrega_no_local", "data": "2027-01-28", "hora": "08:00" },
+        { "tipo": "evento", "data": "2027-01-29", "hora": "10:00", "ate": "18:00" },
+        { "tipo": "retorno_ao_estoque", "data": "2027-01-30", "hora": "09:00" }
+      ],
+      "separarAte": "2027-01-27"
+    },
+    {
+      "caso": "sem a entrega no local, a véspera do evento",
+      "momentos": [
+        { "tipo": "coleta_no_cliente", "data": "2027-01-27", "hora": "07:00" },
+        { "tipo": "evento", "data": "2027-01-28", "hora": "09:00" }
+      ],
+      "separarAte": "2027-01-27"
+    },
+    {
+      "caso": "sem a entrega no local nem o evento, nenhum",
+      "momentos": [
+        { "tipo": "coleta_no_cliente", "data": "2027-01-27", "hora": "07:00" }
+      ],
+      "separarAte": null
     }
   ]
 }
