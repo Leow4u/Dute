@@ -126,8 +126,8 @@ function coletaDaLinha(view: EdicaoView, abre: boolean): string | null {
  * O resumo da linha: "PED-0007 · 100 itens · 2.000 peças · coleta no cliente
  * 2.190" (o número do pedido ou, antes da aprovação, o da solicitação). O
  * rascunho: "Edição 2027 · 18 itens · ainda sem envio"; no evento, "9 itens ·
- * 22 peças · 4 fotos"; retornada, "7 itens · voltaram 7". Sem preço: o valor
- * entra na parte 10.
+ * 22 peças · 4 fotos"; retornada, "7 itens · voltaram 7" (com uma peça,
+ * "voltou 1"). Sem preço: o valor entra na parte 10.
  */
 export function resumoDaLinha(view: EdicaoView): string {
   const itens = view.itens.length ? resumoDosItens(view.itens) : null;
@@ -142,7 +142,7 @@ export function resumoDaLinha(view: EdicaoView): string {
   }
   if (view.status === "retornado" && view.itens.length) {
     const voltaram = view.itens.reduce((soma, item) => soma + (item.voltou ?? 0), 0);
-    return `${plural(view.itens.length, "item", "itens")} · voltaram ${NUMERO.format(voltaram)}`;
+    return `${plural(view.itens.length, "item", "itens")} · ${voltaram === 1 ? "voltou" : "voltaram"} ${NUMERO.format(voltaram)}`;
   }
   const partes = [view.pedido?.order_number ?? view.pedido?.request_number ?? null, itens].filter((parte): parte is string => Boolean(parte));
   const coleta = coletaDaLinha(view, partes.length === 0);

@@ -10,6 +10,7 @@ import {
   WORKSHOP_NO_EVENTO,
   pedidoDaEdicao,
 } from "@/test/eventos-agenda";
+import { itensDeTeste } from "@/test/eventos-lista";
 import { edicao, feito, momento } from "@/test/eventos-necton";
 
 import {
@@ -86,6 +87,13 @@ describe("a linha da agenda: o resumo", () => {
     const soColeta = edicao({ status: "enviado", coleta: { onde: null, quantidade: 300, voltou: null, distribuidos: null } });
     expect(resumoDaLinha(soColeta)).toBe("Coleta no cliente 300");
     expect(resumoDaLinha({ ...WORKSHOP_NO_EVENTO, fotos: [] })).toBe("9 itens · 22 peças");
+  });
+
+  it("a retornada com uma peça de volta diz 'voltou 1', no singular; com mais, 'voltaram'", () => {
+    expect(resumoDaLinha({ ...ENCONTRO_RETORNADO, itens: itensDeTeste(1, 1, 1) })).toBe("1 item · voltou 1");
+    // O verbo segue as peças que voltaram, não os itens.
+    expect(resumoDaLinha({ ...ENCONTRO_RETORNADO, itens: itensDeTeste(2, 2, 1) })).toBe("2 itens · voltou 1");
+    expect(resumoDaLinha({ ...ENCONTRO_RETORNADO, itens: itensDeTeste(2, 2, 2) })).toBe("2 itens · voltaram 2");
   });
 });
 
