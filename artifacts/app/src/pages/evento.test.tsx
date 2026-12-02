@@ -527,6 +527,23 @@ describe("a ficha da edição pela página", () => {
     expect(dialogo()?.querySelector('[role="alert"]')?.textContent).toBe("A edição mudou em outra aba");
   });
 
+  it("o 'Fim' só aparece no momento com fim previsto (ou no outro): Registrar Desmontagem e Editar Coleta no cliente, sem o 'Até', não têm Fim; Editar Montagem e Registrar fim de Evento têm", async () => {
+    await montar(NECTON_NO_EVENTO);
+    await tocar(peloNome("Registrar Desmontagem e coleta"));
+    expect((campo("Início") as HTMLInputElement).value).toBe("");
+    expect(() => campo("Fim")).toThrow();
+    await tocar(botaoPeloRotulo(dialogo()!, "Voltar"));
+    await tocar(peloNome("Editar Coleta no cliente"));
+    expect(campo("Início")).toBeTruthy();
+    expect(() => campo("Fim")).toThrow();
+    await tocar(botaoPeloRotulo(dialogo()!, "Voltar"));
+    await tocar(peloNome("Editar Montagem"));
+    expect(campo("Fim")).toBeTruthy();
+    await tocar(botaoPeloRotulo(dialogo()!, "Voltar"));
+    await tocar(peloNome("Registrar fim de Evento"));
+    expect(campo("Fim")).toBeTruthy();
+  });
+
   it("o suporte não vê Registrar, Adicionar fotos, Anexar nem Editar; a fechada não tem ação", async () => {
     estado.papel.atual = "suporte";
     await montar(NECTON_NO_EVENTO);

@@ -128,12 +128,15 @@ export function RegistroDialogo({
   momento,
   form,
   onForm,
+  comFim,
   momentos,
   onMomento,
   ...base
 }: BaseDoDialogo & {
   /** O nome do momento. */
   momento: string;
+  /** O momento tem fim (o previsto com o "Até", o outro, ou o feito já com o fim): sem ele, o diálogo não pede o Fim. */
+  comFim: boolean;
   form: FormDoRegistro;
   onForm: (form: FormDoRegistro) => void;
   /** Os momentos que se registram, quando a pessoa escolhe (o "Registrar momento"). */
@@ -153,7 +156,7 @@ export function RegistroDialogo({
         </>
       ) : null}
       {comHora ? <Texto rotulo="Início" tipo="datetime-local" valor={form.inicio} onValor={muda("inicio")} /> : null}
-      {comHora || form.modo === "registrar_fim" ? <Texto rotulo="Fim" tipo="datetime-local" valor={form.fim} onValor={muda("fim")} /> : null}
+      {(comHora && comFim) || form.modo === "registrar_fim" ? <Texto rotulo="Fim" tipo="datetime-local" valor={form.fim} onValor={muda("fim")} /> : null}
       <Texto rotulo="Observação" valor={form.observacao} onValor={muda("observacao")} longo />
     </DialogoDaFicha>
   );

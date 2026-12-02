@@ -96,7 +96,7 @@ export function textoDasFotos(quantas: number): string | null {
 }
 
 /** O momento tem fim: o previsto com `ate`, ou o outro. */
-function temFim(momento: MomentoView): boolean {
+export function temFim(momento: MomentoView): boolean {
   return Boolean(momento.previsto.ate) || momento.tipo === "outro";
 }
 

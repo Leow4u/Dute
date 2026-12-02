@@ -37,6 +37,7 @@ import {
   podeRetirarFoto,
   rotuloDaFoto,
   previstoDoFormulario,
+  temFim,
   tituloDoMomento,
   type EventoLido,
   type FormDoRegistro,
@@ -421,6 +422,7 @@ export default function PaginaEvento() {
             {...base(aberto)}
             rotulo={tentativa.repete(pedidoDaTentativa(edicao, aberto.form)) ? "Tentar de novo" : undefined}
             momento={momento ? tituloDoMomento(momento) : ""}
+            comFim={momento ? temFim(momento) || Boolean(momento.feito?.fim) : false}
             form={aberto.form}
             onForm={(form) => {
               setAberto({ ...aberto, form });
