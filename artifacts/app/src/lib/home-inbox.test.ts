@@ -183,6 +183,36 @@ describe("o evento para confirmar (eventos, parte 7)", () => {
   });
 });
 
+describe("o retorno do evento para registrar (eventos, parte 9)", () => {
+  const noEvento = (id: string, customer_code: string, event_name: string) => ({ id, status: "no_evento" as const, customer_code, event_name, label: "2027" });
+  const eventEditions = [noEvento("ced_1", "BTG Pactual", "B2B Conference Necton"), noEvento("ced_2", "Itaú", "Convenção regional"), { ...noEvento("ced_3", "BTG Pactual", "Feira"), status: "enviado" as const }];
+
+  it("a edição no evento pede o retorno a quem opera, de todos os clientes", () => {
+    const item = buildHomeInbox({ role: "wms", eventEditions }).items.find((i) => i.id === "event-returns");
+    expect([item?.tone, item?.title, item?.detail, item?.href, item?.actionLabel]).toEqual([
+      "attention",
+      "2 retornos de evento para registrar",
+      "B2B Conference Necton (BTG Pactual) · Convenção regional (Itaú)",
+      "/eventos",
+      "Registrar retorno",
+    ]);
+    expect(buildHomeInbox({ role: "admin", eventEditions: eventEditions.slice(0, 1) }).items.map((i) => i.title)).toContain("Retorno do evento para registrar");
+    for (const role of ["owner", "interno"] as const) expect(buildHomeInbox({ role, eventEditions }).items.map((i) => i.id), role).toContain("event-returns");
+    for (const role of ["suporte", "financeiro", "comercial"] as const) expect(buildHomeInbox({ role, eventEditions }).items.map((i) => i.id), role).not.toContain("event-returns");
+    // A enviada é da parte 7, que já filtra status === "enviado": só ela conta em "event-editions", e só para a coordenação.
+    expect(buildHomeInbox({ role: "admin", eventEditions }).items.find((i) => i.id === "event-editions")?.title).toBe("1 evento para confirmar");
+    expect(buildHomeInbox({ role: "wms", eventEditions: eventEditions.slice(2) }).items.map((i) => i.id)).not.toContain("event-returns");
+  });
+
+  it("fica logo depois do evento para confirmar", () => {
+    expect(buildHomeInbox({ role: "admin", ops: busyOps, requests, eventEditions, agenteDoNucleo: false }).items.map((i) => i.id).slice(0, 6)).toEqual(
+      expect.arrayContaining(["event-editions", "event-returns"]),
+    );
+    const ids = buildHomeInbox({ role: "admin", ops: busyOps, requests, eventEditions, agenteDoNucleo: false }).items.map((i) => i.id);
+    expect(ids.indexOf("event-returns")).toBe(ids.indexOf("event-editions") + 1);
+  });
+});
+
 describe("isAwaitingTriage", () => {
   it.each([
     [undefined, true],

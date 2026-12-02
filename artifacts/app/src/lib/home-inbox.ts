@@ -4,6 +4,7 @@ import {
   canAccessModule,
   getRouteProfileRoles,
   type ProfileRole,
+  WMS_OPERATOR_ROLES,
 } from "./modules";
 import type { WarehouseOpsResponse } from "./warehouse-ops/model";
 import { groupWarehouseOrders, queueTasks } from "./warehouse-ops/orders";
@@ -128,7 +129,11 @@ export function buildHomeInbox({
   ops?: WarehouseOpsResponse;
   requests?: HomeRequest[];
   stockAlerts?: HomeStockAlert[];
-  /** As edições de evento lidas para o Início (eventos, parte 7): contam as enviadas, para quem as confirma. */
+  /**
+   * As edições de evento lidas para o Início: contam as enviadas, para quem as
+   * confirma (eventos, parte 7), e as no evento, para quem opera registrar o
+   * retorno (parte 9).
+   */
   eventEditions?: HomeEventEdition[];
   /** As anotações e os playbooks do agente do núcleo para aprovar (só de quem os decide). */
   agentDecisions?: HomeAgentDecisions;
@@ -166,6 +171,10 @@ export function buildHomeInbox({
   // na agenda; as de outro status ficam para as partes seguintes.
   const toConfirm = podeConfirmar(role)
     ? (eventEditions ?? []).filter((edition) => edition.status === "enviado")
+    : [];
+  // A edição no evento espera quem opera o armazém registrar o retorno (eventos, parte 9).
+  const toReturn = canAccessModule(role, WMS_OPERATOR_ROLES)
+    ? (eventEditions ?? []).filter((edition) => edition.status === "no_evento")
     : [];
   const agentAlerts = ops?.alerts ?? [];
   const agentCount = Number(ops?.metrics?.agent_alerts ?? agentAlerts.length);
@@ -206,6 +215,17 @@ export function buildHomeInbox({
       detail: listPreview(toConfirm.map(edicaoNoDetalhe), 2),
       href: "/eventos",
       actionLabel: "Confirmar",
+    });
+  }
+
+  if (toReturn.length) {
+    items.push({
+      id: "event-returns",
+      tone: "attention",
+      title: toReturn.length === 1 ? "Retorno do evento para registrar" : `${toReturn.length} retornos de evento para registrar`,
+      detail: listPreview(toReturn.map(edicaoNoDetalhe), 2),
+      href: "/eventos",
+      actionLabel: "Registrar retorno",
     });
   }
 

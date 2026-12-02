@@ -265,12 +265,26 @@ export function filtrarLinhas(linhas: readonly LinhaDaAgenda[], busca: string): 
 /** A edição enviada no Início ("Evento para confirmar"); as partes 9 e 10 leem os status delas na mesma forma. */
 export type HomeEventEdition = { id: string; event_name: string; label: string | null; customer_code: string; status: StatusDaEdicao };
 
-/** As edições enviadas, de todos os clientes, para o "Precisa de você" do Início da Armazenagem. */
-export async function edicoesEnviadas(): Promise<HomeEventEdition[]> {
+/** As edições de um filtro da agenda, na forma do Início: a que não se lê sai. */
+async function edicoesDoInicio(filtro: Parameters<typeof consultaDaAgenda>[1]): Promise<HomeEventEdition[]> {
   if (!firestore) throw new Error("Firebase não configurado.");
-  const lidas = await lerDocsDoServidor(consultaDaAgenda(firestore, "para_confirmar"));
+  const lidas = await lerDocsDoServidor(consultaDaAgenda(firestore, filtro));
   return lidas.docs
     .map((row) => edicaoDaLeitura(row.id, row.data()))
     .filter((view): view is EdicaoView => view !== null)
     .map((view) => ({ id: view.id, event_name: view.event_name, label: view.label, customer_code: view.customer_code, status: view.status }));
+}
+
+/** As edições enviadas, de todos os clientes, para o "Precisa de você" do Início da Armazenagem. */
+export function edicoesEnviadas(): Promise<HomeEventEdition[]> {
+  return edicoesDoInicio("para_confirmar");
+}
+
+/**
+ * As edições no evento, de todos os clientes, para o "Retorno do evento para
+ * registrar" do Início (eventos, parte 9): o "Em andamento" da agenda, uma
+ * igualdade só no status, com o índice da parte 1.
+ */
+export function edicoesNoEvento(): Promise<HomeEventEdition[]> {
+  return edicoesDoInicio("em_andamento");
 }

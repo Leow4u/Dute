@@ -10,13 +10,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * a edição (owner, admin e interno) lê as edições enviadas, que entram no
  * carregando, no "Tentar de novo" e no aviso das fontes ("eventos"); a falha
  * delas não vira o aviso de sem conexão, que é o das leituras de /api/*. O
- * fetch responde a lista vazia. Dados sintéticos.
+ * fetch responde a lista vazia. Quem opera (owner, admin, interno e wms) lê
+ * também as edições no evento, para o "Retorno do evento para registrar"
+ * (parte 9). Dados sintéticos.
  */
 
-const { lerEdicoes } = vi.hoisted(() => ({ lerEdicoes: vi.fn() }));
+const { lerEdicoes, lerNoEvento } = vi.hoisted(() => ({ lerEdicoes: vi.fn(), lerNoEvento: vi.fn() }));
 
 vi.mock("./liberacao", async (original) => ({ ...(await original<typeof import("./liberacao")>()), EVENTOS_LIBERADO: true }));
-vi.mock("./eventos/agenda", async (original) => ({ ...(await original<typeof import("./eventos/agenda")>()), edicoesEnviadas: lerEdicoes }));
+vi.mock("./eventos/agenda", async (original) => ({ ...(await original<typeof import("./eventos/agenda")>()), edicoesEnviadas: lerEdicoes, edicoesNoEvento: lerNoEvento }));
 
 import { SemConexao } from "./conexao";
 import type { HomeEventEdition } from "./eventos/agenda";
@@ -41,6 +43,8 @@ beforeEach(() => {
   visto = [];
   solicitacoes = [];
   lerEdicoes.mockReset();
+  lerNoEvento.mockReset();
+  lerNoEvento.mockResolvedValue([]);
   vi.stubGlobal(
     "fetch",
     vi.fn(async (entrada: RequestInfo | URL) => {
@@ -124,5 +128,49 @@ describe("o evento para confirmar no Início da Armazenagem", () => {
       expect(ultimo().falhas, papel).toEqual([]);
       expect(ultimo().items.map((item) => item.id), papel).not.toContain("event-editions");
     }
+  });
+
+  it("o wms lê só as edições no evento e tem o retorno para registrar; o admin lê as duas; o suporte, nenhuma", async () => {
+    const NO_EVENTO: HomeEventEdition = { ...EDICAO, id: "ced_2", status: "no_evento" };
+    lerNoEvento.mockResolvedValue([NO_EVENTO]);
+    lerEdicoes.mockResolvedValue([EDICAO]);
+    await montar("wms");
+    await esperar(() => !ultimo().carregando && ultimo().items.some((item) => item.id === "event-returns"), "o retorno do wms");
+    expect(lerEdicoes).not.toHaveBeenCalled();
+    expect(lerNoEvento).toHaveBeenCalledTimes(1);
+    expect(ultimo().items.map((item) => item.id)).toEqual(["event-returns"]);
+    expect(ultimo().items[0]).toMatchObject({ title: "Retorno do evento para registrar", detail: "B2B Conference Necton (BTG)", actionLabel: "Registrar retorno" });
+    await act(async () => ultimo().reler());
+    expect(lerNoEvento).toHaveBeenCalledTimes(2);
+
+    act(() => raiz!.unmount());
+    raiz = createRoot(container);
+    visto = [];
+    await montar("admin");
+    await esperar(() => !ultimo().carregando && ultimo().items.some((item) => item.id === "event-returns"), "o Início do admin");
+    expect(ultimo().items.map((item) => item.id)).toEqual(["event-editions", "event-returns"]);
+
+    act(() => raiz!.unmount());
+    raiz = createRoot(container);
+    visto = [];
+    lerNoEvento.mockClear();
+    lerEdicoes.mockClear();
+    await montar("suporte");
+    await esperar(() => ultimo().armazemLido && !ultimo().carregando, "o Início do suporte");
+    expect(lerNoEvento).not.toHaveBeenCalled();
+    expect(lerEdicoes).not.toHaveBeenCalled();
+  });
+
+  it("com a leitura das edições no evento recusada, 'eventos' aparece uma vez só em falhas", async () => {
+    lerNoEvento.mockRejectedValue(new SemConexao());
+    lerEdicoes.mockRejectedValue(new SemConexao());
+    await montar("admin");
+    await esperar(() => !ultimo().carregando && ultimo().falhas.includes("eventos"), "a falha das edições");
+    expect(ultimo().falhas).toEqual(["eventos"]);
+    expect(ultimo().semConexao).toBeNull();
+    lerEdicoes.mockResolvedValue([]);
+    await act(async () => ultimo().reler());
+    await esperar(() => !ultimo().relendo, "a releitura");
+    expect(ultimo().falhas).toEqual(["eventos"]);
   });
 });
