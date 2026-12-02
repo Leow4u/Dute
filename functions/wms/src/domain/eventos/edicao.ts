@@ -288,6 +288,17 @@ export const ROTULO_DO_CAMPO: Record<string, Rotulo> = {
   "equipe.veiculo": "o veículo",
   "equipe.contato_no_local": "o contato no local",
   observacoes_dutelog: "as observações da Dutelog",
+  // O retorno ao estoque (parte 9): receiveEventReturn. A `observacao` da raiz vem no mapa da chamada (ROTULOS_DO_RETORNO).
+  chegou_em: "a hora da chegada",
+  itens: "o retorno",
+  "itens.<n>": ({ indice }) => `o ${indice + 1}º item do retorno`,
+  "itens.<n>.sku_code": ({ indice }) => `o código do item ${indice + 1}`,
+  "itens.<n>.client_item_code": ({ deSku }) => `o código do cliente ${deSku}`,
+  "itens.<n>.voltou": ({ deCodigo }) => `o que voltou ${deCodigo}`,
+  "itens.<n>.avariadas": ({ deCodigo }) => `as avariadas ${deCodigo}`,
+  "itens.<n>.observacao": ({ deCodigo }) => `a observação ${deCodigo}`,
+  coleta: "a coleta",
+  "coleta.voltou": "o que voltou da coleta",
 };
 
 /** A unidade de cada lista, pelo nome dela: "O cronograma leva até 12 momentos". */
