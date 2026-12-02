@@ -590,6 +590,19 @@ describe("a ficha da edição pela página", () => {
     expect(estado.toast).toHaveBeenCalledWith({ title: "Foto não retirada", variant: "destructive", description: "Foto não encontrada." });
   });
 
+  it("as miniaturas mostram as fotos mais recentes primeiro: pela hora do registro, e na mesma hora a gravada por último", async () => {
+    const retirar = () => [...container.querySelectorAll('button[aria-label^="Retirar foto "]')].map((botao) => botao.getAttribute("aria-label"));
+    await montar(COM_TRES_FOTOS);
+    expect(retirar()).toEqual(["Retirar foto 2 de Montagem", "Retirar foto 1 de Montagem", "Retirar foto 1 de Coleta no cliente"]);
+    act(() => raiz?.unmount());
+    const emHoras: EdicaoView = {
+      ...COM_TRES_FOTOS,
+      fotos: COM_TRES_FOTOS.fotos.map((foto, indice) => ({ ...foto, registrado_em: ["2027-01-28T22:00:00.000Z", "2027-01-28T20:00:00.000Z", "2027-01-28T21:00:00.000Z"][indice]! })),
+    };
+    await montar(emHoras);
+    expect(retirar()).toEqual(["Retirar foto 1 de Coleta no cliente", "Retirar foto 2 de Montagem", "Retirar foto 1 de Montagem"]);
+  });
+
   it("o wms não vê o botão de retirar a foto", async () => {
     estado.papel.atual = "wms";
     await montar(COM_TRES_FOTOS);

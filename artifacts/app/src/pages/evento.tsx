@@ -315,7 +315,12 @@ export default function PaginaEvento() {
   const fotos: FotoNaFicha[] = useMemo(() => {
     if (!edicao) return [];
     const nomes = new Map(edicao.cronograma.map((momento) => [momento.id, tituloDoMomento(momento)]));
-    return edicao.fotos.map((foto) => ({ id: foto.id, momento: (foto.momento_id && nomes.get(foto.momento_id)) || "Foto", url: urls[foto.caminho] ?? null }));
+    // As mais recentes primeiro, como a prancha: pela hora do registro e, na mesma hora, a gravada por último.
+    const recentes = edicao.fotos
+      .map((foto, indice) => ({ foto, indice }))
+      .sort((a, b) => (b.foto.registrado_em ?? "").localeCompare(a.foto.registrado_em ?? "") || b.indice - a.indice)
+      .map(({ foto }) => foto);
+    return recentes.map((foto) => ({ id: foto.id, momento: (foto.momento_id && nomes.get(foto.momento_id)) || "Foto", url: urls[foto.caminho] ?? null }));
   }, [edicao, urls]);
 
   const estado: EstadoDaFicha = !id
