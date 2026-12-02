@@ -7,6 +7,8 @@ import { z } from "genkit";
 import type { OperationalActor, OperationalEventSummary } from "../operations.js";
 
 import { codigoDaEdicao, conferirNoBucket, semExtensao, type ArquivoNoBucket, type BucketDosEventos, type ProblemaDoArquivo } from "./arquivos.js";
+// Só os tipos: confirmacao.ts importa o PrecoSchema de edicao.ts, e nada daqui.
+import type { ConfirmarEdicao, DepsDaConfirmacao } from "./confirmacao.js";
 import { podeTransitar, type StatusDaEdicao } from "./dominio.js";
 import { PrecoSchema, descricaoDaEdicao, viewDaEdicao, type Preco, type Proposta } from "./edicao.js";
 import { OPERATIONS_COLLECTION, PRECOS_COLLECTION, actorRef, type ActorRef } from "./edicao-gravacao.js";
@@ -44,6 +46,20 @@ export const FecharPrecoSchema = PrecoSchema.extend({ edition_id: idDaEdicao, id
 
 /** A entrada de closeEventEdition. */
 export const FecharEdicaoSchema = z.object({ edition_id: idDaEdicao, idempotency_key: idempotencyKey }).strict();
+
+/**
+ * Os rótulos do `preco` no Confirmar, o mapa da chamada que a callable passa
+ * a entradaDe junto com ROTULOS_DA_CONFIRMACAO: os caminhos de
+ * ConfirmarEdicaoSchema não estão em ROTULO_DO_CAMPO, que tem os de
+ * FecharPrecoSchema. Valem por prefixo: `preco.proposta` cobre o arquivo.
+ */
+export const ROTULOS_DO_PRECO_NO_CONFIRMAR: Record<string, string> = {
+  preco: "o preço",
+  "preco.fechado_cents": "o preço fechado",
+  "preco.fechado_observacao": "a observação do preço",
+  "preco.proposta": "a proposta",
+  "preco.proposta.nome": "o nome da proposta",
+};
 
 export type { Preco, Proposta };
 export type FecharPreco = z.output<typeof FecharPrecoSchema>;
@@ -227,6 +243,30 @@ export function gravarPreco(
     { type: "evento.preco_fechado", customer_code: customerCode, edition_id: editionId, descricao, payload: { edition_id: editionId } },
     actor,
   );
+}
+
+/**
+ * O preço no Confirmar de quem escreve valores: a proposta se confere no
+ * bucket antes da transação, e o aoConfirmar grava o preço na transação da
+ * confirmação, nas duas rotas (a própria e a aprovação do pedido): um
+ * recibo, dois eventos. Sem preço, nada: nem o bucket se toca.
+ */
+export async function depsDoPreco(db: Firestore, input: ConfirmarEdicao, actor: OperationalActor, bucket: BucketDosEventos): Promise<DepsDaConfirmacao> {
+  const preco = input.preco;
+  if (!preco) return {};
+  const { proposta } = await prepararProposta(db, { edition_id: input.id, proposta: preco.proposta }, actor, bucket);
+  return {
+    aoConfirmar: (transaction, dbDaTransacao, edicao, ator) =>
+      gravarPreco(transaction, dbDaTransacao, {
+        editionId: edicao.id,
+        eventId: edicao.view.event_id,
+        customerCode: edicao.view.customer_code,
+        descricao: descricaoDaEdicao(edicao.view.event_name, edicao.view.label),
+        preco,
+        proposta,
+        actor: ator,
+      }),
+  };
 }
 
 // ------------------------------------------------------------------ as transações

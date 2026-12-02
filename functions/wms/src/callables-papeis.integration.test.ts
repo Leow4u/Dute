@@ -113,6 +113,8 @@ const MATRIZ: Record<string, Linha> = {
   cancelWarehouseOrder: { passam: COORDENACAO, recusa: SO_COORDENACAO },
   // A entrada válida chamaria o Gemini; a conversa é de todos, sem checagem de papel.
   chatWithAgentDute: { passam: TODOS },
+  // Eventos, parte 10: só a coordenação fecha a edição retornada.
+  closeEventEdition: { passam: COORDENACAO, recusa: SO_COORDENACAO },
   // Fechar o volume aberto da separação (separação com caixas, parte 4a): quem opera o armazém.
   closeOrderVolume: { passam: ARMAZEM, recusa: SO_ARMAZEM },
   completeInboundBoxReceipt: { passam: ARMAZEM, recusa: SO_ARMAZEM },
@@ -282,6 +284,8 @@ const MATRIZ: Record<string, Linha> = {
     recusa: "Perfil sem permissão para arquivar itens do cliente.",
     entrada: { inventory_id: "item-que-nao-existe", archived: true },
   },
+  // Eventos, parte 10: quem escreve valores fecha e altera o preço da edição (o interno que manda o preço no Confirmar é o caso 2 de preco.integration.test.ts).
+  setEventEditionPrice: { passam: FATURA, recusa: SO_FATURA },
   setInboundBoxState: { passam: ARMAZEM, recusa: SO_ARMAZEM },
   setOpeningConferenceBoxState: { passam: ARMAZEM, recusa: SO_ARMAZEM },
   setOrderDelivery: { passam: ARMAZEM, recusa: SO_ARMAZEM },

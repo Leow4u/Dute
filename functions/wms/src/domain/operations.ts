@@ -265,15 +265,17 @@ export type DecideOperationalRequestInput = {
 /**
  * A aprovação da solicitação de um evento confirma a edição na mesma
  * transação (eventos, parte 7, domain/eventos/confirmacao.ts). A confirmação
- * da agenda passa a opção, com a versão lida, o "separar até" e o
- * aoConfirmar (a costura do preço, parte 10); a aprovação de Pedidos e da
+ * da agenda passa a opção, com a versão lida, o "separar até", o conteúdo
+ * da confirmação (o digest dela inteira, com o preço, que entra no hash da
+ * decisão) e o aoConfirmar (a costura do preço, parte 10), nunca o preço em
+ * si; a aprovação de Pedidos e da
  * tela antiga vem sem ela e confirma com o "separar até" padrão. A opção de
  * outra edição, ou no pedido comum, recusa. A recusa (Pedidos) e o
  * cancelamento (Portal › Pedidos) da solicitação de um evento cancelam a
  * edição na mesma transação, com o motivo da decisão, sem opção nenhuma.
  */
 export type DecideCustomerRequestOptions = {
-  eventEdition?: { edition_id: string; expected_edicao?: number; separar_ate?: string | null } & DepsDaConfirmacao;
+  eventEdition?: { edition_id: string; expected_edicao?: number; separar_ate?: string | null; conteudo?: string } & DepsDaConfirmacao;
 };
 
 export type AdvanceOperationalTaskInput = {
@@ -5713,14 +5715,15 @@ export async function decideCustomerRequestTransaction(
       request_id: requestId,
       expected_status: expectedStatus,
       // A confirmação da edição (eventos, parte 7): a mesma chave com outro
-      // "separar até" é outra operação. O aoConfirmar não entra; sem a
-      // opção, o hash é o de sempre.
+      // "separar até" ou outro preço (o conteudo, parte 10) é outra
+      // operação. O aoConfirmar não entra; sem a opção, o hash é o de sempre.
       ...(eventEdition
         ? {
             event_edition: {
               edition_id: eventEdition.edition_id,
               expected_edicao: eventEdition.expected_edicao ?? null,
               separar_ate: eventEdition.separar_ate ?? null,
+              conteudo: eventEdition.conteudo ?? null,
             },
           }
         : {}),

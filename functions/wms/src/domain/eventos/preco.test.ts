@@ -4,10 +4,12 @@ import { dirname, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { ConfirmarEdicaoSchema, ROTULOS_DA_CONFIRMACAO } from "./confirmacao.js";
 import { STATUS_DA_EDICAO } from "./dominio.js";
 import { ARQUIVO_DE_VALORES, entradaDe } from "./edicao.js";
 import {
   FecharPrecoSchema,
+  ROTULOS_DO_PRECO_NO_CONFIRMAR,
   TAMANHO_DA_PROPOSTA,
   TIPOS_DE_VALORES,
   assertPrecoDeQuemEscreveValores,
@@ -74,5 +76,21 @@ describe("o preço fechado e o fechamento da edição", () => {
     const tipos = new RegExp(`^(?:${/contentType\.matches\('([^']+)'\)/.exec(bloco)?.[1]})$`);
     assert.ok(TIPOS_DE_VALORES.every((tipo) => tipos.test(tipo)));
     assert.equal(tipos.test("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"), false);
+  });
+
+  it("a entrada do Confirmar com preço diz o campo, com o mapa da callable", () => {
+    const rotulos = { ...ROTULOS_DA_CONFIRMACAO, ...ROTULOS_DO_PRECO_NO_CONFIRMAR }; // como a callable lê
+    const confirmar = (preco: unknown, extra: Record<string, unknown> = {}) =>
+      entradaDe(ConfirmarEdicaoSchema, { id: "ced_0123456789abcdef", expected_edicao: 3, idempotency_key: "confirma-teste-1", preco, ...extra }, rotulos);
+    recusa(() => confirmar({ fechado_observacao: "Frete, equipe e montagem" }), "invalid-argument", "Informe o preço fechado");
+    recusa(() => confirmar({ fechado_cents: 980000, fechado_observacao: "x".repeat(501) }), "invalid-argument", "A observação do preço passa de 500 caracteres");
+    // preco.proposta.arquivo, pela chave preco.proposta
+    recusa(() => confirmar({ fechado_cents: 980000, proposta: { arquivo: "proposta.pdf", nome: "Proposta" } }), "invalid-argument", "A proposta inválida");
+    recusa(() => confirmar({ fechado_cents: 980000, proposta: { arquivo: "dc_0000000000000001.pdf", nome: " " } }), "invalid-argument", "Informe o nome da proposta");
+    recusa(() => confirmar("9.800,00"), "invalid-argument", "O preço inválido");
+    // O mapa junto: o separar até errado continua dizendo o campo dele.
+    recusa(() => confirmar(undefined, { separar_ate: "28/01/2027" }), "invalid-argument", "O separar até inválido");
+    assert.equal(confirmar({ fechado_cents: 980000 }).preco?.fechado_cents, 980000);
+    assert.equal(confirmar(undefined).preco, undefined);
   });
 });

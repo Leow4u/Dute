@@ -7,7 +7,7 @@ import { z } from "genkit";
 import { decideCustomerRequestTransaction, type OperationalActor, type OperationalEventSummary } from "../operations.js";
 
 import { LIMITES, podeTransitar, separarAteDoCronograma, type StatusDaEdicao } from "./dominio.js";
-import { descricaoDaEdicao, previstoDoMomento, viewDaEdicao, type EdicaoView, type VolumeView } from "./edicao.js";
+import { PrecoSchema, descricaoDaEdicao, previstoDoMomento, viewDaEdicao, type EdicaoView, type VolumeView } from "./edicao.js";
 import { EDICOES_COLLECTION, OPERATIONS_COLLECTION, actorRef, idDeDocumento, lerEdicaoDoCliente } from "./edicao-gravacao.js";
 import { createEventoEvent } from "./eventos-auditoria.js";
 
@@ -23,8 +23,10 @@ import { createEventoEvent } from "./eventos-auditoria.js";
  * (confirmarEdicaoNaAprovacao) depois das escritas do pedido, com o recibo da
  * decisão. A aprovação feita em Pedidos também confirma, com o padrão. A
  * edição sem itens do estoque (só coleta) se confirma na transação própria,
- * com o recibo op_evento_confirm_. O preço fica para a parte 10, pelo
- * deps.aoConfirmar, na mesma transação das duas rotas.
+ * com o recibo op_evento_confirm_. O preço de quem escreve valores (parte
+ * 10) entra pelo deps.aoConfirmar de depsDoPreco (preco.ts), na mesma
+ * transação das duas rotas, e o conteúdo da confirmação, com o preço, entra
+ * no hash das duas.
  *
  * Depois, a edição anda com o pedido pelos ganchos, sempre dentro da
  * transação que o move e só quando a solicitação ou o pedido apontam
@@ -40,12 +42,17 @@ type Data = Record<string, unknown>;
 
 const DATA = /^\d{4}-\d{2}-\d{2}$/;
 
-/** A entrada de confirmEventEdition: estrita, sem o preço (parte 10). */
+/**
+ * A entrada de confirmEventEdition: estrita. O preço (parte 10) só de quem
+ * escreve valores: a callable confere o papel antes, e o grava pelo
+ * aoConfirmar de depsDoPreco (preco.ts), na mesma transação.
+ */
 export const ConfirmarEdicaoSchema = z
   .object({
     id: z.string().trim().min(1).max(120),
     expected_edicao: z.number().int().min(1),
     separar_ate: z.string().trim().regex(DATA).nullish(),
+    preco: PrecoSchema.nullish(),
     idempotency_key: z.string().trim().min(8).max(200),
   })
   .strict();
@@ -105,6 +112,16 @@ function canonical(value: unknown): unknown {
 
 function digest(value: unknown, length = 32) {
   return createHash("sha256").update(JSON.stringify(canonical(value))).digest("hex").slice(0, length);
+}
+
+/**
+ * O conteúdo da confirmação, com o preço: o input_hash da rota própria e o
+ * `conteudo` do hash da decisão, na rota com pedido. O separar até e o preço
+ * ausentes são o mesmo pedido que o null: a mesma chave com outro preço é
+ * outra operação nas duas rotas.
+ */
+function conteudoDaConfirmacao(input: ConfirmarEdicao): string {
+  return digest({ ...input, separar_ate: input.separar_ate ?? null, preco: input.preco ?? null }, 64);
 }
 
 /** O ator do recibo, como edicao-gravacao.ts. */
@@ -512,6 +529,8 @@ async function confirmarComPedido(
         edition_id: input.id,
         expected_edicao: input.expected_edicao,
         separar_ate: input.separar_ate ?? null,
+        // O recibo é o da decisão: sem o conteúdo no hash dela, a mesma chave com outro preço devolveria o primeiro.
+        conteudo: conteudoDaConfirmacao(input),
         ...(deps.aoConfirmar ? { aoConfirmar: deps.aoConfirmar } : {}),
       },
     },
@@ -541,8 +560,8 @@ async function confirmarSemPedido(
   deps: DepsDaConfirmacao,
 ): Promise<ResultadoSemEdicao> {
   const opRef = db.collection(OPERATIONS_COLLECTION).doc(`op_evento_confirm_${digest({ customer: customerCode, nonce: input.idempotency_key })}`);
-  // O separar até ausente e o null são o mesmo pedido: o padrão.
-  const inputHash = digest({ ...input, separar_ate: input.separar_ate ?? null }, 64);
+  // O separar até ausente e o null são o mesmo pedido (o padrão); o preço também.
+  const inputHash = conteudoDaConfirmacao(input);
 
   return db.runTransaction(async (transaction) => {
     const previous = await transaction.get(opRef);
