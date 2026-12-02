@@ -376,6 +376,15 @@ describe("a conferência na mão de quem conta", () => {
     expect(coletaAVista()).toBe(true);
   });
 
+  it("confirmar sem o que voltou da coleta, com o filtro 'Com diferença', volta a Todos e leva o foco à coleta", async () => {
+    await montar(NECTON_PARA_RETORNO);
+    await clicar("Os outros 3 voltaram iguais");
+    await clicar("Com diferença");
+    await clicar("Confirmar retorno");
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("Informe o que voltou da coleta");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Voltou: produtos coletados no cliente");
+  });
+
   it("o campo da chegada tem o id que a linha do momento usa para o foco, e o nome dele é o rótulo visível", async () => {
     await montar(NECTON_PARA_RETORNO);
     const campo = document.getElementById(ID_DO_CHEGOU_EM) as HTMLInputElement | null;

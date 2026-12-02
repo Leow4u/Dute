@@ -256,7 +256,11 @@ function RegistrarRetorno({ edicao, estado, erro, rotulo, onConfirmar, onFotos }
       setProblema(frase);
       const linha = linhas.find((item) => !item.tocada || item.voltou === null) ?? linhas.find((item) => problemaDaLinha(item));
       if (linha) irParaLinha(linha.sku_code);
-      else setFocar(ID_DA_COLETA);
+      else {
+        // A linha da coleta sai no filtro "Com diferença": volta a Todos para o foco chegar a ela.
+        setFiltro("todos");
+        setFocar(ID_DA_COLETA);
+      }
       return;
     }
     const instante = instanteDoCampo(chegou);
