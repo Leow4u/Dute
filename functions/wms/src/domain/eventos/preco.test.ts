@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { STATUS_DA_EDICAO } from "./dominio.js";
-import { entradaDe } from "./edicao.js";
+import { ARQUIVO_DE_VALORES, entradaDe } from "./edicao.js";
 import {
   FecharPrecoSchema,
   TAMANHO_DA_PROPOSTA,
+  TIPOS_DE_VALORES,
   assertPrecoDeQuemEscreveValores,
   caminhoDeValores,
   escreveValores,
@@ -60,5 +64,15 @@ describe("o preço fechado e o fechamento da edição", () => {
     assert.deepEqual(problemaDaProposta({ contentType: "application/pdf", size: TAMANHO_DA_PROPOSTA + 1 }), { mensagem: "A proposta passa de 10 MB.", apagar: true });
     assert.equal(problemaDaProposta({ contentType: "application/pdf", size: TAMANHO_DA_PROPOSTA }), null);
     assert.equal(caminhoDeValores("BTG", "ced_0123456789abcdef", "dc_0000000000000001.pdf"), "eventos/BTG/ced_0123456789abcdef/valores/dc_0000000000000001.pdf");
+  });
+
+  it("a regra de valores/ aceita o mesmo arquivo que a callable", () => {
+    const regras = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../../../../storage.rules"), "utf8");
+    const bloco = regras.slice(regras.indexOf("/valores/{arquivo}"), regras.indexOf("allow update, delete", regras.indexOf("/valores/{arquivo}")));
+    assert.ok(bloco.includes(`arquivo.matches('${ARQUIVO_DE_VALORES.source.replace("\\.", "[.]")}')`));
+    assert.ok(bloco.includes(`request.resource.size <= ${TAMANHO_DA_PROPOSTA / (1024 * 1024)} * 1024 * 1024`));
+    const tipos = new RegExp(`^(?:${/contentType\.matches\('([^']+)'\)/.exec(bloco)?.[1]})$`);
+    assert.ok(TIPOS_DE_VALORES.every((tipo) => tipos.test(tipo)));
+    assert.equal(tipos.test("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"), false);
   });
 });
