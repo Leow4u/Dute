@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { FieldValue, type DocumentReference, type Firestore } from "firebase-admin/firestore";
+import { FieldValue, type DocumentReference, type Firestore, type Transaction } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/https";
 import { z } from "genkit";
 
@@ -9,6 +9,7 @@ import {
   assertInventoryOperationsEnabled,
   balancesAfter,
   clientSplit,
+  createEvent,
   createMovement,
   movementId,
   readRows,
@@ -248,6 +249,112 @@ function semIndefinidos<T>(value: T): T {
 
 const chaveUsada = () => new HttpsError("already-exists", "A chave de idempotência já foi usada com outro conteúdo.");
 
+/** O ator gravado na devolução (created_by), na forma de operations.ts. */
+function actorPayload(actor: OperationalActor) {
+  return Object.fromEntries(
+    Object.entries({ uid: actor.uid, email: actor.email, name: actor.name, role: actor.role, customer_code: actor.customer_code }).filter(
+      ([, value]) => value !== undefined,
+    ),
+  );
+}
+
+// ------------------------------------------------------------------ a devolução das avariadas
+
+/** A origem da devolução que o retorno do evento abre em Devoluções. */
+export const RETORNO_DO_EVENTO_FONTE = "retorno_do_evento";
+
+const RETURNS_COLLECTION = "returns";
+const RETURN_ITEMS_COLLECTION = "return_items";
+
+/** A chave da devolução do evento: uma por edição. */
+export function chaveDaDevolucaoDoEvento(editionId: string): string {
+  return `evento:${editionId}`;
+}
+
+/** O id da devolução do evento, pela fórmula de createReturnReceiptTransaction com a chave da edição. */
+export function returnIdDoEvento(customerCode: string, editionId: string): string {
+  return `ret_${digest({ customer: customerCode, nonce: chaveDaDevolucaoDoEvento(editionId) })}`;
+}
+
+/**
+ * As avariadas do retorno como devolução para a triagem de Devoluções, na
+ * transação do retorno e na forma de createReturnReceiptTransaction (que
+ * abre transação própria e por isso não entra aqui): a devolução received,
+ * uma linha damaged_return por item com avariadas, pendente de disposição, e
+ * o evento return.received. Sem avariadas, nada nasce e devolve null.
+ */
+export function devolucaoDasAvariadas(
+  transaction: Transaction,
+  db: Firestore,
+  dados: { customerCode: string; edicao: EdicaoView; linhas: readonly LinhaDoRetorno[]; chegouEm: string; observacao: string | null; operationId: string },
+  actor: OperationalActor,
+): { return_id: string; event: OperationalEventSummary } | null {
+  const avariadas = dados.linhas.filter((linha) => linha.avariadas > 0);
+  if (!avariadas.length) return null;
+  const { customerCode, edicao, chegouEm, observacao } = dados;
+  const returnId = returnIdDoEvento(customerCode, edicao.id);
+  const reference = [`Evento ${descricaoDaEdicao(edicao.event_name, edicao.label)}`, edicao.pedido?.order_number].filter(Boolean).join(" · ");
+  const qtyTotal = avariadas.reduce((soma, linha) => soma + linha.avariadas, 0);
+  transaction.create(db.collection(RETURNS_COLLECTION).doc(returnId), {
+    id: returnId,
+    customer_code: customerCode,
+    source: RETORNO_DO_EVENTO_FONTE,
+    reference,
+    notes: observacao,
+    status: "received",
+    item_count: avariadas.length,
+    qty_total: qtyTotal,
+    qty_pending_disposition: qtyTotal,
+    received_at: chegouEm,
+    created_by: actorPayload(actor),
+    created_at: FieldValue.serverTimestamp(),
+    updated_at: FieldValue.serverTimestamp(),
+  });
+  const itens = avariadas.map((linha, indice) => {
+    const lineNumber = indice + 1;
+    const itemId = `reti_${returnId}_${String(lineNumber).padStart(2, "0")}`;
+    const item = {
+      sku_code: linha.sku_code,
+      client_item_code: linha.client_item_code || linha.sku_code,
+      product_name: linha.product_name,
+      quantity: linha.avariadas,
+    };
+    transaction.create(db.collection(RETURN_ITEMS_COLLECTION).doc(itemId), {
+      id: itemId,
+      return_id: returnId,
+      customer_code: customerCode,
+      line_number: lineNumber,
+      ...item,
+      condition: "damaged_return",
+      notes: linha.observacao,
+      status: "pending_disposition",
+      disposition: "pending",
+      source: "wms_return",
+      received_at: chegouEm,
+      created_at: FieldValue.serverTimestamp(),
+      updated_at: FieldValue.serverTimestamp(),
+    });
+    return item;
+  });
+  const event = createEvent(
+    transaction,
+    db,
+    `evt_${digest({ operationId: dados.operationId, suffix: "return_received" })}`,
+    {
+      type: "return.received",
+      title: "Devolução recebida para triagem",
+      description: observacao || `${avariadas.length} linha(s), ${qtyTotal} unidade(s) aguardando disposição física.`,
+      severity: "attention",
+      entity_type: "return",
+      entity_id: returnId,
+      customer_code: customerCode,
+      payload: { return_id: returnId, reference, source: RETORNO_DO_EVENTO_FONTE, item_count: avariadas.length, qty_total: qtyTotal, items: itens },
+    },
+    actor,
+  );
+  return { return_id: returnId, event };
+}
+
 // ------------------------------------------------------------------ receber
 
 export type GuardaDoRetorno = { putaway_task_id: string; sku_code: string; quantity: number; destination: string | null };
@@ -418,8 +525,16 @@ export async function receiveEventReturnTransaction(db: Firestore, input: Recebe
       applyCatalogStockAggregates(transaction, alvo, { onHand: voltou });
     });
 
+    // ------------------------------------------------ as avariadas, para a triagem de Devoluções
+    const devolucao = devolucaoDasAvariadas(
+      transaction,
+      db,
+      { customerCode, edicao, linhas, chegouEm, observacao: input.observacao?.trim() || null, operationId },
+      actor,
+    );
+    const returnId = devolucao?.return_id ?? null;
+
     // ------------------------------------------------ a edição
-    const returnId: string | null = null;
     const totais = totaisDoRetorno(linhas);
     const daLinha = new Map(linhas.map((linha) => [linha.sku_code, linha]));
     const agora = new Date().toISOString();
@@ -471,7 +586,7 @@ export async function receiveEventReturnTransaction(db: Firestore, input: Recebe
       ...totais,
       coleta,
       guardas,
-      events: [evento],
+      events: devolucao ? [devolucao.event, evento] : [evento],
     });
     transaction.create(opRef, {
       id: opRef.id,

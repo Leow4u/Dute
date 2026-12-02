@@ -5,7 +5,7 @@ import { deleteApp, initializeApp } from "firebase-admin/app";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 
 import { billingMovementDirection } from "../billing-scope.js";
-import { advanceWarehouseTaskTransaction, clientScopedInventoryId, decideCustomerRequestTransaction } from "../operations.js";
+import { advanceWarehouseTaskTransaction, clientScopedInventoryId, createReturnReceiptTransaction, decideCustomerRequestTransaction } from "../operations.js";
 import { ConfirmarEdicaoSchema, ROTULOS_DA_CONFIRMACAO, confirmEventEditionTransaction } from "./confirmacao.js";
 import { entradaDe, entradaDoSalvar } from "./edicao.js";
 import { EDICOES_COLLECTION, saveEventEditionTransaction, sendEventEditionTransaction } from "./edicao-gravacao.js";
@@ -315,7 +315,7 @@ describe("o retorno da edição do evento ao estoque", () => {
     const retorno = depois.retorno as Record<string, unknown>;
     assert.equal(retorno.chegou_em, CHEGOU);
     assert.equal((retorno.registrado_por as Record<string, unknown>).uid, "wms-1");
-    assert.equal(retorno.return_id, null);
+    assert.equal(retorno.return_id, resultado.return_id);
     const cronograma = depois.cronograma as Array<Record<string, unknown>>;
     const momentoDoRetorno = cronograma.find((gravado) => gravado.tipo === "retorno_ao_estoque")!;
     const idDoMomento = (antes.cronograma as Array<Record<string, unknown>>).find((gravado) => gravado.tipo === "retorno_ao_estoque")!.id;
@@ -327,7 +327,7 @@ describe("o retorno da edição do evento ao estoque", () => {
 
     const eventos = (await db.collection("events").where("type", "==", "evento.retorno_registrado").get()).docs.map((documento) => documento.data());
     assert.equal(eventos.length, 1);
-    assert.deepEqual(eventos[0]!.payload, { edition_id: id, return_id: null, itens: 3, voltaram: 1994, avariadas: 3, nao_voltaram: 3 });
+    assert.deepEqual(eventos[0]!.payload, { edition_id: id, return_id: resultado.return_id, itens: 3, voltaram: 1994, avariadas: 3, nao_voltaram: 3 });
   });
 
   it("2. a mesma chave devolve o mesmo; outra chave recusa 'O retorno desta edição já foi registrado.' e os movimentos continuam três", async () => {
@@ -469,5 +469,82 @@ describe("o retorno da edição do evento ao estoque", () => {
       "Movimentações de estoque estão temporariamente bloqueadas para reconciliação.",
     );
     assert.deepEqual(await retrato(id), antes);
+  });
+
+  it("9. as 3 avariadas nascem como devolução para triagem, com a referência da edição e do pedido, e a edição guarda o return_id", async () => {
+    const { id, orderNumber } = await edicaoNoEvento();
+    const resultado = await retornar({ ...entradaDaNecton(id, "retorno-0009"), observacao: "Voltou no caminhão da Dutelog" });
+    assert.ok(resultado.return_id);
+
+    const devolucoes = (await db.collection("returns").get()).docs;
+    assert.equal(devolucoes.length, 1);
+    const devolucao = devolucoes[0]!.data();
+    assert.equal(devolucoes[0]!.id, resultado.return_id);
+    assert.deepEqual(
+      [devolucao.customer_code, devolucao.source, devolucao.reference, devolucao.notes, devolucao.status, devolucao.item_count, devolucao.qty_total, devolucao.qty_pending_disposition, devolucao.received_at],
+      [BTG, "retorno_do_evento", `Evento B2B Conference Necton · 2027 · ${orderNumber}`, "Voltou no caminhão da Dutelog", "received", 2, 3, 3, CHEGOU],
+    );
+    const itens = (await db.collection("return_items").where("return_id", "==", resultado.return_id).get()).docs.map((documento) => documento.data());
+    assert.deepEqual(
+      itens
+        .sort((a, b) => Number(a.line_number) - Number(b.line_number))
+        .map((item) => [item.line_number, item.sku_code, item.client_item_code, item.product_name, item.quantity, item.condition, item.notes, item.status, item.disposition, item.received_at]),
+      [
+        [1, POLO, "A.01.0809.002", "Polo Masculino Piquet Arpoador", 2, "damaged_return", null, "pending_disposition", "pending", CHEGOU],
+        [2, SACOLA, "J.0149.003", "Sacola Quadrada BTG", 1, "damaged_return", "alça quebrada", "pending_disposition", "pending", CHEGOU],
+      ],
+    );
+
+    const recebidas = (await db.collection("events").where("type", "==", "return.received").get()).docs.map((documento) => documento.data());
+    assert.equal(recebidas.length, 1);
+    assert.equal(recebidas[0]!.entity_id, resultado.return_id);
+    assert.equal(recebidas[0]!.title, "Devolução recebida para triagem");
+    assert.equal(((await gravada(id)).retorno as Record<string, unknown>).return_id, resultado.return_id);
+    const registrado = (await db.collection("events").where("type", "==", "evento.retorno_registrado").get()).docs[0]!.data();
+    assert.equal((registrado.payload as Record<string, unknown>).return_id, resultado.return_id);
+    assert.ok(resultado.events.some((evento) => evento.type === "return.received"));
+  });
+
+  it("10. a devolução tem os campos da devolução de sempre (paridade com createReturnReceiptTransaction)", async () => {
+    const { id } = await edicaoNoEvento();
+    const resultado = await retornar(entradaDaNecton(id, "retorno-0010"));
+    await db.collection("skus").doc(POLO).set({ sku_code: POLO, cod_btg: POLO, cod_cliente: "A.01.0809.002", customer_code: BTG });
+    const avulsa = await createReturnReceiptTransaction(
+      db,
+      {
+        customer_code: BTG,
+        source: "cliente",
+        reference: "NF 123",
+        notes: "Devolução do cliente",
+        idempotency_key: "devolucao-avulsa-0001",
+        items: [{ sku_code: POLO, client_item_code: "A.01.0809.002", product_name: "Polo Masculino Piquet Arpoador", quantity: 1, unit_cost: 40, notes: "furo" }],
+      },
+      armazem,
+    );
+    const chaves = async (colecao: string, campo: string, valor: unknown) =>
+      new Set((await db.collection(colecao).where(campo, "==", valor).get()).docs.flatMap((documento) => Object.keys(documento.data())));
+    const doEvento = await chaves("returns", "id", resultado.return_id);
+    const daAvulsa = await chaves("returns", "id", avulsa.return_id);
+    assert.deepEqual([...daAvulsa].filter((chave) => !doEvento.has(chave)), []);
+    const itensDoEvento = await chaves("return_items", "return_id", resultado.return_id);
+    const itensDaAvulsa = await chaves("return_items", "return_id", avulsa.return_id);
+    assert.deepEqual([...itensDaAvulsa].filter((chave) => chave !== "unit_cost" && !itensDoEvento.has(chave)), []);
+    const eventoDe = async (returnId: unknown) =>
+      (await db.collection("events").where("entity_id", "==", returnId).get()).docs.map((documento) => documento.data()).find((evento) => evento.type === "return.received")!;
+    const payloadDoEvento = new Set(Object.keys(await eventoDe(resultado.return_id).then((evento) => evento.payload as Record<string, unknown>)));
+    const payloadDaAvulsa = Object.keys((await eventoDe(avulsa.return_id)).payload as Record<string, unknown>);
+    assert.deepEqual(payloadDaAvulsa.filter((chave) => !payloadDoEvento.has(chave)), []);
+  });
+
+  it("11. sem avariadas não nasce devolução e return_id é null", async () => {
+    const { id } = await edicaoNoEvento();
+    const entrada = entradaDaNecton(id, "retorno-0011");
+    const itens = (entrada.itens as Array<Record<string, unknown>>).map((linha) => ({ ...linha, avariadas: 0 }));
+    const resultado = await retornar({ ...entrada, itens });
+    assert.equal(resultado.return_id, null);
+    assert.equal(resultado.avariadas, 0);
+    assert.equal(await quantos("returns"), 0);
+    assert.equal(await quantos("return_items"), 0);
+    assert.equal(((await gravada(id)).retorno as Record<string, unknown>).return_id, null);
   });
 });
