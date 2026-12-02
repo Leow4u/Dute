@@ -59,6 +59,205 @@ bloco da ficha nem no payload.
 
 ---
 
+## Conferido contra o código e corrigido antes da execução (02/12/2026)
+
+O rascunho abaixo foi escrito antes das partes 2 a 8. A sessão da parte 9
+o conferiu contra a `main` no `817754d1`, que já tem a parte 8. A conferência
+foi feita por um revisor só, que leu o código e confirmou cada item. O que
+segue vale por cima do texto das tarefas, das Global Constraints, do Review
+Focus e do "Pronto quando".
+
+**Os comandos**
+
+1. Os comandos seguem os itens 1 a 5 do "Conferido" da parte 8:
+   - tudo no worktree `C:\DEV\Dute\.claude\worktrees\eventos-parte-04-teste`,
+     branch `claude/eventos-parte-09`, sem `.env.local`;
+   - `$env:PATH = "$env:JAVA_HOME\bin;$env:PATH"` no mesmo comando do
+     emulador;
+   - vários arquivos de integração num só
+     `node --test --test-concurrency=1 …`. Na T2:
+     `lib/domain/eventos/retorno.integration.test.js` com
+     `lib/domain/order-return.integration.test.js`. Na T3:
+     `lib/callables-papeis.integration.test.js` com
+     `lib/callables-auth.integration.test.js`;
+   - a saída do `build:test` sem `error TS`, e `npm run typecheck` em
+     `functions\wms` antes de cada commit;
+   - no app, `npx tsc --build` na raiz e
+     `npx tsc -p tsconfig.json --noEmit` em `artifacts\app`, nunca
+     `corepack pnpm`;
+   - cada commit com o segundo
+     `-m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"`.
+
+**T1 (`retorno.ts`)**
+
+2. O nome do item vem do `nomeDoItem` que `edicao.ts:77` já exporta. Não
+   se cria outro em `retorno.ts`, e `nomeComTamanho` sai dos Consumes.
+3. Os rótulos ficam em minúscula, como `ROTULO_DO_CAMPO`:
+   - `ROTULOS_DO_RETORNO = { observacao: "a observação do retorno" }`;
+   - `"itens.<n>.observacao"`: "a observação <deCodigo>";
+   - `"itens.<n>.voltou"`: "o que voltou <deCodigo>";
+   - `"itens.<n>.avariadas"`: "as avariadas <deCodigo>";
+   - `itens`: "o retorno";
+   - `"coleta.voltou"`: "o que voltou da coleta".
+
+   Entram também os rótulos que faltavam:
+   - `chegou_em`: "a hora da chegada";
+   - `"itens.<n>"`: "o Nº item do retorno";
+   - `"itens.<n>.sku_code"`: "o código do item N";
+   - `"itens.<n>.client_item_code"`: "o código do cliente <deSku>".
+4. `chegou_em` usa no schema o mesmo `instante` de `momentos.ts:44`
+   (`z.string().datetime({ offset: true })`) e se grava como
+   `new Date(chegou_em).toISOString()`. Os limites vêm de
+   `LIMITES.retornoObservacaoDoItem` e `LIMITES.retornoObservacao`
+   (`dominio.ts:97-98`).
+5. `problemaDoRetorno` confere `podeTransitar(status, "retornado")`
+   (`dominio.ts:121`) depois das frases de `retornado`, `fechado` e
+   `cancelado`. Assim, `rascunho`, `enviado`, `confirmado` e `separado`
+   recusam "A edição ainda não está no evento.". Sem isso, um rascunho só com
+   coleta viraria retornado.
+6. O array `itens` do `ReceberRetornoSchema` recusa o `sku_code` repetido com
+   um `superRefine`: "O item <sku_code> se repete." (`invalid-argument`, path
+   `[i, "sku_code"]`).
+7. `updateClientInventory` recebe `clientItemCode`, `productName` e
+   `unitCost` da reserva consumida, como a entrega faz
+   (`operations.ts:9680-9695`). Sem `productName`, o `client_inventory`
+   perderia o nome. `applyCatalogStockAggregates(target, { onHand: voltou })`
+   vai sem `cost`. A Global Constraint dos valores passa a ser: "nenhum valor
+   na edição, no evento, no recibo nem no bloco; o custo do catálogo
+   acompanha o razão, como na entrega".
+8. Na guarda,
+   `resolveGuardDestination(prateleiraDeOrigem(...) ?? "", positions, customerCode)`.
+   As `warehouse_positions` só se leem se algum SKU voltou.
+9. A gravação parte do documento:
+   - os `itens[]` se reescrevem a partir do documento gravado
+     (`lista(data.itens)`), mantendo `foi`, `category` e os outros campos;
+   - o item com `foi` 0 ou nulo fica como está;
+   - o `cronograma` também vem do documento, só com o `feito` do
+     `retorno_ao_estoque`;
+   - a descrição do evento usa `descricaoDaEdicao`.
+10. `retorno.ts` usa as coleções literais e `digest`/`canonical` locais, como
+    `momentos.ts:203-218`: `collections`, `compact`, `actorPayload`,
+    `operationEventId` e `digest` de `operations.ts` não são exportados.
+    Nenhum campo `undefined` nas escritas.
+11. As linhas de hoje:
+    - `updateClientInventory` 1038;
+    - `applyCatalogStockAggregates` 1298;
+    - `createReturnReceiptTransaction` 3709;
+    - a guarda do cancelamento 7151-7230.
+12. `assertInventoryOperationsEnabled` só roda quando o retorno move estoque
+    (com pedido). O retorno só de coleta passa com o estoque congelado.
+13. Os ajudantes de teste:
+    - de `eventos/confirmacao.integration.test.ts`: o `beforeEach`, os
+      atores, `criar`, `enviar`, `aprovar` e `entregar` (com motorista e
+      placa);
+    - de `order-cancel`: só `separarEEmbalar`.
+
+    O seed cria `client_inventory/<clientScopedInventoryId(BTG, sku)>`, com
+    `qty_on_hand`, `client_item_code`, `product_name` e `size`. O caso 6
+    (só coleta) confirma sem pedido e registra o início do evento por
+    `registerEventMomentTransaction`. No caso 7, a posição fica
+    `"blocked"`, e não `inactive`.
+14. No `package.json`, `retorno.test.js` vem depois de `equipe.test.js`, e
+    `retorno.integration.test.js` depois de `momentos.integration.test.js`.
+
+**T2 (as avariadas)**
+
+15. A devolução do evento grava sempre `reference` e `notes` (null sem
+    observação), para ter a mesma forma da avulsa. A linha usa
+    `client_item_code || sku_code`, como a avulsa (3727). O caso 10 semeia
+    `skus/<sku>` antes da avulsa. O "retorno_do_evento" cru nas Devoluções vai
+    ao PR como pergunta.
+
+**T3 (callable, matriz e wrapper)**
+
+16. A callable segue o molde de `registerEventMoment`: a abertura
+    `onCall(async (request) => {` numa linha e o JSDoc sem `onCall(`. Ela
+    entra depois de `saveEventEditionTeam`, com o import de
+    `./domain/eventos/retorno.js`. Na matriz,
+    `receiveEventReturn: { passam: ARMAZEM, recusa: SO_ARMAZEM }`.
+17. Em `lib/wms/eventos.test.ts`:
+    - `receiveEventReturn` entra antes de `archiveClientEvent`;
+    - o `toHaveLength` passa a 12;
+    - o describe passa a "as doze chamadas são as doze callables da lista".
+
+**T4 (o bloco na ficha)**
+
+18. Em `lib/eventos/ficha.test.ts:142-147`, o `it` "…o retorno é da parte
+    9" passa a esperar `"registrar_retorno"` em `no_evento` e null em
+    `confirmado`. A ação da linha 75 também passa a `"registrar_retorno"`.
+19. O tipo é `AcaoDaLinha` (`ficha.ts:16`). Na ficha, ainda:
+    - `AcaoDaFicha` (`evento-view.tsx:43-45`) ganha `registrar_retorno`;
+    - `AcoesDaLinha` ganha o botão "Registrar retorno";
+    - o `abrir` de `evento.tsx` trata o caso, com o foco em "Chegou em".
+20. `PropsDoRetorno.onFotos` é `(arquivos: File[]) => void`. A página abre o
+    `FotosDialogo` com o `momento_id` do `retorno_ao_estoque`. O
+    `BotaoDeArquivo` sai de `evento-view.tsx` para ser reusado.
+21. `entradaDoRetorno` não recebe `chave`: devolve
+    `Omit<ReceberRetorno, "idempotency_key">`. A página chama
+    `tentativa.enviar(pedido, montar, receberRetorno)`, e o "Tentar de novo"
+    vai no `rotulo`. O `chegou_em` padrão fica no estado do bloco, e nunca
+    `new Date()` no clique.
+22. Os dados de teste ficam em `src/test/eventos-ficha.ts`, com
+    `NECTON_PARA_RETORNO` (com `foi`) e `NECTON_RETORNADA`. O arquivo entra
+    nos Files e no commit.
+23. Em `evento-view.test.tsx`:
+    - o helper é `textosForaDaLista`;
+    - o `props()` ganha `retorno: null`;
+    - o `SEM_ACAO` ganha "Registrar retorno" e "Confirmar retorno".
+24. O estado das linhas nasce de `linhasIniciais` uma vez por `edicao.id`, e
+    não a cada leitura ao vivo. Depois do sucesso, a tela invalida
+    `["eventos"]`.
+25. O "voltaram 1" do portal (`lib/eventos/itens.ts:174-175`) passa a "voltou
+    1" com uma peça, como a agenda, com um caso em `itens.test.ts`.
+26. O retorno sem o momento `retorno_ao_estoque` no cronograma ganha um
+    subtítulo sem previsto.
+
+**T5 (o Início)**
+
+27. O detalhe do item é `listPreview(noEvento.map(edicaoNoDetalhe), 2)`:
+    "B2B Conference Necton (BTG Pactual) · Convenção regional (Itaú)". O
+    item fica logo depois de `event-editions`.
+28. `edicoesNoEvento` lê por
+    `lerDocsDoServidor(consultaDaAgenda(firestore, "em_andamento"))`, com o
+    índice da parte 1, que já existe.
+29. Em `use-inicio-do-wms.ts`, as edições juntam as duas leituras, cada uma
+    com o papel dela:
+    `eventEditions = seesEventos || seesRetornos ? [...(seesEventos ? edicoes.data ?? [] : []), ...(seesRetornos ? retornos.data ?? [] : [])] : undefined`.
+    A leitura nova entra em `carregando`, `relendo`, `falhaSoNaReleitura` e
+    `reler`, e "eventos" aparece uma vez só em `falhas`.
+30. `use-inicio-do-wms.eventos.test.tsx` entra nos Files. Ele simula também
+    `edicoesNoEvento`. O `wms` chama só `edicoesNoEvento`, o admin chama as
+    duas, e o suporte não chama nenhuma. O item fecha a pergunta 12 da parte
+    7 e o item 36 da parte 8.
+
+**T6 (a régua)**
+
+31. O caso fica em `billing-callables.integration.test.ts:598-648`. Os
+    imports de `retorno.test.ts` são `../billing-scope.js` e
+    `../sentido-do-movimento.js`.
+
+**Pronto quando**
+
+32. A tela tem prévia estática e fotos do bloco em `no_evento` e em
+    `retornado`, em `docs/mockups/eventos-wms-ficha/`, com o OK do Leonardo e
+    uma linha no `docs/mockups/README.md`. As diferenças da prancha vão ao PR
+    como perguntas:
+    - a coluna "Avaria ou observação";
+    - o rodapé "a devolução do pedido nasce com elas";
+    - o "Ver mais 30";
+    - a conta da prancha, que não fecha.
+
+    O `chegou_em` no futuro ou antes da entrega também vai como pergunta.
+33. O índice registra o que entrou:
+    - `ROTULOS_DO_RETORNO`;
+    - o `nomeDoItem` reusado;
+    - `PropsDoRetorno.onFotos(arquivos)`;
+    - `entradaDoRetorno` sem chave;
+    - `AcaoDaFicha` com `registrar_retorno`;
+    - `edicoesNoEvento`.
+
+---
+
 ### Task 1: `retorno.ts`, as regras e a transação
 
 **Files:**
@@ -480,3 +679,78 @@ origem e o Estoque bate; o Início lista "Retorno do evento para registrar";
 a régua, a cobrança e o relógio do estoque não mudam; o CI inteiro verde. O
 PR registra em `docs/superpowers/plans/2026-11-26-eventos.md` o que mudou
 de nome, se mudou.
+
+## Executado, revisto e corrigido (02/12/2026)
+
+A execução fez seis commits, um por tarefa:
+- T1 `0c095728`;
+- T2 `ffea2686`;
+- T3 `25de7912`;
+- T4 `8dbe1350`;
+- T5 `f3eacbc4`;
+- T6 `f03ac884`.
+
+Uma revisão independente e uma conferência das fotos acharam um defeito
+importante, três menores e seis defeitos visuais. A correção veio em oito
+commits, de `6d0db980` a `63c56265`, e cada um tem o teste que falhava antes.
+O que segue vale por cima do texto acima. Os nomes novos estão no índice.
+
+**O que a execução mudou do plano.**
+- `ROTULO_DO_CAMPO` ganhou `coleta: "a coleta"`.
+- Com avariadas, a lista de eventos do resultado leva primeiro o
+  `return.received` e depois o `evento.retorno_registrado`.
+- No bloco do retorno:
+  - `podeConfirmarRetorno` recusa a linha que passa do que foi e a coleta
+    acima do coletado;
+  - a linha por conferir não conta em "não voltaram";
+  - o suporte não vê o bloco;
+  - "Fotos do retorno" some sem o momento `retorno_ao_estoque`;
+  - a observação geral do retorno não tem campo na tela (a prancha não tem).
+- O "Registrar retorno" do Início leva à agenda.
+
+**As correções.**
+- **"Os outros N voltaram iguais"** (important):
+  - antes, o botão apagava as avariadas já digitadas e mandava tudo como
+    voltou: as avariadas iam à prateleira, e a devolução não nascia;
+  - agora ele mantém as avariadas e põe em "voltou" o que sobra.
+- **A recusa do servidor** sai quando a pessoa muda o bloco.
+- **"Chegou em"** ficou só com o rótulo visível (WCAG 2.5.3).
+- **A tabela:**
+  - o item tem largura mínima;
+  - a tabela cabe a 1366;
+  - os campos "Voltou" estão alinhados;
+  - o número aparece com o ponto de milhar.
+- **No celular,** cada item vira um cartão.
+- **A coleta** segue o filtro "Com diferença". Ela aparece quando o que
+  voltou difere do coletado, inclusive pelos distribuídos. Quando a recusa
+  aponta uma linha escondida, o filtro volta a "Todos".
+
+**Conferido.**
+- Antes das correções:
+  - o `test:unit`, 887 de 887;
+  - o `test:integration`, 1.095 de 1.097. As duas falhas são corridas que
+    oscilam nesta máquina e passaram sozinhas.
+- Depois das correções:
+  - os testes do app de `lib/eventos`, `features/eventos` e das páginas, com
+    `theme-colors` e `carregando/trava`: 268 testes;
+  - os typechecks;
+  - o `test:integration` inteiro de novo antes do PR.
+- As fotos do retorno estão em `docs/mockups/eventos-wms-ficha/` (01 a 07 do
+  retorno), aprovadas pelo Leonardo em 02/12/2026.
+
+**Perguntas do PR ao Leonardo.**
+1. A coluna "Avaria ou observação" da prancha virou "Avariadas" e
+   "Observação".
+2. O rodapé diz "a devolução nasce com elas", sem "do pedido". Na edição
+   retornada, ele continua no presente.
+3. Antes de conferir, a conta do rodapé não soma o total, e o botão diz "Os
+   outros N" sem nenhuma linha conferida.
+4. "Ver mais N itens" no lugar de "Ver mais 30", e a conta da prancha que
+   não fecha.
+5. A observação geral do retorno, que a spec cita e a prancha não tem.
+6. A chegada no futuro ou antes da entrega ainda não recusa.
+7. O "retorno_do_evento" aparece cru em Devoluções.
+8. O "Registrar retorno" do Início leva à agenda, e não à ficha.
+9. Na edição retornada, a ficha ainda oferece "Registrar fim" e "Registrar"
+   nos momentos do evento.
+10. Os distribuídos da coleta contam como diferença no filtro.

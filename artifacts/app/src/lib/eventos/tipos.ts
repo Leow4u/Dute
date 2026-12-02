@@ -302,3 +302,39 @@ export type Equipe = { estoquistas: string | null; do_cliente: string | null; ve
 export type SalvarEquipe = { edition_id: string; expected_edicao: number; equipe?: Equipe; observacoes_dutelog?: string | null };
 
 export type ResultadoDaEquipe = { id: string; edicao: number; edition: EdicaoView };
+
+/** Uma linha do retorno ao estoque (parte 9): o SKU da edição, o que voltou, as avariadas e a observação da linha. */
+export type ItemDoRetorno = {
+  sku_code: string;
+  client_item_code?: string | null;
+  voltou: number;
+  avariadas: number;
+  observacao?: string | null;
+};
+
+/** O retorno da edição no evento: a chegada em ISO, uma linha por item que foi e, com coleta, o que voltou dela. */
+export type ReceberRetorno = {
+  edition_id: string;
+  chegou_em: string;
+  itens: ItemDoRetorno[];
+  coleta?: { voltou: number };
+  observacao?: string | null;
+  idempotency_key: string;
+};
+
+/** A guarda de volta de um SKU: sem destino quando a prateleira de origem não recebe mais guarda. */
+export type GuardaDoRetorno = { putaway_task_id: string; sku_code: string; quantity: number; destination: string | null };
+
+export type ResultadoDoRetorno = {
+  ok: true;
+  edition_id: string;
+  status: "retornado";
+  return_id: string | null;
+  itens: number;
+  voltaram: number;
+  avariadas: number;
+  nao_voltaram: number;
+  coleta: { voltou: number; distribuidos: number } | null;
+  guardas: GuardaDoRetorno[];
+  events: Array<{ id: string; type: string; severity: string; entity_type?: string; entity_id?: string | number; customer_code?: string }>;
+};

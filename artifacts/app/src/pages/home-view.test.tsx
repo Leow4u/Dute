@@ -148,6 +148,10 @@ describe("Início da Armazenagem", () => {
     expect(itensDoInicioDoWms([{ ...ITENS[0], id: "event-editions" }])[0].icon.displayName).toBe("CalendarDays");
   });
 
+  it("o retorno do evento para registrar tem a seta de volta (eventos, parte 9)", () => {
+    expect(itensDoInicioDoWms([{ ...ITENS[0], id: "event-returns" }])[0].icon.displayName).toBe("RotateCcw");
+  });
+
   it("passa nas regras WCAG 2.1 A e AA do axe", async () => {
     expect(await violacoesDeAcessibilidade(render())).toEqual([]);
     expect(await violacoesDeAcessibilidade(render({ itens: [], carregando: true }))).toEqual([]);

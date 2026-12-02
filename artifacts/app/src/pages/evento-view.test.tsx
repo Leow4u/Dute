@@ -5,10 +5,11 @@ import { Router } from "wouter";
 import { ROTULO_DO_MOMENTO } from "@workspace/dominio";
 
 import { historicoDaEdicao, podeRetirarFoto, rotuloDaFoto } from "@/lib/eventos/ficha";
+import { linhasIniciais } from "@/lib/eventos/retorno";
 import type { EdicaoView } from "@/lib/eventos/tipos";
 import { violacoesDeAcessibilidade } from "@/test/acessibilidade";
 import { acoesPrincipais } from "@/test/botoes";
-import { NECTON_ENVIADA, NECTON_FECHADA, NECTON_NO_EVENTO, NECTON_RASCUNHO, SO_COLETA_CONFIRMADA } from "@/test/eventos-ficha";
+import { NECTON_ENVIADA, NECTON_FECHADA, NECTON_NO_EVENTO, NECTON_PARA_RETORNO, NECTON_RASCUNHO, NECTON_RETORNADA, SO_COLETA_CONFIRMADA } from "@/test/eventos-ficha";
 import { textosForaDaLista } from "@/test/textos";
 
 import { EventoView, type EstadoDaFicha } from "./evento-view";
@@ -17,9 +18,9 @@ import { EventoView, type EstadoDaFicha } from "./evento-view";
  * A ficha da edição na Armazenagem (docs/mockups/EventosWmsFicha.dc.html;
  * eventos, parte 8): a edição momento a momento, as fotos, os documentos, a
  * equipe, onde e o histórico. Só rótulos, dados e ações: a lista abaixo é a da
- * prancha, mais o bloco "Onde" (da spec) e a primeira linha da enviada. O
- * "Retorno ao estoque" e o preço entram nas partes 9 e 10. Dados sintéticos
- * (src/test/eventos-ficha.ts).
+ * prancha, mais o bloco "Onde" (da spec) e a primeira linha da enviada; o
+ * bloco do retorno ao estoque é da parte 9, e o preço entra na parte 10.
+ * Dados sintéticos (src/test/eventos-ficha.ts).
  */
 
 const HISTORICO = historicoDaEdicao([
@@ -51,6 +52,7 @@ function props(extra: Partial<Props> = {}): Props {
     onAbrirDocumento: () => undefined,
     retiraFoto: false,
     onRetirarFoto: () => undefined,
+    retorno: null,
     ...extra,
   };
 }
@@ -71,6 +73,7 @@ const PERMITIDOS: ReadonlyArray<string | RegExp> = [
   "No evento",
   "Confirmado",
   "Fechado",
+  "Retornado",
   "Rascunho",
   "Enviado",
   "BTG Pactual · edição 2027 · 28 e 29/01 · Hotel Unique · PED-0007 separado · lacre 88412",
@@ -86,6 +89,7 @@ const PERMITIDOS: ReadonlyArray<string | RegExp> = [
   "Pedido enviado",
   "PED-0007",
   "PED-0007 · 100 itens · 2.000 peças",
+  "PED-0007 · 3 itens · 2.000 peças",
   "Separar até 26/01",
   "Editar",
   "Separado",
@@ -110,6 +114,7 @@ const PERMITIDOS: ReadonlyArray<string | RegExp> = [
   "Fechar a edição",
   "vira história",
   "Faltam desmontagem, retorno e entrega de volta",
+  "Faltam desmontagem e entrega de volta",
   "Faltam coleta, montagem e evento",
   "Faltam coleta, entrega no local, montagem, evento, desmontagem, retorno e entrega de volta",
   "Fotos",
@@ -148,7 +153,38 @@ const PERMITIDOS: ReadonlyArray<string | RegExp> = [
   "Rua Vittorio Fasano, 88",
   "Marina",
   "(11) 98888-0000",
+  // O retorno ao estoque (parte 9): a ação da linha do momento e o bloco, com os dados da Necton que voltou.
+  "Registrar retorno",
+  "Registrar o retorno ao estoque",
+  /^previsto .+ · \d+ itens · [\d.]+ peças foram$/,
+  "Chegou em",
+  "Todos",
+  "Com diferença",
+  "Por conferir",
+  /^\d+$/,
+  /^Os outros \d+ voltaram iguais$/,
+  "Item",
+  "Código",
+  "Foi",
+  "Voltou",
+  "Avariadas",
+  "Observação",
+  ...linhasIniciais(NECTON_PARA_RETORNO).flatMap((linha) => [linha.nome, linha.client_item_code ?? ""]),
+  /^[\d.]+$/,
+  "Produtos coletados no cliente",
+  /^[\d.]+ distribuídos$/,
+  /^[\d.]+ peças? fo(i|ram) · [\d.]+ volta(m)? ao estoque · [\d.]+ não volt(ou|aram) · (nenhuma avariada|[\d.]+ avariadas? · a devolução nasce com elas?)$/,
+  "Fotos do retorno",
+  "Confirmar retorno",
+  "Registrando…",
+  "Conferir",
+  "O que voltou ao estoque",
+  /^Chegou em .+ · .+$/,
+  "alça quebrada",
 ];
+
+/** O bloco do retorno como a página o dá a quem opera. */
+const RETORNO = { podeRegistrar: true, estado: "repouso" as const, erro: null, onConfirmar: () => undefined, onFotos: () => undefined };
 
 /** Os botões e os links de ação, pelo texto. */
 function acoes(html: string): string[] {
@@ -175,7 +211,7 @@ const NO_EVENTO_COM_TRES_FOTOS: EdicaoView = {
   fotos: [fotoEm("ft_0000000000000001", "mo_00000001"), fotoEm("ft_0000000000000002", "mo_00000003"), fotoEm("ft_0000000000000003", "mo_00000003")],
 };
 
-const SEM_ACAO = ["Registrar", "Registrar fim", "Registrar momento", "Adicionar fotos", "Adicionar", "Anexar", "Editar"];
+const SEM_ACAO = ["Registrar", "Registrar fim", "Registrar momento", "Adicionar fotos", "Adicionar", "Anexar", "Editar", "Registrar retorno", "Confirmar retorno"];
 
 describe("a ficha da edição na Armazenagem", () => {
   it("no evento, como a prancha: os momentos, as fotos, os documentos, a equipe, onde e o histórico", async () => {
@@ -402,5 +438,25 @@ describe("a ficha da edição na Armazenagem", () => {
   it("sem retiraFoto (o wms e o suporte) e na fechada, nenhum botão de retirar", () => {
     for (const papel of ["wms", "suporte"]) expect(rotulosDeRetirar(tela({ papel, retiraFoto: podeRetirarFoto(papel, "no_evento") }))).toEqual([]);
     expect(rotulosDeRetirar(tela({ estado: pronta(NECTON_FECHADA), retiraFoto: podeRetirarFoto("admin", "fechado") }))).toEqual([]);
+  });
+
+  it("o retorno ao estoque: no evento, o bloco e o Registrar retorno da linha; confirmada, nenhum dos dois; fechada sem o retorno gravado, sem o bloco; retornada, o que voltou", async () => {
+    const noEvento = tela({ estado: pronta(NECTON_PARA_RETORNO), retorno: RETORNO });
+    expect(textosForaDaLista(noEvento, PERMITIDOS)).toEqual([]);
+    expect(noEvento).toContain("Registrar o retorno ao estoque");
+    expect(acoes(noEvento)).toContain("Registrar retorno");
+    expect(await violacoesDeAcessibilidade(noEvento)).toEqual([]);
+    const confirmada: EdicaoView = { ...NECTON_PARA_RETORNO, status: "confirmado" };
+    const html = tela({ estado: pronta(confirmada), retorno: null });
+    expect(html).not.toContain("Registrar o retorno ao estoque");
+    expect(acoes(html)).not.toContain("Registrar retorno");
+    const fechada = tela({ estado: pronta(NECTON_FECHADA), retorno: { ...RETORNO, podeRegistrar: false } });
+    expect(NECTON_FECHADA.retorno).toBeNull();
+    expect(fechada).not.toContain("O que voltou ao estoque");
+    const retornada = tela({ estado: pronta(NECTON_RETORNADA), retorno: { ...RETORNO, podeRegistrar: false } });
+    expect(textosForaDaLista(retornada, PERMITIDOS)).toEqual([]);
+    expect(retornada).toContain("O que voltou ao estoque");
+    expect(retornada).not.toContain("Registrar o retorno ao estoque");
+    expect(await violacoesDeAcessibilidade(retornada)).toEqual([]);
   });
 });

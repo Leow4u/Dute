@@ -13,7 +13,7 @@ import type { EdicaoView, FeitoDoMomentoView, FotoView, MomentoPrevisto, Momento
  * O nome, o caminho e a recusa do arquivo ficam em `./arquivos`.
  */
 
-export type AcaoDaLinha = "registrar" | "registrar_fim" | "editar" | "editar_separar_ate" | "ver_pedido";
+export type AcaoDaLinha = "registrar" | "registrar_fim" | "registrar_retorno" | "editar" | "editar_separar_ate" | "ver_pedido";
 
 export type LinhaDaFicha = {
   id: string;
@@ -104,12 +104,13 @@ export function temFim(momento: MomentoView): boolean {
 
 /**
  * A ação do momento na ficha, para quem opera e de confirmado a retornado: o
- * retorno é da parte 9; sem feito, registrar; com o início e o fim previsto,
- * registrar o fim; o resto, editar (a correção).
+ * retorno se registra no bloco dele, só no evento (parte 9), e não se corrige
+ * pela linha; sem feito, registrar; com o início e o fim previsto, registrar o
+ * fim; o resto, editar (a correção).
  */
 export function acaoDoMomento(momento: MomentoView, status: StatusDaEdicao, opera: boolean): AcaoDaLinha | null {
   if (!opera || !janelaDoRegistro(status)) return null;
-  if (momento.tipo === "retorno_ao_estoque") return null;
+  if (momento.tipo === "retorno_ao_estoque") return status === "no_evento" ? "registrar_retorno" : null;
   if (!momento.feito) return "registrar";
   if (!momento.feito.fim && temFim(momento)) return "registrar_fim";
   return "editar";

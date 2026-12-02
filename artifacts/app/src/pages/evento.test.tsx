@@ -11,7 +11,7 @@ import type { EdicaoView } from "@/lib/eventos/tipos";
 import { violacoesDeAcessibilidade } from "@/test/acessibilidade";
 import { botaoPeloRotulo, rotuloDoBotao } from "@/test/botoes";
 import { pedidoDaEdicao } from "@/test/eventos-agenda";
-import { NECTON_FECHADA, NECTON_NO_EVENTO, SO_COLETA_CONFIRMADA, cronogramaNoEvento } from "@/test/eventos-ficha";
+import { NECTON_FECHADA, NECTON_NO_EVENTO, NECTON_PARA_RETORNO, SO_COLETA_CONFIRMADA, cronogramaNoEvento } from "@/test/eventos-ficha";
 import { textosForaDaLista } from "@/test/textos";
 
 /**
@@ -34,6 +34,7 @@ const estado = vi.hoisted(() => ({
   anexarFoto: vi.fn(),
   anexarDocumento: vi.fn(),
   retirarFoto: vi.fn(),
+  receberRetorno: vi.fn(),
   compactar: vi.fn(),
   enviar: vi.fn(),
 }));
@@ -68,6 +69,7 @@ vi.mock("@/lib/wms/eventos", () => ({
   anexarFoto: estado.anexarFoto,
   anexarDocumento: estado.anexarDocumento,
   retirarFoto: estado.retirarFoto,
+  receberRetorno: estado.receberRetorno,
 }));
 vi.mock("@/lib/operacao/leitura", async (original) => ({
   ...(await original<object>()),
@@ -229,7 +231,7 @@ beforeEach(() => {
   vi.setSystemTime(Date.parse("2027-01-28T13:00:00Z"));
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   estado.papel.atual = "admin";
-  for (const simulada of [estado.toast, estado.registrar, estado.salvarEdicao, estado.salvarEquipe, estado.anexarFoto, estado.anexarDocumento, estado.retirarFoto, estado.compactar, estado.enviar]) simulada.mockReset();
+  for (const simulada of [estado.toast, estado.registrar, estado.salvarEdicao, estado.salvarEquipe, estado.anexarFoto, estado.anexarDocumento, estado.retirarFoto, estado.receberRetorno, estado.compactar, estado.enviar]) simulada.mockReset();
   estado.compactar.mockImplementation(async (arquivo: File) => new File([arquivo], "foto.jpg", { type: "image/jpeg" }));
   estado.enviar.mockResolvedValue(undefined);
   container = document.createElement("div");
@@ -689,4 +691,52 @@ describe("a ficha da edição pela página", () => {
       expect(await violacoesDeAcessibilidade(html)).toEqual([]);
     }
   }, 60_000);
+
+  it("o retorno ao estoque: 'Registrar retorno' da linha leva o foco a 'Chegou em'; 'Confirmar retorno' manda receberRetorno com a entrada da tela e a chave, sem campo undefined; o resultado incerto deixa 'Tentar de novo' com a mesma chave; no sucesso, o toast", async () => {
+    estado.receberRetorno.mockRejectedValueOnce(recusa("Sem conexão.", "unavailable")).mockResolvedValueOnce({ ok: true, edition_id: NECTON_PARA_RETORNO.id, status: "retornado" });
+    await montar(NECTON_PARA_RETORNO);
+    await tocar(botaoPeloRotulo(container, "Registrar retorno"));
+    expect(document.activeElement?.id).toBe("retorno-chegou-em");
+    await tocar(botaoPeloRotulo(container, "Os outros 3 voltaram iguais"));
+    const coleta = peloNome("Voltou: produtos coletados no cliente") as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(coleta, "1930");
+      coleta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await tocar(botaoPeloRotulo(container, "Confirmar retorno"));
+    expect(estado.receberRetorno).toHaveBeenCalledTimes(1);
+    const [primeira] = estado.receberRetorno.mock.calls[0]!;
+    expect(primeira).toEqual({
+      edition_id: NECTON_PARA_RETORNO.id,
+      chegou_em: "2027-01-28T13:00:00.000Z",
+      itens: NECTON_PARA_RETORNO.itens.map((item) => ({ sku_code: item.sku_code, client_item_code: item.client_item_code, voltou: item.foi, avariadas: 0 })),
+      coleta: { voltou: 1930 },
+      idempotency_key: expect.any(String),
+    });
+    expect(semUndefined(primeira)).toBe(true);
+    await tocar(botaoPeloRotulo(container, "Tentar de novo"));
+    expect(estado.receberRetorno).toHaveBeenCalledTimes(2);
+    expect(estado.receberRetorno.mock.calls[1]![0]).toEqual(primeira);
+    expect(estado.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Retorno registrado" }));
+  });
+
+  it("a recusa do servidor fica no rodapé do bloco; 'Fotos do retorno' abre as fotos no momento do retorno", async () => {
+    estado.receberRetorno.mockRejectedValueOnce(recusa("O pedido ainda não foi entregue."));
+    estado.anexarFoto.mockResolvedValue({ id: NECTON_PARA_RETORNO.id });
+    await montar({ ...NECTON_PARA_RETORNO, coleta: { ...NECTON_PARA_RETORNO.coleta, quantidade: 0 } });
+    await tocar(botaoPeloRotulo(container, "Os outros 3 voltaram iguais"));
+    await tocar(botaoPeloRotulo(container, "Confirmar retorno"));
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("O pedido ainda não foi entregue.");
+    expect(estado.toast).not.toHaveBeenCalledWith(expect.objectContaining({ title: "Retorno registrado" }));
+    await escolher("Fotos do retorno", [new File(["x"], "IMG_0002.jpg", { type: "image/jpeg" })]);
+    await tocar(botaoPeloRotulo(dialogo()!, "Enviar"));
+    expect(estado.anexarFoto.mock.calls[0]![0]).toMatchObject({ momento_id: "mo_00000006" });
+  });
+
+  it("o suporte não vê o bloco do retorno nem o 'Registrar retorno'", async () => {
+    estado.papel.atual = "suporte";
+    await montar(NECTON_PARA_RETORNO);
+    expect(container.textContent).not.toContain("Registrar o retorno ao estoque");
+    expect(nomesDasAcoes()).not.toContain("Registrar retorno");
+  });
 });

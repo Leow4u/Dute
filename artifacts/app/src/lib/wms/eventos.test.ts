@@ -20,6 +20,7 @@ import {
   cancelarEdicao,
   confirmarEdicao,
   enviarEdicao,
+  receberRetorno,
   registrarMomento,
   retirarFoto,
   salvarEdicao,
@@ -169,7 +170,36 @@ describe("o registro dos momentos e a equipe (eventos, parte 8)", () => {
   });
 });
 
-describe("as onze chamadas são as onze callables da lista", () => {
+describe("o retorno ao estoque (eventos, parte 9)", () => {
+  it("receberRetorno chama receiveEventReturn sem campo vazio: a observação indefinida da linha e a coleta que não veio não vão", async () => {
+    await receberRetorno({
+      edition_id: EDICAO,
+      chegou_em: "2027-01-30T12:30:00.000Z",
+      itens: [
+        { sku_code: "BTG-000101", client_item_code: "A.01.0809.002", voltou: 996, avariadas: 2, observacao: undefined },
+        { sku_code: "BTG-000102", client_item_code: null, voltou: 699, avariadas: 1, observacao: "alça quebrada" },
+      ],
+      coleta: undefined,
+      observacao: undefined,
+      idempotency_key: "retorno-0001",
+    });
+    expect(nome.atual).toBe("receiveEventReturn");
+    expect(enviado()).toEqual({
+      edition_id: EDICAO,
+      chegou_em: "2027-01-30T12:30:00.000Z",
+      itens: [
+        { sku_code: "BTG-000101", client_item_code: "A.01.0809.002", voltou: 996, avariadas: 2 },
+        { sku_code: "BTG-000102", client_item_code: null, voltou: 699, avariadas: 1, observacao: "alça quebrada" },
+      ],
+      idempotency_key: "retorno-0001",
+    });
+    expect(Object.keys((enviado().itens as object[])[0]!)).not.toContain("observacao");
+    expect(Object.keys(enviado())).not.toContain("coleta");
+    expect(CALLABLES_DOS_EVENTOS).toContain("receiveEventReturn");
+  });
+});
+
+describe("as doze chamadas são as doze callables da lista", () => {
   it("cada wrapper chama a callable do mesmo nome, e a lista não tem outra", async () => {
     const chamadas: Record<(typeof CALLABLES_DOS_EVENTOS)[number], () => Promise<unknown>> = {
       saveEventEdition: () => salvarEdicao({ id: EDICAO, expected_edicao: 1, patch: {} }),
@@ -182,10 +212,12 @@ describe("as onze chamadas são as onze callables da lista", () => {
       confirmEventEdition: () => confirmarEdicao({ id: EDICAO, expected_edicao: 3, separar_ate: null, idempotency_key: "confirmar-0001" }),
       registerEventMoment: () => registrarMomento({ edition_id: EDICAO, momento_id: "mo_0a1b2c3d", inicio: "2027-01-28T10:05:00-03:00", idempotency_key: "registro-0002" }),
       saveEventEditionTeam: () => salvarEquipe({ edition_id: EDICAO, expected_edicao: 5, observacoes_dutelog: "Levar a escada" }),
+      receiveEventReturn: () =>
+        receberRetorno({ edition_id: EDICAO, chegou_em: "2027-01-30T12:30:00.000Z", itens: [], coleta: { voltou: 280 }, idempotency_key: "retorno-0002" }),
       archiveClientEvent: () => arquivarEvento({ event_id: "cve_fedcba9876543210", idempotency_key: "arquivar-0001" }),
     };
     expect(Object.keys(chamadas).sort()).toEqual([...CALLABLES_DOS_EVENTOS].sort());
-    expect(CALLABLES_DOS_EVENTOS).toHaveLength(11);
+    expect(CALLABLES_DOS_EVENTOS).toHaveLength(12);
     for (const [callable, chamar] of Object.entries(chamadas)) {
       await chamar();
       expect(nome.atual).toBe(callable);

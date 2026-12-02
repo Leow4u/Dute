@@ -122,3 +122,37 @@ export const NECTON_FECHADA: EdicaoView = {
   cronograma: NECTON_NO_EVENTO.cronograma.map((item) => (item.feito ? item : { ...item, feito: feitoPor("2027-01-30T12:00:00.000Z") })),
   fechada_em: "2027-02-03T12:00:00.000Z",
 };
+
+/** Os três itens da Necton que voltam do evento (eventos, parte 9): o polo G, a sacola e a caneca, com o que foi. */
+function itensQueForam(): EdicaoView["itens"] {
+  const quantos: Record<string, number> = { "A.01.0809.002.G": 1000, "J.0149.003.N1": 700, "B.0412.001.U": 300 };
+  return NECTON_NO_EVENTO.itens
+    .filter((item) => item.client_item_code && quantos[item.client_item_code])
+    .map((item) => {
+      const quantidade = quantos[item.client_item_code!]!;
+      return { ...item, quantity: quantidade, foi: quantidade };
+    });
+}
+
+/** A Necton no evento com o pedido entregue e o que foi gravado na separação: 2.000 peças em três itens e a coleta de 2.190. */
+export const NECTON_PARA_RETORNO: EdicaoView = { ...NECTON_NO_EVENTO, itens: itensQueForam(), itens_total: 3, pecas_total: 2000 };
+
+const RETORNO_DA_NECTON: ReadonlyArray<readonly [number, number, string | null]> = [
+  [996, 2, null],
+  [699, 1, "alça quebrada"],
+  [299, 0, null],
+];
+
+/** O retorno da Necton gravado: 996 + 2, 699 + 1 (a alça quebrada), 299 + 0 e 1.930 da coleta. */
+export const NECTON_RETORNADA: EdicaoView = {
+  ...NECTON_PARA_RETORNO,
+  status: "retornado",
+  edicao: 10,
+  itens: NECTON_PARA_RETORNO.itens.map((item, indice) => {
+    const [voltou, avariadas, observacao] = RETORNO_DA_NECTON[indice]!;
+    return { ...item, voltou, avariadas, nao_voltaram: item.quantity - voltou - avariadas, observacao };
+  }),
+  coleta: { ...NECTON_PARA_RETORNO.coleta, voltou: 1930, distribuidos: 260 },
+  cronograma: NECTON_PARA_RETORNO.cronograma.map((item) => (item.tipo === "retorno_ao_estoque" ? { ...item, feito: feitoPor("2027-01-30T12:30:00.000Z", null, { origem: "retorno" }) } : item)),
+  retorno: { chegou_em: "2027-01-30T12:30:00.000Z", registrado_por: GUILHERME, registrado_em: "2027-01-30T12:41:00.000Z", observacao: null, return_id: "ret_evt_0123456789abcdef" },
+};
