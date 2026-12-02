@@ -125,6 +125,18 @@ const COM_TRES_FOTOS: EdicaoView = {
 
 let raiz: Root | null = null;
 let container: HTMLDivElement;
+let clienteDaLeitura: QueryClient | null = null;
+
+/** A página, com o mesmo QueryClient: cada render monta elementos novos, e a página renderiza de novo. */
+function arvore() {
+  return (
+    <QueryClientProvider client={clienteDaLeitura!}>
+      <Router ssrPath="/eventos/edicao">
+        <PaginaEvento />
+      </Router>
+    </QueryClientProvider>
+  );
+}
 
 /** O relógio falso anda 1 s: as respostas simuladas chegam e o Radix liga o diálogo. */
 async function esperar() {
@@ -136,16 +148,19 @@ async function esperar() {
 async function montar(edicao: EdicaoView) {
   estado.edicao = edicao;
   estado.busca.atual = `id=${edicao.id}`;
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  clienteDaLeitura = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   raiz = createRoot(container);
   await act(async () => {
-    raiz!.render(
-      <QueryClientProvider client={queryClient}>
-        <Router ssrPath="/eventos/edicao">
-          <PaginaEvento />
-        </Router>
-      </QueryClientProvider>,
-    );
+    raiz!.render(arvore());
+  });
+  await esperar();
+}
+
+/** A leitura ao vivo traz a edição gravada em outra aba: a página renderiza com ela. */
+async function relerAoVivo(edicao: EdicaoView) {
+  estado.edicao = edicao;
+  await act(async () => {
+    raiz!.render(arvore());
   });
   await esperar();
 }
@@ -462,6 +477,54 @@ describe("a ficha da edição pela página", () => {
       observacoes_dutelog: "Levar a escada",
     });
     expect(semUndefined(entrada)).toBe(true);
+  });
+
+  it("a equipe aberta na edição 9 salva com expected_edicao 9 mesmo depois de a leitura ao vivo trazer a 10 com outra equipe; a recusa do servidor fica no diálogo", async () => {
+    estado.salvarEquipe.mockRejectedValue(recusa("A edição mudou em outra aba"));
+    await montar(NECTON_NO_EVENTO);
+    await tocar(peloNome("Editar a equipe"));
+    await escrever("Veículo", "Van · XYZ-9A87");
+    await relerAoVivo({ ...NECTON_NO_EVENTO, edicao: 10, equipe: { ...NECTON_NO_EVENTO.equipe, estoquistas: "Bruno" } });
+    expect((campo("Estoquistas") as HTMLInputElement).value).toBe("Rafael, Marcos");
+    await tocar(botaoPeloRotulo(dialogo()!, "Salvar"));
+    expect(estado.salvarEquipe).toHaveBeenCalledTimes(1);
+    expect(estado.salvarEquipe.mock.calls[0]![0]).toMatchObject({ edition_id: NECTON_NO_EVENTO.id, expected_edicao: 9 });
+    expect(dialogo()?.querySelector('[role="alert"]')?.textContent).toBe("A edição mudou em outra aba");
+  });
+
+  it("o Onde, o Separar até e o previsto salvam com a versão de quando o diálogo abriu, mesmo depois de a leitura ao vivo trazer a seguinte", async () => {
+    estado.salvarEdicao.mockRejectedValue(recusa("A edição mudou em outra aba"));
+    const casos: Array<[EdicaoView, string]> = [
+      [SO_COLETA_CONFIRMADA, "Editar onde"],
+      [SO_COLETA_CONFIRMADA, "Editar o previsto de Montagem"],
+      [NECTON_CONFIRMADA, "Editar o Separar até"],
+    ];
+    for (const [indice, [lida, nome]] of casos.entries()) {
+      await montar(lida);
+      await tocar(peloNome(nome));
+      await relerAoVivo({ ...lida, edicao: lida.edicao + 1 });
+      await tocar(botaoPeloRotulo(dialogo()!, "Salvar"));
+      expect(estado.salvarEdicao.mock.calls[indice]![0].expected_edicao).toBe(lida.edicao);
+      expect(dialogo()?.querySelector('[role="alert"]')?.textContent).toBe("A edição mudou em outra aba");
+      act(() => raiz?.unmount());
+    }
+  });
+
+  it("a correção aberta na edição 9 manda expected_edicao 9 depois de a leitura ao vivo trazer a 10; depois do resultado incerto, 'Tentar de novo' repete a mesma chave e a mesma versão; a recusa fica no diálogo", async () => {
+    estado.registrar.mockRejectedValueOnce(recusa("Sem conexão.", "unavailable")).mockRejectedValueOnce(recusa("A edição mudou em outra aba"));
+    await montar(NECTON_NO_EVENTO);
+    await tocar(peloNome("Editar Montagem"));
+    await escrever("Observação", "Doca B");
+    await relerAoVivo({ ...NECTON_NO_EVENTO, edicao: 10 });
+    await tocar(botaoPeloRotulo(dialogo()!, "Salvar"));
+    const primeira = estado.registrar.mock.calls[0]![0];
+    expect(primeira).toMatchObject({ corrigir: true, observacao: "Doca B", expected_edicao: 9 });
+    // A primeira pode ter valido: a leitura ao vivo vai a 11, e a repetição leva a mesma chave e a versão 9.
+    await relerAoVivo({ ...NECTON_NO_EVENTO, edicao: 11 });
+    await tocar(botaoPeloRotulo(dialogo()!, "Tentar de novo"));
+    expect(estado.registrar).toHaveBeenCalledTimes(2);
+    expect(estado.registrar.mock.calls[1]![0]).toEqual(primeira);
+    expect(dialogo()?.querySelector('[role="alert"]')?.textContent).toBe("A edição mudou em outra aba");
   });
 
   it("o suporte não vê Registrar, Adicionar fotos, Anexar nem Editar; a fechada não tem ação", async () => {

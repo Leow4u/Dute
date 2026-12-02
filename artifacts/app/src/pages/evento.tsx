@@ -68,12 +68,17 @@ import { EventoView, ID_DO_ADICIONAR_FOTOS, type AcaoDaFicha, type EstadoDaFicha
 
 const ID_DA_EDICAO = /^ced_[a-f0-9]{16}$/;
 
+/**
+ * O diálogo aberto. `versao` é a edição que a pessoa viu quando ele abriu:
+ * vai no expected_edicao dos salvamentos com CAS, e não a leitura ao vivo,
+ * que pode já trazer o que outra aba gravou (e o CAS não protegeria nada).
+ */
 type Aberto =
-  | { tipo: "registro"; form: FormDoRegistro; escolhe: boolean }
-  | { tipo: "previsto"; momento: MomentoView; previsto: PrevistoDoFormulario }
-  | { tipo: "separar_ate"; valor: string }
-  | { tipo: "onde"; onde: OndeDoFormulario }
-  | { tipo: "equipe"; equipe: EquipeDoFormulario }
+  | { tipo: "registro"; form: FormDoRegistro; escolhe: boolean; versao: number }
+  | { tipo: "previsto"; momento: MomentoView; previsto: PrevistoDoFormulario; versao: number }
+  | { tipo: "separar_ate"; valor: string; versao: number }
+  | { tipo: "onde"; onde: OndeDoFormulario; versao: number }
+  | { tipo: "equipe"; equipe: EquipeDoFormulario; versao: number }
   | { tipo: "fotos"; arquivos: File[]; momento_id: string };
 
 /** O arquivo de cada foto e de cada documento, guardado entre as tentativas. */
@@ -103,6 +108,16 @@ function momentoDasFotos(edicao: EdicaoView): string {
 }
 
 /** O texto vazio não vai: o servidor recusa o campo só opcional com null (o SDK troca o undefined por null). */
+/**
+ * O pedido do registro para a tentativa: sem a chave e sem a versão (a
+ * correção). A versão entra só no corpo montado, para a repetição depois de
+ * um resultado incerto ser o mesmo pedido, com a mesma chave.
+ */
+function pedidoDaTentativa(edicao: EdicaoView, form: FormDoRegistro) {
+  const { idempotency_key: _chave, expected_edicao: _versao, ...corpo } = pedidoDoRegistro(edicao, form, "");
+  return { tipo: "registro", corpo };
+}
+
 function semVazios<T extends Record<string, string>>(campos: T): Partial<T> {
   return Object.fromEntries(Object.entries(campos).filter(([, valor]) => valor.trim() !== "").map(([chave, valor]) => [chave, valor.trim()])) as Partial<T>;
 }
@@ -229,11 +244,19 @@ export default function PaginaEvento() {
     mutationFn: async (alvo: Aberto) => {
       const atual = ultimaEdicao.current;
       if (!atual) throw new Error("Edição não encontrada.");
-      const base = { id: atual.id, expected_edicao: atual.edicao, customer_code: atual.customer_code };
+      if (alvo.tipo === "fotos") throw new Error("Nada para gravar.");
+      const base = { id: atual.id, expected_edicao: alvo.versao, customer_code: atual.customer_code };
       switch (alvo.tipo) {
         case "registro": {
-          const { idempotency_key: _chave, ...corpo } = pedidoDoRegistro(atual, alvo.form, "");
-          return tentativa.enviar({ tipo: "registro", corpo }, () => corpo, (comChave) => registrarMomento(comChave));
+          const vista = { ...atual, edicao: alvo.versao };
+          return tentativa.enviar(
+            pedidoDaTentativa(atual, alvo.form),
+            () => {
+              const { idempotency_key: _chave, ...corpo } = pedidoDoRegistro(vista, alvo.form, "");
+              return corpo;
+            },
+            (comChave) => registrarMomento(comChave),
+          );
         }
         case "previsto":
           return salvarEdicao({ ...base, patch: { cronograma: cronogramaComPrevisto(atual, alvo.momento.id, alvo.previsto) } });
@@ -247,7 +270,7 @@ export default function PaginaEvento() {
           const texto = (valor: string) => valor.trim() || null;
           return salvarEquipe({
             edition_id: atual.id,
-            expected_edicao: atual.edicao,
+            expected_edicao: alvo.versao,
             equipe: { estoquistas: texto(alvo.equipe.estoquistas), do_cliente: texto(alvo.equipe.do_cliente), veiculo: texto(alvo.equipe.veiculo), contato_no_local: texto(alvo.equipe.contato_no_local) },
             observacoes_dutelog: alvo.equipe.observacoes_dutelog.trim(),
           });
@@ -322,7 +345,7 @@ export default function PaginaEvento() {
       case "registrar_fim":
       case "editar_feito": {
         const form = formPara(edicao, acao.momento_id, acao.tipo === "editar_feito" ? "editar" : acao.tipo);
-        if (form) setAberto({ tipo: "registro", form, escolhe: false });
+        if (form) setAberto({ tipo: "registro", form, escolhe: false, versao: edicao.edicao });
         return;
       }
       case "registrar_momento": {
@@ -334,26 +357,28 @@ export default function PaginaEvento() {
         }
         const acaoDoPrimeiro = linhasDaFicha(edicao, papel).find((linha) => linha.momento_id === primeiro.id)?.acao === "registrar_fim" ? "registrar_fim" : "registrar";
         const form = formPara(edicao, primeiro.id, acaoDoPrimeiro);
-        if (form) setAberto({ tipo: "registro", form, escolhe: true });
+        if (form) setAberto({ tipo: "registro", form, escolhe: true, versao: edicao.edicao });
         return;
       }
       case "editar_previsto": {
         const momento = edicao.cronograma.find((item) => item.id === acao.momento_id);
-        if (momento) setAberto({ tipo: "previsto", momento, previsto: previstoDoFormulario(momento) });
+        if (momento) setAberto({ tipo: "previsto", momento, previsto: previstoDoFormulario(momento), versao: edicao.edicao });
         return;
       }
       case "editar_separar_ate":
-        setAberto({ tipo: "separar_ate", valor: edicao.separar_ate ?? "" });
+        setAberto({ tipo: "separar_ate", valor: edicao.separar_ate ?? "", versao: edicao.edicao });
         return;
       case "editar_onde":
         setAberto({
           tipo: "onde",
+          versao: edicao.edicao,
           onde: { local: edicao.onde.local ?? "", endereco: edicao.onde.endereco ?? "", contato: edicao.onde.contato.nome ?? "", telefone: edicao.onde.contato.telefone ?? "" },
         });
         return;
       case "editar_equipe":
         setAberto({
           tipo: "equipe",
+          versao: edicao.edicao,
           equipe: {
             estoquistas: edicao.equipe.estoquistas ?? "",
             do_cliente: edicao.equipe.do_cliente ?? "",
@@ -391,11 +416,10 @@ export default function PaginaEvento() {
     switch (aberto.tipo) {
       case "registro": {
         const momento = edicao.cronograma.find((item) => item.id === aberto.form.momento_id);
-        const { idempotency_key: _chave, ...corpo } = pedidoDoRegistro(edicao, aberto.form, "");
         dialogo = (
           <RegistroDialogo
             {...base(aberto)}
-            rotulo={tentativa.repete({ tipo: "registro", corpo }) ? "Tentar de novo" : undefined}
+            rotulo={tentativa.repete(pedidoDaTentativa(edicao, aberto.form)) ? "Tentar de novo" : undefined}
             momento={momento ? tituloDoMomento(momento) : ""}
             form={aberto.form}
             onForm={(form) => {
