@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ComponentProps } from "react";
 import { Camera, Search } from "lucide-react";
 
 import { BotaoDeAcao, type EstadoDaAcao } from "@/components/ui/botao-de-acao";
@@ -78,8 +78,22 @@ function lido(texto: string): number | null {
   return digitos ? Number(digitos) : null;
 }
 
-function campo(valor: number | null): string {
-  return valor === null ? "" : String(valor);
+/**
+ * O campo de número: fora do foco, com o ponto de milhar ("1.930"); no foco,
+ * só os dígitos, para a digitação simples.
+ */
+function CampoNumerico({ valor, onValor, ...resto }: { valor: number | null; onValor: (valor: number | null) => void } & Omit<ComponentProps<typeof Input>, "value" | "onChange" | "inputMode">) {
+  const [focado, setFocado] = useState(false);
+  return (
+    <Input
+      {...resto}
+      inputMode="numeric"
+      value={valor === null ? "" : focado ? String(valor) : numero(valor)}
+      onFocus={() => setFocado(true)}
+      onBlur={() => setFocado(false)}
+      onChange={(evento) => onValor(lido(evento.target.value))}
+    />
+  );
 }
 
 /** "previsto 30/01 09:00 · 3 itens · 2.000 peças foram"; sem o momento no cronograma, sem o previsto. */
@@ -360,35 +374,25 @@ function RegistrarRetorno({ edicao, estado, erro, rotulo, onConfirmar, onFotos }
                     <span aria-hidden="true" className={ROTULO_DO_CARTAO}>
                       Voltou
                     </span>
-                    <Input
+                    <CampoNumerico
                       id={idDoVoltou(linha.sku_code)}
-                      inputMode="numeric"
                       aria-label={`Voltou: ${linha.nome}`}
                       aria-invalid={passa ? true : undefined}
                       className={CAMPO_NUMERICO}
-                      value={campo(linha.voltou)}
-                      onChange={(evento) =>
-                        mudar(linha.sku_code, {
-                          voltou: lido(evento.target.value),
-                        })
-                      }
+                      valor={linha.voltou}
+                      onValor={(voltou) => mudar(linha.sku_code, { voltou })}
                     />
                   </td>
                   <td className={cn(CELULA_DO_REGISTRO, NUMERICA)}>
                     <span aria-hidden="true" className={ROTULO_DO_CARTAO}>
                       Avariadas
                     </span>
-                    <Input
-                      inputMode="numeric"
+                    <CampoNumerico
                       aria-label={`Avariadas: ${linha.nome}`}
                       aria-invalid={passa ? true : undefined}
                       className={CAMPO_NUMERICO}
-                      value={campo(linha.avariadas)}
-                      onChange={(evento) =>
-                        mudar(linha.sku_code, {
-                          avariadas: lido(evento.target.value),
-                        })
-                      }
+                      valor={linha.avariadas}
+                      onValor={(avariadas) => mudar(linha.sku_code, { avariadas })}
                     />
                   </td>
                   <td className={cn(CELULA_DO_REGISTRO, "col-span-2")}>
@@ -429,14 +433,13 @@ function RegistrarRetorno({ edicao, estado, erro, rotulo, onConfirmar, onFotos }
                   <span aria-hidden="true" className={ROTULO_DO_CARTAO}>
                     Voltou
                   </span>
-                  <Input
+                  <CampoNumerico
                     id={ID_DA_COLETA}
-                    inputMode="numeric"
                     aria-label="Voltou: produtos coletados no cliente"
                     className={CAMPO_NUMERICO}
-                    value={campo(coletaVoltou)}
-                    onChange={(evento) => {
-                      setColetaVoltou(lido(evento.target.value));
+                    valor={coletaVoltou}
+                    onValor={(voltou) => {
+                      setColetaVoltou(voltou);
                       mexeu();
                     }}
                   />

@@ -385,6 +385,23 @@ describe("a conferência na mão de quem conta", () => {
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Voltou: produtos coletados no cliente");
   });
 
+  it("o número aparece com o ponto de milhar fora do campo e sem ele enquanto a pessoa digita", async () => {
+    await montar(NECTON_PARA_RETORNO);
+    const campo = (rotulo: string) => container.querySelector<HTMLInputElement>(`input[aria-label="${rotulo}"]`)!;
+    const coleta = "Voltou: produtos coletados no cliente";
+    await act(async () => campo(coleta).focus());
+    await digitar(coleta, "1930");
+    expect(campo(coleta).value).toBe("1930");
+    await act(async () => campo(coleta).blur());
+    expect(campo(coleta).value).toBe("1.930");
+    await act(async () => campo(coleta).focus());
+    expect(campo(coleta).value).toBe("1930");
+    await act(async () => campo(coleta).blur());
+    await digitar("Voltou: Polo Masculino Piquet Arpoador · G", "1.000");
+    expect(campo("Voltou: Polo Masculino Piquet Arpoador · G").value).toBe("1.000");
+    expect(container.textContent).toContain("260 distribuídos");
+  });
+
   it("o campo da chegada tem o id que a linha do momento usa para o foco, e o nome dele é o rótulo visível", async () => {
     await montar(NECTON_PARA_RETORNO);
     const campo = document.getElementById(ID_DO_CHEGOU_EM) as HTMLInputElement | null;
