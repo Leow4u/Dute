@@ -8,6 +8,8 @@ import { CarregandoNaRegiao } from "@/components/ui/carregando-na-regiao";
 import { FaixaAoVivo, FalhaAoVivo } from "@/components/ui/erro-na-leitura";
 import { LeituraPendenteNaRegiao } from "@/components/ui/leitura-pendente";
 import { PageHeader } from "@/components/ui/page-header";
+import { BotaoDeArquivo } from "@/features/eventos/botao-de-arquivo";
+import { RetornoDaEdicao, type PropsDoRetorno } from "@/features/eventos/retorno-da-edicao";
 import {
   janelaDoRegistro,
   linhasDaFicha,
@@ -35,14 +37,15 @@ import { TOM_DO_SELO } from "./eventos-view";
  * histórico. As ações seguem o status, como no servidor: "Anexar" em toda
  * edição aberta (a única em rascunho); em enviado, também os "Editar" do
  * previsto e de onde (a coordenação); de confirmado a retornado, também o
- * registro dos momentos, as fotos e a equipe; fechada ou cancelada, nenhuma.
- * O suporte só lê. Sem legenda: só rótulos, dados e ações. Os dados e as
+ * registro dos momentos, as fotos e a equipe; no evento, também o retorno ao
+ * estoque (parte 9), no bloco abaixo dos momentos, que retornada ou fechada
+ * mostra o que voltou; fechada ou cancelada, nenhuma. O suporte só lê. Sem legenda: só rótulos, dados e ações. Os dados e as
  * ações chegam por props (pages/evento.tsx); os diálogos, pelo `dialogo`.
  */
 
 export type AcaoDaFicha =
   | { tipo: "registrar" | "registrar_fim" | "editar_feito" | "editar_previsto"; momento_id: string }
-  | { tipo: "registrar_momento" | "editar_separar_ate" | "editar_onde" | "editar_equipe" };
+  | { tipo: "registrar_momento" | "registrar_retorno" | "editar_separar_ate" | "editar_onde" | "editar_equipe" };
 
 export type FotoNaFicha = { id: string; momento: string; url: string | null };
 
@@ -79,6 +82,11 @@ export type PropsDaFicha = {
   envio?: ReactNode;
   /** O diálogo aberto, montado pela página. */
   dialogo?: ReactNode;
+  /**
+   * O bloco do retorno ao estoque (parte 9): null de rascunho a separado e na
+   * cancelada; no evento, retornada e fechada, o registro e as fotos dele.
+   */
+  retorno: PropsDoRetorno | null;
 };
 
 const FOTOS_A_VISTA = 6;
@@ -86,55 +94,6 @@ const SEM_VALOR = "—";
 
 /** O seletor do "Adicionar" das Fotos: o foco volta a ele quando a foto retirada sai da tela. */
 export const ID_DO_ADICIONAR_FOTOS = "ficha-fotos-adicionar";
-
-/** O botão que abre o seletor de arquivos: o input fica dentro do rótulo, escondido. */
-function BotaoDeArquivo({
-  id,
-  rotulo,
-  icone,
-  accept,
-  capture,
-  multiple,
-  primario = false,
-  pequeno = false,
-  onArquivos,
-}: {
-  id?: string;
-  rotulo: string;
-  icone: ReactNode;
-  accept: string;
-  capture?: "environment";
-  multiple?: boolean;
-  primario?: boolean;
-  pequeno?: boolean;
-  onArquivos: (arquivos: File[]) => void;
-}) {
-  return (
-    <label
-      className={cn(
-        "inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-md font-semibold focus-within:outline-hidden focus-within:ring-2 focus-within:ring-foco",
-        pequeno ? "h-8 px-3 text-xs" : "h-10 px-4 text-sm",
-        primario ? "bg-primary text-primary-foreground hover:bg-primary-hover" : "border border-border bg-card text-foreground hover:bg-muted",
-      )}
-    >
-      {icone}
-      {rotulo}
-      <input
-        id={id}
-        type="file"
-        accept={accept}
-        capture={capture}
-        multiple={multiple}
-        className="sr-only"
-        onChange={(evento) => {
-          const arquivos = Array.from(evento.target.files ?? []);
-          evento.target.value = "";
-          if (arquivos.length) onArquivos(arquivos);
-        }}
-      />
-    </label>
-  );
-}
 
 function Selo({ edicao }: { edicao: EdicaoView }) {
   return (
@@ -220,6 +179,13 @@ function AcoesDaLinha({ linha, edicao, editaPrevisto, onAcao }: { linha: LinhaDa
     itens.push(
       <Button key="registrar" type="button" size="sm" variant="outline" aria-label={`Registrar ${linha.titulo}`} onClick={() => onAcao({ tipo: "registrar", momento_id: momento })}>
         Registrar
+      </Button>,
+    );
+  }
+  if (momento && linha.acao === "registrar_retorno") {
+    itens.push(
+      <Button key="retorno" type="button" size="sm" variant="outline" onClick={() => onAcao({ tipo: "registrar_retorno" })}>
+        Registrar retorno
       </Button>,
     );
   }
@@ -313,7 +279,7 @@ function Cabecalho({ titulo, selo, descricao, acoes }: { titulo: ReactNode; selo
 
 function Pronta({ props, estado }: { props: PropsDaFicha; estado: Extract<EstadoDaFicha, { fase: "pronta" }> }) {
   const { edicao, cliente, historico, historicoPendente, fotos } = estado;
-  const { papel, opera, onAcao, onFotos, onAnexar, onAbrirDocumento, envio, leitura, retiraFoto, onRetirarFoto } = props;
+  const { papel, opera, onAcao, onFotos, onAnexar, onAbrirDocumento, envio, leitura, retiraFoto, onRetirarFoto, retorno } = props;
   const [todasAsFotos, setTodasAsFotos] = useState(false);
   const aberta = edicaoAberta(edicao.status);
   const registra = opera && janelaDoRegistro(edicao.status);
@@ -354,19 +320,23 @@ function Pronta({ props, estado }: { props: PropsDaFicha; estado: Extract<Estado
       {envio}
 
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
-        <section className="overflow-hidden rounded-xl border border-border bg-card">
-          <div className="border-b border-border bg-muted/40 px-4 py-3 md:px-5">
-            <h2 className="text-base font-extrabold text-foreground">
-              A edição, momento a momento
-              <span className="ml-2 text-sm font-semibold text-muted-foreground">o previsto pelo cliente e o feito pela Dutelog</span>
-            </h2>
-          </div>
-          <ol>
-            {linhas.map((linha, indice) => (
-              <LinhaDaFichaView key={linha.id} linha={linha} indice={indice} edicao={edicao} editaPrevisto={editaPrevisto} onAcao={onAcao} />
-            ))}
-          </ol>
-        </section>
+        <div className="flex min-w-0 flex-col gap-6">
+          <section className="overflow-hidden rounded-xl border border-border bg-card">
+            <div className="border-b border-border bg-muted/40 px-4 py-3 md:px-5">
+              <h2 className="text-base font-extrabold text-foreground">
+                A edição, momento a momento
+                <span className="ml-2 text-sm font-semibold text-muted-foreground">o previsto pelo cliente e o feito pela Dutelog</span>
+              </h2>
+            </div>
+            <ol>
+              {linhas.map((linha, indice) => (
+                <LinhaDaFichaView key={linha.id} linha={linha} indice={indice} edicao={edicao} editaPrevisto={editaPrevisto} onAcao={onAcao} />
+              ))}
+            </ol>
+          </section>
+          {/* As linhas do retorno nascem uma vez por edição: a chave refaz o bloco só noutra edição. */}
+          {retorno ? <RetornoDaEdicao key={edicao.id} edicao={edicao} {...retorno} /> : null}
+        </div>
 
         <div className="flex flex-col gap-4">
           <Cartao

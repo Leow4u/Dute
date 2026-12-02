@@ -72,7 +72,7 @@ describe("as linhas da ficha", () => {
       "Entrega de volta no cliente",
       "Fechar a edição",
     ]);
-    expect(linhasDaFicha(necton, "admin").map((l) => l.acao)).toEqual([null, "ver_pedido", "editar", "editar", "editar", "registrar_fim", "registrar", null, "registrar", null]);
+    expect(linhasDaFicha(necton, "admin").map((l) => l.acao)).toEqual([null, "ver_pedido", "editar", "editar", "editar", "registrar_fim", "registrar", "registrar_retorno", "registrar", null]);
     expect(linhasDaFicha(necton, "suporte").map((l) => l.acao)).toEqual([null, "ver_pedido", null, null, null, null, null, null, null, null]);
   });
 
@@ -139,11 +139,16 @@ describe("as linhas da ficha", () => {
 });
 
 describe("a ação de cada momento", () => {
-  it("fora de confirmado a retornado ou sem operar, nenhuma; o retorno é da parte 9", () => {
+  it("fora de confirmado a retornado ou sem operar, nenhuma; o retorno se registra só no evento, por quem opera", () => {
     expect(acaoDoMomento(coleta, "fechado", true)).toBeNull();
     expect(acaoDoMomento(coleta, "enviado", true)).toBeNull();
     expect(acaoDoMomento(coleta, "no_evento", false)).toBeNull();
-    expect(acaoDoMomento(doTipo(necton, "retorno_ao_estoque"), "no_evento", true)).toBeNull();
+    const retorno = doTipo(necton, "retorno_ao_estoque");
+    expect(acaoDoMomento(retorno, "no_evento", true)).toBe("registrar_retorno");
+    expect(acaoDoMomento(retorno, "confirmado", true)).toBeNull();
+    expect(acaoDoMomento(retorno, "separado", true)).toBeNull();
+    expect(acaoDoMomento(retorno, "retornado", true)).toBeNull();
+    expect(acaoDoMomento(retorno, "no_evento", false)).toBeNull();
   });
 
   it("sem feito, registrar; com início e fim previsto, registrar o fim; o resto, editar", () => {

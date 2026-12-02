@@ -163,7 +163,8 @@ const COM_RETORNO = new Set(["retornado", "fechado"]);
 
 /**
  * A linha dos itens do cartão: "100 itens do estoque · 2.000 peças · coleta no
- * cliente: 2.190 produtos" e, do retorno em diante, "· voltaram 63"; só com a
+ * cliente: 2.190 produtos" e, do retorno em diante, "· voltaram 63" (com uma
+ * peça, "voltou 1", como a agenda); só com a
  * coleta, "Coleta no cliente: 2.190 produtos"; null sem nada.
  */
 export function linhaDosItens(edicao: EdicaoView): string | null {
@@ -173,7 +174,8 @@ export function linhaDosItens(edicao: EdicaoView): string | null {
     partes.push(`${plural(edicao.itens.length, "item do estoque", "itens do estoque")} · ${plural(pecas, "peça", "peças")}`);
   }
   if (COM_RETORNO.has(edicao.status) && edicao.itens.length) {
-    partes.push(`voltaram ${numero(edicao.itens.reduce((soma, item) => soma + (item.voltou ?? 0), 0))}`);
+    const voltaram = edicao.itens.reduce((soma, item) => soma + (item.voltou ?? 0), 0);
+    partes.push(`${voltaram === 1 ? "voltou" : "voltaram"} ${numero(voltaram)}`);
   } else if (edicao.coleta.quantidade > 0) {
     partes.push(`${partes.length ? "coleta" : "Coleta"} no cliente: ${plural(edicao.coleta.quantidade, "produto", "produtos")}`);
   }

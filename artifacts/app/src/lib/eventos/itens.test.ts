@@ -186,6 +186,8 @@ describe("as linhas do cartão", () => {
     );
     const feira = edicao({ status: "fechado", itens: itensDaFeira, fotos: Array.from({ length: 31 }, (_, indice) => foto(indice)) });
     expect(linhaDosItens(feira)).toBe("18 itens do estoque · 64 peças · voltaram 63");
+    // Com uma peça de volta, no singular, como a agenda.
+    expect(linhaDosItens(edicao({ status: "retornado", itens: [item({ quantity: 4, foi: 4, voltou: 1 })] }))).toBe("1 item do estoque · 4 peças · voltou 1");
     expect(linhaDosItens(edicao({ status: "no_evento", itens: itensDaFeira }))).toBe("18 itens do estoque · 64 peças");
     expect(linhaDosItens(edicao({ coleta: { onde: null, quantidade: 2190, voltou: null, distribuidos: null } }))).toBe("Coleta no cliente: 2.190 produtos");
     expect(linhaDosItens(edicao({}))).toBeNull();

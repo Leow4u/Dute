@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { collection, query, where, type DocumentData } from "firebase/firestore";
 import { getDownloadURL, ref } from "firebase/storage";
 import { useSearch } from "wouter";
@@ -18,6 +18,7 @@ import {
   type OndeDoFormulario,
   type OpcaoDeMomento,
 } from "@/features/eventos/ficha-dialogos";
+import { ID_DO_CHEGOU_EM } from "@/features/eventos/retorno-da-edicao";
 import { useToast } from "@/hooks/use-toast";
 import { useActiveCustomer } from "@/lib/active-customer-context";
 import { useAppUser } from "@/lib/auth";
@@ -46,12 +47,12 @@ import {
 } from "@/lib/eventos/ficha";
 import { edicaoDaLeitura, referenciaDaEdicao } from "@/lib/eventos/leitura";
 import { idDaEdicaoNaBusca } from "@/lib/eventos/navegacao";
-import type { DocumentoView, EdicaoView, MomentoView } from "@/lib/eventos/tipos";
+import type { DocumentoView, EdicaoView, MomentoView, ReceberRetorno } from "@/lib/eventos/tipos";
 import { firebaseStorage } from "@/lib/firebase";
 import { novaChave } from "@/lib/operacao/api";
 import { novaTentativaDe, useDocumento, useLeitura } from "@/lib/operacao/leitura";
 import { canOperateWarehouse } from "@/lib/permissions";
-import { anexarDocumento, anexarFoto, registrarMomento, retirarFoto, salvarEdicao, salvarEquipe } from "@/lib/wms/eventos";
+import { anexarDocumento, anexarFoto, receberRetorno, registrarMomento, retirarFoto, salvarEdicao, salvarEquipe } from "@/lib/wms/eventos";
 
 import { EventoView, ID_DO_ADICIONAR_FOTOS, type AcaoDaFicha, type EstadoDaFicha, type FotoNaFicha } from "./evento-view";
 
@@ -65,7 +66,9 @@ import { EventoView, ID_DO_ADICIONAR_FOTOS, type AcaoDaFicha, type EstadoDaFicha
  * fotos e o documento sobem pelo SDK e depois entram na edição pela callable;
  * a nova tentativa repete o mesmo arquivo e a mesma chave, e o arquivo que já
  * subiu (a regra só cria o que não existe: `storage/unauthorized`) conta como
- * subido. Nenhuma chamada manda campo vazio.
+ * subido. Nenhuma chamada manda campo vazio. O retorno ao estoque (parte 9)
+ * grava pelo bloco dele, com a chave da tentativa: a recusa fica no rodapé
+ * do bloco, e o resultado incerto deixa "Tentar de novo" com a mesma chave.
  */
 
 const ID_DA_EDICAO = /^ced_[a-f0-9]{16}$/;
@@ -109,6 +112,9 @@ function momentoDasFotos(edicao: EdicaoView): string {
   return (emCurso ?? feitos[feitos.length - 1] ?? edicao.cronograma[0])?.id ?? "";
 }
 
+/** Os status em que a ficha desenha o bloco do retorno: o registro, no evento; o que voltou, depois. */
+const STATUS_DO_RETORNO = ["no_evento", "retornado", "fechado"];
+
 /** O texto vazio não vai: o servidor recusa o campo só opcional com null (o SDK troca o undefined por null). */
 /**
  * O pedido do registro para a tentativa: sem a chave e sem a versão (a
@@ -134,6 +140,8 @@ export default function PaginaEvento() {
   const { toast } = useToast();
   const tentativa = useTentativaDaEscrita();
   const tentativaDaRetirada = useTentativaDaEscrita();
+  const tentativaDoRetorno = useTentativaDaEscrita();
+  const queryClient = useQueryClient();
 
   const leituraDaEdicao = useDocumento(id ? `evento:${id}` : null, (db) => referenciaDaEdicao(db, id ?? "-"), edicaoDaLeitura);
   const leituraDoHistorico = useLeitura(
@@ -149,6 +157,9 @@ export default function PaginaEvento() {
   const [anexoQueFalhou, setAnexoQueFalhou] = useState<File | null>(null);
   /** A foto em confirmação: o id e o rótulo lidos no clique (a foto pode sair da leitura ao vivo com a confirmação aberta). */
   const [aRetirar, setARetirar] = useState<{ id: string; rotulo: string } | null>(null);
+  /** A recusa do servidor ao retorno e o último pedido mandado (para o "Tentar de novo"). */
+  const [erroDoRetorno, setErroDoRetorno] = useState<string | null>(null);
+  const [ultimoRetorno, setUltimoRetorno] = useState<Omit<ReceberRetorno, "idempotency_key"> | null>(null);
   const arquivos = useRef(new Map<File, ArquivoNoEnvio>());
   const ultimaEdicao = useRef(edicao);
   ultimaEdicao.current = edicao;
@@ -310,6 +321,26 @@ export default function PaginaEvento() {
     onError: (falha: Error) => toast({ ...avisoDoErroDaEscrita(falha, "Foto não retirada"), description: falha.message }),
   });
 
+  const retornar = useMutation({
+    mutationFn: (entrada: Omit<ReceberRetorno, "idempotency_key">) => tentativaDoRetorno.enviar(entrada, () => entrada, (corpo) => receberRetorno(corpo)),
+    onMutate: (entrada) => {
+      setErroDoRetorno(null);
+      setUltimoRetorno(entrada);
+    },
+    onSuccess: () => {
+      // A edição ao vivo já chega retornada; a agenda e o Início releem.
+      toast({ title: "Retorno registrado" });
+      void queryClient.invalidateQueries({ queryKey: ["eventos"] });
+    },
+    onError: (falha: Error) => {
+      if (desfechoDoErro(falha) === "recusado") {
+        setErroDoRetorno(falha.message);
+        return;
+      }
+      toast({ ...avisoDoErroDaEscrita(falha, "Retorno não registrado"), description: falha.message });
+    },
+  });
+
   const cliente = useMemo(() => (edicao ? options.find((opcao) => opcao.code === edicao.customer_code)?.name ?? "" : ""), [edicao, options]);
 
   const fotos: FotoNaFicha[] = useMemo(() => {
@@ -361,6 +392,12 @@ export default function PaginaEvento() {
       case "editar_feito": {
         const form = formPara(edicao, acao.momento_id, acao.tipo === "editar_feito" ? "editar" : acao.tipo);
         if (form) setAberto({ tipo: "registro", form, escolhe: false, versao: edicao.edicao });
+        return;
+      }
+      case "registrar_retorno": {
+        const chegada = document.getElementById(ID_DO_CHEGOU_EM);
+        chegada?.scrollIntoView?.({ block: "center" });
+        chegada?.focus();
         return;
       }
       case "registrar_momento": {
@@ -567,6 +604,25 @@ export default function PaginaEvento() {
         setARetirar({ id: fotoId, rotulo });
       }}
       envio={envio}
+      retorno={
+        edicao && STATUS_DO_RETORNO.includes(edicao.status)
+          ? {
+              podeRegistrar: opera && edicao.status === "no_evento",
+              estado: retornar.isPending ? "andamento" : "repouso",
+              erro: erroDoRetorno,
+              rotulo: ultimoRetorno && !retornar.isPending && tentativaDoRetorno.repete(ultimoRetorno) ? "Tentar de novo" : undefined,
+              onConfirmar: (entrada) => {
+                if (!retornar.isPending) retornar.mutate(entrada);
+              },
+              onFotos: (escolhidas) => {
+                const momento = edicao.cronograma.find((item) => item.tipo === "retorno_ao_estoque");
+                if (!momento) return;
+                setErro(null);
+                setAberto({ tipo: "fotos", arquivos: escolhidas, momento_id: momento.id });
+              },
+            }
+          : null
+      }
       dialogo={
         <>
           {dialogo}
