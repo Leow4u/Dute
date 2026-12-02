@@ -125,6 +125,15 @@ export function filtrarLinhas(linhas: readonly LinhaDaTela[], filtro: FiltroDoRe
   });
 }
 
+/**
+ * A linha da coleta sob o filtro: no "Com diferença", só quando o que voltou
+ * não é o que foi coletado; nos outros, sempre.
+ */
+export function coletaNoFiltro(filtro: FiltroDoRetorno, coleta: { quantidade: number; voltou: number | null }): boolean {
+  if (filtro !== "diferenca") return true;
+  return coleta.voltou !== null && coleta.voltou !== coleta.quantidade;
+}
+
 /** "Voltou e avariadas passam do que foi (1000)". */
 export function problemaDaLinha(linha: LinhaDaTela): string | null {
   return (linha.voltou ?? 0) + (linha.avariadas ?? 0) > linha.foi ? `Voltou e avariadas passam do que foi (${linha.foi})` : null;

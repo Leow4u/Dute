@@ -10,6 +10,7 @@ import { campoDoInstante, instanteDoCampo, textoDoPrevisto } from "@/lib/eventos
 import { PAGINA_DO_VER_MAIS, textoDoMostrando, textoDoVerMais } from "@/lib/eventos/itens";
 import {
   LINHAS_A_VISTA_NO_RETORNO,
+  coletaNoFiltro,
   contagens,
   distribuidosDaColeta,
   entradaDoRetorno,
@@ -412,7 +413,7 @@ function RegistrarRetorno({ edicao, estado, erro, rotulo, onConfirmar, onFotos }
                 </td>
               </tr>
             ) : null}
-            {coleta.quantidade > 0 ? (
+            {coleta.quantidade > 0 && coletaNoFiltro(filtro, { quantidade: coleta.quantidade, voltou: coletaVoltou }) ? (
               <tr className={LINHA_DO_REGISTRO}>
                 <td className={cn(CELULA_DO_REGISTRO, ITEM, "col-span-2")}>Produtos coletados no cliente</td>
                 <td className={cn(CELULA_DO_REGISTRO, "text-muted-foreground")}>{SEM_VALOR}</td>

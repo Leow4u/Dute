@@ -4,6 +4,7 @@ import { NECTON_PARA_RETORNO, NECTON_RETORNADA } from "@/test/eventos-ficha";
 
 import {
   comDiferenca,
+  coletaNoFiltro,
   contagens,
   distribuidosDaColeta,
   entradaDoRetorno,
@@ -136,6 +137,14 @@ describe("as linhas do retorno", () => {
     expect(filtrarLinhas(linhas, "todos", "sacola").map((linha) => linha.sku_code)).toEqual([SACOLA]);
     expect(filtrarLinhas(linhas, "todos", "b.0412").map((linha) => linha.sku_code)).toEqual([CANECA]);
     expect(filtrarLinhas([{ ...linhas[0]!, nome: "Balcão de Recepção" }], "todos", "BALCAO")).toHaveLength(1);
+  });
+
+  it("a coleta segue o filtro 'Com diferença': só aparece nele quando o que voltou não é o que foi coletado", () => {
+    expect(coletaNoFiltro("todos", { quantidade: 2190, voltou: null })).toBe(true);
+    expect(coletaNoFiltro("conferir", { quantidade: 2190, voltou: 2190 })).toBe(true);
+    expect(coletaNoFiltro("diferenca", { quantidade: 2190, voltou: null })).toBe(false);
+    expect(coletaNoFiltro("diferenca", { quantidade: 2190, voltou: 2190 })).toBe(false);
+    expect(coletaNoFiltro("diferenca", { quantidade: 2190, voltou: 1930 })).toBe(true);
   });
 
   it("voltou e avariadas que passam do que foi", () => {

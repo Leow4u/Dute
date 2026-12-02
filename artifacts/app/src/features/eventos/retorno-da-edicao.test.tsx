@@ -364,6 +364,18 @@ describe("a conferência na mão de quem conta", () => {
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
+  it("com o filtro 'Com diferença', a coleta sai quando voltou tudo o que foi coletado e fica quando não voltou", async () => {
+    await montar(NECTON_PARA_RETORNO);
+    const coletaAVista = () => [...container.querySelectorAll("tbody tr td:first-child")].some((celula) => celula.textContent === "Produtos coletados no cliente");
+    await digitar("Voltou: produtos coletados no cliente", "2190");
+    await clicar("Com diferença");
+    expect(coletaAVista()).toBe(false);
+    await clicar("Todos");
+    await digitar("Voltou: produtos coletados no cliente", "1930");
+    await clicar("Com diferença");
+    expect(coletaAVista()).toBe(true);
+  });
+
   it("o campo da chegada tem o id que a linha do momento usa para o foco, e o nome dele é o rótulo visível", async () => {
     await montar(NECTON_PARA_RETORNO);
     const campo = document.getElementById(ID_DO_CHEGOU_EM) as HTMLInputElement | null;
