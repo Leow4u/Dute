@@ -20,6 +20,8 @@ import {
   cancelarEdicao,
   confirmarEdicao,
   enviarEdicao,
+  fecharEdicao,
+  fecharPreco,
   receberRetorno,
   registrarMomento,
   retirarFoto,
@@ -199,7 +201,44 @@ describe("o retorno ao estoque (eventos, parte 9)", () => {
   });
 });
 
-describe("as doze chamadas são as doze callables da lista", () => {
+describe("o preço e o fechamento da edição (eventos, parte 10)", () => {
+  it("fecharPreco chama setEventEditionPrice sem a chave proposta quando ela não veio; fecharEdicao chama closeEventEdition", async () => {
+    await fecharPreco({ edition_id: EDICAO, fechado_cents: 980000, fechado_observacao: "Frete, equipe e montagem", proposta: undefined, idempotency_key: "preco-0001" });
+    expect(nome.atual).toBe("setEventEditionPrice");
+    expect(enviado()).toEqual({ edition_id: EDICAO, fechado_cents: 980000, fechado_observacao: "Frete, equipe e montagem", idempotency_key: "preco-0001" });
+    expect(Object.keys(enviado())).not.toContain("proposta");
+
+    await fecharPreco({ edition_id: EDICAO, fechado_cents: 1_020_000, proposta: { arquivo: "dc_0123456789abcdef.pdf", nome: "proposta-revista.pdf" }, idempotency_key: "preco-0002" });
+    expect(enviado()).toEqual({
+      edition_id: EDICAO,
+      fechado_cents: 1_020_000,
+      proposta: { arquivo: "dc_0123456789abcdef.pdf", nome: "proposta-revista.pdf" },
+      idempotency_key: "preco-0002",
+    });
+
+    await fecharEdicao({ edition_id: EDICAO, idempotency_key: "fechar-0001" });
+    expect(nome.atual).toBe("closeEventEdition");
+    expect(enviado()).toEqual({ edition_id: EDICAO, idempotency_key: "fechar-0001" });
+    expect(CALLABLES_DOS_EVENTOS).toContain("setEventEditionPrice");
+    expect(CALLABLES_DOS_EVENTOS).toContain("closeEventEdition");
+  });
+
+  it("confirmarEdicao leva o preço de quem escreve valores, sem os campos vazios dele", async () => {
+    await confirmarEdicao({
+      id: "ced_1",
+      expected_edicao: 3,
+      separar_ate: null,
+      preco: { fechado_cents: 980000, fechado_observacao: undefined, proposta: undefined },
+      idempotency_key: "k-4",
+    });
+    expect(nome.atual).toBe("confirmEventEdition");
+    expect(enviado()).toEqual({ id: "ced_1", expected_edicao: 3, separar_ate: null, preco: { fechado_cents: 980000 }, idempotency_key: "k-4" });
+    // O toEqual não vê a chave com undefined: o que conta é a chave que não vai.
+    expect(Object.keys(enviado().preco as object)).toEqual(["fechado_cents"]);
+  });
+});
+
+describe("as catorze chamadas são as catorze callables da lista", () => {
   it("cada wrapper chama a callable do mesmo nome, e a lista não tem outra", async () => {
     const chamadas: Record<(typeof CALLABLES_DOS_EVENTOS)[number], () => Promise<unknown>> = {
       saveEventEdition: () => salvarEdicao({ id: EDICAO, expected_edicao: 1, patch: {} }),
@@ -214,10 +253,12 @@ describe("as doze chamadas são as doze callables da lista", () => {
       saveEventEditionTeam: () => salvarEquipe({ edition_id: EDICAO, expected_edicao: 5, observacoes_dutelog: "Levar a escada" }),
       receiveEventReturn: () =>
         receberRetorno({ edition_id: EDICAO, chegou_em: "2027-01-30T12:30:00.000Z", itens: [], coleta: { voltou: 280 }, idempotency_key: "retorno-0002" }),
+      setEventEditionPrice: () => fecharPreco({ edition_id: EDICAO, fechado_cents: 980000, idempotency_key: "preco-0003" }),
+      closeEventEdition: () => fecharEdicao({ edition_id: EDICAO, idempotency_key: "fechar-0002" }),
       archiveClientEvent: () => arquivarEvento({ event_id: "cve_fedcba9876543210", idempotency_key: "arquivar-0001" }),
     };
     expect(Object.keys(chamadas).sort()).toEqual([...CALLABLES_DOS_EVENTOS].sort());
-    expect(CALLABLES_DOS_EVENTOS).toHaveLength(12);
+    expect(CALLABLES_DOS_EVENTOS).toHaveLength(14);
     for (const [callable, chamar] of Object.entries(chamadas)) {
       await chamar();
       expect(nome.atual).toBe(callable);

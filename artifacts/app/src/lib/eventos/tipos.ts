@@ -252,8 +252,11 @@ export type ResultadoDaRetiradaDaFoto = { id: string; edicao: number; fotos: num
 
 // A confirmação (parte 7): o espelho de functions/wms/src/domain/eventos/confirmacao.ts.
 
-/** Só a coordenação confirma; sem `separar_ate` (ausente ou `null`), o servidor grava o padrão: a véspera da entrega no local ou, sem ela, a do evento. */
-export type ConfirmarEdicao = { id: string; expected_edicao: number; separar_ate?: string | null; idempotency_key: string };
+/**
+ * Só a coordenação confirma; sem `separar_ate` (ausente ou `null`), o servidor grava o padrão: a véspera da entrega no local ou, sem ela, a do evento.
+ * O `preco` só de quem escreve valores (parte 10): o servidor recusa o do interno.
+ */
+export type ConfirmarEdicao = { id: string; expected_edicao: number; separar_ate?: string | null; preco?: Preco; idempotency_key: string };
 /** Com pedido, `order_id` e `order_number` são os do pedido que a aprovação criou; sem pedido, `null`. */
 export type ResultadoDaConfirmacao = {
   id: string;
@@ -337,4 +340,44 @@ export type ResultadoDoRetorno = {
   coleta: { voltou: number; distribuidos: number } | null;
   guardas: GuardaDoRetorno[];
   events: Array<{ id: string; type: string; severity: string; entity_type?: string; entity_id?: string | number; customer_code?: string }>;
+};
+
+// O preço fechado e o fechamento (parte 10): o espelho de functions/wms/src/domain/eventos/preco.ts e do PrecoSchema de edicao.ts.
+
+/** A proposta que já subiu para valores/: o dc_ em PDF ou imagem e o nome como a pessoa o vê. */
+export type Proposta = { arquivo: string; nome: string };
+
+/** O preço fechado em centavos; a observação diz o que ele cobre (o vazio vira null no servidor). Nunca vai à edição. */
+export type Preco = { fechado_cents: number; fechado_observacao?: string | null; proposta?: Proposta | null };
+
+/** O "Fechar preço" e o "Alterar" da ficha (owner, admin e financeiro), de confirmado a retornado. */
+export type FecharPreco = Preco & { edition_id: string; idempotency_key: string };
+
+/** A coordenação fecha a edição retornada. */
+export type FecharEdicao = { edition_id: string; idempotency_key: string };
+
+/** O recibo do preço guarda só ids: `proposta` é o id do documento novo, ou null. */
+export type ResultadoDoPreco = { id: string; fechado_cents: number; proposta: string | null };
+
+export type ResultadoDoFechamento = { id: string; status: "fechado"; edicao: number };
+
+/** A proposta em client_event_prices.documentos: o `id` é o arquivo sem a extensão; o tipo e o tamanho vêm do bucket. */
+export type DocumentoDoPreco = {
+  id: string;
+  caminho: string;
+  nome: string;
+  tipo: string;
+  tamanho: number;
+  registrado_por: ActorRef;
+  registrado_em: string;
+};
+
+/** O documento de preço como quem lê valores o lê: os carimbos em ISO e o ausente em null. */
+export type PrecoView = {
+  valor_declarado_cents: number | null;
+  fechado_cents: number | null;
+  fechado_observacao: string | null;
+  fechado_por: ActorRef | null;
+  fechado_em: string | null;
+  documentos: DocumentoDoPreco[];
 };

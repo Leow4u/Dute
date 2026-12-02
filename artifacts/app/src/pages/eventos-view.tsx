@@ -20,6 +20,7 @@ import {
   type GrupoDaAgenda,
   type LinhaDaAgenda,
 } from "@/lib/eventos/agenda";
+import { rotuloDoConfirmar } from "@/lib/eventos/proposta";
 import type { NovaTentativa } from "@/lib/operacao/leitura";
 import { cn } from "@/lib/utils";
 
@@ -30,7 +31,8 @@ import { cn } from "@/lib/utils";
  * Próximos (as confirmadas e as separadas, e os rascunhos dos clientes, só
  * para ler), Em andamento, Para fechar ou Fechados. A linha diz o evento, o
  * cliente e o local, as datas e os momentos, o selo, o resumo e o prazo; o
- * "Confirmar" é da coordenação, e toda linha leva à ficha da edição (parte
+ * "Confirmar" é da coordenação ("Confirmar e fechar preço" de quem escreve
+ * valores, parte 10), e toda linha leva à ficha da edição (parte
  * 8): "Abrir", "Registrar" no evento para quem opera e "Fechar edição" na
  * retornada para a coordenação. O "Ver pedido" fica na ficha. Sem legenda: os
  * grupos têm só o título e o número. Os dados e as ações chegam por props
@@ -120,6 +122,7 @@ export function EventosView({
   onBusca,
   grupos,
   podeConfirmar,
+  escreveValores = false,
   papel,
   confirmacao,
   onConfirmar,
@@ -136,6 +139,8 @@ export function EventosView({
   grupos: Record<GrupoDaAgenda, { linhas: LinhaDaAgenda[] }>;
   /** A coordenação (owner, admin, interno): o "Confirmar" da linha enviada. */
   podeConfirmar: boolean;
+  /** Quem escreve valores (owner e admin) confirma e fecha o preço no mesmo ato: o rótulo da ação. */
+  escreveValores?: boolean;
   /** O papel de quem lê: o rótulo do link da ficha (rotuloDaFichaNaAgenda). */
   papel: string | null;
   /** O diálogo "Confirmar a edição", aberto; null fechado. */
@@ -155,7 +160,7 @@ export function EventosView({
       <>
         {confirmar ? (
           <Button type="button" size="sm" className="max-md:min-h-11" onClick={() => onConfirmar(linha)}>
-            Confirmar
+            {rotuloDoConfirmar(escreveValores)}
           </Button>
         ) : null}
         <Button asChild variant="outline" size="sm" className="max-md:min-h-11">

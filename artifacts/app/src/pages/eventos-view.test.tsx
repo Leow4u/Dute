@@ -219,6 +219,18 @@ describe("Armazenagem › Eventos, a agenda", () => {
     expect(linhaNoHtml(html, "Lançamento do Fundo")).toContain(">Abrir<");
   });
 
+  it("quem escreve valores (parte 10): a ação de Para confirmar diz Confirmar e fechar preço; sem escrever valores, Confirmar; passa no axe", async () => {
+    const comPreco = tela({ escreveValores: true });
+    expect(linhaNoHtml(comPreco, "B2B Conference Necton")).toContain(">Confirmar e fechar preço<");
+    expect(linhaNoHtml(comPreco, "B2B Conference Necton")).not.toContain(">Confirmar<");
+    expect(await violacoesDeAcessibilidade(comPreco)).toEqual([]);
+    const semPreco = tela({ escreveValores: false });
+    expect(linhaNoHtml(semPreco, "B2B Conference Necton")).toContain(">Confirmar<");
+    expect(semPreco).not.toContain("fechar preço");
+    // Sem a prop, o rótulo da parte 7.
+    expect(linhaNoHtml(tela(), "B2B Conference Necton")).toContain(">Confirmar<");
+  });
+
   it("o Confirmar da linha abre o diálogo dela", async () => {
     const abertas: LinhaDaAgenda[] = [];
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

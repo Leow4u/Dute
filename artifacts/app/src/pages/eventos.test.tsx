@@ -16,7 +16,9 @@ import { CONVENCAO_CONFIRMADA, FEIRA_EM_RASCUNHO, NECTON_ENVIADA_COM_PEDIDO } fr
  * e o "Confirmar" da coordenação abre o diálogo com o "separar até" proposto e
  * manda a confirmação com a chave da tentativa, sem campo vazio. A recusa
  * fica no diálogo; o resultado incerto repete a mesma chave. O wms vê a fila
- * sem a ação. Dados sintéticos; a callable simulada (lib/wms/eventos.ts).
+ * sem a ação. Os casos da confirmação rodam com o interno, que não vê preço;
+ * o admin, que escreve valores, confirma e fecha o preço no mesmo ato (parte
+ * 10). Dados sintéticos; a callable simulada (lib/wms/eventos.ts).
  */
 
 const estado = vi.hoisted(() => ({
@@ -110,7 +112,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(Date.parse("2026-11-25T13:00:00Z"));
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  estado.papel.atual = "admin";
+  estado.papel.atual = "interno";
   estado.toast.mockReset();
   estado.confirmar.mockReset();
   estado.consultas = {
@@ -153,6 +155,8 @@ describe("a agenda dos eventos", () => {
     await tocar(confirmarDaLinha());
     expect(dialogo()?.textContent).toContain("Confirmar a edição");
     expect(dialogo()?.querySelector<HTMLInputElement>('input[type="date"]')?.value).toBe("2027-01-27");
+    // O interno não escreve valores: o diálogo da parte 7, sem o preço.
+    expect(dialogo()?.textContent).not.toContain("Preço fechado");
     await tocar(botaoPeloRotulo(dialogo()!, "Confirmar"));
     expect(estado.confirmar).toHaveBeenCalledTimes(1);
     const [entrada] = estado.confirmar.mock.calls[0]!;
@@ -209,6 +213,39 @@ describe("a agenda dos eventos", () => {
     await tocar(botaoPeloRotulo(dialogo()!, "Confirmar"));
     expect(estado.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Sem confirmação do servidor" }));
     expect(botaoPeloRotulo(dialogo()!, "Tentar de novo")).toBeTruthy();
+  });
+
+  it("o admin digita o preço e o que ele cobre no Confirmar e fechar preço: confirmarEdicao leva o preço, sem a chave proposta", async () => {
+    estado.papel.atual = "admin";
+    estado.confirmar.mockResolvedValue({ id: "ced_1", status: "confirmado", separar_ate: "2027-01-27", order_id: "ord_1", order_number: "PED-0007", edition: NECTON });
+    await montar();
+    expect(confirmarDaLinha()).toBeUndefined();
+    await tocar([...container.querySelectorAll<HTMLButtonElement>("button")].find((botao) => botao.textContent === "Confirmar e fechar preço"));
+    const campo = (rotulo: string) => {
+      const label = [...dialogo()!.querySelectorAll("label")].find((elemento) => elemento.textContent === rotulo);
+      return document.getElementById(label!.htmlFor) as HTMLInputElement;
+    };
+    for (const [rotulo, valor] of [
+      ["Preço fechado", "9.800,00"],
+      ["Cobre", "Frete, equipe e montagem"],
+    ] as const) {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(campo(rotulo), valor);
+        campo(rotulo).dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    }
+    await tocar(botaoPeloRotulo(dialogo()!, "Confirmar e fechar preço"));
+    expect(estado.confirmar).toHaveBeenCalledTimes(1);
+    const [entrada] = estado.confirmar.mock.calls[0]!;
+    expect(entrada).toEqual({
+      id: "ced_1",
+      expected_edicao: 3,
+      separar_ate: "2027-01-27",
+      preco: { fechado_cents: 980000, fechado_observacao: "Frete, equipe e montagem" },
+      idempotency_key: expect.any(String),
+    });
+    expect(Object.keys((entrada as { preco: object }).preco)).not.toContain("proposta");
+    expect(estado.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Edição confirmada." }));
   });
 
   it("o wms vê a agenda sem o Confirmar", async () => {
