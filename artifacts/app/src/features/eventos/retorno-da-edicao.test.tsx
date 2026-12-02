@@ -121,6 +121,24 @@ describe("o bloco do retorno, como a prancha", () => {
     for (const campo of raiz.querySelectorAll<HTMLInputElement>('input[aria-label^="Observação"]')) expect(campo.className).not.toMatch(/min-w-/);
   });
 
+  it("abaixo de md, cada item vira um cartão: o nome, o código e o que foi, e os três campos com o rótulo à vista, sem rolagem lateral", async () => {
+    const html = bloco(DEZ_ITENS);
+    const raiz = document.createElement("div");
+    raiz.innerHTML = html;
+    const tabela = raiz.querySelector("table")!;
+    expect(tabela.className).toContain("block md:table");
+    expect(raiz.querySelector("thead")?.className).toContain("hidden md:table-header-group");
+    expect(raiz.querySelector("tbody")?.className).toContain("block md:table-row-group");
+    for (const linha of raiz.querySelectorAll("tbody tr")) {
+      expect(linha.className).toContain("grid");
+      expect(linha.className).toContain("md:table-row");
+    }
+    const polo = raiz.querySelector("tbody tr")!;
+    expect([...polo.querySelectorAll('[class~="md:hidden"]')].map((rotulo) => rotulo.textContent)).toEqual(["Foi", "Voltou", "Avariadas", "Observação"]);
+    expect(raiz.querySelector(".overflow-x-auto")).toBeNull();
+    expect(await violacoesDeAcessibilidade(html)).toEqual([]);
+  });
+
   it("o previsto do retorno sem hora diz só o dia; sem o momento no cronograma, nenhum previsto", () => {
     const semHora: EdicaoView = {
       ...NECTON_PARA_RETORNO,
