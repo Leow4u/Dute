@@ -25,7 +25,11 @@ import { createEventoEvent } from "./eventos-auditoria.js";
  * com a origem pedido e leva a edição ao evento. Esta parte nunca escreve
  * esse feito: depois das transições, só acrescenta a observação. Tudo se
  * confere antes das transições, com a edição e a remessa lidas fora da
- * transação, e de novo na transação da edição.
+ * transação, e de novo na transação da edição. A chave de cada passo da
+ * remessa leva a da chamada: a repetição da mesma chamada depois de uma queda
+ * entre os passos e a transação da edição acha o recibo do passo e segue para
+ * a transação da edição (grava a observação); outra chamada, com a remessa já
+ * entregue, continua recusando.
  *
  * Na edição sem pedido (só coleta), o primeiro registro da entrega no local
  * ou do evento a leva ao evento. O recibo (operational_operations) guarda só
@@ -305,15 +309,26 @@ export async function registerEventMomentTransaction(db: Firestore, input: Regis
   if (!momentoAntes) throw momentoNaoEncontrado();
   const orderId = entregaDoPedido(antes, momentoAntes) ? antes.pedido?.order_id ?? null : null;
   const remessaLida = orderId ? await lerRemessa(db, orderId) : null;
-  const remessa = orderId ? statusDaRemessa(remessaLida?.data ?? null) : null;
+  const taskUid = remessaLida ? `shipping:${remessaLida.id}` : null;
+  // A chave de cada passo é desta edição e desta chamada: a repetição da mesma chamada acha os passos que já rodaram.
+  const chaveDoPasso = (status: string) => `evento:${input.edition_id}:${taskUid}:${status}:${digest(input.idempotency_key, 16)}`;
+  const passoJaFeito = async (status: string) =>
+    (await db.collection(OPERATIONS_COLLECTION).doc(`op_advance_${digest({ task: taskUid, operationNonce: chaveDoPasso(status) })}`).get()).exists;
+  let remessa = orderId ? statusDaRemessa(remessaLida?.data ?? null) : null;
+
+  // A queda entre os passos da remessa e a transação da edição: a remessa já chegou por esta chamada (o recibo
+  // do passo dispatched com a chave dela existe), e a repetição segue para a transação da edição, com a remessa
+  // como esta chamada a encontrou, em vez de recusar a entrega como já registrada.
+  let entrega: PassosDaEntrega | null = null;
+  if (input.entrega && !input.corrigir && taskUid && remessa === "delivered" && (await passoJaFeito("dispatched"))) {
+    entrega = { dispatched: await passoJaFeito("ready_to_dispatch"), delivered: true };
+    remessa = entrega.dispatched ? "ready_to_dispatch" : "dispatched";
+  }
   const problemaAntes = problemaDoRegistro(antes, momentoAntes, input, remessa);
   if (problemaAntes) throw new HttpsError("failed-precondition", problemaAntes);
 
   // A entrega do pedido: a remessa sai (se ainda não saiu) e chega, cada passo na transação dele.
-  let entrega: PassosDaEntrega | null = null;
-  if (input.entrega && !input.corrigir && remessaLida && (remessa === "ready_to_dispatch" || remessa === "dispatched")) {
-    const taskUid = `shipping:${remessaLida.id}`;
-    const chaveDoPasso = (status: string) => `evento:${input.edition_id}:${taskUid}:${status}`;
+  if (!entrega && input.entrega && !input.corrigir && taskUid && (remessa === "ready_to_dispatch" || remessa === "dispatched")) {
     if (remessa === "ready_to_dispatch") {
       await advanceWarehouseTaskTransaction(
         db,
@@ -336,7 +351,8 @@ export async function registerEventMomentTransaction(db: Firestore, input: Regis
       },
       actor,
     );
-    entrega = { dispatched: remessa === "ready_to_dispatch", delivered: true };
+    // A saída pode ter sido desta chamada antes de uma queda: o recibo do passo diz.
+    entrega = { dispatched: remessa === "ready_to_dispatch" || (await passoJaFeito("ready_to_dispatch")), delivered: true };
   }
 
   const recibo = await db.runTransaction(async (transaction) => {

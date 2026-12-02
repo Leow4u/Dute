@@ -755,4 +755,49 @@ describe("o registro dos momentos da edição do evento", () => {
     assert.equal((await gravada(criada.id)).observacoes_dutelog, "Portão 3");
     assert.ok((await eventosDoTipo(criada.id, "evento.edicao_salva")).every((evento) => evento.customer_code === ITAU));
   });
+
+  it("11. a queda entre os passos da remessa e a transação da edição: a repetição com a mesma chave não roda os passos de novo e grava a observação; outra chave continua recusando", async () => {
+    const edicao = await separadaPelaBancada("0011");
+    const passosAntes = await recibos("op_advance_");
+    const entrada = {
+      edition_id: edicao.id,
+      momento_id: edicao.entrega,
+      entrega: { quem_levou: "Rafael", placa: "DUT-0001" },
+      observacao: "Doca B",
+      idempotency_key: "entregar-0011-a",
+    };
+    // A queda: a primeira transação depois de a remessa chegar (a da edição) não acontece.
+    const original = db.runTransaction.bind(db);
+    let caiu = false;
+    db.runTransaction = (async (...argumentos: Parameters<Firestore["runTransaction"]>) => {
+      if (!caiu && (await dados(`shipments/${edicao.shipmentId}`)).status === "delivered") {
+        caiu = true;
+        throw Object.assign(new Error("Sem resposta."), { code: "unavailable" });
+      }
+      return original(...argumentos);
+    }) as Firestore["runTransaction"];
+    try {
+      await assert.rejects(registrar(entrada), /Sem resposta\./);
+    } finally {
+      db.runTransaction = original;
+    }
+    assert.equal(caiu, true);
+    assert.equal((await dados(`shipments/${edicao.shipmentId}`)).status, "delivered");
+    assert.equal((await feitoDe(edicao.id, edicao.entrega))?.observacao, null);
+    assert.equal(await recibos("op_evento_momento_"), 0);
+
+    const entregue = await registrar(entrada);
+    assert.deepEqual(entregue.entrega, { dispatched: true, delivered: true });
+    assert.equal(entregue.status, "no_evento");
+    assert.equal(await recibos("op_advance_"), passosAntes + 2);
+    const feito = await feitoDe(edicao.id, edicao.entrega);
+    assert.equal(feito?.origem, "pedido");
+    assert.equal(feito?.observacao, "Doca B");
+    assert.equal((await eventosDoTipo(edicao.id, "evento.momento_registrado")).length, 1);
+    assert.equal((await eventosDoTipo(edicao.id, "evento.edicao_no_evento")).length, 1);
+    assert.deepEqual(await registrar(entrada), entregue);
+
+    await recusa(registrar({ ...entrada, idempotency_key: "entregar-0011-b" }), "failed-precondition", "Entrega no local já foi registrado.");
+    assert.equal((await eventosDoTipo(edicao.id, "evento.momento_registrado")).length, 1);
+  });
 });
