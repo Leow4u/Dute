@@ -6,6 +6,7 @@ import { ROTULO_DO_STATUS, edicaoAberta } from "@workspace/dominio";
 import { Button } from "@/components/ui/button";
 import { CarregandoNaRegiao } from "@/components/ui/carregando-na-regiao";
 import { FaixaAoVivo, FalhaAoVivo } from "@/components/ui/erro-na-leitura";
+import { LeituraPendenteNaRegiao } from "@/components/ui/leitura-pendente";
 import { PageHeader } from "@/components/ui/page-header";
 import {
   janelaDoRegistro,
@@ -17,6 +18,7 @@ import {
   type LinhaDaFicha,
   type LinhaDoHistorico,
 } from "@/lib/eventos/ficha";
+import type { LeituraPendente } from "@/lib/carregando/leitura-pendente";
 import type { DocumentoView, EdicaoView } from "@/lib/eventos/tipos";
 import type { NovaTentativa } from "@/lib/operacao/leitura";
 import { cn } from "@/lib/utils";
@@ -48,7 +50,15 @@ export type EstadoDaFicha =
   | { fase: "carregando" }
   | { fase: "falha" }
   | { fase: "nao_encontrada" }
-  | { fase: "pronta"; edicao: EdicaoView; cliente: string; historico: LinhaDoHistorico[]; fotos: FotoNaFicha[] };
+  | {
+      fase: "pronta";
+      edicao: EdicaoView;
+      cliente: string;
+      historico: LinhaDoHistorico[];
+      /** O histórico que ainda não leu (lendo, ou a falha): no lugar dele, a espera ou a falha, nunca o vazio. */
+      historicoPendente?: LeituraPendente;
+      fotos: FotoNaFicha[];
+    };
 
 export type PropsDaFicha = {
   estado: EstadoDaFicha;
@@ -289,7 +299,7 @@ function Cabecalho({ titulo, selo, descricao, acoes }: { titulo: ReactNode; selo
 }
 
 function Pronta({ props, estado }: { props: PropsDaFicha; estado: Extract<EstadoDaFicha, { fase: "pronta" }> }) {
-  const { edicao, cliente, historico, fotos } = estado;
+  const { edicao, cliente, historico, historicoPendente, fotos } = estado;
   const { papel, opera, onAcao, onFotos, onAnexar, onAbrirDocumento, envio, leitura, retiraFoto, onRetirarFoto } = props;
   const [todasAsFotos, setTodasAsFotos] = useState(false);
   const aberta = edicaoAberta(edicao.status);
@@ -461,7 +471,9 @@ function Pronta({ props, estado }: { props: PropsDaFicha; estado: Extract<Estado
           </Cartao>
 
           <Cartao titulo="Histórico">
-            {historico.length ? (
+            {historicoPendente ? (
+              <LeituraPendenteNaRegiao leitura={historicoPendente} carregando="Carregando o histórico…" falha="Não foi possível carregar o histórico." semCartao className="px-4 py-3 md:px-5" />
+            ) : historico.length ? (
               <ol className="flex flex-col px-4 py-1 md:px-5">
                 {historico.map((item) => (
                   <li key={item.id} className="flex flex-col gap-0.5 border-t border-border py-2 text-sm first:border-t-0">

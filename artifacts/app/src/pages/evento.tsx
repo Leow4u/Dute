@@ -21,6 +21,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { useActiveCustomer } from "@/lib/active-customer-context";
 import { useAppUser } from "@/lib/auth";
+import { leituraPendente } from "@/lib/carregando/leitura-pendente";
 import { avisoDoErroDaEscrita, useTentativaDaEscrita } from "@/lib/carregando/tentativa-da-escrita";
 import { desfechoDoErro } from "@/lib/carregando/use-acao-na-linha";
 import { useEnvioDeFotos } from "@/lib/carregando/use-envio-de-fotos";
@@ -325,7 +326,15 @@ export default function PaginaEvento() {
         : { fase: "carregando" }
       : !edicao
         ? { fase: "nao_encontrada" }
-        : { fase: "pronta", edicao, cliente, historico: historicoDaEdicao(leituraDoHistorico.itens ?? []), fotos };
+        : {
+            fase: "pronta",
+            edicao,
+            cliente,
+            historico: historicoDaEdicao(leituraDoHistorico.itens ?? []),
+            // Até a primeira leitura, a espera ou a falha; com a lista já lida, a falha fica na faixa ao vivo do topo.
+            historicoPendente: leituraDoHistorico.itens === null ? leituraPendente(leituraDoHistorico) : undefined,
+            fotos,
+          };
 
   const momentosParaRegistrar = (atual: EdicaoView): OpcaoDeMomento[] =>
     linhasDaFicha(atual, papel)

@@ -296,6 +296,31 @@ describe("a ficha da edição na Armazenagem", () => {
     expect(await violacoesDeAcessibilidade(nenhuma)).toEqual([]);
   });
 
+  it("o Histórico segue o carregamento: lendo, a região que carrega, sem o '—'; na falha, a frase e 'Tentar de novo', sem virar vazio; lido e vazio, o '—'", async () => {
+    const historico = (html: string) => {
+      const dom = new JSDOM(`<!doctype html><body>${html}</body>`);
+      const secao = [...dom.window.document.querySelectorAll("section")].find((item) => item.querySelector("h2")?.textContent === "Histórico");
+      const conteudo = { html: secao?.innerHTML ?? "", texto: secao?.textContent ?? "" };
+      dom.window.close();
+      return conteudo;
+    };
+    const comHistorico = (historicoPendente?: NonNullable<Extract<EstadoDaFicha, { fase: "pronta" }>["historicoPendente"]>): EstadoDaFicha => ({
+      ...(pronta(NECTON_NO_EVENTO) as Extract<EstadoDaFicha, { fase: "pronta" }>),
+      historico: [],
+      historicoPendente,
+    });
+    const lendo = tela({ estado: comHistorico({ estado: "carregando", tentando: false, tentar: () => undefined }) });
+    expect(historico(lendo).html).toContain("data-carregando-na-regiao");
+    expect(historico(lendo).texto).not.toContain("—");
+    expect(await violacoesDeAcessibilidade(lendo)).toEqual([]);
+    const falhou = tela({ estado: comHistorico({ estado: "erro", tentando: false, tentar: () => undefined, falta: "servidor" }) });
+    expect(historico(falhou).texto).toContain("Não foi possível carregar o histórico.");
+    expect(historico(falhou).texto).toContain("Tentar de novo");
+    expect(historico(falhou).texto).not.toContain("—");
+    expect(await violacoesDeAcessibilidade(falhou)).toEqual([]);
+    expect(historico(tela({ estado: comHistorico() })).texto).toBe("Histórico—");
+  });
+
   it("com retiraFoto, as miniaturas de Fotos têm o botão de retirar com o rótulo da foto, só ícone: os textos da tela não mudam", async () => {
     const html = tela({ retiraFoto: true });
     const rotulos = rotulosDeRetirar(html);
