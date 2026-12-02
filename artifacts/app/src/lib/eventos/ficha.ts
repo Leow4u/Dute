@@ -28,6 +28,8 @@ export type LinhaDaFicha = {
   prazo: string | null;
   acao: AcaoDaLinha | null;
   momento_id: string | null;
+  /** O momento atual: começado, com o fim previsto e ainda sem o fim, na edição de confirmado a retornado. */
+  emCurso: boolean;
 };
 
 /** O evento de auditoria como a ficha o lê de `events`. */
@@ -198,7 +200,7 @@ function dadoDoSeparado(edicao: EdicaoView): string | null {
 export function linhasDaFicha(edicao: EdicaoView, papel: string | null | undefined): LinhaDaFicha[] {
   const opera = ["owner", "admin", "interno", "wms"].includes(String(papel ?? ""));
   const linhas: LinhaDaFicha[] = [];
-  const vazia = { previsto: null, feito: null, quem: null, dado: null, fotos: 0, prazo: null, acao: null, momento_id: null } as const;
+  const vazia = { previsto: null, feito: null, quem: null, dado: null, fotos: 0, prazo: null, acao: null, momento_id: null, emCurso: false } as const;
   if (edicao.pedido && edicao.status !== "rascunho") {
     if (edicao.status === "enviado") {
       linhas.push({ ...vazia, id: "pedido", titulo: "Pedido enviado", dado: edicao.pedido.request_number ?? null });
@@ -239,6 +241,8 @@ export function linhasDaFicha(edicao: EdicaoView, papel: string | null | undefin
       prazo: null,
       acao: acaoDoMomento(momento, edicao.status, opera),
       momento_id: momento.id,
+      // Na fechada e na cancelada, nada está acontecendo.
+      emCurso: janelaDoRegistro(edicao.status) && Boolean(momento.feito && !momento.feito.fim && temFim(momento)),
     });
   }
   linhas.push({ ...vazia, id: "fechar", titulo: "Fechar a edição", previsto: "vira história", dado: oQueFalta(edicao) });

@@ -242,14 +242,19 @@ function AcoesDaLinha({ linha, edicao, editaPrevisto, onAcao }: { linha: LinhaDa
 
 /** A linha da edição, nas colunas da prancha: o passo, o título e o previsto, o feito e quem, o dado, as fotos e as ações. */
 function LinhaDaFichaView({ linha, indice, edicao, editaPrevisto, onAcao }: { linha: LinhaDaFicha; indice: number; edicao: EdicaoView; editaPrevisto: boolean; onAcao: (acao: AcaoDaFicha) => void }) {
-  const feita = Boolean(linha.feito);
+  // O começado com fim previsto ainda não terminou: é o momento atual, com o número em vermelho, e não o check.
+  const feita = Boolean(linha.feito) && !linha.emCurso;
   return (
     <li className="grid gap-x-3 gap-y-1 border-t border-border px-4 py-3 first:border-t-0 md:px-5 lg:grid-cols-[1.75rem_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.8fr)_auto] lg:items-center">
       <span
         aria-hidden="true"
         className={cn(
           "hidden size-6 items-center justify-center rounded-full border text-xs font-extrabold lg:inline-flex",
-          feita ? "border-success-soft-border bg-success-soft text-success-soft-foreground" : "border-border bg-muted text-muted-foreground",
+          feita
+            ? "border-success-soft-border bg-success-soft text-success-soft-foreground"
+            : linha.emCurso
+              ? "border-primary-fundo bg-primary text-primary-foreground ring-4 ring-primary/15"
+              : "border-border bg-muted text-muted-foreground",
         )}
       >
         {feita ? <Check className="size-3.5" /> : indice + 1}

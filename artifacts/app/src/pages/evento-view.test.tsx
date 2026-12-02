@@ -321,6 +321,24 @@ describe("a ficha da edição na Armazenagem", () => {
     expect(historico(tela({ estado: comHistorico() })).texto).toBe("Histórico—");
   });
 
+  it("o marcador do passo: o feito com o check; o em curso (Evento, começado e sem o fim) vermelho, com o número, e não o check; o por fazer com o número", () => {
+    const dom = new JSDOM(`<!doctype html><body>${tela()}</body>`);
+    const marcador = (titulo: string) => {
+      const linha = [...dom.window.document.querySelectorAll("li")].find((item) => item.querySelector("h3")?.textContent === titulo)!;
+      const span = linha.querySelector('span[aria-hidden="true"]')!;
+      return { check: Boolean(span.querySelector("svg")), texto: span.textContent, classe: span.getAttribute("class") ?? "" };
+    };
+    expect(marcador("Montagem")).toMatchObject({ check: true, texto: "" });
+    expect(marcador("Montagem").classe).toContain("bg-success-soft");
+    const evento = marcador("Evento");
+    expect(evento).toMatchObject({ check: false, texto: "6" });
+    expect(evento.classe).toContain("bg-primary");
+    expect(evento.classe).not.toContain("bg-success-soft");
+    expect(marcador("Desmontagem e coleta")).toMatchObject({ check: false, texto: "7" });
+    expect(marcador("Desmontagem e coleta").classe).toContain("bg-muted");
+    dom.window.close();
+  });
+
   it("com retiraFoto, as miniaturas de Fotos têm o botão de retirar com o rótulo da foto, só ícone: os textos da tela não mudam", async () => {
     const html = tela({ retiraFoto: true });
     const rotulos = rotulosDeRetirar(html);

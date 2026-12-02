@@ -76,6 +76,11 @@ describe("as linhas da ficha", () => {
     expect(linhasDaFicha(necton, "suporte").map((l) => l.acao)).toEqual([null, "ver_pedido", null, null, null, null, null, null, null, null]);
   });
 
+  it("em curso: só o momento começado, com fim previsto e sem o fim (o Evento da prancha); o terminado, o sem fim previsto e as linhas sem momento, não", () => {
+    expect(linhasDaFicha(necton, "suporte").map((l) => l.emCurso)).toEqual([false, false, false, false, false, true, false, false, false, false]);
+    expect(linhasDaFicha(tudoFeito, "admin").some((l) => l.emCurso)).toBe(false);
+  });
+
   it("os dados de cada linha: o pedido, o separado, a coleta, o comprovante, a equipe e as fotos", () => {
     const linhas = linhasDaFicha(necton, "admin");
     expect(linhas[0]).toMatchObject({ dado: "PED-0007 · 100 itens · 2.000 peças", feito: "05/12 11:02", prazo: "Separar até 26/01", quem: null });
