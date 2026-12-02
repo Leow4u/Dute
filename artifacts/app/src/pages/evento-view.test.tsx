@@ -350,6 +350,27 @@ describe("a ficha da edição na Armazenagem", () => {
     expect(await violacoesDeAcessibilidade(html)).toEqual([]);
   });
 
+  it("o rótulo da miniatura não disputa o topo com a lixeira: com o botão, a faixa do rótulo deixa a coluna dele livre (pr-8) e o rótulo quebra em até duas linhas; sem o botão, a faixa vai à borda", () => {
+    const faixas = (html: string) => {
+      const dom = new JSDOM(`<!doctype html><body>${html}</body>`);
+      const miniaturas = [...dom.window.document.querySelectorAll("li.aspect-video")].map((item) => {
+        const rotulo = [...item.querySelectorAll("span")].find((span) => span.textContent === "Montagem")!;
+        return { faixa: rotulo.parentElement?.getAttribute("class") ?? "", rotulo: rotulo.getAttribute("class") ?? "", botao: Boolean(item.querySelector("button")) };
+      });
+      dom.window.close();
+      return miniaturas;
+    };
+    const comBotao = faixas(tela({ retiraFoto: true }));
+    expect(comBotao.length).toBeGreaterThan(0);
+    for (const miniatura of comBotao) {
+      expect(miniatura.botao).toBe(true);
+      expect(miniatura.faixa.split(" ")).toEqual(expect.arrayContaining(["absolute", "pr-8"]));
+      expect(miniatura.rotulo.split(" ")).toContain("line-clamp-2");
+      expect(miniatura.rotulo.split(" ")).not.toContain("absolute");
+    }
+    for (const miniatura of faixas(tela())) expect(miniatura.faixa.split(" ")).not.toContain("pr-8");
+  });
+
   it("com três fotos, cada miniatura tem o seu botão", () => {
     expect(rotulosDeRetirar(tela({ estado: pronta(NO_EVENTO_COM_TRES_FOTOS), retiraFoto: true })).sort()).toEqual([
       "Retirar foto 1 de Coleta no cliente",

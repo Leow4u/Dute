@@ -374,7 +374,10 @@ function Pronta({ props, estado }: { props: PropsDaFicha; estado: Extract<Estado
                     return (
                       <li key={foto.id} className="relative aspect-video overflow-hidden rounded-lg border border-border bg-muted">
                         {foto.url ? <img src={foto.url} alt={`Foto de ${foto.momento}`} className="size-full object-cover" /> : null}
-                        <span className="absolute bottom-1 left-1 rounded-sm border border-border bg-card px-1 text-xs font-extrabold text-foreground">{foto.momento}</span>
+                        {/* A faixa do rótulo deixa livre a coluna da lixeira: o rótulo que quebra sobe sem passar por baixo dela. */}
+                        <div className={cn("absolute inset-x-1 bottom-1 flex", rotulo && "pr-8")}>
+                          <span className="line-clamp-2 rounded-sm border border-border bg-card px-1 text-xs font-extrabold text-foreground">{foto.momento}</span>
+                        </div>
                         {rotulo ? (
                           <button
                             type="button"
