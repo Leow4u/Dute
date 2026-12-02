@@ -1041,3 +1041,84 @@ do Leonardo antes do merge; aprovadas, as duas entram no PR em
 Eventos de `docs/mockups/README.md` (a tela, o arquivo e o que mostra, como
 as fotos de `contagem-entrada/`), num commit próprio
 (`git add docs/mockups/eventos-wms-ficha docs/mockups/README.md`).
+
+## Executado, revisto e corrigido (01/12/2026)
+
+A execução fez sete commits, um por tarefa e um a mais na T6:
+- T1 `ff2d9378`;
+- T2 `6f087eed`;
+- T3 `afc68016`;
+- T4 `df01e55b`;
+- T5 `a7fdf720`;
+- T6 `f2e68bf8`.
+
+Uma revisão independente e duas conferências das fotos contra a prancha
+acharam um defeito importante e oito menores. A correção veio em nove
+commits, de `8db924c9` a `8be56cb7`. Cada correção de código tem o teste que
+falhava antes. O que segue vale por cima do texto acima. Os nomes novos
+estão no índice.
+
+**O que a execução mudou do plano.**
+- A entrega com pedido não aceita início nem fim: "A hora de Entrega no local
+  veio do pedido: só a observação muda.".
+- O recibo do registro guarda `{ id, momento_id, status, entrega }`, sem o
+  `feito`. O `feito` devolvido vem da edição relida.
+- A observação vazia grava null.
+- A equipe só se salva de `confirmado` a `retornado`.
+- A chave de cada passo da remessa leva também o digest da chave da chamada.
+  A repetição depois de uma queda entre a remessa e a edição segue para a
+  edição e grava a observação. Outra chave continua recusando "Entrega no
+  local já foi registrado.".
+- A ficha recebe `onAcao` e o diálogo montado pela página.
+- As fotos pedem o momento depois da escolha dos arquivos.
+- O "Anexar" vai sem momento.
+- O título da aba é "Dutelog | Evento", sem o nome do evento.
+- "Ver pedido" vai à bancada só em `confirmado` e `separado`, e o
+  "Romaneio" aparece com o pedido separado.
+- A entrega sem quem levou ou sem placa recusa no próprio diálogo.
+- A T6 também revisou a linha das fotos em `docs/plataforma/lgpd.md`.
+
+**As correções.**
+- **A versão do CAS** (important):
+  - a ficha mandava a versão ao vivo, e o salvamento de outra pessoa se perdia;
+  - agora o diálogo guarda a versão de quando abriu;
+  - na correção, a versão não entra na assinatura da tentativa.
+- **O diálogo de registrar:** o "Fim" só aparece com fim previsto.
+- **O histórico:** segue o carregamento v2.
+- **A tela da ficha:**
+  - o momento em curso tem o marcador vermelho;
+  - a lixeira não cobre o rótulo;
+  - no celular, sem as linhas de "—" e com o marcador de cada passo;
+  - as fotos mais recentes vêm primeiro.
+- **Os documentos:** o comentário, o índice e o título de um teste.
+
+**Conferido.**
+- Antes das correções, o `test:integration` inteiro deu 1.084 de 1.084, e o
+  `test:unit`, 870 de 870.
+- Depois das correções, rodaram:
+  - o `test:unit`, 870 de 870;
+  - a integração dos eventos, 90 de 90;
+  - o `test:integration` inteiro de novo antes do PR;
+  - os typechecks;
+  - os arquivos da ficha e da agenda.
+- As fotos da ficha estão em `docs/mockups/eventos-wms-ficha/`, aprovadas pelo
+  Leonardo em 01/12/2026.
+
+**Perguntas do PR ao Leonardo.**
+1. A numeração dos passos. A prancha numera "Fechar a edição" como 9, com
+   10 linhas.
+2. O rótulo "Retorno ao estoque Dutelog" contra o "Retorno ao estoque e
+   contagem" da prancha.
+3. Os títulos do histórico. Hoje são genéricos, e a prancha os detalha.
+4. O ano nas datas de outro ano.
+5. O "Editar" do "Separar até" depois da separação.
+6. O comprovante como link, e o comprovante e o romaneio na tabela de
+   Documentos.
+7. O "Anexar" sem momento. O spec diz "com o momento".
+8. Quem levou e a placa, pedidos quando a remessa já saiu por Pedidos: o
+   servidor só roda a entrega e descarta os dois.
+9. O fim registrado por engano, que a correção troca mas não apaga.
+10. O cliente lê a equipe e as observações da Dutelog. Elas deviam ser só
+    internas?
+11. A pergunta 6 da parte 7, o "Entregue no local", se resolve quando a
+    ficha registra o começo do evento.
