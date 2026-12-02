@@ -339,6 +339,26 @@ describe("a ficha da edição na Armazenagem", () => {
     dom.window.close();
   });
 
+  it("abaixo de lg, a linha mostra o marcador e só as colunas com dado: as vazias (o '—') ficam só no computador", () => {
+    const dom = new JSDOM(`<!doctype html><body>${tela()}</body>`);
+    const linhaDe = (titulo: string) => [...dom.window.document.querySelectorAll("li")].find((item) => item.querySelector("h3")?.textContent === titulo)!;
+    const classes = (elemento: Element) => (elemento.getAttribute("class") ?? "").split(" ");
+    for (const titulo of ["Desmontagem e coleta", "Retorno ao estoque Dutelog", "Entrega de volta no cliente", "Montagem"]) {
+      const linha = linhaDe(titulo);
+      const marcador = linha.querySelector('span[aria-hidden="true"]')!;
+      expect(classes(marcador), titulo).not.toContain("hidden");
+      const colunas = [...linha.children].slice(2);
+      for (const coluna of colunas) {
+        const vazia = !coluna.textContent?.trim() || coluna.textContent?.trim() === "—";
+        if (vazia) expect(classes(coluna), `${titulo}: ${coluna.outerHTML}`).toEqual(expect.arrayContaining(["hidden"]));
+        else expect(classes(coluna), `${titulo}: ${coluna.textContent}`).not.toContain("hidden");
+      }
+    }
+    // A Desmontagem: as três colunas vazias, só no computador.
+    expect([...linhaDe("Desmontagem e coleta").children].slice(2, 5).every((coluna) => classes(coluna).includes("lg:block"))).toBe(true);
+    dom.window.close();
+  });
+
   it("com retiraFoto, as miniaturas de Fotos têm o botão de retirar com o rótulo da foto, só ícone: os textos da tela não mudam", async () => {
     const html = tela({ retiraFoto: true });
     const rotulos = rotulosDeRetirar(html);

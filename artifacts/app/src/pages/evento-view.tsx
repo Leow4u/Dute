@@ -237,19 +237,27 @@ function AcoesDaLinha({ linha, edicao, editaPrevisto, onAcao }: { linha: LinhaDa
       </Button>,
     );
   }
-  return <div className="flex flex-wrap gap-2 lg:justify-end">{itens}</div>;
+  // Sem ação, a coluna fica só no computador (a grade dele); no celular, a linha não ganha um vão.
+  return <div className={cn("col-start-2 flex-wrap gap-2 lg:col-start-auto lg:flex lg:justify-end", itens.length ? "flex" : "hidden")}>{itens}</div>;
+}
+
+/** A coluna da linha abaixo do título: no celular, debaixo dele; a vazia (o "—") só no computador. */
+function Coluna({ vazia, className, children }: { vazia: boolean; className: string; children: ReactNode }) {
+  return <div className={cn("col-start-2 min-w-0 lg:col-start-auto lg:block", vazia && "hidden", className)}>{children}</div>;
 }
 
 /** A linha da edição, nas colunas da prancha: o passo, o título e o previsto, o feito e quem, o dado, as fotos e as ações. */
 function LinhaDaFichaView({ linha, indice, edicao, editaPrevisto, onAcao }: { linha: LinhaDaFicha; indice: number; edicao: EdicaoView; editaPrevisto: boolean; onAcao: (acao: AcaoDaFicha) => void }) {
   // O começado com fim previsto ainda não terminou: é o momento atual, com o número em vermelho, e não o check.
   const feita = Boolean(linha.feito) && !linha.emCurso;
+  const dado = linha.id === "pedido" ? null : linha.dado;
+  const terceira = linha.prazo ?? textoDasFotos(linha.fotos);
   return (
-    <li className="grid gap-x-3 gap-y-1 border-t border-border px-4 py-3 first:border-t-0 md:px-5 lg:grid-cols-[1.75rem_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.8fr)_auto] lg:items-center">
+    <li className="grid grid-cols-[1.75rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1 border-t border-border px-4 py-3 first:border-t-0 md:px-5 lg:grid-cols-[1.75rem_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.8fr)_auto] lg:items-center">
       <span
         aria-hidden="true"
         className={cn(
-          "hidden size-6 items-center justify-center rounded-full border text-xs font-extrabold lg:inline-flex",
+          "inline-flex size-6 items-center justify-center rounded-full border text-xs font-extrabold",
           feita
             ? "border-success-soft-border bg-success-soft text-success-soft-foreground"
             : linha.emCurso
@@ -264,16 +272,16 @@ function LinhaDaFichaView({ linha, indice, edicao, editaPrevisto, onAcao }: { li
         {linha.previsto ? <p className="text-xs font-semibold text-muted-foreground">{linha.previsto}</p> : null}
         {!linha.previsto && linha.dado && linha.id === "pedido" ? <p className="text-xs font-semibold text-muted-foreground">{linha.dado}</p> : null}
       </div>
-      <div className="min-w-0 text-sm font-bold tabular-nums text-foreground">
+      <Coluna vazia={!linha.feito && !linha.quem} className="text-sm font-bold tabular-nums text-foreground">
         <Valor>{linha.feito}</Valor>
         {linha.quem ? <p className="text-xs font-semibold text-muted-foreground">{linha.quem}</p> : null}
-      </div>
-      <div className="min-w-0 text-sm font-semibold text-foreground">
-        <Valor>{linha.id === "pedido" ? null : linha.dado}</Valor>
-      </div>
-      <div className="min-w-0 text-sm font-semibold text-foreground">
-        <Valor>{linha.prazo ?? textoDasFotos(linha.fotos)}</Valor>
-      </div>
+      </Coluna>
+      <Coluna vazia={!dado} className="text-sm font-semibold text-foreground">
+        <Valor>{dado}</Valor>
+      </Coluna>
+      <Coluna vazia={!terceira} className="text-sm font-semibold text-foreground">
+        <Valor>{terceira}</Valor>
+      </Coluna>
       <AcoesDaLinha linha={linha} edicao={edicao} editaPrevisto={editaPrevisto} onAcao={onAcao} />
     </li>
   );
