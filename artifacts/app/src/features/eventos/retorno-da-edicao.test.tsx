@@ -108,6 +108,19 @@ describe("o bloco do retorno, como a prancha", () => {
     expect(await violacoesDeAcessibilidade(html)).toEqual([]);
   });
 
+  it("a tabela cabe ao lado da coluna da direita: o Item com largura mínima, os números do mesmo tamanho, a Observação sem largura mínima", () => {
+    const raiz = document.createElement("div");
+    raiz.innerHTML = bloco(DEZ_ITENS);
+    const linhas = [...raiz.querySelectorAll("tbody tr")];
+    expect(linhas.length).toBeGreaterThan(0);
+    for (const linha of linhas) expect(linha.querySelector("td")?.className, linha.textContent ?? "").toContain("md:min-w-36");
+    const numericos = [...raiz.querySelectorAll<HTMLInputElement>("input[inputmode=numeric]")];
+    expect(numericos.length).toBe(8 * 2 + 1);
+    const larguras = new Set(numericos.map((campo) => campo.className.split(/\s+/).filter((classe) => /^(md:)?w-/.test(classe)).join(" ")));
+    expect([...larguras]).toEqual(["w-full md:w-16"]);
+    for (const campo of raiz.querySelectorAll<HTMLInputElement>('input[aria-label^="Observação"]')) expect(campo.className).not.toMatch(/min-w-/);
+  });
+
   it("o previsto do retorno sem hora diz só o dia; sem o momento no cronograma, nenhum previsto", () => {
     const semHora: EdicaoView = {
       ...NECTON_PARA_RETORNO,

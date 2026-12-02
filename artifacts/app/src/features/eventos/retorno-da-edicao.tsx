@@ -91,28 +91,35 @@ function subtitulo(edicao: EdicaoView, linhas: readonly LinhaDaTela[]): string {
 }
 
 const CELULA = "border-t border-border px-3 py-2 align-middle first:pl-4 last:pr-4 md:first:pl-5 md:last:pr-5";
+/** No registro, a tabela cabe ao lado da coluna da direita a 1366: as células mais justas. */
+const CELULA_DO_REGISTRO = "border-t border-border px-2 py-2 align-middle first:pl-4 last:pr-4 md:first:pl-5 md:last:pr-5";
 const NUMERICA = "text-right tabular-nums";
+/** O nome quebra em duas linhas, como na prancha, sem a coluna espremer. */
+const ITEM = "font-bold text-foreground md:min-w-36";
+/** O Voltou e as Avariadas dos itens e o Voltou da coleta, do mesmo tamanho. */
+const CAMPO_NUMERICO = "ml-auto h-9 w-full px-2 text-right font-bold md:w-16";
 
-function Cabecalho() {
+function Cabecalho({ justo = false }: { justo?: boolean }) {
+  const celula = justo ? "px-2 py-2" : "px-3 py-2";
   return (
     <thead>
       <tr className="text-left text-xs font-bold text-muted-foreground">
-        <th scope="col" className="px-3 py-2 first:pl-4 md:first:pl-5">
+        <th scope="col" className={cn(celula, "first:pl-4 md:first:pl-5")}>
           Item
         </th>
-        <th scope="col" className="px-3 py-2">
+        <th scope="col" className={celula}>
           Código
         </th>
-        <th scope="col" className={cn("px-3 py-2", NUMERICA)}>
+        <th scope="col" className={cn(celula, NUMERICA)}>
           Foi
         </th>
-        <th scope="col" className={cn("px-3 py-2", NUMERICA)}>
+        <th scope="col" className={cn(celula, NUMERICA)}>
           Voltou
         </th>
-        <th scope="col" className={cn("px-3 py-2", NUMERICA)}>
+        <th scope="col" className={cn(celula, NUMERICA)}>
           Avariadas
         </th>
-        <th scope="col" className="px-3 py-2 pr-4 md:pr-5">
+        <th scope="col" className={cn(celula, "pr-4 md:pr-5")}>
           Observação
         </th>
       </tr>
@@ -156,7 +163,7 @@ function RetornoGravado({ edicao }: { edicao: EdicaoView }) {
           <tbody>
             {linhas.slice(0, vistas).map((linha) => (
               <tr key={linha.sku_code}>
-                <td className={cn(CELULA, "font-bold text-foreground")}>{linha.nome}</td>
+                <td className={cn(CELULA, ITEM)}>{linha.nome}</td>
                 <td className={cn(CELULA, "text-muted-foreground")}>{linha.client_item_code ?? SEM_VALOR}</td>
                 <td className={cn(CELULA, NUMERICA)}>{numero(linha.foi)}</td>
                 <td className={cn(CELULA, NUMERICA, "font-bold")}>{linha.voltou === null ? SEM_VALOR : numero(linha.voltou)}</td>
@@ -166,7 +173,7 @@ function RetornoGravado({ edicao }: { edicao: EdicaoView }) {
             ))}
             {coleta.quantidade > 0 ? (
               <tr>
-                <td className={cn(CELULA, "font-bold text-foreground")}>Produtos coletados no cliente</td>
+                <td className={cn(CELULA, ITEM)}>Produtos coletados no cliente</td>
                 <td className={cn(CELULA, "text-muted-foreground")}>{SEM_VALOR}</td>
                 <td className={cn(CELULA, NUMERICA)}>{numero(coleta.quantidade)}</td>
                 <td className={cn(CELULA, NUMERICA, "font-bold")}>{coleta.voltou === null ? SEM_VALOR : numero(coleta.voltou)}</td>
@@ -329,22 +336,22 @@ function RegistrarRetorno({ edicao, estado, erro, rotulo, onConfirmar, onFotos }
 
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
-          <Cabecalho />
+          <Cabecalho justo />
           <tbody>
             {vistasAgora.map((linha) => {
               const passa = problemaDaLinha(linha);
               return (
                 <tr key={linha.sku_code}>
-                  <td className={cn(CELULA, "font-bold text-foreground")}>{linha.nome}</td>
-                  <td className={cn(CELULA, "text-muted-foreground")}>{linha.client_item_code ?? SEM_VALOR}</td>
-                  <td className={cn(CELULA, NUMERICA)}>{numero(linha.foi)}</td>
-                  <td className={cn(CELULA, NUMERICA)}>
+                  <td className={cn(CELULA_DO_REGISTRO, ITEM)}>{linha.nome}</td>
+                  <td className={cn(CELULA_DO_REGISTRO, "text-muted-foreground")}>{linha.client_item_code ?? SEM_VALOR}</td>
+                  <td className={cn(CELULA_DO_REGISTRO, NUMERICA)}>{numero(linha.foi)}</td>
+                  <td className={cn(CELULA_DO_REGISTRO, NUMERICA)}>
                     <Input
                       id={idDoVoltou(linha.sku_code)}
                       inputMode="numeric"
                       aria-label={`Voltou: ${linha.nome}`}
                       aria-invalid={passa ? true : undefined}
-                      className="ml-auto h-9 w-20 text-right font-bold"
+                      className={CAMPO_NUMERICO}
                       value={campo(linha.voltou)}
                       onChange={(evento) =>
                         mudar(linha.sku_code, {
@@ -353,12 +360,12 @@ function RegistrarRetorno({ edicao, estado, erro, rotulo, onConfirmar, onFotos }
                       }
                     />
                   </td>
-                  <td className={cn(CELULA, NUMERICA)}>
+                  <td className={cn(CELULA_DO_REGISTRO, NUMERICA)}>
                     <Input
                       inputMode="numeric"
                       aria-label={`Avariadas: ${linha.nome}`}
                       aria-invalid={passa ? true : undefined}
-                      className="ml-auto h-9 w-20 text-right font-bold"
+                      className={CAMPO_NUMERICO}
                       value={campo(linha.avariadas)}
                       onChange={(evento) =>
                         mudar(linha.sku_code, {
@@ -367,11 +374,11 @@ function RegistrarRetorno({ edicao, estado, erro, rotulo, onConfirmar, onFotos }
                       }
                     />
                   </td>
-                  <td className={CELULA}>
+                  <td className={CELULA_DO_REGISTRO}>
                     <Input
                       aria-label={`Observação: ${linha.nome}`}
                       maxLength={120}
-                      className="h-9 min-w-40"
+                      className="h-9 w-full"
                       value={linha.observacao}
                       onChange={(evento) =>
                         mudar(linha.sku_code, {
@@ -385,22 +392,22 @@ function RegistrarRetorno({ edicao, estado, erro, rotulo, onConfirmar, onFotos }
             })}
             {!vistasAgora.length ? (
               <tr>
-                <td colSpan={6} className={cn(CELULA, "text-muted-foreground")}>
+                <td colSpan={6} className={cn(CELULA_DO_REGISTRO, "text-muted-foreground")}>
                   {SEM_VALOR}
                 </td>
               </tr>
             ) : null}
             {coleta.quantidade > 0 ? (
               <tr>
-                <td className={cn(CELULA, "font-bold text-foreground")}>Produtos coletados no cliente</td>
-                <td className={cn(CELULA, "text-muted-foreground")}>{SEM_VALOR}</td>
-                <td className={cn(CELULA, NUMERICA)}>{numero(coleta.quantidade)}</td>
-                <td className={cn(CELULA, NUMERICA)}>
+                <td className={cn(CELULA_DO_REGISTRO, ITEM)}>Produtos coletados no cliente</td>
+                <td className={cn(CELULA_DO_REGISTRO, "text-muted-foreground")}>{SEM_VALOR}</td>
+                <td className={cn(CELULA_DO_REGISTRO, NUMERICA)}>{numero(coleta.quantidade)}</td>
+                <td className={cn(CELULA_DO_REGISTRO, NUMERICA)}>
                   <Input
                     id={ID_DA_COLETA}
                     inputMode="numeric"
                     aria-label="Voltou: produtos coletados no cliente"
-                    className="ml-auto h-9 w-24 text-right font-bold"
+                    className={CAMPO_NUMERICO}
                     value={campo(coletaVoltou)}
                     onChange={(evento) => {
                       setColetaVoltou(lido(evento.target.value));
@@ -408,8 +415,8 @@ function RegistrarRetorno({ edicao, estado, erro, rotulo, onConfirmar, onFotos }
                     }}
                   />
                 </td>
-                <td className={cn(CELULA, NUMERICA)}>{SEM_VALOR}</td>
-                <td className={CELULA}>{distribuidos === null ? SEM_VALOR : `${numero(distribuidos)} distribuídos`}</td>
+                <td className={cn(CELULA_DO_REGISTRO, NUMERICA)}>{SEM_VALOR}</td>
+                <td className={CELULA_DO_REGISTRO}>{distribuidos === null ? SEM_VALOR : `${numero(distribuidos)} distribuídos`}</td>
               </tr>
             ) : null}
           </tbody>
