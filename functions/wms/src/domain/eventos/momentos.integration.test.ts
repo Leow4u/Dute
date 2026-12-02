@@ -545,7 +545,7 @@ describe("o registro dos momentos da edição do evento", () => {
     assert.equal(await recibos("op_evento_momento_"), 0);
   });
 
-  it("6. a mesma chave devolve o mesmo resultado sem segunda escrita; outra chave com outro conteúdo recusa already-exists", async () => {
+  it("6. a mesma chave devolve o mesmo resultado sem segunda escrita; a mesma chave com outro conteúdo recusa already-exists", async () => {
     const edicao = await confirmadaSemPedido("0006");
     const entrada = { edition_id: edicao.id, momento_id: edicao.montagem, inicio: "2027-01-28T07:00:00-03:00", idempotency_key: "registrar-0006" };
     const primeiro = await registrar(entrada);

@@ -76,7 +76,12 @@ export const RegistrarMomentoSchema = z
 
 export type RegistrarMomento = z.output<typeof RegistrarMomentoSchema>;
 
-/** O rótulo da `observacao` da raiz nesta callable; em ROTULO_DO_CAMPO, a parte 9 dá a mesma chave ao retorno. */
+/**
+ * O rótulo da `observacao` da raiz nesta callable, que a linha de
+ * registerEventMoment passa a `entradaDe`: cada callable passa o mapa dela
+ * (o retorno, `ROTULOS_DO_RETORNO`, na parte 9), e nenhuma grava `observacao`
+ * em ROTULO_DO_CAMPO.
+ */
 export const ROTULOS_DO_REGISTRO: Record<string, string> = { observacao: "a observação do momento" };
 
 /** O feito gravado no momento: os instantes em ISO, de onde veio e quem registrou. */
