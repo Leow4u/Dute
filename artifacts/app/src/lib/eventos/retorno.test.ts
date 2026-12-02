@@ -103,6 +103,20 @@ describe("as linhas do retorno", () => {
     expect(comDiferenca(iguais[2]!)).toBe(false);
   });
 
+  it("'os outros voltaram iguais' mantém as avariadas já digitadas na linha sem o voltou", () => {
+    const linhas = mudarLinha(linhasIniciais(NECTON_PARA_RETORNO), SACOLA, { avariadas: 1 });
+    expect(contagens(linhas).porConferir).toBe(3);
+    const iguais = preencherIguais(linhas);
+    expect(iguais.map((linha) => [linha.voltou, linha.avariadas])).toEqual([
+      [1000, 0],
+      [699, 1],
+      [300, 0],
+    ]);
+    expect(contagens(iguais)).toEqual({ todos: 3, comDiferenca: 1, porConferir: 0 });
+    // As avariadas que passam do que foi não deixam o voltou negativo.
+    expect(preencherIguais(mudarLinha(linhasIniciais(NECTON_PARA_RETORNO), CANECA, { avariadas: 400 }))[2]).toMatchObject({ voltou: 0, avariadas: 400 });
+  });
+
   it("o voltou digitado na linha sem avariadas as põe em 0; o vazio volta a por conferir", () => {
     const linhas = mudarLinha(linhasIniciais(NECTON_PARA_RETORNO), SACOLA, {
       voltou: 700,

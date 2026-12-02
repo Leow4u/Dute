@@ -79,9 +79,16 @@ export function mudarLinha(linhas: readonly LinhaDaTela[], skuCode: string, muda
   });
 }
 
-/** "Os outros N voltaram iguais": as não conferidas ganham o que foi, sem avariadas. */
+/**
+ * "Os outros N voltaram iguais": as não conferidas ganham o que foi, menos as
+ * avariadas já digitadas nelas (sem elas, 0).
+ */
 export function preencherIguais(linhas: readonly LinhaDaTela[]): LinhaDaTela[] {
-  return linhas.map((linha) => (porConferir(linha) ? { ...linha, voltou: linha.foi, avariadas: 0, tocada: true } : linha));
+  return linhas.map((linha) => {
+    if (!porConferir(linha)) return linha;
+    const avariadas = linha.avariadas ?? 0;
+    return { ...linha, voltou: Math.max(0, linha.foi - avariadas), avariadas, tocada: true };
+  });
 }
 
 function porConferir(linha: LinhaDaTela): boolean {

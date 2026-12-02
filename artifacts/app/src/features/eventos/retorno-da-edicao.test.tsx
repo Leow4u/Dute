@@ -281,6 +281,21 @@ describe("a conferência na mão de quem conta", () => {
     expect(JSON.stringify(chamadas[0])).not.toContain("undefined");
   });
 
+  it("as avariadas digitadas sem o voltou ficam depois de 'Os outros 3 voltaram iguais' e vão no confirmar", async () => {
+    await montar(NECTON_PARA_RETORNO);
+    await digitar("Avariadas: Polo Masculino Piquet Arpoador · G", "2");
+    await clicar("Os outros 3 voltaram iguais");
+    expect(container.querySelector<HTMLInputElement>('input[aria-label="Avariadas: Polo Masculino Piquet Arpoador · G"]')?.value).toBe("2");
+    await digitar("Voltou: produtos coletados no cliente", "1930");
+    await clicar("Confirmar retorno");
+    expect(chamadas).toHaveLength(1);
+    expect(chamadas[0]?.itens.map((item) => [item.voltou, item.avariadas])).toEqual([
+      [998, 2],
+      [700, 0],
+      [300, 0],
+    ]);
+  });
+
   it("a chegada digitada vai em ISO; o filtro e a busca; a coleta sem o que voltou recusa com a frase dela; a recusa do servidor fica no rodapé", async () => {
     await montar(NECTON_PARA_RETORNO, { erro: null });
     await digitar("Quando o retorno chegou", "2027-01-30T09:30");
