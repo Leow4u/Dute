@@ -592,7 +592,8 @@ describe("o mês sem foto", () => {
    * que o `createMovement` grava, e nenhuma foto da virada (a zeragem de
    * 16/10/2026 apagou todas). Só o recebimento é entrada e só a expedição é
    * saída; a abertura do estoque, o estorno dela, a guarda, a contagem, a
-   * devolução e o ajuste manual são do armazém. Entradas 10 × 1,00; saídas
+   * devolução, a ENTRADA do retorno do evento (eventos, parte 9) e o ajuste
+   * manual são do armazém. Entradas 10 × 1,00; saídas
    * 4 × 2,00; movimentos 2 × 0,50: 19,00.
    */
   it("só o recebimento e a expedição se cobram; o que o armazém faz por dentro, não", async () => {
@@ -620,6 +621,7 @@ describe("o mês sem foto", () => {
       ["n_guarda_entra", movimento("wms_putaway", 1, 10, 5)],
       ["n_contagem", movimento("functions_cycle_count", -1, 2, 6)],
       ["n_devolucao", movimento("functions_return_disposition", 1, 1, 7)],
+      ["n_retorno_evento", movimento("functions_event_return", 1, 6, 7)],
       ["n_ajuste", movimento("functions_manual_inventory", 1, 7, 8)],
       ["n_expede", movimento("wms_shipping", -1, 4, 9)],
     ];

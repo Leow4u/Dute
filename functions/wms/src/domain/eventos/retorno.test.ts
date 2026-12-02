@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { billingMovementDirection } from "../billing-scope.js";
+import { sentidoDoMovimento } from "../sentido-do-movimento.js";
 import { ROTULO_DO_CAMPO, entradaDe, viewDaEdicao, type EdicaoView } from "./edicao.js";
 import {
+  EVENT_RETURN_SOURCE,
   ROTULOS_DO_RETORNO,
   ReceberRetornoSchema,
   linhasDoRetorno,
@@ -178,5 +181,12 @@ describe("a entrada do retorno", () => {
 
   it("a entrada certa passa como veio", () => {
     assert.deepEqual(entrada(ENTRADA), ENTRADA);
+  });
+});
+
+describe("a ENTRADA do retorno é interna (eventos, parte 9)", () => {
+  it("fica fora do relógio do estoque e da cobrança", () => {
+    assert.equal(sentidoDoMovimento(EVENT_RETURN_SOURCE, "ENTRADA"), null);
+    assert.equal(billingMovementDirection({ source: EVENT_RETURN_SOURCE, tipo_mov: "ENTRADA", sinal: 1, qtde: 6 }, { snapshot: false }), null);
   });
 });
