@@ -279,7 +279,6 @@ function RegistrarRetorno({ edicao, estado, erro, rotulo, onConfirmar, onFotos }
           <Input
             id={ID_DO_CHEGOU_EM}
             type="datetime-local"
-            aria-label="Quando o retorno chegou"
             className="h-9 w-auto"
             value={chegou}
             onChange={(evento) => {

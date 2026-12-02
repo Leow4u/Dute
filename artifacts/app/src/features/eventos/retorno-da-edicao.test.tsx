@@ -95,7 +95,9 @@ describe("o bloco do retorno, como a prancha", () => {
     ]) {
       expect(html, texto).toContain(texto);
     }
-    expect(html).toContain('aria-label="Quando o retorno chegou"');
+    // O nome do "Chegou em" é o rótulo visível (WCAG 2.5.3), sem aria-label diferente.
+    expect(html).toContain(`<label for="${ID_DO_CHEGOU_EM}">Chegou em</label>`);
+    expect(html).not.toContain("Quando o retorno chegou");
     expect(html).toContain('aria-label="Buscar item ou código"');
     expect(html).toContain('aria-label="Voltou: Polo Masculino Piquet Arpoador · P"');
     expect(html).toContain('aria-label="Avariadas: Polo Masculino Piquet Arpoador · P"');
@@ -220,7 +222,8 @@ describe("a conferência na mão de quem conta", () => {
   }
 
   async function digitar(rotulo: string, valor: string) {
-    const campo = container.querySelector<HTMLInputElement>(`input[aria-label="${rotulo}"]`);
+    const porRotulo = [...container.querySelectorAll("label")].find((label) => label.textContent === rotulo)?.htmlFor;
+    const campo = porRotulo ? container.querySelector<HTMLInputElement>(`#${porRotulo}`) : container.querySelector<HTMLInputElement>(`input[aria-label="${rotulo}"]`);
     if (!campo) throw new Error(`Sem o campo ${rotulo}`);
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(campo, valor);
@@ -298,7 +301,7 @@ describe("a conferência na mão de quem conta", () => {
 
   it("a chegada digitada vai em ISO; o filtro e a busca; a coleta sem o que voltou recusa com a frase dela; a recusa do servidor fica no rodapé", async () => {
     await montar(NECTON_PARA_RETORNO, { erro: null });
-    await digitar("Quando o retorno chegou", "2027-01-30T09:30");
+    await digitar("Chegou em", "2027-01-30T09:30");
     await clicar("Os outros 3 voltaram iguais");
     await clicar("Confirmar retorno");
     expect(container.querySelector('[role="alert"]')?.textContent).toBe("Informe o que voltou da coleta");
@@ -330,8 +333,10 @@ describe("a conferência na mão de quem conta", () => {
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
-  it("o campo da chegada tem o id que a linha do momento usa para o foco", async () => {
+  it("o campo da chegada tem o id que a linha do momento usa para o foco, e o nome dele é o rótulo visível", async () => {
     await montar(NECTON_PARA_RETORNO);
-    expect(document.getElementById(ID_DO_CHEGOU_EM)?.getAttribute("aria-label")).toBe("Quando o retorno chegou");
+    const campo = document.getElementById(ID_DO_CHEGOU_EM) as HTMLInputElement | null;
+    expect(campo?.getAttribute("aria-label")).toBeNull();
+    expect([...(campo?.labels ?? [])].map((label) => label.textContent)).toEqual(["Chegou em"]);
   });
 });
