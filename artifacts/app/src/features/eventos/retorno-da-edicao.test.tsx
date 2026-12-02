@@ -316,6 +316,20 @@ describe("a conferência na mão de quem conta", () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toBe("O pedido ainda não foi entregue.");
   });
 
+  it("a recusa do servidor some quando a pessoa muda o bloco, e a próxima recusa volta a aparecer", async () => {
+    await montar(NECTON_PARA_RETORNO, { erro: "Voltou e avariadas passam do que foi (1000)" });
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("Voltou e avariadas passam do que foi (1000)");
+    await digitar("Voltou: Polo Masculino Piquet Arpoador · G", "998");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    // O novo envio limpa o erro na página; a recusa seguinte aparece de novo.
+    await montar(NECTON_PARA_RETORNO, { erro: null });
+    await montar(NECTON_PARA_RETORNO, { erro: "O pedido ainda não foi entregue." });
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("O pedido ainda não foi entregue.");
+    // As linhas ficam na rerenderização: o polo já conferido, faltam os outros 2.
+    await clicar("Os outros 2 voltaram iguais");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
   it("o campo da chegada tem o id que a linha do momento usa para o foco", async () => {
     await montar(NECTON_PARA_RETORNO);
     expect(document.getElementById(ID_DO_CHEGOU_EM)?.getAttribute("aria-label")).toBe("Quando o retorno chegou");

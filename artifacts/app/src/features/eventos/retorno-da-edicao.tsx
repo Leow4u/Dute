@@ -194,6 +194,8 @@ function RegistrarRetorno({ edicao, estado, erro, rotulo, onConfirmar, onFotos }
   const [coletaVoltou, setColetaVoltou] = useState<number | null>(null);
   const [problema, setProblema] = useState<string | null>(null);
   const [focar, setFocar] = useState<string | null>(null);
+  // A recusa do servidor vale até a pessoa mudar o bloco; a próxima recusa (outro erro) aparece de novo.
+  const [erroCalado, setErroCalado] = useState(false);
   const coleta = edicao.coleta;
   const temMomento = edicao.cronograma.some((item) => item.tipo === "retorno_ao_estoque");
 
@@ -201,7 +203,17 @@ function RegistrarRetorno({ edicao, estado, erro, rotulo, onConfirmar, onFotos }
   const filtradas = useMemo(() => filtrarLinhas(linhas, filtro, busca), [linhas, filtro, busca]);
   const vistasAgora = filtradas.slice(0, vistas);
   const distribuidos = distribuidosDaColeta(coleta.quantidade, coletaVoltou);
-  const recusa = problema ?? erro;
+  const recusa = problema ?? (erroCalado ? null : erro);
+
+  useEffect(() => {
+    setErroCalado(false);
+  }, [erro]);
+
+  /** A pessoa mudou o bloco: as recusas de antes saem. */
+  const mexeu = () => {
+    setProblema(null);
+    setErroCalado(true);
+  };
 
   useEffect(() => {
     if (!focar) return;
@@ -211,7 +223,7 @@ function RegistrarRetorno({ edicao, estado, erro, rotulo, onConfirmar, onFotos }
 
   const mudar = (sku: string, mudanca: Parameters<typeof mudarLinha>[2]) => {
     setLinhas((atuais) => mudarLinha(atuais, sku, mudanca));
-    setProblema(null);
+    mexeu();
   };
 
   /** Mostra a linha (sem filtro nem busca, com a página dela à vista) e leva o foco ao Voltou dela. */
@@ -272,7 +284,7 @@ function RegistrarRetorno({ edicao, estado, erro, rotulo, onConfirmar, onFotos }
             value={chegou}
             onChange={(evento) => {
               setChegou(evento.target.value);
-              setProblema(null);
+              mexeu();
             }}
           />
         </div>
@@ -308,7 +320,7 @@ function RegistrarRetorno({ edicao, estado, erro, rotulo, onConfirmar, onFotos }
             className="sm:ml-auto"
             onClick={() => {
               setLinhas((atuais) => preencherIguais(atuais));
-              setProblema(null);
+              mexeu();
             }}
           >
             {conta.porConferir === 1 ? "O outro voltou igual" : `Os outros ${numero(conta.porConferir)} voltaram iguais`}
@@ -393,7 +405,7 @@ function RegistrarRetorno({ edicao, estado, erro, rotulo, onConfirmar, onFotos }
                     value={campo(coletaVoltou)}
                     onChange={(evento) => {
                       setColetaVoltou(lido(evento.target.value));
-                      setProblema(null);
+                      mexeu();
                     }}
                   />
                 </td>
