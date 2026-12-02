@@ -128,8 +128,8 @@ function ator(value: unknown): ActorRef | null {
 const edicaoNaoEncontrada = () => new HttpsError("not-found", "Edição não encontrada.");
 const chaveUsada = () => new HttpsError("already-exists", "A chave de idempotência já foi usada com outro conteúdo.");
 
-/** O id do registro: o nome do arquivo sem a extensão. */
-function semExtensao(arquivo: string): string {
+/** O id do registro: o nome do arquivo sem a extensão (também o da proposta, em preco.ts). */
+export function semExtensao(arquivo: string): string {
   return arquivo.replace(/\.[a-z]+$/, "");
 }
 
