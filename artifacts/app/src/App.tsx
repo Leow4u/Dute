@@ -82,6 +82,8 @@ const WarehouseMapPage = telaSobDemanda("pages/warehouse-map", () => import("./p
 const EstoqueMapaMover = telaSobDemanda("pages/estoque-mapa-mover", () => import("./pages/estoque-mapa-mover"));
 // A agenda dos Eventos da Armazenagem, de todos os clientes (docs/superpowers/plans/2026-11-26-eventos-parte-07.md).
 const Eventos = telaSobDemanda("pages/eventos", () => import("./pages/eventos"));
+// A ficha da edição do evento, aberta pela agenda e por Pedidos (docs/superpowers/plans/2026-11-26-eventos-parte-08.md).
+const Evento = telaSobDemanda("pages/evento", () => import("./pages/evento"));
 const Pedidos = telaSobDemanda("pages/pedidos", () => import("./pages/pedidos"));
 const PedidosLista = telaSobDemanda("pages/pedidos-lista", () => import("./pages/pedidos-lista"));
 const PedidosRomaneio = telaSobDemanda("pages/pedidos-romaneio", () => import("./pages/pedidos-romaneio"));
@@ -390,8 +392,8 @@ const PROTECTED_ROUTES: ProtectedRouteConfig[] = [
   protectedRoute("/pedidos/separar", PedidosSeparar),
   // O romaneio do pedido separado para imprimir (separação com caixas, parte 4c).
   protectedRoute("/pedidos/romaneio", PedidosRomaneio),
-  // A agenda dos Eventos só existe com a liberação dos Eventos (parte 7), como o formulário do portal.
-  ...(EVENTOS_LIBERADO ? [protectedRoute("/eventos", Eventos)] : []),
+  // A agenda dos Eventos e a ficha da edição só existem com a liberação dos Eventos (partes 7 e 8), como o formulário do portal.
+  ...(EVENTOS_LIBERADO ? [protectedRoute("/eventos/edicao", Evento), protectedRoute("/eventos", Eventos)] : []),
   protectedRoute("/wms/contagem", Contagem),
   protectedRoute("/wms/contagem/abertura", WmsInventoryPage),
   protectedRoute("/estoque/contagem/folha", EstoqueContagemFolha),

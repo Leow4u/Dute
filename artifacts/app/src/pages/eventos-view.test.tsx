@@ -60,6 +60,7 @@ function props(extra: Partial<Props> = {}): Props {
     onBusca: () => undefined,
     grupos: GRUPOS,
     podeConfirmar: true,
+    papel: "admin",
     confirmacao: null,
     onConfirmar: () => undefined,
     ...extra,
@@ -121,7 +122,7 @@ describe("Armazenagem › Eventos, a agenda", () => {
         "Confirmado",
         "PED-0009 · 14 itens · 38 peças",
         "Separar até Seg 08/03",
-        "Ver pedido",
+        "Abrir",
         "Feira de Investimentos",
         "BTG Pactual · Expo Center Norte",
         "13 a 16/05/2027",
@@ -163,13 +164,14 @@ describe("Armazenagem › Eventos, a agenda", () => {
         "No evento",
         "9 itens · 22 peças · 4 fotos",
         "Desmontagem hoje 18:00",
-        "Ver pedido",
+        "Abrir",
+        "Registrar",
       ]),
     ).toEqual([]);
     expect(andamento).toMatch(/aria-pressed="true"[^>]*>Em andamento/);
     expect(await violacoesDeAcessibilidade(andamento)).toEqual([]);
     const fechar = tela({ filtro: "para_fechar" });
-    for (const texto of ["Para fechar", "Encontro de parceiros", "BTG Pactual · Hotel Tivoli", "18/11/2026", "Retornou 19/11 10:20", "Retornado", "7 itens · voltaram 7", "Ver pedido"]) {
+    for (const texto of ["Para fechar", "Encontro de parceiros", "BTG Pactual · Hotel Tivoli", "18/11/2026", "Retornou 19/11 10:20", "Retornado", "7 itens · voltaram 7", "Fechar edição"]) {
       expect(fechar, texto).toContain(`>${texto}<`);
     }
     expect(fechar).not.toContain("Workshop de líderes");
@@ -178,34 +180,43 @@ describe("Armazenagem › Eventos, a agenda", () => {
     expect(fechados).toContain(">Cancelado<");
   });
 
-  it("sem poder confirmar (o wms), a linha enviada fica sem o Confirmar; o rascunho não tem ação; Ver pedido leva a Pedidos", () => {
-    const html = tela({ podeConfirmar: false });
+  it("cada linha leva à ficha (parte 8): Abrir, Registrar no evento e Fechar edição na retornada; sem poder confirmar, a enviada só com o Abrir", () => {
+    const html = tela({ podeConfirmar: false, papel: "wms" });
     expect(html).not.toContain(">Confirmar<");
-    expect(html).toContain("B2B Conference Necton");
-    expect(linhaNoHtml(html, "Feira de Investimentos")).not.toMatch(/<(button|a)\b/);
-    expect(linhaNoHtml(html, "Convenção regional")).toContain('href="/pedidos"');
-    expect(linhaNoHtml(html, "Convenção regional")).toContain(">Ver pedido<");
+    expect(html).not.toContain("Ver pedido");
+    expect(linhaNoHtml(html, "B2B Conference Necton")).toContain('href="/eventos/edicao?id=ced_0123456789abcdef"');
+    expect(linhaNoHtml(html, "B2B Conference Necton")).toContain(">Abrir<");
+    expect(linhaNoHtml(html, "Feira de Investimentos")).toContain('href="/eventos/edicao?id=ced_00000000000000a8"');
+    expect(linhaNoHtml(html, "Feira de Investimentos")).toContain(">Abrir<");
+    expect(linhaNoHtml(html, "Convenção regional")).toContain('href="/eventos/edicao?id=ced_00000000000000a7"');
     const coordenacao = tela();
     expect(linhaNoHtml(coordenacao, "B2B Conference Necton")).toContain(">Confirmar<");
-    // A enviada ainda não tem pedido: nada de Ver pedido nela.
-    expect(linhaNoHtml(coordenacao, "B2B Conference Necton")).not.toContain("Ver pedido");
+    expect(linhaNoHtml(coordenacao, "B2B Conference Necton")).toContain(">Abrir<");
+    const andamento = linhaNoHtml(tela({ filtro: "em_andamento" }), "Workshop de líderes");
+    expect(andamento).toContain(">Registrar<");
+    expect(andamento).toContain('href="/eventos/edicao?id=ced_00000000000000a9"');
+    expect(linhaNoHtml(tela({ filtro: "para_fechar" }), "Encontro de parceiros")).toContain(">Fechar edição<");
+    // O wms abre a retornada; o suporte abre também a no evento.
+    expect(linhaNoHtml(tela({ filtro: "para_fechar", papel: "wms" }), "Encontro de parceiros")).toContain(">Abrir<");
+    expect(linhaNoHtml(tela({ filtro: "em_andamento", papel: "suporte" }), "Workshop de líderes")).toContain(">Abrir<");
+    expect(linhaNoHtml(tela({ filtro: "para_fechar", papel: "suporte" }), "Encontro de parceiros")).toContain(">Abrir<");
   });
 
-  it("as colunas alinham: a linha sem ação tem a célula das ações vazia, e as colunas do selo e das ações têm largura fixa; no celular, o filtro quebra em duas linhas", () => {
+  it("as colunas alinham: toda linha tem a célula das ações, e as colunas do selo e das ações têm largura fixa; no celular, o filtro quebra em duas linhas", () => {
     const html = tela();
-    expect(linhaNoHtml(html, "Feira de Investimentos")).toContain('<div aria-hidden="true" class="max-lg:hidden"></div>');
+    expect(html).not.toContain('<div aria-hidden="true" class="max-lg:hidden"></div>');
     expect(html).toContain("_10rem_minmax(0,1.5fr)_8rem]");
     expect(html).not.toContain("_auto]");
     expect(html).toMatch(/role="group" aria-label="Situação" class="[^"]*max-sm:grid-cols-2/);
   });
 
-  it("a edição cancelada com o pedido, em Fechados, fica sem o Ver pedido: o pedido cancelado não está em Pedidos", () => {
+  it("a edição cancelada com o pedido, em Fechados, fica só com o Abrir: o pedido cancelado não está em Pedidos", () => {
     const cancelada = linha({ ...CANCELADA, pedido: pedidoDaEdicao({ request_id: "creq_1", order_id: "ord_creq_1", order_number: "PED-0001" }) });
-    expect(cancelada.orderId).toBe("ord_creq_1");
     const html = tela({ filtro: "fechados", grupos: { ...GRUPOS, fechados: { linhas: [cancelada] } } });
     expect(linhaNoHtml(html, "Lançamento do Fundo")).toContain(">Cancelado<");
-    expect(linhaNoHtml(html, "Lançamento do Fundo")).not.toContain('href="/pedidos"');
-    expect(linhaNoHtml(html, "Lançamento do Fundo")).not.toMatch(/<(button|a)\b/);
+    expect(linhaNoHtml(html, "Lançamento do Fundo")).not.toContain("/pedidos");
+    expect(linhaNoHtml(html, "Lançamento do Fundo").match(/<(button|a)\b/g)).toHaveLength(1);
+    expect(linhaNoHtml(html, "Lançamento do Fundo")).toContain(">Abrir<");
   });
 
   it("o Confirmar da linha abre o diálogo dela", async () => {

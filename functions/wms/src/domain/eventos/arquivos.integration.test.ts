@@ -8,11 +8,13 @@ import {
   AnexarDocumentoSchema,
   AnexarFotoSchema,
   TAMANHO_DA_FOTO,
+  RetirarFotoSchema,
   TAMANHO_DO_DOCUMENTO,
   TirarDocumentoSchema,
   attachEventDocumentTransaction,
   attachEventPhotoTransaction,
   removeEventDocumentTransaction,
+  removeEventPhotoTransaction,
   type ArquivoNoBucket,
   type BucketDosEventos,
 } from "./arquivos.js";
@@ -78,6 +80,10 @@ async function tirar(ator: Ator, raw: Record<string, unknown>) {
 
 async function fotografar(ator: Ator, raw: Record<string, unknown>) {
   return attachEventPhotoTransaction(db, entradaDe(AnexarFotoSchema, raw), ator, bucket);
+}
+
+async function retirarFoto(ator: Ator, raw: Record<string, unknown>) {
+  return removeEventPhotoTransaction(db, entradaDe(RetirarFotoSchema, raw), ator);
 }
 
 const momento = (tipo: string, data: string, hora: string | null, extra: Record<string, unknown> = {}) => ({ tipo, data, hora, ...extra });
@@ -599,4 +605,53 @@ describe("os arquivos da edição do evento no servidor", () => {
     assert.deepEqual(depois.updated_by, { uid: "manoel", name: "Manoel", role: "interno" });
   });
 
+  it("11. retirar a foto: a coordenação retira a foto anexada por engano em no_evento (sai de fotos, a edicao igual, evento foto_retirada { fotos: 1 } e recibo evento.foto.remove, os dois sem a legenda, nada apagado); a mesma chave devolve o mesmo; a foto que já saiu, not-found 'Foto não encontrada.', também na repetição do anexo dela; o wms, 'Só a coordenação retira fotos.', também na que ele anexou; em fechado, 'A edição já está fechada.'", async () => {
+    const edicao = await edicaoDaNecton("necton-arquivos-0011");
+    await mudarStatus(edicao.id, "no_evento");
+    const errada = `ft_${hex(0x111)}.jpg`;
+    const certa = `ft_${hex(0x112)}.jpg`;
+    subiu(fotoDaDutelog(edicao.id, errada), "image/jpeg");
+    subiu(fotoDaDutelog(edicao.id, certa), "image/jpeg");
+    await fotografar(rafael, { edition_id: edicao.id, arquivo: errada, momento_id: edicao.coleta, legenda: "Carga na doca", idempotency_key: "foto-0011-a" });
+    const fica = await fotografar(rafael, { edition_id: edicao.id, arquivo: certa, momento_id: edicao.entrega, idempotency_key: "foto-0011-b" });
+    const noBucketAntes = noBucket.size;
+
+    const retirada = { edition_id: edicao.id, foto_id: `ft_${hex(0x111)}`, idempotency_key: "retirar-foto-0011-a" };
+    const r = await retirarFoto(manoel, retirada);
+    assert.deepEqual(r, { id: edicao.id, edicao: edicao.edicao, fotos: 1 });
+    const depois = await gravada(edicao.id);
+    assert.deepEqual(depois.fotos, [fica.foto]);
+    assert.equal(depois.edicao, edicao.edicao);
+    assert.deepEqual(depois.updated_by, { uid: "manoel", name: "Manoel", role: "interno" });
+    const retiradas = await eventosDoTipo(edicao.id, "evento.foto_retirada");
+    assert.equal(retiradas.length, 1);
+    assert.equal(retiradas[0]!.title, "Foto retirada");
+    assert.deepEqual(retiradas[0]!.payload, { edition_id: edicao.id, foto_id: `ft_${hex(0x111)}`, momento_id: edicao.coleta, fotos: 1 });
+    const [recibo] = (await recibosDe(edicao.id)).filter((op) => op.kind === "evento.foto.remove");
+    assert.match(String(recibo?.id), /^op_evento_remove_photo_[0-9a-f]{32}$/);
+    assert.deepEqual(recibo?.result, r);
+    assert.equal(recibo?.customer_code, BTG);
+    assert.doesNotMatch(JSON.stringify([retiradas[0], recibo]), /Carga na doca/);
+    // O arquivo fica no bucket: só o registro sai.
+    assert.deepEqual(apagados, []);
+    assert.equal(noBucket.size, noBucketAntes);
+
+    // A mesma chave devolve o mesmo, sem segunda escrita nem segundo evento; com outra entrada, recusa.
+    assert.deepEqual(await retirarFoto(manoel, retirada), r);
+    assert.equal((await eventosDoTipo(edicao.id, "evento.foto_retirada")).length, 1);
+    await recusa(retirarFoto(manoel, { ...retirada, foto_id: `ft_${hex(0x112)}` }), "already-exists", "A chave de idempotência já foi usada com outro conteúdo.");
+    // A foto que já saiu, com outra chave.
+    await recusa(retirarFoto(manoel, { ...retirada, idempotency_key: "retirar-foto-0011-b" }), "not-found", "Foto não encontrada.");
+
+    // O wms não retira, nem a que ele anexou; o papel vem antes da foto: na que já saiu a recusa é a mesma.
+    await recusa(retirarFoto(rafael, { edition_id: edicao.id, foto_id: `ft_${hex(0x112)}`, idempotency_key: "retirar-foto-0011-c" }), "permission-denied", "Só a coordenação retira fotos.");
+    await recusa(retirarFoto(rafael, { ...retirada, idempotency_key: "retirar-foto-0011-d" }), "permission-denied", "Só a coordenação retira fotos.");
+
+    // A repetição do anexo da foto que saiu (a mesma chave) não a traz de volta.
+    await recusa(fotografar(rafael, { edition_id: edicao.id, arquivo: errada, momento_id: edicao.coleta, legenda: "Carga na doca", idempotency_key: "foto-0011-a" }), "not-found", "Foto não encontrada.");
+
+    await mudarStatus(edicao.id, "fechado");
+    await recusa(retirarFoto(manoel, { edition_id: edicao.id, foto_id: `ft_${hex(0x112)}`, idempotency_key: "retirar-foto-0011-e" }), "failed-precondition", "A edição já está fechada.");
+    assert.deepEqual((await gravada(edicao.id)).fotos, [fica.foto]);
+  });
 });

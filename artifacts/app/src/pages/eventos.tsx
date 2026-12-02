@@ -153,6 +153,7 @@ export default function PaginaEventos() {
       onBusca={setBusca}
       grupos={grupos}
       podeConfirmar={confirma}
+      papel={user?.publicMetadata.role ?? null}
       confirmacao={confirmacao}
       onConfirmar={(linha) => {
         setAberta(linha);

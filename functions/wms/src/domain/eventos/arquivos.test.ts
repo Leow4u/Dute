@@ -7,6 +7,7 @@ import {
   AnexarFotoSchema,
   TAMANHO_DA_FOTO,
   TAMANHO_DO_DOCUMENTO,
+  RetirarFotoSchema,
   TirarDocumentoSchema,
   caminhoDaFoto,
   caminhoDoDocumento,
@@ -16,6 +17,7 @@ import {
   problemaDoDocumento,
   problemaParaAnexarDocumento,
   problemaParaAnexarFoto,
+  problemaParaRetirarFoto,
   problemaParaTirarDocumento,
   type DocumentoDaEdicao,
 } from "./arquivos.js";
@@ -50,6 +52,8 @@ function documento(origem: "cliente" | "dutelog", uid: string, role: string): Do
     registrado_em: "2026-11-27T10:00:00.000Z",
   };
 }
+
+const RETIRAR_FOTO = { edition_id: EDICAO, foto_id: "ft_0123456789abcdef", idempotency_key: "retirar-foto-0001" };
 
 const doCliente = documento("cliente", "cli-1", "cliente");
 const daDutelog = documento("dutelog", "rafael", "wms");
@@ -167,5 +171,24 @@ describe("os arquivos da edição do evento", () => {
     assert.deepEqual(fotosLidas({ fotos: [foto, { ...foto, id: "" }, { ...foto, id: "ft_1111111111111111", momento_id: null }] }), [foto]);
     assert.deepEqual(documentosLidos({}), []);
     assert.deepEqual(fotosLidas({ fotos: "nenhuma" }), []);
+  });
+
+  it("retirar a foto: fechada ou cancelada recusa antes do papel; fora da coordenação, 'Só a coordenação retira fotos.'; owner, admin e interno retiram de confirmado a retornado", () => {
+    assert.deepEqual(problemaParaRetirarFoto("fechado", { role: "admin" }), { code: "failed-precondition", mensagem: "A edição já está fechada." });
+    assert.deepEqual(problemaParaRetirarFoto("cancelado", { role: "admin" }), { code: "failed-precondition", mensagem: "A edição já está fechada." });
+    assert.deepEqual(problemaParaRetirarFoto("fechado", { role: "wms" }), { code: "failed-precondition", mensagem: "A edição já está fechada." });
+    assert.deepEqual(problemaParaRetirarFoto("no_evento", { role: "wms" }), { code: "permission-denied", mensagem: "Só a coordenação retira fotos." });
+    assert.deepEqual(problemaParaRetirarFoto("no_evento", { role: "cliente" }), { code: "permission-denied", mensagem: "Só a coordenação retira fotos." });
+    for (const role of ["owner", "admin", "interno"]) {
+      for (const status of ["confirmado", "separado", "no_evento", "retornado"]) assert.equal(problemaParaRetirarFoto(status, { role }), null, `${role} em ${status}`);
+    }
+  });
+
+  it("a entrada de retirar a foto diz o campo: foto_id 'foto.jpg' (invalid-argument com /foto/), sem foto_id ('Informe a foto'), customer_code ('Campo não aceito: customer_code')", () => {
+    recusa(() => entradaDe(RetirarFotoSchema, { ...RETIRAR_FOTO, foto_id: "foto.jpg" }), /foto/);
+    const { foto_id: _semFoto, ...semFoto } = RETIRAR_FOTO;
+    recusa(() => entradaDe(RetirarFotoSchema, semFoto), "Informe a foto");
+    recusa(() => entradaDe(RetirarFotoSchema, { ...RETIRAR_FOTO, customer_code: BTG }), "Campo não aceito: customer_code");
+    assert.deepEqual(entradaDe(RetirarFotoSchema, RETIRAR_FOTO), RETIRAR_FOTO);
   });
 });

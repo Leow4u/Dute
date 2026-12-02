@@ -11,7 +11,15 @@ import { PageHeader } from "@/components/ui/page-header";
 import { QueueGroup } from "@/components/ui/queue-list";
 import { Segmented } from "@/components/ui/segmented";
 import { ConfirmarEdicaoDialogo } from "@/features/eventos/confirmar-edicao-dialogo";
-import { FILTROS_DA_AGENDA, GRUPOS_DO_FILTRO, filtrarLinhas, type FiltroDaAgenda, type GrupoDaAgenda, type LinhaDaAgenda } from "@/lib/eventos/agenda";
+import {
+  FILTROS_DA_AGENDA,
+  GRUPOS_DO_FILTRO,
+  filtrarLinhas,
+  rotuloDaFichaNaAgenda,
+  type FiltroDaAgenda,
+  type GrupoDaAgenda,
+  type LinhaDaAgenda,
+} from "@/lib/eventos/agenda";
 import type { NovaTentativa } from "@/lib/operacao/leitura";
 import { cn } from "@/lib/utils";
 
@@ -22,10 +30,11 @@ import { cn } from "@/lib/utils";
  * Próximos (as confirmadas e as separadas, e os rascunhos dos clientes, só
  * para ler), Em andamento, Para fechar ou Fechados. A linha diz o evento, o
  * cliente e o local, as datas e os momentos, o selo, o resumo e o prazo; o
- * "Confirmar" é da coordenação, e a linha com o pedido aprovado tem "Ver
- * pedido", menos a cancelada. Sem legenda: os grupos têm só o título e o
- * número. A ficha de cada linha entra na parte 8. Os dados e as ações chegam
- * por props (pages/eventos.tsx).
+ * "Confirmar" é da coordenação, e toda linha leva à ficha da edição (parte
+ * 8): "Abrir", "Registrar" no evento para quem opera e "Fechar edição" na
+ * retornada para a coordenação. O "Ver pedido" fica na ficha. Sem legenda: os
+ * grupos têm só o título e o número. Os dados e as ações chegam por props
+ * (pages/eventos.tsx).
  */
 
 export type EstadoDaAgenda = "carregando" | "erro" | "pronto";
@@ -52,7 +61,7 @@ const VAZIO_DO_FILTRO: Record<FiltroDaAgenda, string> = {
 };
 
 /** A cor do selo pela escala da v3 (os tokens *-soft, nos dois temas). */
-const TOM_DO_SELO: Record<StatusDaEdicao, string> = {
+export const TOM_DO_SELO: Record<StatusDaEdicao, string> = {
   rascunho: "border-border bg-muted text-muted-foreground",
   enviado: "border-info-soft-border bg-info-soft text-info-soft-foreground",
   confirmado: "border-violet-soft-border bg-violet-soft text-violet-soft-foreground",
@@ -95,8 +104,8 @@ function LinhaDaAgendaView({ linha, acoes }: { linha: LinhaDaAgenda; acoes: Reac
         {linha.resumo ? <p>{linha.resumo}</p> : null}
         {linha.prazo ? <p className="font-extrabold text-primary-texto">{linha.prazo}</p> : null}
       </div>
-      {/* A célula das ações existe sempre, vazia na linha sem ação: as colunas das linhas ficam alinhadas. */}
-      {acoes ? <div className="flex gap-2 max-lg:mt-1 lg:justify-end [&>*]:flex-1 sm:[&>*]:flex-none">{acoes}</div> : <div aria-hidden="true" className="max-lg:hidden" />}
+      {/* Toda linha tem a ação da ficha: as colunas das linhas ficam alinhadas. */}
+      <div className="flex gap-2 max-lg:mt-1 lg:justify-end [&>*]:flex-1 sm:[&>*]:flex-none">{acoes}</div>
     </div>
   );
 }
@@ -111,6 +120,7 @@ export function EventosView({
   onBusca,
   grupos,
   podeConfirmar,
+  papel,
   confirmacao,
   onConfirmar,
 }: {
@@ -126,6 +136,8 @@ export function EventosView({
   grupos: Record<GrupoDaAgenda, { linhas: LinhaDaAgenda[] }>;
   /** A coordenação (owner, admin, interno): o "Confirmar" da linha enviada. */
   podeConfirmar: boolean;
+  /** O papel de quem lê: o rótulo do link da ficha (rotuloDaFichaNaAgenda). */
+  papel: string | null;
   /** O diálogo "Confirmar a edição", aberto; null fechado. */
   confirmacao: Parameters<typeof ConfirmarEdicaoDialogo>[0] | null;
   onConfirmar: (linha: LinhaDaAgenda) => void;
@@ -139,9 +151,6 @@ export function EventosView({
 
   const acoesDa = (linha: LinhaDaAgenda): ReactNode => {
     const confirmar = podeConfirmar && linha.status === "enviado";
-    // O pedido cancelado não está em Pedidos (nem em "Em aberto" nem em "Entregues"): a cancelada fica sem o link.
-    const verPedido = Boolean(linha.orderId) && linha.status !== "cancelado";
-    if (!confirmar && !verPedido) return null;
     return (
       <>
         {confirmar ? (
@@ -149,11 +158,9 @@ export function EventosView({
             Confirmar
           </Button>
         ) : null}
-        {verPedido ? (
-          <Button asChild variant="outline" size="sm" className="max-md:min-h-11">
-            <Link href="/pedidos">Ver pedido</Link>
-          </Button>
-        ) : null}
+        <Button asChild variant="outline" size="sm" className="max-md:min-h-11">
+          <Link href={linha.href}>{rotuloDaFichaNaAgenda(linha.status, papel)}</Link>
+        </Button>
       </>
     );
   };

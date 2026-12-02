@@ -26,6 +26,9 @@ vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: () => undefined 
 
 vi.mock("@/lib/use-item-photos", () => ({ useItemPhotos: () => () => undefined }));
 
+// Os Eventos ligados (eventos, parte 8): a solicitação do evento leva à ficha da edição.
+vi.mock("@/lib/liberacao", async (importOriginal) => ({ ...(await importOriginal<object>()), EVENTOS_LIBERADO: true }));
+
 import CustomerRequests from "./customer-requests";
 
 function solicitacao(id: string, descricao: string, criadaEm: string, status = "pending") {
@@ -119,6 +122,18 @@ afterEach(() => {
 });
 
 describe("o detalhe da Solicitações", () => {
+  it("a solicitação do evento tem o link da ficha da edição; a comum não (eventos, parte 8)", async () => {
+    estado.solicitacoes = [{ ...FARIA_LIMA, title: "Pedido da Faria Lima", event_edition_id: "ced_0123456789abcdef" }, LEBLON];
+    await abrir();
+    const evento = [...container!.querySelectorAll("a")].find((link) => link.textContent?.trim() === "Evento");
+    expect(evento?.getAttribute("href")).toBe("/eventos/edicao?id=ced_0123456789abcdef");
+  });
+
+  it("a solicitação comum não tem o link da ficha", async () => {
+    await abrir();
+    expect([...container!.querySelectorAll("a")].some((link) => link.textContent?.trim() === "Evento")).toBe(false);
+  });
+
   it("a que o cliente cancelou continua na tela, sem aprovar, e a vizinha não toma o lugar", async () => {
     await abrir();
 

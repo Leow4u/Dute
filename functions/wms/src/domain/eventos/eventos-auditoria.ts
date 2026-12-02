@@ -29,6 +29,7 @@ export const EVENTO_EVENT_TYPES = [
   "evento.momento_registrado",
   "evento.momento_corrigido",
   "evento.foto_anexada",
+  "evento.foto_retirada",
   "evento.documento_anexado",
   "evento.documento_retirado",
   "evento.retorno_registrado",
@@ -69,6 +70,7 @@ export const PAYLOAD_DO_EVENTO = {
     .strict(),
   "evento.momento_corrigido": z.object({ edition_id: id, momento_id: id, de: intervalo, para: intervalo }).strict(),
   "evento.foto_anexada": z.object({ edition_id: id, momento_id: id, fotos: contagem }).strict(),
+  "evento.foto_retirada": z.object({ edition_id: id, foto_id: id, momento_id: id, fotos: contagem }).strict(),
   "evento.documento_anexado": z.object({ edition_id: id, documento_id: id, origem: z.enum(["cliente", "dutelog"]) }).strict(),
   "evento.documento_retirado": z.object({ edition_id: id, documento_id: id }).strict(),
   "evento.retorno_registrado": z
@@ -98,6 +100,7 @@ export const TITULO_DO_EVENTO: Record<EventoEventType, string> = {
   "evento.momento_registrado": "Momento registrado",
   "evento.momento_corrigido": "Momento corrigido",
   "evento.foto_anexada": "Foto anexada",
+  "evento.foto_retirada": "Foto retirada",
   "evento.documento_anexado": "Documento anexado",
   "evento.documento_retirado": "Documento retirado",
   "evento.retorno_registrado": "Retorno recebido",

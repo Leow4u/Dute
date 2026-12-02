@@ -41,6 +41,8 @@ import { useLeituraComFalha } from "@/lib/carregando/use-leitura-com-falha";
 import { useChegada } from "@/lib/carregando/use-chegada";
 import { useEspera } from "@/lib/carregando/use-espera";
 import { SaiComOFoco } from "@/lib/carregando/use-foco-que-segue";
+import { hrefDaFicha } from "@/lib/eventos/ficha";
+import { EVENTOS_LIBERADO } from "@/lib/liberacao";
 
 export type CustomerRequest = {
   id: string;
@@ -1752,12 +1754,22 @@ function RequestDetail({
               />
             </div>
           ) : null}
-          {status === "approved" && (entities.order_id || entities.inbound_id) ? (
-            <Button asChild variant="outline" size="sm" className="mt-3">
-              <Link href={entities.order_id ? "/pedidos" : "/wms/receber"}>
-                {entities.order_id ? "Ver em Pedidos" : "Ver no Recebimento"}
-              </Link>
-            </Button>
+          {(status === "approved" && (entities.order_id || entities.inbound_id)) || (EVENTOS_LIBERADO && request.event_edition_id) ? (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {status === "approved" && (entities.order_id || entities.inbound_id) ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link href={entities.order_id ? "/pedidos" : "/wms/receber"}>
+                    {entities.order_id ? "Ver em Pedidos" : "Ver no Recebimento"}
+                  </Link>
+                </Button>
+              ) : null}
+              {/* A solicitação do evento leva à ficha da edição (eventos, parte 8), em qualquer situação. */}
+              {EVENTOS_LIBERADO && request.event_edition_id ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link href={hrefDaFicha(request.event_edition_id)}>Evento</Link>
+                </Button>
+              ) : null}
+            </div>
           ) : null}
         </div>
       </div>

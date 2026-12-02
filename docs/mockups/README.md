@@ -879,6 +879,20 @@ parte em `…-eventos-parte-NN.md`).
 | Armazenagem · Início, o evento para confirmar | `eventos-wms-agenda/09-inicio-1440.png` | "1 evento para confirmar" no Precisa de você e "Eventos 1" no menu. Aprovado pelo Leonardo em 01/12/2026, com a anterior. |
 | Armazenagem · Eventos, lendo | `eventos-wms-agenda/10-carregando-1440.png` | O título, o filtro com os blocos e "Carregando as edições…" (carregamento v2). Aprovado pelo Leonardo em 01/12/2026, com a anterior. |
 | Armazenagem · Eventos, a falha | `eventos-wms-agenda/11-falha-1440.png` | "Não foi possível carregar as edições." e "Tentar de novo", com o "—" nas contagens. Aprovado pelo Leonardo em 01/12/2026, com a anterior. |
+| Armazenagem · Evento, a ficha no evento (1440 px) | `eventos-wms-ficha/01-ficha-no-evento-1440.png` | A edição momento a momento, com o previsto e o feito, o momento em curso com o marcador vermelho, as fotos mais recentes, os documentos, a equipe, o onde e o histórico. Sem o retorno e o preço (partes 9 e 10). Render da tela real com dados sintéticos (parte 8 dos Eventos). Aprovado pelo Leonardo em 01/12/2026. |
+| Armazenagem · Evento, a ficha no evento (1366 px) | `eventos-wms-ficha/02-ficha-no-evento-1366.png` | Aprovado pelo Leonardo em 01/12/2026, com a anterior. |
+| Armazenagem · Evento, a ficha do rascunho | `eventos-wms-ficha/03-ficha-rascunho-1440.png` | Só os dados e Anexar. Aprovado pelo Leonardo em 01/12/2026, com a anterior. |
+| Armazenagem · Evento, a ficha enviada | `eventos-wms-ficha/04-ficha-enviado-1440.png` | Anexar e os Editar do previsto e de Onde. Aprovado pelo Leonardo em 01/12/2026, com a anterior. |
+| Armazenagem · Evento, registrar o momento | `eventos-wms-ficha/05-registrar-1440.png` | Aprovado pelo Leonardo em 01/12/2026, com a anterior. |
+| Armazenagem · Evento, registrar a entrega | `eventos-wms-ficha/06-entrega-1440.png` | Quem levou, a placa e quem recebeu: a remessa sai e chega pela ficha. Aprovado pelo Leonardo em 01/12/2026, com a anterior. |
+| Armazenagem · Evento, retirar a foto | `eventos-wms-ficha/07-retirar-foto-1440.png` | Só a coordenação retira. Aprovado pelo Leonardo em 01/12/2026, com a anterior. |
+| Armazenagem · Evento, a ficha para quem opera | `eventos-wms-ficha/08-ficha-wms-1440.png` | Sem a lixeira nas fotos. Aprovado pelo Leonardo em 01/12/2026, com a anterior. |
+| Armazenagem · Evento, a ficha no celular | `eventos-wms-ficha/09-celular-390.png` | Aprovado pelo Leonardo em 01/12/2026, com a anterior. |
+| Armazenagem · Evento, lendo | `eventos-wms-ficha/10-carregando-1440.png` | Aprovado pelo Leonardo em 01/12/2026, com a anterior. |
+| Armazenagem · Evento, a falha | `eventos-wms-ficha/11-falha-1440.png` | Aprovado pelo Leonardo em 01/12/2026, com a anterior. |
+| Armazenagem · Eventos, a agenda com o link da ficha | `eventos-wms-ficha/12-agenda-1440.png` | Abrir em cada linha. Aprovado pelo Leonardo em 01/12/2026, com a anterior. |
+| Armazenagem · Eventos, Em andamento com Registrar | `eventos-wms-ficha/12b-agenda-em-andamento-1440.png` | Aprovado pelo Leonardo em 01/12/2026, com a anterior. |
+| Armazenagem · Eventos, Para fechar com Fechar edição | `eventos-wms-ficha/12c-agenda-para-fechar-1440.png` | O Fechar edição abre a ficha; o botão é da parte 10. Aprovado pelo Leonardo em 01/12/2026, com a anterior. |
 | Portal · o anel do foco do contador | `eventos-portal-estoque/08-foco-no-contador.png` | O campo do contador com o anel do foco (`ring-2 ring-inset ring-foco`). Vale para todo contador, também na produção; a foto mostra o "Seu pedido" como ele é hoje. Aprovado com a anterior em 30/11/2026. |
 | Portal · Estoque, o foco no nome da linha depois do X | `eventos-portal-estoque/09-foco-no-nome-da-linha.png` | Na coluna, depois do X, o foco vai ao nome da linha que ficou no lugar, com o anel do foco. Aprovado com a anterior em 30/11/2026. |
 | Portal · Estoque, o 101º item recusado | `eventos-portal-estoque/10-limite-de-100-itens.png` | O botão do cartão fica em erro, e o aviso diz "A edição leva até 100 itens". Nada é gravado. Aprovado com a anterior em 30/11/2026. |

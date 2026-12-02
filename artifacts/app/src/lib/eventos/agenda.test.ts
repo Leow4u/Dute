@@ -22,6 +22,7 @@ import {
   podeConfirmar,
   prazoDaLinha,
   resumoDaLinha,
+  rotuloDaFichaNaAgenda,
 } from "./agenda";
 import type { EdicaoView, MomentoView } from "./tipos";
 
@@ -150,7 +151,7 @@ describe("a linha da agenda inteira", () => {
       resumo: "PED-0007 · 100 itens · 2.000 peças · coleta no cliente 2.190",
       prazo: "Separar até Qua 27/01",
       pedidoId: "creq_0000000000000007",
-      orderId: null,
+      href: "/eventos/edicao?id=ced_0123456789abcdef",
       expectedEdicao: 3,
       separarAtePadrao: "2027-01-27",
     });
@@ -167,15 +168,16 @@ describe("a linha da agenda inteira", () => {
       cronograma: [momento("coleta_no_cliente", { data: "2027-01-27", hora: "07:00" }), momento("evento", { data: "2027-01-28", hora: "09:00" })],
     });
     const linha = linhaDaAgenda(soColeta, "", HOJE_DA_AGENDA);
-    expect(linha).toMatchObject({ cliente: "BTG", local: null, label: null, pedidoId: null, orderId: null, separarAtePadrao: "2027-01-27", prazo: "Separar até Qua 27/01" });
+    expect(linha).toMatchObject({ cliente: "BTG", local: null, label: null, pedidoId: null, href: "/eventos/edicao?id=ced_00000000000000ab", separarAtePadrao: "2027-01-27", prazo: "Separar até Qua 27/01" });
   });
 
   it("a confirmada: o pedido aprovado; o rascunho é do cliente", () => {
     const confirmada = linhaDaAgenda(CONVENCAO_CONFIRMADA, "Itaú", HOJE_DA_AGENDA);
-    expect(confirmada).toMatchObject({ cliente: "Itaú", local: "Centro de convenções Rebouças", datas: "11 e 12/03/2027", selo: "Confirmado", pedidoId: "creq_0000000000000009", orderId: "ord_creq_0000000000000009" });
-    expect(linhaDaAgenda(FEIRA_EM_RASCUNHO, "Cliente da feira", HOJE_DA_AGENDA)).toMatchObject({ selo: "Rascunho do cliente", datas: "13 a 16/05/2027", orderId: null, pedidoId: null });
+    expect(confirmada).toMatchObject({ cliente: "Itaú", local: "Centro de convenções Rebouças", datas: "11 e 12/03/2027", selo: "Confirmado", pedidoId: "creq_0000000000000009", href: "/eventos/edicao?id=ced_00000000000000a7" });
+    expect(confirmada).not.toHaveProperty("orderId");
+    expect(linhaDaAgenda(FEIRA_EM_RASCUNHO, "Cliente da feira", HOJE_DA_AGENDA)).toMatchObject({ selo: "Rascunho do cliente", datas: "13 a 16/05/2027", pedidoId: null, href: "/eventos/edicao?id=ced_00000000000000a8" });
     expect(linhaDaAgenda({ ...WORKSHOP_NO_EVENTO, onde: { ...WORKSHOP_NO_EVENTO.onde, local: null } }, "Cliente", HOJE_DA_AGENDA).local).toBeNull();
-    expect(linhaDaAgenda({ ...ENCONTRO_RETORNADO, pedido: pedidoDaEdicao() }, "Cliente", HOJE_DA_AGENDA).orderId).toBeNull();
+    expect(linhaDaAgenda({ ...ENCONTRO_RETORNADO, pedido: pedidoDaEdicao() }, "Cliente", HOJE_DA_AGENDA).pedidoId).toBeNull();
   });
 });
 
@@ -214,5 +216,19 @@ describe("quem confirma a edição", () => {
     });
     expect(podeConfirmar(null)).toBe(false);
     expect(podeConfirmar(undefined)).toBe(false);
+  });
+});
+
+describe("o link da ficha na agenda (eventos, parte 8)", () => {
+  const WMS = ["owner", "admin", "interno", "wms", "suporte"] as const;
+  const rotulos = (status: EdicaoView["status"]) => Object.fromEntries(WMS.map((papel) => [papel, rotuloDaFichaNaAgenda(status, papel)]));
+
+  it("Registrar no evento para quem opera; Fechar edição na retornada para a coordenação; Abrir no resto", () => {
+    expect(rotulos("no_evento")).toEqual({ owner: "Registrar", admin: "Registrar", interno: "Registrar", wms: "Registrar", suporte: "Abrir" });
+    expect(rotulos("retornado")).toEqual({ owner: "Fechar edição", admin: "Fechar edição", interno: "Fechar edição", wms: "Abrir", suporte: "Abrir" });
+    for (const status of ["enviado", "confirmado", "separado", "rascunho", "fechado", "cancelado"] as const) {
+      expect(new Set(Object.values(rotulos(status))), status).toEqual(new Set(["Abrir"]));
+    }
+    expect(rotuloDaFichaNaAgenda("no_evento", null)).toBe("Abrir");
   });
 });
