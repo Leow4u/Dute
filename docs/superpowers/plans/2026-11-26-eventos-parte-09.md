@@ -679,3 +679,78 @@ origem e o Estoque bate; o Início lista "Retorno do evento para registrar";
 a régua, a cobrança e o relógio do estoque não mudam; o CI inteiro verde. O
 PR registra em `docs/superpowers/plans/2026-11-26-eventos.md` o que mudou
 de nome, se mudou.
+
+## Executado, revisto e corrigido (02/12/2026)
+
+A execução fez seis commits, um por tarefa:
+- T1 `0c095728`;
+- T2 `ffea2686`;
+- T3 `25de7912`;
+- T4 `8dbe1350`;
+- T5 `f3eacbc4`;
+- T6 `f03ac884`.
+
+Uma revisão independente e uma conferência das fotos acharam um defeito
+importante, três menores e seis defeitos visuais. A correção veio em oito
+commits, de `6d0db980` a `63c56265`, e cada um tem o teste que falhava antes.
+O que segue vale por cima do texto acima. Os nomes novos estão no índice.
+
+**O que a execução mudou do plano.**
+- `ROTULO_DO_CAMPO` ganhou `coleta: "a coleta"`.
+- Com avariadas, a lista de eventos do resultado leva primeiro o
+  `return.received` e depois o `evento.retorno_registrado`.
+- No bloco do retorno:
+  - `podeConfirmarRetorno` recusa a linha que passa do que foi e a coleta
+    acima do coletado;
+  - a linha por conferir não conta em "não voltaram";
+  - o suporte não vê o bloco;
+  - "Fotos do retorno" some sem o momento `retorno_ao_estoque`;
+  - a observação geral do retorno não tem campo na tela (a prancha não tem).
+- O "Registrar retorno" do Início leva à agenda.
+
+**As correções.**
+- **"Os outros N voltaram iguais"** (important):
+  - antes, o botão apagava as avariadas já digitadas e mandava tudo como
+    voltou: as avariadas iam à prateleira, e a devolução não nascia;
+  - agora ele mantém as avariadas e põe em "voltou" o que sobra.
+- **A recusa do servidor** sai quando a pessoa muda o bloco.
+- **"Chegou em"** ficou só com o rótulo visível (WCAG 2.5.3).
+- **A tabela:**
+  - o item tem largura mínima;
+  - a tabela cabe a 1366;
+  - os campos "Voltou" estão alinhados;
+  - o número aparece com o ponto de milhar.
+- **No celular,** cada item vira um cartão.
+- **A coleta** segue o filtro "Com diferença". Ela aparece quando o que
+  voltou difere do coletado, inclusive pelos distribuídos. Quando a recusa
+  aponta uma linha escondida, o filtro volta a "Todos".
+
+**Conferido.**
+- Antes das correções:
+  - o `test:unit`, 887 de 887;
+  - o `test:integration`, 1.095 de 1.097. As duas falhas são corridas que
+    oscilam nesta máquina e passaram sozinhas.
+- Depois das correções:
+  - os testes do app de `lib/eventos`, `features/eventos` e das páginas, com
+    `theme-colors` e `carregando/trava`: 268 testes;
+  - os typechecks;
+  - o `test:integration` inteiro de novo antes do PR.
+- As fotos do retorno estão em `docs/mockups/eventos-wms-ficha/` (01 a 07 do
+  retorno), aprovadas pelo Leonardo em 02/12/2026.
+
+**Perguntas do PR ao Leonardo.**
+1. A coluna "Avaria ou observação" da prancha virou "Avariadas" e
+   "Observação".
+2. O rodapé diz "a devolução nasce com elas", sem "do pedido". Na edição
+   retornada, ele continua no presente.
+3. Antes de conferir, a conta do rodapé não soma o total, e o botão diz "Os
+   outros N" sem nenhuma linha conferida.
+4. "Ver mais N itens" no lugar de "Ver mais 30", e a conta da prancha que
+   não fecha.
+5. A observação geral do retorno, que a spec cita e a prancha não tem.
+6. A chegada no futuro ou antes da entrega ainda não recusa.
+7. O "retorno_do_evento" aparece cru em Devoluções.
+8. O "Registrar retorno" do Início leva à agenda, e não à ficha.
+9. Na edição retornada, a ficha ainda oferece "Registrar fim" e "Registrar"
+   nos momentos do evento.
+10. Os distribuídos da coleta contam como diferença no filtro.
