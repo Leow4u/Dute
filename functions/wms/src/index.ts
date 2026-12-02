@@ -207,6 +207,7 @@ import {
 import { assertEventosLiberado } from "./domain/eventos/liberacao.js";
 import { ROTULOS_DO_REGISTRO, RegistrarMomentoSchema, registerEventMomentTransaction } from "./domain/eventos/momentos.js";
 import { SalvarEquipeSchema, saveEventEditionTeamTransaction } from "./domain/eventos/equipe.js";
+import { ROTULOS_DO_RETORNO, ReceberRetornoSchema, receiveEventReturnTransaction } from "./domain/eventos/retorno.js";
 import { assignMissingRequestNumbers } from "./domain/request-numbers.js";
 import { billingReportWorkbook, buildBillingReport } from "./domain/billing-report.js";
 import {
@@ -7426,6 +7427,14 @@ export const saveEventEditionTeam = onCall(async (request) => {
   requireWarehouseWrite(profile);
   assertEventosLiberado(PROJECT_ID);
   return saveEventEditionTeamTransaction(db, entradaDe(SalvarEquipeSchema, request.data ?? {}), profile);
+});
+
+/** O retorno da edição no evento ao estoque: o que voltou entra na EXPEDICAO com a guarda de volta, as avariadas viram devolução, e a edição fica retornada. Recibo e evento. */
+export const receiveEventReturn = onCall(async (request) => {
+  const profile = await getProfile(request);
+  requireWarehouseWrite(profile);
+  assertEventosLiberado(PROJECT_ID);
+  return receiveEventReturnTransaction(db, entradaDe(ReceberRetornoSchema, request.data ?? {}, ROTULOS_DO_RETORNO), profile);
 });
 
 const CancelShipmentNoticeSchema = z.object({

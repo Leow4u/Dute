@@ -216,6 +216,7 @@ const MATRIZ: Record<string, Linha> = {
   receiveOrderReturn: { passam: ARMAZEM, recusa: SO_ARMAZEM },
   registerEventMoment: { passam: ARMAZEM, recusa: SO_ARMAZEM },
   saveEventEditionTeam: { passam: ARMAZEM, recusa: SO_ARMAZEM },
+  receiveEventReturn: { passam: ARMAZEM, recusa: SO_ARMAZEM },
   recordCycleCount: { passam: ARMAZEM, recusa: SO_ARMAZEM },
   recountWarehouseBox: { passam: ARMAZEM, recusa: SO_ARMAZEM },
   // Mover caixa entre prateleiras (decisões de 19/11/2026): a prévia e o mover, de quem opera o armazém.

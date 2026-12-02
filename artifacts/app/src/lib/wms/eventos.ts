@@ -9,6 +9,7 @@ import type {
   CriarEdicao,
   EnviarEdicao,
   PatchDaEdicao,
+  ReceberRetorno,
   RegistrarMomento,
   ResultadoDaConfirmacao,
   ResultadoDaEquipe,
@@ -20,6 +21,7 @@ import type {
   ResultadoDoCancelamento,
   ResultadoDoEnvio,
   ResultadoDoRegistro,
+  ResultadoDoRetorno,
   ResultadoDoSalvar,
   RetirarFoto,
   SalvarEquipe,
@@ -55,6 +57,7 @@ export const CALLABLES_DOS_EVENTOS = [
   "confirmEventEdition",
   "registerEventMoment",
   "saveEventEditionTeam",
+  "receiveEventReturn",
 ] as const;
 export type CallableDosEventos = (typeof CALLABLES_DOS_EVENTOS)[number];
 
@@ -119,4 +122,9 @@ export function registrarMomento(entrada: RegistrarMomento): Promise<ResultadoDo
 /** A equipe, o veículo e as observações da Dutelog; o `null` da equipe vai de propósito. */
 export function salvarEquipe(entrada: SalvarEquipe): Promise<ResultadoDaEquipe> {
   return chamarEventos("saveEventEditionTeam", entrada);
+}
+
+/** O retorno da edição no evento ao estoque; a coleta só vai na edição com coleta. */
+export function receberRetorno(entrada: ReceberRetorno): Promise<ResultadoDoRetorno> {
+  return chamarEventos("receiveEventReturn", entrada);
 }
