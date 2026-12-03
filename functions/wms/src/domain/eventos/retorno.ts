@@ -25,7 +25,7 @@ import { LOCAL_DO_CANCELADO } from "../order-cancel.js";
 import { resolveGuardDestination } from "../warehouse-positions.js";
 
 import { LIMITES, naoVoltaram, podeTransitar } from "./dominio.js";
-import { nomeDoItem, viewDaEdicao, type EdicaoView } from "./edicao.js";
+import { iso, nomeDoItem, viewDaEdicao, type EdicaoView } from "./edicao.js";
 import { OPERATIONS_COLLECTION, actorRef, descricaoDaEdicao } from "./edicao-gravacao.js";
 import { createEventoEvent } from "./eventos-auditoria.js";
 import { lerEdicao, type FeitoDoMomento } from "./momentos.js";
@@ -81,6 +81,7 @@ export const ReceberRetornoSchema = z
         });
       }),
     coleta: z.object({ voltou: quantidade }).strict().optional(),
+    sem_estoque: z.object({ return_id: z.string().trim().min(1).max(120).refine((id) => !id.includes("/") && id !== "." && id !== "..", "Devolução inválida.") }).strict().optional(),
     observacao: z.string().trim().max(LIMITES.retornoObservacao).nullish(),
     idempotency_key: z.string().trim().min(8).max(200),
   })
@@ -109,6 +110,7 @@ export function problemaDoRetorno(edicao: EdicaoView, pedido: { status: string }
   if (!podeTransitar(edicao.status, "retornado")) return "A edição ainda não está no evento.";
   if (!emInstante(input.chegou_em)) return "Informe a hora da chegada";
   if (pedido && pedido.status !== "ENTREGUE") return "O pedido ainda não foi entregue.";
+  if (input.sem_estoque && (!edicao.pedido?.adotado_em || !edicao.pedido.order_id || !pedido)) return "Sem mexer no estoque só numa edição que adotou o pedido.";
   const doSku = new Map(edicao.itens.map((item) => [item.sku_code, item]));
   for (const linha of input.itens) {
     if (!doSku.has(linha.sku_code)) return `O item ${linha.sku_code} não é desta edição.`;
@@ -240,6 +242,70 @@ function numero(value: unknown): number {
 
 function texto(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
+}
+
+type QuantidadesRecebidas = { total: number; boas: number; avariadas: number };
+
+/** Uma devolução manual antiga pode atestar somente as peças boas. Se a triagem
+ * classificou quantidades, a edição deve comportar também essa classificação. */
+export function confereQuantidade(fonte: QuantidadesRecebidas, voltou: number, avariadas: number): boolean {
+  return voltou <= fonte.total - fonte.avariadas && fonte.total <= voltou + avariadas && fonte.boas <= voltou && fonte.avariadas <= avariadas;
+}
+
+async function conferirDevolucao(
+  db: Firestore, transaction: Transaction, edicao: EdicaoView, pedido: Data, returnId: string, linhas: readonly LinhaDoRetorno[],
+): Promise<{ ref: DocumentReference; recebidoEm: string | null }> {
+  const original = await transaction.get(db.collection(RETURNS_COLLECTION).doc(returnId));
+  const fonte = original.data();
+  const recusar = (motivo: string): never => { throw new HttpsError("failed-precondition", motivo); };
+  if (!fonte) throw new HttpsError("failed-precondition", "A devolução não foi encontrada em Devoluções.");
+  if (fonte.customer_code !== edicao.customer_code) recusar("A devolução é de outro cliente.");
+  const recebido = iso(fonte.received_at);
+  const recebidoEm = recebido && emInstante(recebido) ? new Date(recebido).toISOString() : null;
+  const estadosRecebidos = ["received", "in_disposition", "completed"];
+  if (fonte.status ? !estadosRecebidos.includes(fonte.status) : !recebidoEm) {
+    recusar("A devolução ainda não foi recebida em Devoluções.");
+  }
+  const pedidoAdotado = edicao.pedido!;
+  const returnIdNoPedido = texto(registro(pedido.retorno).return_id);
+  const numeroDoPedido = texto(pedidoAdotado.order_number || pedido.order_number || pedido.num_pedido).toUpperCase();
+  const referencias: string[] = texto(fonte.reference).toUpperCase().match(/\bPED-\d+\b/g) ?? [];
+  if (fonte.order_number) referencias.push(texto(fonte.order_number).toUpperCase());
+  if (pedido.customer_code !== edicao.customer_code || (returnIdNoPedido && returnIdNoPedido !== returnId) ||
+      (fonte.order_id && fonte.order_id !== pedidoAdotado.order_id) || (numeroDoPedido && referencias.some((numero) => numero !== numeroDoPedido))) {
+    recusar("A devolução é de outro pedido.");
+  }
+  const vinculo = db.collection(OPERATIONS_COLLECTION).doc(`op_evento_devolucao_${digest(returnId)}`);
+  if (fonte.source === RETORNO_DO_EVENTO_FONTE || (fonte.event_edition_id && fonte.event_edition_id !== edicao.id) || (await transaction.get(vinculo)).exists) recusar("A devolução já está ligada a uma edição.");
+  const recebidas = await transaction.get(db.collection(RETURN_ITEMS_COLLECTION).where("return_id", "==", returnId));
+  const quantidades = new Map<string, QuantidadesRecebidas>();
+  for (const doc of recebidas.docs) {
+    const item = doc.data();
+    if (item.customer_code && item.customer_code !== edicao.customer_code) recusar("A devolução é de outro cliente.");
+    const sku = texto(item.sku_code);
+    if (!sku || !Number.isSafeInteger(item.quantity) || item.quantity <= 0) recusar("Confira as quantidades registradas em Devoluções.");
+    const q = quantidades.get(sku) ?? { total: 0, boas: 0, avariadas: 0 };
+    q.total += item.quantity;
+    if (item.condition === "damaged_return" || item.disposition === "damaged") q.avariadas += item.quantity;
+    else if (item.disposition === "available") q.boas += item.quantity;
+    quantidades.set(sku, q);
+  }
+  const totalItens = [...quantidades.values()].reduce((soma, sku) => soma + sku.total, 0);
+  const total = fonte.qty_total ?? totalItens;
+  const totais = totaisDoRetorno(linhas);
+  if (!Number.isSafeInteger(total) || total <= 0 || (quantidades.size > 0 && totalItens !== total) ||
+      !confereQuantidade({ total, boas: 0, avariadas: 0 }, totais.voltaram, totais.avariadas)) {
+    recusar("As quantidades da edição não conferem com a devolução registrada.");
+  }
+  if (quantidades.size) {
+    for (const linha of linhas) {
+      const recebido = quantidades.get(linha.sku_code) ?? { total: 0, boas: 0, avariadas: 0 };
+      if (!confereQuantidade(recebido, linha.voltou, linha.avariadas)) recusar(`A quantidade de ${linha.sku_code} não confere com a devolução registrada.`);
+      quantidades.delete(linha.sku_code);
+    }
+    if (quantidades.size) recusar("A devolução contém um item que não foi nesta edição.");
+  }
+  return { ref: vinculo, recebidoEm };
 }
 
 /** O que se grava sem os campos undefined (o recibo e o resultado vão ao Firestore). */
@@ -401,14 +467,16 @@ export async function receiveEventReturnTransaction(db: Firestore, input: Recebe
     const edicao = viewDaEdicao(ref.id, data);
     const customerCode = edicao.customer_code;
     const orderId = edicao.pedido?.order_id ?? null;
-    if (orderId) await assertInventoryOperationsEnabled(transaction, db);
+    if (orderId && !input.sem_estoque) await assertInventoryOperationsEnabled(transaction, db);
     const pedidoLido = orderId ? await transaction.get(db.collection(ORDERS_COLLECTION).doc(orderId)) : null;
     const pedido = pedidoLido ? { status: texto(pedidoLido.get("status")) } : null;
     const problema = problemaDoRetorno(edicao, pedido, input);
     if (problema) throw new HttpsError("failed-precondition", problema);
 
     const linhas = linhasDoRetorno(edicao, input);
-    const voltaram = linhas.filter((linha) => linha.voltou > 0);
+    const returnIdRecebido = input.sem_estoque?.return_id;
+    const vinculo = returnIdRecebido ? await conferirDevolucao(db, transaction, edicao, pedidoLido?.data() ?? {}, returnIdRecebido, linhas) : null;
+    const voltaram = vinculo ? [] : linhas.filter((linha) => linha.voltou > 0);
     const reservas =
       orderId && voltaram.length
         ? (await readRows(transaction, db.collection(RESERVATIONS_COLLECTION).where("order_id", "==", orderId)))
@@ -425,7 +493,7 @@ export async function receiveEventReturnTransaction(db: Firestore, input: Recebe
     }
 
     // ------------------------------------------------ as escritas do estoque
-    const chegouEm = new Date(input.chegou_em).toISOString();
+    const chegouEm = vinculo?.recebidoEm ?? new Date(input.chegou_em).toISOString();
     const orderNumber = edicao.pedido?.order_number ?? null;
     const guardas: GuardaDoRetorno[] = [];
     leituras.forEach(({ linha, rows, alvo, reserva }, indice) => {
@@ -526,13 +594,14 @@ export async function receiveEventReturnTransaction(db: Firestore, input: Recebe
     });
 
     // ------------------------------------------------ as avariadas, para a triagem de Devoluções
-    const devolucao = devolucaoDasAvariadas(
+    if (vinculo) transaction.create(vinculo.ref, { kind: "evento.devolucao_vinculada", edition_id: edicao.id, return_id: returnIdRecebido, customer_code: customerCode, created_at: FieldValue.serverTimestamp() });
+    const devolucao = vinculo ? null : devolucaoDasAvariadas(
       transaction,
       db,
       { customerCode, edicao, linhas, chegouEm, observacao: input.observacao?.trim() || null, operationId },
       actor,
     );
-    const returnId = devolucao?.return_id ?? null;
+    const returnId = returnIdRecebido ?? devolucao?.return_id ?? null;
 
     // ------------------------------------------------ a edição
     const totais = totaisDoRetorno(linhas);
@@ -558,7 +627,7 @@ export async function receiveEventReturnTransaction(db: Firestore, input: Recebe
     transaction.update(ref, {
       itens,
       ...(coleta ? { "coleta.voltou": coleta.voltou, "coleta.distribuidos": coleta.distribuidos } : {}),
-      retorno: { chegou_em: chegouEm, registrado_por: autor, registrado_em: agora, observacao: input.observacao?.trim() || null, return_id: returnId },
+      retorno: { chegou_em: chegouEm, registrado_por: autor, registrado_em: agora, observacao: input.observacao?.trim() || null, return_id: returnId, sem_estoque: Boolean(vinculo) },
       cronograma,
       status: "retornado",
       edicao: edicao.edicao + 1,

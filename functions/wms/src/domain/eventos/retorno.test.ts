@@ -9,6 +9,7 @@ import {
   ROTULOS_DO_RETORNO,
   ReceberRetornoSchema,
   linhasDoRetorno,
+  confereQuantidade,
   prateleiraDeOrigem,
   problemaDoRetorno,
   totaisDoRetorno,
@@ -57,8 +58,22 @@ function necton(status: string, extra: Record<string, unknown> = {}): EdicaoView
   });
 }
 
+it("as unidades já classificadas como avaria não comprovam peças boas", () => {
+  assert.equal(confereQuantidade({ total: 10, boas: 0, avariadas: 5 }, 10, 5), false);
+  assert.equal(confereQuantidade({ total: 10, boas: 0, avariadas: 5 }, 5, 5), true);
+  assert.equal(confereQuantidade({ total: 1994, boas: 0, avariadas: 0 }, 1994, 3), true);
+});
+
 const NECTON = necton("no_evento");
 const ENTREGUE = { status: "ENTREGUE" };
+
+it("aceita o vínculo de Devoluções e recusa caminhos em lugar do id", () => {
+  const entrada = { ...ENTRADA, sem_estoque: { return_id: "ret_1" } };
+  assert.deepEqual(entradaDe(ReceberRetornoSchema, entrada, ROTULOS_DO_RETORNO), entrada);
+  assert.equal(ReceberRetornoSchema.safeParse({ ...entrada, sem_estoque: { return_id: "ret_1/x/y" } }).success, false);
+  assert.equal(necton("retornado", { retorno: {} }).retorno?.sem_estoque, false);
+  assert.equal(necton("retornado", { retorno: { sem_estoque: true } }).retorno?.sem_estoque, true);
+});
 
 const ENTRADA: ReceberRetorno = {
   edition_id: "ced_0123456789abcdef",

@@ -536,6 +536,104 @@ describe("o retorno da edição do evento ao estoque", () => {
     assert.deepEqual(payloadDaAvulsa.filter((chave) => !payloadDoEvento.has(chave)), []);
   });
 
+  async function prepararDevolucao() {
+    const fixture = await edicaoNoEvento();
+    await db.collection(EDICOES_COLLECTION).doc(fixture.id).update({ "pedido.adotado_em": CHEGOU });
+    for (const produto of PRODUTOS) await db.collection("skus").doc(produto.sku).set({ sku_code: produto.sku, cod_btg: produto.sku, cod_cliente: produto.codigo, customer_code: BTG });
+    const recebidaEm = "2027-01-30T12:29:41.321Z";
+    const criada = await createReturnReceiptTransaction(db, {
+      customer_code: BTG, source: "cliente", received_at: recebidaEm, idempotency_key: "retorno-antes-da-adocao",
+      items: PRODUTOS.map((p, i) => ({ sku_code: p.sku, client_item_code: p.codigo, product_name: p.nome, quantity: [996, 699, 299][i]! })),
+    }, armazem);
+    const returnId = String(criada.return_id);
+    const entrada = { ...entradaDaNecton(fixture.id, "retorno-historico"), sem_estoque: { return_id: returnId } };
+    return { ...fixture, entrada, returnId, recebidaEm };
+  }
+
+  it("liga a devolução manual com 1.994 boas sem referência, usa a chegada original, grava 3 avariadas e 3 ausentes sem alterar a fonte nem o estoque", async () => {
+    const { id, entrada, returnId, recebidaEm } = await prepararDevolucao();
+    await db.collection("system_controls").doc("inventory").set({ movements_frozen: true });
+    const colecoes = ["stock_balances", "movements", "putaway_tasks", "client_inventory", "skus", "returns", "return_items", "orders"];
+    const retratoDasFontes = () => Promise.all(colecoes.map(async (nome) => (await db.collection(nome).get()).docs.map((d) => [d.id, d.data()])));
+    const antes = await retratoDasFontes();
+    const resultado = await retornar(entrada);
+    assert.deepEqual(await retornar(entrada), resultado);
+    assert.deepEqual([resultado.voltaram, resultado.avariadas, resultado.nao_voltaram], [1994, 3, 3]);
+    assert.deepEqual(resultado.guardas, []);
+    assert.equal(resultado.return_id, returnId);
+    assert.deepEqual(await retratoDasFontes(), antes);
+    const edicao = await gravada(id);
+    assert.equal(edicao.status, "retornado");
+    assert.equal(edicao.retorno.sem_estoque, true);
+    assert.equal(edicao.retorno.chegou_em, recebidaEm);
+    assert.notEqual(edicao.retorno.registrado_em, recebidaEm);
+    const eventos = await db.collection("events").where("type", "==", "evento.retorno_registrado").get();
+    assert.equal(eventos.size, 1);
+    assert.equal(eventos.docs[0]!.data().payload.return_id, returnId);
+  });
+
+  it("recusa vincular sem adoção, outra empresa, outro pedido, uma devolução ausente ou quantidades incompatíveis por SKU", async () => {
+    const { id, entrada, returnId } = await prepararDevolucao();
+    const edicao = db.collection(EDICOES_COLLECTION).doc(id);
+    const fonte = db.collection("returns").doc(returnId);
+    await edicao.update({ "pedido.adotado_em": null });
+    await recusa(retornar(entrada), "failed-precondition", "Sem mexer no estoque só numa edição que adotou o pedido.");
+    await edicao.update({ "pedido.adotado_em": CHEGOU });
+    await recusa(retornar({ ...entrada, sem_estoque: { return_id: "ret_ausente" } }), "failed-precondition", "A devolução não foi encontrada em Devoluções.");
+    await fonte.update({ customer_code: "OUTRA" });
+    await recusa(retornar(entrada), "failed-precondition", "A devolução é de outro cliente.");
+    await fonte.update({ customer_code: BTG, reference: "PED-9983 · outro pedido" });
+    await recusa(retornar(entrada), "failed-precondition", "A devolução é de outro pedido.");
+    await fonte.update({ reference: null, qty_total: 1993 });
+    await recusa(retornar(entrada), "failed-precondition", "As quantidades da edição não conferem com a devolução registrada.");
+    await fonte.update({ qty_total: 1994 });
+    const items = (await db.collection("return_items").where("return_id", "==", returnId).get()).docs;
+    const polo = items.find((item) => item.get("sku_code") === POLO)!;
+    const sacola = items.find((item) => item.get("sku_code") === SACOLA)!;
+    await polo.ref.update({ quantity: 995 });
+    await sacola.ref.update({ quantity: 700 });
+    await recusa(retornar(entrada), "failed-precondition", `A quantidade de ${POLO} não confere com a devolução registrada.`);
+    await polo.ref.update({ quantity: 996, disposition: "damaged" });
+    await sacola.ref.update({ quantity: 699 });
+    await recusa(retornar(entrada), "failed-precondition", `A quantidade de ${POLO} não confere com a devolução registrada.`);
+    assert.equal((await gravada(id)).status, "no_evento");
+    assert.equal((await movimentosDoRetorno()).length, 0);
+  });
+
+  it("fonte antiga sem linhas confere pelo total recebido, incluindo as avariadas quando presentes", async () => {
+    const { id, entrada, returnId, orderId, orderNumber } = await prepararDevolucao();
+    const docs = (await db.collection("return_items").where("return_id", "==", returnId).get()).docs;
+    await Promise.all(docs.map((d) => d.ref.delete()));
+    const fonte = db.collection("returns").doc(returnId);
+    await fonte.update({ qty_total: 1997, order_id: "ord_outro" });
+    await recusa(retornar(entrada), "failed-precondition", "A devolução é de outro pedido.");
+    await fonte.update({ order_id: orderId, reference: `${orderNumber} · retorno do evento`, qty_total: 1998 });
+    await recusa(retornar(entrada), "failed-precondition", "As quantidades da edição não conferem com a devolução registrada.");
+    await fonte.update({ qty_total: 1997 });
+    assert.equal((await retornar(entrada)).return_id, returnId);
+    assert.equal((await gravada(id)).retorno.sem_estoque, true);
+  });
+
+  it("quando o operador escolhe o retorno comum numa edição adotada, conserva ENTRADA e guarda", async () => {
+    const { id } = await edicaoNoEvento();
+    await db.collection(EDICOES_COLLECTION).doc(id).update({ "pedido.adotado_em": CHEGOU });
+    const resultado = await retornar(entradaDaNecton(id, "retorno-comum-adotado"));
+    assert.equal(resultado.guardas.length, 3);
+    assert.equal((await movimentosDoRetorno()).length, 3);
+    assert.equal((await gravada(id)).retorno.sem_estoque, false);
+  });
+
+  it("só uma edição pode referenciar a mesma devolução mesmo com duas confirmações concorrentes", async () => {
+    const { id, entrada } = await prepararDevolucao();
+    const outra = db.collection(EDICOES_COLLECTION).doc("ced_0000000000001234");
+    await outra.set({ ...await gravada(id), id: outra.id });
+    const resultados = await Promise.allSettled([retornar(entrada), retornar({ ...entrada, edition_id: outra.id })]);
+    assert.equal(resultados.filter((r) => r.status === "fulfilled").length, 1);
+    const recusado = resultados.find((r) => r.status === "rejected");
+    assert.match(String(recusado?.reason), /A devolução já está ligada a uma edição/);
+    assert.equal((await movimentosDoRetorno()).length, 0);
+  });
+
   it("11. sem avariadas não nasce devolução e return_id é null", async () => {
     const { id } = await edicaoNoEvento();
     const entrada = entradaDaNecton(id, "retorno-0011");

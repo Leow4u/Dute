@@ -303,6 +303,7 @@ export const ROTULO_DO_CAMPO: Record<string, Rotulo> = {
   "patch.evento.description": "a descrição do evento",
   // Os arquivos da edição (parte 3): attachEventDocument, removeEventDocument e attachEventPhoto.
   edition_id: "a edição",
+  request_id: "a solicitação",
   arquivo: "o arquivo",
   nome: "o nome do arquivo",
   legenda: "a legenda",
@@ -326,6 +327,7 @@ export const ROTULO_DO_CAMPO: Record<string, Rotulo> = {
   observacoes_dutelog: "as observações da Dutelog",
   // O retorno ao estoque (parte 9): receiveEventReturn. A `observacao` da raiz vem no mapa da chamada (ROTULOS_DO_RETORNO).
   chegou_em: "a hora da chegada",
+  "sem_estoque.return_id": "a devolução de Devoluções",
   itens: "o retorno",
   "itens.<n>": ({ indice }) => `o ${indice + 1}º item do retorno`,
   "itens.<n>.sku_code": ({ indice }) => `o código do item ${indice + 1}`,
@@ -590,6 +592,8 @@ export type PedidoView = {
   request_number: string | null;
   order_id: string | null;
   order_number: string | null;
+  adotado_em: string | null;
+  adotado_por: ActorRef | null;
   separado_em: string | null;
   lacre: string | null;
   volumes_total: number | null;
@@ -606,6 +610,7 @@ export type RetornoView = {
   registrado_em: string | null;
   observacao: string | null;
   return_id: string | null;
+  sem_estoque: boolean;
 };
 
 /** O documento da edição como as telas e as callables o leem: os carimbos em ISO e o ausente em null. */
@@ -646,7 +651,7 @@ export type EdicaoView = {
 };
 
 /** O carimbo em ISO: o Timestamp lido, o Date da escrita desta chamada ou o texto ISO gravado. */
-function iso(value: unknown): string | null {
+export function iso(value: unknown): string | null {
   if (value instanceof Date) return value.toISOString();
   if (value && typeof value === "object" && typeof (value as { toDate?: unknown }).toDate === "function") {
     return (value as { toDate: () => Date }).toDate().toISOString();
@@ -732,6 +737,8 @@ function pedidoDe(value: unknown): PedidoView | null {
     request_number: texto(dados.request_number),
     order_id: texto(dados.order_id),
     order_number: texto(dados.order_number),
+    adotado_em: iso(dados.adotado_em),
+    adotado_por: ator(dados.adotado_por),
     separado_em: iso(dados.separado_em),
     lacre: texto(dados.lacre),
     volumes_total: numeroOuNulo(dados.volumes_total),
@@ -762,6 +769,7 @@ function retornoDe(value: unknown): RetornoView | null {
     registrado_em: iso(dados.registrado_em),
     observacao: texto(dados.observacao),
     return_id: texto(dados.return_id),
+    sem_estoque: dados.sem_estoque === true,
   };
 }
 
