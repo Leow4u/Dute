@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { EDICAO_DA_NECTON, EDICAO_ENVIADA_SO_COLETA, edicaoEm } from "@/test/edicao-da-necton";
+import { EDICAO_ADOTADA_DA_NECTON, EDICAO_DA_NECTON, EDICAO_ENVIADA_SO_COLETA, edicaoEm } from "@/test/edicao-da-necton";
 import { diaEHora, edicoesDoEvento, linhasDoQueAconteceu, linhasDoQueFoiEVoltou, podeCancelarNoPortal, previstoEmTexto, resumoDaCapa, textoDosTotais, totaisDoRetorno } from "./registrada";
 
 describe("a edição como o cliente a lê", () => {
+  it("identifica a adoção do pedido depois do envio e mantém o histórico de edições comuns", () => {
+    const linhas = linhasDoQueAconteceu(EDICAO_ADOTADA_DA_NECTON);
+    expect(linhas.slice(0, 4).map((linha) => linha.titulo)).toEqual(["Pedido enviado", "Pedido adotado", "Confirmado", "Separado"]);
+    expect(linhas[1]).toMatchObject({ por: "pela Dutelog", feito: "02/02/2027 10:00", dados: ["PED-0042"] });
+    expect(linhasDoQueAconteceu(EDICAO_DA_NECTON).some((linha) => linha.titulo === "Pedido adotado")).toBe(false);
+  });
+
   it("ordena o previsto e o feito; só há romaneio quando existem volumes separados", () => {
     const linhas = linhasDoQueAconteceu(EDICAO_DA_NECTON);
     expect(linhas.map((linha) => linha.id)).toEqual(["envio", "confirmacao", "separado", ...EDICAO_DA_NECTON.cronograma.map((m) => m.id), "fechada"]);

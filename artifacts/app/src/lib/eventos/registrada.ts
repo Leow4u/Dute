@@ -82,9 +82,12 @@ export function linhasDoQueAconteceu(edicao: EdicaoView): LinhaDoQueAconteceu[] 
   const linhas: LinhaDoQueAconteceu[] = [];
   const vazio = { por: null, previsto: null, feito: null, dados: [], romaneio: false };
   const pedido = edicao.pedido;
+  const numero = pedido?.order_number ?? pedido?.request_number;
   if (edicao.enviada_em) {
-    const numero = pedido?.order_number ?? pedido?.request_number;
     linhas.push({ ...vazio, id: "envio", titulo: pedido ? "Pedido enviado" : "Edição enviada", por: "pelo cliente", feito: diaEHora(edicao.enviada_em), dados: numero ? [numero] : [] });
+  }
+  if (pedido?.adotado_em != null) {
+    linhas.push({ ...vazio, id: "adocao", titulo: "Pedido adotado", por: "pela Dutelog", feito: diaEHora(pedido.adotado_em), dados: numero ? [numero] : [] });
   }
   if (edicao.confirmada_em) linhas.push({ ...vazio, id: "confirmacao", titulo: "Confirmado", por: "pela Dutelog", feito: diaEHora(edicao.confirmada_em) });
   if (pedido?.separado_em) {

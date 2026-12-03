@@ -51,6 +51,15 @@ export const EDICAO_ENVIADA_SO_COLETA: EdicaoView = {
   cronograma: base.cronograma.map((momento) => ({ ...momento, feito: null })),
 };
 
+export const EDICAO_ADOTADA_DA_NECTON: EdicaoView = {
+  ...EDICAO_DA_NECTON,
+  pedido: {
+    ...EDICAO_DA_NECTON.pedido!, order_number: "PED-0042",
+    adotado_em: "2027-02-02T13:00:00.000Z", adotado_por: { uid: "u-admin", name: "Coordenação", role: "admin" },
+  },
+  retorno: { ...EDICAO_DA_NECTON.retorno!, sem_estoque: true, return_id: "ret_necton" },
+};
+
 export function edicaoEm(status: StatusDaEdicao, sobrescrita: Partial<EdicaoView> = {}): EdicaoView {
   return { ...EDICAO_DA_NECTON, status, ...sobrescrita };
 }
