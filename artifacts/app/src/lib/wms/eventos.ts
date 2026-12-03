@@ -1,6 +1,7 @@
 import { httpsCallable } from "firebase/functions";
 
 import type {
+  AdotarPedido,
   AnexarDocumento,
   AnexarFoto,
   ArquivarEvento,
@@ -13,6 +14,7 @@ import type {
   PatchDaEdicao,
   ReceberRetorno,
   RegistrarMomento,
+  ResultadoDaAdocao,
   ResultadoDaConfirmacao,
   ResultadoDaEquipe,
   ResultadoDaFoto,
@@ -59,6 +61,7 @@ export const CALLABLES_DOS_EVENTOS = [
   "attachEventPhoto",
   "removeEventPhoto",
   "confirmEventEdition",
+  "adoptOrderIntoEdition",
   "registerEventMoment",
   "saveEventEditionTeam",
   "receiveEventReturn",
@@ -121,6 +124,10 @@ export function retirarFoto(entrada: RetirarFoto): Promise<ResultadoDaRetiradaDa
  */
 export function confirmarEdicao(entrada: ConfirmarEdicao): Promise<ResultadoDaConfirmacao> {
   return chamarEventos("confirmEventEdition", entrada);
+}
+
+export function adotarPedido(entrada: AdotarPedido): Promise<ResultadoDaAdocao> {
+  return chamarEventos("adoptOrderIntoEdition", entrada);
 }
 
 /** O início, o fim ou a observação do momento, a correção (com a versão) ou a entrega do pedido pela ficha. */

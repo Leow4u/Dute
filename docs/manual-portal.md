@@ -202,7 +202,8 @@ A partir de **Enviado**, a ficha mostra o status e o pedido vinculado. A
 coordenação confirma, o fim da separação marca “Separado” e a entrega marca
 “No evento”. Na edição só de coleta, registrar a entrega no local ou o momento do
 evento marca “No evento”. A equipe registra o retorno e a coordenação fecha a edição.
-Em “O que aconteceu”, confira o previsto e o feito. Em “O que foi e o que
+Em “O que aconteceu”, confira o previsto e o feito. “Pedido adotado” indica
+quando a Dutelog vinculou um pedido que já existia. Em “O que foi e o que
 voltou”, consulte as quantidades e o filtro “Com diferença”. Abra as fotos de
 cada momento, os documentos, a proposta e o preço fechado quando disponíveis.
 “PDF da edição” imprime a ficha. “Romaneio” abre a folha imprimível com o

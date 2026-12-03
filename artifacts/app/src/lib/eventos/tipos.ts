@@ -145,6 +145,8 @@ export type VolumeView = {
 };
 
 export type PedidoView = {
+  adotado_em?: string | null;
+  adotado_por?: ActorRef | null;
   request_id: string | null;
   request_number: string | null;
   order_id: string | null;
@@ -165,6 +167,7 @@ export type RetornoView = {
   registrado_em: string | null;
   observacao: string | null;
   return_id: string | null;
+  sem_estoque?: boolean;
 };
 
 /** A edição como o servidor a devolve: os carimbos em ISO e o ausente em null. */
@@ -257,6 +260,18 @@ export type ResultadoDaRetiradaDaFoto = { id: string; edicao: number; fotos: num
  * O `preco` só de quem escreve valores (parte 10): o servidor recusa o do interno.
  */
 export type ConfirmarEdicao = { id: string; expected_edicao: number; separar_ate?: string | null; preco?: Preco; idempotency_key: string };
+export type AdotarPedido = { edition_id: string; request_id: string; idempotency_key: string };
+type ResumoDeEventoOperacional = { id: string; type: string; severity: string; entity_type?: string; entity_id?: string | number; customer_code?: string };
+export type ResultadoDaAdocao = {
+  ok: true;
+  edition_id: string;
+  request_id: string;
+  order_id: string | null;
+  status: StatusDaEdicao;
+  itens: number;
+  pecas: number;
+  events: ResumoDeEventoOperacional[];
+};
 /** Com pedido, `order_id` e `order_number` são os do pedido que a aprovação criou; sem pedido, `null`. */
 export type ResultadoDaConfirmacao = {
   id: string;
@@ -321,6 +336,7 @@ export type ReceberRetorno = {
   chegou_em: string;
   itens: ItemDoRetorno[];
   coleta?: { voltou: number };
+  sem_estoque?: { return_id: string };
   observacao?: string | null;
   idempotency_key: string;
 };
@@ -339,7 +355,7 @@ export type ResultadoDoRetorno = {
   nao_voltaram: number;
   coleta: { voltou: number; distribuidos: number } | null;
   guardas: GuardaDoRetorno[];
-  events: Array<{ id: string; type: string; severity: string; entity_type?: string; entity_id?: string | number; customer_code?: string }>;
+  events: ResumoDeEventoOperacional[];
 };
 
 // O preço fechado e o fechamento (parte 10): o espelho de functions/wms/src/domain/eventos/preco.ts e do PrecoSchema de edicao.ts.

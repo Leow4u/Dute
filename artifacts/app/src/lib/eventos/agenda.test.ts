@@ -103,9 +103,9 @@ describe("a linha da agenda: o resumo", () => {
 
   it("o rascunho sem label, a enviada sem número e a que só tem coleta", () => {
     expect(resumoDaLinha({ ...FEIRA_EM_RASCUNHO, label: null })).toBe("18 itens · ainda sem envio");
-    expect(resumoDaLinha({ ...NECTON_ENVIADA_COM_PEDIDO, pedido: null })).toBe("100 itens · 2.000 peças · coleta no cliente 2.190");
+    expect(resumoDaLinha({ ...NECTON_ENVIADA_COM_PEDIDO, pedido: null })).toBe("sem pedido · 100 itens · 2.000 peças · coleta no cliente 2.190");
     const soColeta = edicao({ status: "enviado", coleta: { onde: null, quantidade: 300, voltou: null, distribuidos: null } });
-    expect(resumoDaLinha(soColeta)).toBe("Coleta no cliente 300");
+    expect(resumoDaLinha(soColeta)).toBe("sem pedido · coleta no cliente 300");
     expect(resumoDaLinha({ ...WORKSHOP_NO_EVENTO, fotos: [] })).toBe("9 itens · 22 peças");
   });
 
@@ -171,6 +171,7 @@ describe("a linha da agenda inteira", () => {
       evento: "B2B Conference Necton",
       label: "2027",
       cliente: "Cliente da Necton",
+      codigoDoCliente: NECTON_ENVIADA_COM_PEDIDO.customer_code,
       local: "Hotel Unique",
       datas: "28 e 29/01/2027",
       momentos: "Montagem 28/01 10:00 · Desmontagem 29/01 20:00",

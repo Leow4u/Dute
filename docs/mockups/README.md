@@ -832,7 +832,10 @@ voltou, fotos e preço fechado), para a história do ano seguinte; o Guilherme,
 operador WMS, registra tudo pela Armazenagem, e o cliente abre, envia e lê.
 Prancha aprovada pelo Leonardo em 25/11/2026. As partes 1 a 11 entraram na
 `main` pelos PRs 645, 647, 651, 652, 656, 657, 658, 659, 660, 661 e 662 e
-estão em homologação. A parte 12 prepara ali a retirada dos modelos antigos.
+estão em homologação. A parte 12 retirou os modelos antigos ali pelo PR 663.
+A parte 13 acrescenta “Adotar pedido” à agenda, o vínculo com Devoluções na
+ficha e “Pedido adotado” no histórico do portal. O registro operacional está
+no [roteiro da Necton](../plataforma/eventos-necton-2027.md).
 A produção segue na versão legada e aguarda a janela única com aprovação.
 As telas do
 portal seguem o visual do WMS, como o Estoque do portal; as da Armazenagem, o
@@ -907,6 +910,7 @@ parte em `…-eventos-parte-NN.md`).
 | Armazenagem · preço e fechamento (parte 10, PR 661) | [Galeria da parte 10](eventos-wms-ficha/parte-10.html) | Quatro capturas em 1440 px com a confirmação e o preço, o bloco “Preço fechado”, o fechamento da edição e a agenda para fechar. |
 | Portal · a edição registrada (parte 11, PR 662) | [Galeria da parte 11](eventos-portal-registrado/parte-11.html) | Oito telas em 1440 e 390 px. Ficha, itens e retorno, preço, fotos, romaneio, documentos, nova edição e cancelamento. |
 | Portal e Armazenagem · retirada dos modelos antigos (parte 12) | [Galeria da parte 12](eventos-retirada-do-legado/README.md) | Lista de edições, montagem no Estoque, pedido avulso e agenda. Capturas com usuários de teste nos emuladores. |
+| Armazenagem e portal · adoção de pedido (parte 13) | [Galeria da parte 13](eventos-adocao/README.md) | Pedido histórico, retorno já recebido em Devoluções e vínculo na ficha do cliente, em computador e celular. |
 | Portal · o anel do foco do contador | `eventos-portal-estoque/08-foco-no-contador.png` | O campo do contador com o anel do foco (`ring-2 ring-inset ring-foco`). Vale para todo contador, também na produção; a foto mostra o "Seu pedido" como ele é hoje. Aprovado com a anterior em 30/11/2026. |
 | Portal · Estoque, o foco no nome da linha depois do X | `eventos-portal-estoque/09-foco-no-nome-da-linha.png` | Na coluna, depois do X, o foco vai ao nome da linha que ficou no lugar, com o anel do foco. Aprovado com a anterior em 30/11/2026. |
 | Portal · Estoque, o 101º item recusado | `eventos-portal-estoque/10-limite-de-100-itens.png` | O botão do cartão fica em erro, e o aviso diz "A edição leva até 100 itens". Nada é gravado. Aprovado com a anterior em 30/11/2026. |

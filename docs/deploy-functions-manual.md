@@ -529,7 +529,7 @@ e a publicação de homologação até as conferências do invoker, da API e do
 frontend. Se a publicação já falhou por exclusão pendente, confirme o projeto,
 retire as functions remanescentes e repita os jobs que falharam. Com o login
 de cliente de Uniformes, confira lista, rascunho e “Escolher no Estoque”. Com
-a coordenação, abra a agenda `/eventos`. Confira também as 14 callables da
+a coordenação, abra a agenda `/eventos`. Confira também as 15 callables da
 edição listadas em [CLAUDE.md](../CLAUDE.md) e a revisão que recebe o tráfego.
 
 **Janela futura de produção.** O legado continua implantado no `dute-prod`.
@@ -549,7 +549,7 @@ frontend. Na janela aprovada:
    aprovação para homologação não autoriza essa sequência em produção.
 3. Dispare o workflow **CI** nesse commit com `publicar_producao`. Confira
    regras de Firestore e Storage, os cinco índices dos Eventos em `READY`
-   (quatro de `client_event_editions` e um de `client_events`), as 14
+   (quatro de `client_event_editions` e um de `client_events`), as 15
    callables da edição, os invokers e a API. Confira a revisão com tráfego,
    os assets servidos e a entrada do portal. Com as contas corretas, valide
    Eventos, agenda, Pedidos, Estoque e Faturamento.

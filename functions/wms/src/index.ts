@@ -208,6 +208,7 @@ import {
   depsDoPreco,
   setEventEditionPriceTransaction,
 } from "./domain/eventos/preco.js";
+import { AdotarPedidoSchema, adoptOrderIntoEditionTransaction } from "./domain/eventos/adocao.js";
 import { assignMissingRequestNumbers } from "./domain/request-numbers.js";
 import { billingReportWorkbook, buildBillingReport } from "./domain/billing-report.js";
 import {
@@ -7400,6 +7401,13 @@ export const closeEventEdition = onCall(async (request) => {
   requireOperationsCoordinator(profile);
   assertEventosLiberado(PROJECT_ID);
   return closeEventEditionTransaction(db, entradaDe(FecharEdicaoSchema, request.data ?? {}), profile);
+});
+
+export const adoptOrderIntoEdition = onCall(async (request) => {
+  const profile = await getProfile(request);
+  requireOperationsCoordinator(profile);
+  assertEventosLiberado(PROJECT_ID);
+  return adoptOrderIntoEditionTransaction(db, entradaDe(AdotarPedidoSchema, request.data ?? {}), profile);
 });
 
 /** O início, o fim ou a observação de um momento, a correção com a versão, ou a entrega do pedido pela ficha, de confirmado a retornado. Recibo e evento. */

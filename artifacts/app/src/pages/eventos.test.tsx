@@ -27,6 +27,7 @@ const estado = vi.hoisted(() => ({
   papel: { atual: "admin" },
   toast: vi.fn(),
   confirmar: vi.fn(),
+  adotar: vi.fn(),
   lerPrecos: vi.fn(),
 }));
 
@@ -52,7 +53,7 @@ vi.mock("@/lib/active-customer-context", () => ({
   }),
 }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: estado.toast }) }));
-vi.mock("@/lib/wms/eventos", () => ({ confirmarEdicao: estado.confirmar }));
+vi.mock("@/lib/wms/eventos", () => ({ confirmarEdicao: estado.confirmar, adotarPedido: estado.adotar }));
 vi.mock("@/lib/operacao/leitura", async (original) => ({
   ...(await original<object>()),
   useLeitura: (chave: string | null, _consulta: unknown, mapear: (id: string, data: Record<string, unknown>) => unknown) => {
@@ -129,6 +130,7 @@ beforeEach(() => {
   estado.papel.atual = "interno";
   estado.toast.mockReset();
   estado.confirmar.mockReset();
+  estado.adotar.mockReset();
   estado.lerPrecos.mockReset().mockResolvedValue({ docs: [], metadata: { fromCache: false } });
   estado.consultas = {
     "eventos:para_confirmar": [doc(NECTON)],
@@ -152,6 +154,45 @@ afterEach(() => {
 });
 
 describe("a agenda dos eventos", () => {
+  it("só busca pedidos ao abrir, pagina por cliente e adota com a mesma chave após uma recusa", async () => {
+    const recente = { id: "creq_51", request_number: "PED-0051", customer_code: "BTG", type: "retirada", status: "open" };
+    const antiga = { ...recente, id: "creq_1", request_number: "PED-0001" };
+    const fetch = vi.fn(async (url: string) => new Response(JSON.stringify(url.includes("cursor=")
+      ? { items: [antiga] } : { items: [recente], next_cursor: "cursor anterior" })));
+    vi.stubGlobal("fetch", fetch);
+    estado.consultas["eventos:para_confirmar"] = [doc({ ...NECTON, pedido: null, itens: [] })];
+    await montar();
+    expect(fetch).not.toHaveBeenCalled();
+    await tocar(botaoPeloRotulo(container, "Adotar pedido"));
+    expect(fetch.mock.calls[0]?.[0]).toBe("/api/customer-requests?customer_code=BTG&limit=50");
+    await tocar(botaoPeloRotulo(dialogo()!, "Adotar pedido"));
+    expect(dialogo()?.querySelector('[role="alert"]')?.textContent).toBe("Escolha o pedido");
+    expect(estado.adotar).not.toHaveBeenCalled();
+    await tocar(botaoPeloRotulo(dialogo()!, "Carregar pedidos anteriores"));
+    expect(fetch.mock.calls[1]?.[0]).toContain("cursor=cursor+anterior");
+    const select = dialogo()!.querySelector("select")!;
+    expect([...select.options].map((o) => o.value)).toEqual(["", recente.id, antiga.id]);
+    await act(async () => {
+      select.value = antiga.id;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    let recusar!: (e: Error) => void;
+    estado.adotar.mockImplementationOnce(() => new Promise((_resolve, reject) => { recusar = reject; })).mockResolvedValueOnce({});
+    await tocar(botaoPeloRotulo(dialogo()!, "Adotar pedido"));
+    await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(dialogo()).not.toBeNull();
+    await act(async () => recusar(Object.assign(new Error("A solicitação já pertence a uma edição."), { code: "failed-precondition" })));
+    await esperar();
+    expect(dialogo()!.querySelector('[role="alert"]')?.textContent).toBe("A solicitação já pertence a uma edição.");
+    await tocar(botaoPeloRotulo(dialogo()!, "Adotar pedido"));
+    const entrada = estado.adotar.mock.calls[0]![0];
+    expect(entrada).toEqual({ edition_id: NECTON.id, request_id: antiga.id, idempotency_key: expect.any(String) });
+    expect(estado.adotar.mock.calls[1]![0]).toEqual(entrada);
+    expect(dialogo()).toBeNull();
+    expect(estado.toast).toHaveBeenCalledWith({ title: "Pedido adotado pela edição" });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("lê os seis grupos de todos os clientes, com o nome do cadastro; o filtro conta Próximos com as enviadas", async () => {
     await montar();
     expect(container.textContent).toContain("B2B Conference Necton");

@@ -149,6 +149,7 @@ const MATRIZ: Record<string, Linha> = {
     entrada: { id: "playbook-que-nao-existe", action: "approve" },
   },
   decideCustomerRequest: { passam: COORDENACAO, recusa: SO_COORDENACAO },
+  adoptOrderIntoEdition: { passam: COORDENACAO, recusa: SO_COORDENACAO },
   decideOperationalNotification: { passam: INTERNOS, recusa: SO_OPERACAO },
   // As rotinas são de cada pessoa: a recusa é por dono, não por papel.
   deleteAgentRoutine: { passam: TODOS, entrada: { id: "rotina-que-nao-existe" } },

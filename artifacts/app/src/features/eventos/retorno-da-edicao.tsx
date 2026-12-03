@@ -19,6 +19,8 @@ import {
   linhasIniciais,
   mudarLinha,
   podeConfirmarRetorno,
+  podeSemEstoque,
+  type DevolucaoParaLigar,
   preencherIguais,
   problemaDaLinha,
   totaisDaTela,
@@ -27,6 +29,7 @@ import {
 } from "@/lib/eventos/retorno";
 import type { EdicaoView, ReceberRetorno } from "@/lib/eventos/tipos";
 import { cn } from "@/lib/utils";
+import { SeletorDaAdocao } from "./seletor-da-adocao";
 
 import { BotaoDeArquivo } from "./botao-de-arquivo";
 
@@ -46,6 +49,11 @@ export const ID_DO_CHEGOU_EM = "retorno-chegou-em";
 export type PropsDoRetorno = {
   /** Quem opera o armazém, com a edição no evento. */
   podeRegistrar: boolean;
+  devolucoes?: DevolucaoParaLigar[];
+  carregandoDevolucoes?: boolean;
+  aoMarcarSemEstoque?: (marcado: boolean) => void;
+  maisDevolucoes?: () => void;
+  tentarDevolucoes?: () => void;
   estado: EstadoDaAcao;
   /** A recusa do servidor, com a frase dele. */
   erro: string | null;
@@ -203,19 +211,26 @@ function RetornoGravado({ edicao }: { edicao: EdicaoView }) {
         </table>
       </div>
       <VerMais vistas={Math.min(vistas, linhas.length)} total={linhas.length} onVerMais={() => setVistas((atual) => atual + PAGINA_DO_VER_MAIS)} />
-      <div className="border-t border-border bg-muted/40 px-4 py-3 text-sm font-bold text-foreground md:px-5">{fraseDoRodape(totaisDaTela(linhas))}</div>
+      <div className="border-t border-border bg-muted/40 px-4 py-3 text-sm font-bold text-foreground md:px-5">{fraseDoRodape(totaisDaTela(linhas), edicao.retorno?.sem_estoque === true)}</div>
     </section>
   );
 }
 
 /** No evento, para quem opera: o registro do retorno. */
-function RegistrarRetorno({ edicao, estado, erro, rotulo, onConfirmar, onFotos }: { edicao: EdicaoView } & PropsDoRetorno) {
+function RegistrarRetorno({ edicao, estado, erro, rotulo, onConfirmar, onFotos, devolucoes = [], carregandoDevolucoes, aoMarcarSemEstoque, maisDevolucoes, tentarDevolucoes }: { edicao: EdicaoView } & PropsDoRetorno) {
   // As linhas nascem uma vez por edição (a ficha monta o bloco com a chave do id): a leitura ao vivo não apaga o que a pessoa digitou.
   const [linhas, setLinhas] = useState(() => linhasIniciais(edicao));
   const [chegou, setChegou] = useState(() => campoDoInstante(new Date().toISOString()));
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<FiltroDoRetorno>("todos");
   const [vistas, setVistas] = useState(LINHAS_A_VISTA_NO_RETORNO);
+  const [semEstoque, setSemEstoque] = useState(false);
+  const [escolhida, setEscolhida] = useState("");
+  const devolucao = devolucoes.find((d) => d.id === escolhida);
+  const returnId = devolucao?.id ?? null;
+  const [chegadaHistorica, setChegadaHistorica] = useState("");
+  const chegadaDaFonte = devolucao?.recebidaEm ?? null;
+  const chegadaExibida = semEstoque ? campoDoInstante(chegadaDaFonte) || chegadaHistorica : chegou;
   const [coletaVoltou, setColetaVoltou] = useState<number | null>(null);
   const [problema, setProblema] = useState<string | null>(null);
   const [focar, setFocar] = useState<string | null>(null);
@@ -265,11 +280,12 @@ function RegistrarRetorno({ edicao, estado, erro, rotulo, onConfirmar, onFotos }
     const frase = podeConfirmarRetorno(linhas, {
       quantidade: coleta.quantidade,
       voltou: coletaVoltou,
-    });
+    }, { marcado: semEstoque, return_id: returnId });
     if (frase) {
       setProblema(frase);
       const linha = linhas.find((item) => !item.tocada || item.voltou === null) ?? linhas.find((item) => problemaDaLinha(item));
       if (linha) irParaLinha(linha.sku_code);
+      else if (frase === "Escolha a devolução registrada em Devoluções") setFocar("retorno-devolucao");
       else {
         // A linha da coleta sai no filtro "Com diferença": volta a Todos para o foco chegar a ela.
         setFiltro("todos");
@@ -277,7 +293,7 @@ function RegistrarRetorno({ edicao, estado, erro, rotulo, onConfirmar, onFotos }
       }
       return;
     }
-    const instante = instanteDoCampo(chegou);
+    const instante = (semEstoque && chegadaDaFonte) || instanteDoCampo(chegadaExibida);
     if (!instante) {
       setProblema("Informe a hora da chegada");
       setFocar(ID_DO_CHEGOU_EM);
@@ -286,6 +302,7 @@ function RegistrarRetorno({ edicao, estado, erro, rotulo, onConfirmar, onFotos }
     onConfirmar(
       entradaDoRetorno({
         editionId: edicao.id,
+        ...(semEstoque && returnId ? { semEstoque: { return_id: returnId } } : {}),
         chegouEm: new Date(instante),
         linhas,
         coletaVoltou: coleta.quantidade > 0 ? coletaVoltou : null,
@@ -309,9 +326,10 @@ function RegistrarRetorno({ edicao, estado, erro, rotulo, onConfirmar, onFotos }
             id={ID_DO_CHEGOU_EM}
             type="datetime-local"
             className="h-9 w-auto"
-            value={chegou}
+            value={chegadaExibida}
+            readOnly={semEstoque && Boolean(chegadaDaFonte)}
             onChange={(evento) => {
-              setChegou(evento.target.value);
+              (semEstoque ? setChegadaHistorica : setChegou)(evento.target.value);
               mexeu();
             }}
           />
@@ -453,9 +471,32 @@ function RegistrarRetorno({ edicao, estado, erro, rotulo, onConfirmar, onFotos }
       </div>
       <VerMais vistas={vistasAgora.length} total={filtradas.length} onVerMais={() => setVistas((atual) => atual + PAGINA_DO_VER_MAIS)} />
 
+      {podeSemEstoque(edicao) && (
+        <div className="flex flex-col items-start gap-2 border-t border-border px-4 py-3 md:px-5">
+          <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
+            <input type="checkbox" checked={semEstoque} onChange={(e) => {
+              const marcado = e.target.checked;
+              setSemEstoque(marcado);
+              setEscolhida("");
+              setChegadaHistorica("");
+              aoMarcarSemEstoque?.(marcado);
+              mexeu();
+            }} />
+            Sem mexer no estoque: o retorno já foi recebido em Devoluções
+          </label>
+          {semEstoque && <>
+            <label htmlFor="retorno-devolucao" className="text-sm font-bold">Devolução registrada em Devoluções</label>
+            <SeletorDaAdocao id="retorno-devolucao" valor={returnId ?? ""} opcoes={devolucoes.map((d) => ({ valor: d.id, texto: d.texto }))}
+              inicial={carregandoDevolucoes ? "Carregando devoluções…" : !devolucoes.length && !tentarDevolucoes ? "Nenhuma devolução encontrada" : "Escolha a devolução"}
+              onEscolher={(valor) => { setEscolhida(valor); setChegadaHistorica(""); mexeu(); }} />
+            {maisDevolucoes && <Button type="button" variant="outline" onClick={maisDevolucoes}>Carregar devoluções anteriores</Button>}
+            {tentarDevolucoes && <div role="alert">Não foi possível carregar as devoluções. <Button type="button" variant="outline" onClick={tentarDevolucoes}>Tentar de novo</Button></div>}
+          </>}
+        </div>
+      )}
       <div className="flex flex-col gap-2 border-t border-border bg-muted/40 px-4 py-3 md:px-5">
         <div className="flex flex-wrap items-center gap-3">
-          <span className="min-w-0 flex-1 text-sm font-bold text-foreground">{fraseDoRodape(totaisDaTela(linhas))}</span>
+          <span className="min-w-0 flex-1 text-sm font-bold text-foreground">{fraseDoRodape(totaisDaTela(linhas), semEstoque)}</span>
           <div className="flex flex-wrap gap-2">
             {temMomento ? (
               <BotaoDeArquivo

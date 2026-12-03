@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { useToast } from "@/hooks/use-toast";
+import { useAdocaoNaAgenda } from "@/features/eventos/use-adocao-na-agenda";
 import { useActiveCustomer } from "@/lib/active-customer-context";
 import { useAppUser } from "@/lib/auth";
 import { avisoDoErroDaEscrita, useTentativaDaEscrita } from "@/lib/carregando/tentativa-da-escrita";
@@ -92,6 +93,7 @@ export default function PaginaEventos() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const tentativa = useTentativaDaEscrita();
+  const adocao = useAdocaoNaAgenda();
 
   const leituras: Record<GrupoDaAgenda, LeituraDaAgenda> = {
     para_confirmar: useLeitura("eventos:para_confirmar", (db) => consultaDaAgenda(db, "para_confirmar"), edicaoDaLeitura),
@@ -228,6 +230,8 @@ export default function PaginaEventos() {
       escreveValores={escreveValores}
       papel={user?.publicMetadata.role ?? null}
       confirmacao={confirmacao}
+      adocao={adocao.dialogo}
+      onAdotar={adocao.abrir}
       onConfirmar={(linha) => {
         setAberta(linha);
         setSepararAte(linha.separarAtePadrao ?? "");

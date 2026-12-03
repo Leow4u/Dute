@@ -1,4 +1,4 @@
-import { nomeComTamanho, naoVoltaram } from "@workspace/dominio";
+import { nomeComTamanho, naoVoltaram, referenciaDaDevolucaoConfere } from "@workspace/dominio";
 
 import type { EdicaoView, ReceberRetorno } from "./tipos";
 
@@ -35,6 +35,34 @@ export type TotaisDoRetorno = {
   avariadas: number;
   naoVoltaram: number;
 };
+
+export type DevolucaoParaLigar = { id: string; texto: string; recebidaEm: string | null };
+export const PAGINA_DE_DEVOLUCOES = 30;
+export type DevolucaoLida = {
+  id: string; reference: string | null; received_at: string | null; qty_total: number | null;
+  status?: string | null; source?: string | null; event_edition_id?: string | null; order_id?: string | null; order_number?: string | null;
+};
+
+const DIA = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo" });
+
+export function devolucoesParaLigar(recebidas: readonly DevolucaoLida[], pedido?: EdicaoView["pedido"]): DevolucaoParaLigar[] {
+  const numerosDoPedido = [pedido?.order_number, pedido?.request_number];
+  const elegiveis = recebidas.filter((d) => {
+    if (d.source === "retorno_do_evento" || d.event_edition_id) return false;
+    if (d.status ? !["received", "in_disposition", "completed"].includes(d.status) : !d.received_at) return false;
+    if (d.order_id && pedido && d.order_id !== pedido.order_id) return false;
+    return referenciaDaDevolucaoConfere(d.reference, d.order_number, numerosDoPedido);
+  });
+  return elegiveis.map((d) => {
+    const data = d.received_at ? Date.parse(d.received_at) : NaN;
+    const pecas = d.qty_total === null ? null : `${numero(d.qty_total)} ${d.qty_total === 1 ? "peça" : "peças"}`;
+    return { id: d.id, recebidaEm: Number.isFinite(data) ? new Date(data).toISOString() : null, texto: [d.reference || d.id, Number.isFinite(data) ? DIA.format(data) : null, pecas].filter(Boolean).join(" · ") };
+  });
+}
+
+export function podeSemEstoque(edicao: EdicaoView): boolean {
+  return Boolean(edicao.pedido?.adotado_em && edicao.pedido.order_id);
+}
 
 const NUMERO = new Intl.NumberFormat("pt-BR");
 const numero = (valor: number) => NUMERO.format(valor);
@@ -153,10 +181,15 @@ export function totaisDaTela(linhas: readonly LinhaDaTela[]): TotaisDoRetorno {
 }
 
 /** "2.000 peças foram · 1.994 voltam ao estoque · 3 não voltaram · 3 avariadas · a devolução nasce com elas". */
-export function fraseDoRodape(totais: TotaisDoRetorno): string {
+export function fraseDoRodape(totais: TotaisDoRetorno, semEstoque = false): string {
   const foram = totais.foi === 1 ? "1 peça foi" : `${numero(totais.foi)} peças foram`;
   const voltam = totais.voltou === 1 ? "1 volta ao estoque" : `${numero(totais.voltou)} voltam ao estoque`;
   const naoVoltaram = totais.naoVoltaram === 1 ? "1 não voltou" : `${numero(totais.naoVoltaram)} não voltaram`;
+  if (semEstoque) {
+    const boas = totais.voltou === 1 ? "1 voltou" : `${numero(totais.voltou)} voltaram`;
+    const avariadas = totais.avariadas === 1 ? "1 avariada" : `${numero(totais.avariadas)} avariadas`;
+    return [foram, boas, naoVoltaram, avariadas, "nada entra no estoque: o retorno já foi recebido em Devoluções"].join(" · ");
+  }
   const avariadas =
     totais.avariadas === 0
       ? "nenhuma avariada"
@@ -175,7 +208,7 @@ export function distribuidosDaColeta(quantidade: number, voltou: number | null):
  * O que impede confirmar, na ordem: as linhas por conferir, a linha que passa
  * do que foi (a frase do servidor) e a coleta. null quando pode.
  */
-export function podeConfirmarRetorno(linhas: readonly LinhaDaTela[], coleta: { quantidade: number; voltou: number | null }): string | null {
+export function podeConfirmarRetorno(linhas: readonly LinhaDaTela[], coleta: { quantidade: number; voltou: number | null }, semEstoque?: { marcado: boolean; return_id: string | null }): string | null {
   const faltam = contagens(linhas).porConferir;
   if (faltam === 1) return "Confira o item por conferir, ou marque que ele voltou igual.";
   if (faltam > 1) return `Confira os ${numero(faltam)} itens por conferir, ou marque que os outros voltaram iguais.`;
@@ -183,6 +216,7 @@ export function podeConfirmarRetorno(linhas: readonly LinhaDaTela[], coleta: { q
   if (passa) return `${passa.nome}: voltou e avariadas passam do que foi (${passa.foi})`;
   if (coleta.quantidade > 0 && coleta.voltou === null) return "Informe o que voltou da coleta";
   if (coleta.quantidade > 0 && coleta.voltou !== null && coleta.voltou > coleta.quantidade) return `O que voltou da coleta passa do que foi coletado (${coleta.quantidade})`;
+  if (semEstoque?.marcado && !semEstoque.return_id) return "Escolha a devolução registrada em Devoluções";
   return null;
 }
 
@@ -196,11 +230,13 @@ export function entradaDoRetorno(dados: {
   chegouEm: Date;
   linhas: readonly LinhaDaTela[];
   coletaVoltou: number | null;
+  semEstoque?: { return_id: string };
   observacao: string;
 }): Omit<ReceberRetorno, "idempotency_key"> {
   const observacao = dados.observacao.trim();
   return {
     edition_id: dados.editionId,
+    ...(dados.semEstoque ? { sem_estoque: dados.semEstoque } : {}),
     chegou_em: dados.chegouEm.toISOString(),
     itens: dados.linhas.map((linha) => {
       const observacaoDaLinha = linha.observacao.trim();

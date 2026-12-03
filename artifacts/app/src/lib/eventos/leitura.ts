@@ -147,8 +147,20 @@ function pedidoDe(value: unknown): PedidoView | null {
     })),
     entregue_em: iso(dados.entregue_em),
     entregue_por: ator(dados.entregue_por),
+    adotado_em: iso(dados.adotado_em),
+    adotado_por: ator(dados.adotado_por),
     comprovante: texto(dados.comprovante),
     cancelado_em: iso(dados.cancelado_em),
+  };
+}
+
+/** O cabeçalho de Devoluções só fornece os dados necessários ao seletor da edição adotada. */
+export function devolucaoDaLeitura(id: string, dados: DocumentData) {
+  return {
+    id, reference: texto(dados.reference), received_at: iso(dados.received_at),
+    qty_total: typeof dados.qty_total === "number" ? dados.qty_total : null,
+    status: texto(dados.status), source: texto(dados.source), event_edition_id: texto(dados.event_edition_id),
+    order_id: texto(dados.order_id), order_number: texto(dados.order_number),
   };
 }
 
@@ -161,6 +173,7 @@ function retornoDe(value: unknown): RetornoView | null {
     registrado_em: iso(dados.registrado_em),
     observacao: texto(dados.observacao),
     return_id: texto(dados.return_id),
+    sem_estoque: dados.sem_estoque === true,
   };
 }
 

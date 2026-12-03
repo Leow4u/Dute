@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { collection, query, where, type DocumentData } from "firebase/firestore";
+import { collection, limit, orderBy, query, where, type DocumentData } from "firebase/firestore";
 import { getDownloadURL, ref } from "firebase/storage";
 import { useSearch } from "wouter";
 
@@ -20,6 +20,7 @@ import {
   type OndeDoFormulario,
   type OpcaoDeMomento,
 } from "@/features/eventos/ficha-dialogos";
+import { PAGINA_DE_DEVOLUCOES, devolucoesParaLigar, podeSemEstoque } from "@/lib/eventos/retorno";
 import { ID_DO_CHEGOU_EM } from "@/features/eventos/retorno-da-edicao";
 import { useToast } from "@/hooks/use-toast";
 import { useActiveCustomer } from "@/lib/active-customer-context";
@@ -49,11 +50,12 @@ import {
   type FormDoRegistro,
   type PrevistoDoFormulario,
 } from "@/lib/eventos/ficha";
-import { edicaoDaLeitura, referenciaDaEdicao } from "@/lib/eventos/leitura";
+import { devolucaoDaLeitura, edicaoDaLeitura, referenciaDaEdicao } from "@/lib/eventos/leitura";
 import { idDaEdicaoNaBusca } from "@/lib/eventos/navegacao";
 import { nomeDaProposta, precoDosCampos, problemaDaProposta, propostaDoArquivo, subirProposta, type ValorDoPreco } from "@/lib/eventos/proposta";
 import type { EdicaoView, MomentoView, ReceberRetorno } from "@/lib/eventos/tipos";
 import { usePrecoView } from "@/lib/eventos/use-precos";
+import { useDevolucoesDisponiveis } from "@/lib/eventos/use-devolucoes-disponiveis";
 import { firebaseStorage } from "@/lib/firebase";
 import { novaChave } from "@/lib/operacao/api";
 import { novaTentativaDe, useDocumento, useLeitura } from "@/lib/operacao/leitura";
@@ -166,6 +168,20 @@ export default function PaginaEvento() {
     eventoLido,
   );
   const edicao = leituraDaEdicao.item ?? null;
+  const [buscaDevolucoes, setBuscaDevolucoes] = useState<{ edicaoId: string; limite: number } | null>(null);
+  const permiteDevolucoes = edicao && edicao.id === id && edicao.status === "no_evento" && opera && podeSemEstoque(edicao);
+  const codigoDasDevolucoes = permiteDevolucoes && buscaDevolucoes?.edicaoId === id ? edicao.customer_code : null;
+  useEffect(() => {
+    if (!permiteDevolucoes || buscaDevolucoes?.edicaoId !== id) setBuscaDevolucoes(null);
+  }, [id, permiteDevolucoes, buscaDevolucoes?.edicaoId]);
+  const limiteDevolucoes = buscaDevolucoes?.limite ?? PAGINA_DE_DEVOLUCOES;
+  const leituraDasDevolucoes = useLeitura(
+    codigoDasDevolucoes ? `evento-devolucoes:${codigoDasDevolucoes}:${id}:${limiteDevolucoes}` : null,
+    (db) => query(collection(db, "returns"), where("customer_code", "==", codigoDasDevolucoes), orderBy("created_at", "desc"), limit(limiteDevolucoes + 1)),
+    devolucaoDaLeitura,
+  );
+  const candidatas = (leituraDasDevolucoes.itens ?? []).slice(0, limiteDevolucoes);
+  const disponiveis = useDevolucoesDisponiveis(codigoDasDevolucoes ? id : null, devolucoesParaLigar(candidatas, edicao?.pedido));
   const leituraDoPreco = usePrecoView(id, leValores);
   const preco = leValores ? leituraDoPreco.item : undefined;
 
@@ -684,6 +700,12 @@ export default function PaginaEvento() {
         edicao && STATUS_DO_RETORNO.includes(edicao.status)
           ? {
               podeRegistrar: opera && edicao.status === "no_evento",
+              devolucoes: disponiveis.opcoes,
+              carregandoDevolucoes: (leituraDasDevolucoes.itens === null && !leituraDasDevolucoes.erro) || disponiveis.carregando,
+              aoMarcarSemEstoque: (marcado) => setBuscaDevolucoes(marcado ? { edicaoId: edicao.id, limite: PAGINA_DE_DEVOLUCOES } : null),
+              maisDevolucoes: (leituraDasDevolucoes.itens?.length ?? 0) > limiteDevolucoes
+                ? () => setBuscaDevolucoes({ edicaoId: edicao.id, limite: limiteDevolucoes + PAGINA_DE_DEVOLUCOES }) : undefined,
+              tentarDevolucoes: leituraDasDevolucoes.erro ? leituraDasDevolucoes.tentar : disponiveis.tentar,
               estado: retornar.isPending ? "andamento" : "repouso",
               erro: erroDoRetorno,
               rotulo: ultimoRetorno && !retornar.isPending && tentativaDoRetorno.repete(ultimoRetorno) ? "Tentar de novo" : undefined,

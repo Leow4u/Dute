@@ -113,6 +113,7 @@ function indiceQueFalta(consulta: Consulta): string | null {
 
 /** As consultas das telas, com a tela que as faz. */
 const CONSULTAS_DAS_TELAS: Array<[tela: string, caminho: string]> = [
+  ["Eventos › Adotar pedido: as solicitações do cliente", "/api/customer-requests?customer_code=Itau&limit=50"],
   ["Configurações › Usuários: os clientes do convite", "/api/customers?status=active&limit=250"],
   ["Receber: as solicitações abertas do cliente", "/api/customer-requests?customer_code=Itau&status=open&limit=200"],
   ["Exceções: as devoluções sem destino", "/api/return-items?status=pending_disposition&limit=500"],

@@ -607,14 +607,19 @@ documentação de produto e operação está em `docs/`.
     ler o preço e a proposta. O papel `wms` não lê valores. A agenda e a ficha
     internas exigem papel da Armazenagem. A escrita de preço no servidor é
     de `owner`, `admin` e `financeiro`.
-  - As 14 callables em `functions/wms/src/index.ts` conferem o papel e
+  - As 15 callables em `functions/wms/src/index.ts` conferem o papel e
     `assertEventosLiberado`. O domínio está em `functions/wms/src/domain/eventos/`.
     Rascunho e ciclo da edição usam `saveEventEdition`, `sendEventEdition`,
     `cancelEventEdition` e `archiveClientEvent`. Arquivos usam
     `attachEventDocument`, `removeEventDocument`, `attachEventPhoto` e
     `removeEventPhoto`. As demais são `confirmEventEdition`, `registerEventMoment`,
     `saveEventEditionTeam`, `receiveEventReturn`, `setEventEditionPrice` e
-    `closeEventEdition`. Os recibos ficam em `operational_operations`
+    `closeEventEdition`. A coordenação usa `adoptOrderIntoEdition` para ligar
+    um pedido existente a uma edição enviada. A adoção emite
+    `evento.pedido_adotado` e copia o que já ocorreu no pedido. O retorno com
+    `sem_estoque` vincula o recebimento já registrado em Devoluções e preserva
+    o estoque. [História da Necton 2027](docs/plataforma/eventos-necton-2027.md)
+    Os recibos ficam em `operational_operations`
     (`op_evento_*`), a auditoria em `events` (`functions_client_events`, tipo
     `evento.*`, payload estrito sem valores).
   - Enviar itens cria a solicitação com `event_edition_id`. Aprovação, packing

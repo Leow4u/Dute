@@ -195,6 +195,18 @@ export function naoVoltaram(foi: number, voltou: number, avariadas: number): num
   return Math.max(0, foi - voltou - avariadas);
 }
 
+/** Pedidos anteriores à numeração da solicitação podem ter os dois números, SOL e PED. */
+export function referenciaDaDevolucaoConfere(
+  referencia: string | null,
+  numeroNaDevolucao: string | null | undefined,
+  numerosDoPedido: readonly (string | null | undefined)[],
+): boolean {
+  const conhecidos = numerosDoPedido.map((numero) => numero?.trim().toUpperCase()).filter(Boolean);
+  const citados: string[] = referencia?.toUpperCase().match(/\b(?:PED-\d+|SOL-[A-Z0-9]+)\b/g) ?? [];
+  if (numeroNaDevolucao) citados.push(numeroNaDevolucao.trim().toUpperCase());
+  return conhecidos.length === 0 || citados.every((numero) => conhecidos.includes(numero));
+}
+
 /** O label padrão da edição: o ano da data do momento evento ("2027"), ou null sem ele. */
 export function labelPadrao(momentos: readonly MomentoPrevisto[]): string | null {
   const data = momentos.find((momento) => momento.tipo === "evento")?.data;

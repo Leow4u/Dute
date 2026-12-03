@@ -262,6 +262,36 @@ describe("a conferência na mão de quem conta", () => {
     });
   }
 
+  it("vincula uma devolução recebida na edição adotada e pede a seleção antes de gravar", async () => {
+    await montar(NECTON_PARA_RETORNO);
+    expect(container.querySelector("input[type=checkbox]")).toBeNull();
+    const adotada = { ...NECTON_PARA_RETORNO, pedido: { ...NECTON_PARA_RETORNO.pedido!, adotado_em: "2027-01-30T12:00:00Z" } };
+    const carregarAnteriores = vi.fn();
+    const marcar = vi.fn();
+    await montar(adotada, {
+      devolucoes: [{ id: "ret_1", texto: "PED-0042 · 30/01/2025 · 1.994 peças", recebidaEm: "2025-01-30T12:30:52.123Z" }],
+      maisDevolucoes: carregarAnteriores, aoMarcarSemEstoque: marcar,
+    });
+    await act(async () => container.querySelector<HTMLInputElement>("input[type=checkbox]")!.click());
+    expect(marcar).toHaveBeenCalledWith(true);
+    await clicar("Carregar devoluções anteriores");
+    expect(carregarAnteriores).toHaveBeenCalledOnce();
+    await clicar("Os outros 3 voltaram iguais");
+    await digitar("Voltou: produtos coletados no cliente", "1930");
+    await clicar("Confirmar retorno");
+    expect(container.textContent).toContain("Escolha a devolução registrada em Devoluções");
+    expect(chamadas).toHaveLength(0);
+    const select = container.querySelector<HTMLSelectElement>("select")!;
+    expect(select.textContent).toContain("1.994 peças");
+    await act(async () => { select.value = "ret_1"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    await clicar("Confirmar retorno");
+    expect(chamadas[0]?.sem_estoque).toEqual({ return_id: "ret_1" });
+    expect(chamadas[0]?.chegou_em).toBe("2025-01-30T12:30:52.123Z");
+    expect(container.querySelector<HTMLInputElement>("input[type=datetime-local]")?.value).toBe("2025-01-30T09:30");
+    expect(container.innerHTML).not.toContain("R$");
+    expect(await violacoesDeAcessibilidade(container.innerHTML)).toEqual([]);
+  });
+
   const contagem = (filtro: string) => botao(filtro).querySelector("span")?.textContent;
 
   it("996 e 2 no polo dão uma com diferença; confirmar antes de conferir os outros diz por quê e não chama; 'Os outros 2 voltaram iguais' zera o por conferir e confirmar chama com a entrada da tela", async () => {
