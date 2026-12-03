@@ -177,10 +177,10 @@ export const RECEBIMENTO_POR_CAIXA_LIBERADO = recebimentoPorCaixaLiberado(import
  * e o legado"). As callables novas dos Eventos no WMS recusam fora de
  * EVENTOS_PROJECTS (functions/wms/src/domain/eventos/liberacao.ts, travada
  * igual a esta por platform-lists.test.ts). As telas, os menus e as leituras
- * de Eventos seguem a mesma lista. A inclusão de dute-prod aguarda o OK do
- * Leonardo para a publicação única.
+ * de Eventos seguem a mesma lista. Leonardo aprovou a publicação única
+ * em dute-prod em 03/12/2026.
  */
-export const EVENTOS_AMBIENTES_LIBERADOS: readonly string[] = ["dute-homolog"];
+export const EVENTOS_AMBIENTES_LIBERADOS: readonly string[] = ["dute-homolog", "dute-prod"];
 
 export function eventosLiberado(projectId: string | null | undefined): boolean {
   return EVENTOS_AMBIENTES_LIBERADOS.includes(String(projectId ?? "").trim());

@@ -58,7 +58,7 @@ valor de custo do próprio estoque, base do seguro.
 | Agent Dute | O assistente: consulta e monta rascunhos de pedido e de envio. | Armazenagem |
 | Início | Pedidos em andamento, envios a caminho, o estoque e as faturas. | Armazenagem (sem ela, sai do menu) |
 | Estoque | Os itens com o saldo; o pedido nasce aqui. | Armazenagem |
-| Eventos | As edições de cada evento, do planejamento ao retorno. Veja o fluxo de cada ambiente em Eventos. | Armazenagem, no modelo Uniformes |
+| Eventos | As edições de cada evento, do planejamento ao retorno. | Armazenagem, no modelo Uniformes |
 | Envios para a Dutelog | Os avisos da mercadoria que o fornecedor entrega no armazém. | Armazenagem |
 | Pedidos | Os pedidos do estoque e a entrega de cada um. | Armazenagem |
 | Minhas OS | As OS da empresa, o comprovante e o "Solicitar OS". | Operação |
@@ -135,7 +135,7 @@ saldo", "Menor saldo" e "Nome: A-Z"; a exibição em "Cards" ou "Lista".
   produto em duas posições são dois): acima, o carrinho avisa antes de enviar
   ("Divida em mais de um pedido"). Durante o inventário de abertura
   ("Inventário inicial em andamento"), o envio espera.
-- **Montando o evento** (homologação). Na edição, “Escolher no Estoque” abre a
+- **Montando o evento**. Na edição, “Escolher no Estoque” abre a
   faixa com o nome e o total. Use “Adicionar ao evento” ou “Alterar no evento”
   nos cartões. O filtro “No evento” mostra a seleção. No painel “Itens do evento”,
   confira “Ver os N itens” e use “Voltar ao evento”. Seu pedido avulso fica
@@ -166,13 +166,8 @@ saldo", "Menor saldo" e "Nome: A-Z"; a exibição em "Cards" ou "Lista".
 
 ## Eventos
 
-Eventos atende clientes com Armazenagem e modelo Uniformes. Na homologação,
-cada evento guarda a história das suas edições. Na produção, o portal ainda
-usa os modelos salvos pelo carrinho do Estoque. Quem está em produção pode
-editar um modelo e preparar um pedido com ele. A publicação das edições em
-produção está pendente. [Instruções para os modelos da produção](https://github.com/Leow4u/Dute/blob/9e1b4cae3e70c302af88ae04061c149909648c6d/docs/manual-portal.md#eventos)
-
-**Na homologação**, abra Eventos. Cada cartão mostra a edição mais recente e
+Eventos atende clientes com Armazenagem e modelo Uniformes. Abra **Eventos**
+para consultar a história das edições. Cada cartão mostra a edição mais recente e
 as anteriores. Busque pelo nome ou local e filtre por “Próximos”, “Em
 andamento”, “Fechados” ou “Todos”.
 
@@ -407,6 +402,7 @@ sistema) e "Sair". "Aplicativo no celular" instala o portal como aplicativo.
 | Aviso "Itens parados" | Sim | Sim |
 | Agent Dute | O do núcleo: lê a Armazenagem, a Operação (sem valor) e as faturas do contrato. | O mesmo |
 | E-mail dos avisos | Só registrado | Só registrado |
+| Eventos (as edições) | Sim | Sim, desde 03/12/2026 |
 
 A produção recebeu os quatro primeiros em 25/10/2026
 (`docs/plataforma/lancamento-producao.md`, seção 1). O `dute-btg`, parado

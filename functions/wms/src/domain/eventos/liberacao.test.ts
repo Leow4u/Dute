@@ -12,17 +12,18 @@ import { assertEventosLiberado, eventosLiberado } from "./liberacao.js";
 const FRASE = "Eventos ainda não liberados neste ambiente.";
 
 describe("a liberação dos Eventos por ambiente", () => {
-  it("só a homologação atende; a produção, o dute-btg e o projeto sem nome não", () => {
+  it("libera os projetos de homologação e produção", () => {
     assert.equal(eventosLiberado("dute-homolog"), true);
-    assert.equal(eventosLiberado("dute-prod"), false);
+    assert.equal(eventosLiberado("dute-prod"), true);
     assert.equal(eventosLiberado("dute-btg"), false);
     assert.equal(eventosLiberado(undefined), false);
     assert.equal(eventosLiberado(""), false);
   });
 
-  it("fora da liberação a callable recusa com failed-precondition e a frase; na homologação, segue", () => {
-    assert.throws(() => assertEventosLiberado("dute-prod"), { code: "failed-precondition", message: FRASE });
+  it("a callable atende nos projetos liberados e recusa os demais com failed-precondition", () => {
+    assert.throws(() => assertEventosLiberado("dute-btg"), { code: "failed-precondition", message: FRASE });
     assert.throws(() => assertEventosLiberado(undefined), { code: "failed-precondition", message: FRASE });
     assert.doesNotThrow(() => assertEventosLiberado("dute-homolog"));
+    assert.doesNotThrow(() => assertEventosLiberado("dute-prod"));
   });
 });

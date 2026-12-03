@@ -8,11 +8,10 @@ import { HttpsError } from "firebase-functions/https";
  */
 
 /**
- * A homologação recebe o corte do legado. A inclusão de dute-prod depende
- * do OK do Leonardo para a publicação única. O teste platform-lists.test.ts
- * confere o espelho desta lista no app.
+ * Leonardo aprovou a publicação única em dute-prod em 03/12/2026.
+ * O teste platform-lists.test.ts confere o espelho desta lista no app.
  */
-export const EVENTOS_PROJECTS = ["dute-homolog"];
+export const EVENTOS_PROJECTS = ["dute-homolog", "dute-prod"];
 
 export function eventosLiberado(projectId: string | undefined): boolean {
   return !!projectId && EVENTOS_PROJECTS.includes(projectId);
