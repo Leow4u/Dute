@@ -164,10 +164,11 @@ do "Pronto quando".
    estão.
 10. Na rota própria, o evento que o `aoConfirmar` gera vai a `events`, mas
     não entra no resultado. Só a rota com pedido o junta à lista.
-11. O `conteudo` do hash é
-    `digest({ ...input, separar_ate: input.separar_ate ?? null, preco: input.preco ?? null }, 64)`,
-    e `event_edition.conteudo` vai como `?? null`. Sem a opção, o hash fica o
-    de sempre.
+11. A confirmação sem preço preserva o hash dos recibos da parte 7.
+    Com preço ausente ou nulo, a rota própria omite a propriedade `preco`
+    do hash e a rota com pedido omite `event_edition.conteudo`. Quando há
+    preço, as duas rotas incluem o conteúdo para recusar a reutilização
+    da mesma chave com outro valor ou proposta.
 12. O caso 2 chama a callable pelo `.run`:
     - semeia `users/<uid>` com `{ role: "interno", nome }`;
     - importa `../../index.js` no `before`;
@@ -637,3 +638,31 @@ na agenda antes, e o Início de quem confirma dizia "1 edição para fechar".
 vitest tocados verdes; `git status` só com os arquivos desta parte. O PR
 registra em `docs/superpowers/plans/2026-11-26-eventos.md` o que mudou de
 nome, se mudou.
+
+### Execução local em 02/12/2026
+
+A ficha e a agenda exibem o preço para quem pode consultá-lo. O histórico e
+as pendências do operador de armazém omitem o fechamento do preço. A
+coordenação pode fechar uma edição retornada mesmo quando o diálogo lista
+momentos, preço ou fotos pendentes. O cliente vê o preço no cartão da edição
+desde a confirmação.
+
+A revisão encontrou dois casos de uso que ganharam cobertura. Repetir uma
+confirmação feita na parte 7 recupera o recibo mesmo depois da atualização.
+Na ficha, a proposta abre no clique, inclusive quando o Storage demora para
+devolver o endereço. O diálogo também permite retirar o arquivo selecionado
+antes de enviar. Os testes de agenda cobrem a leitura em lotes, a troca de
+papel e a diferença entre preço ausente e leitura que falhou.
+
+As [quatro capturas da aplicação com dados de exemplo](../../mockups/eventos-wms-ficha/parte-10.html)
+mostram a confirmação, o preço na ficha, o fechamento e a agenda. A agenda
+foi conferida a 390, 1024, 1366 e 1440 px após o ajuste das colunas.
+
+Passaram os 893 testes unitários do WMS e os 1.108 de integração nos
+emuladores de Firestore, Storage e Auth. No app, passaram os 466 testes de
+Eventos, Início, permissões e acessibilidade e os três testes de cores.
+O build TypeScript da raiz e os typechecks do app e do WMS passaram.
+
+Além das escolhas do item 34, fica uma pergunta para o PR. O botão
+“Fechar” do Início abre a agenda em “Próximos”, como os outros avisos de
+Eventos. Deve abrir diretamente o filtro “Para fechar”?
