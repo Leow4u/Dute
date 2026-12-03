@@ -1,8 +1,10 @@
-import { ROTULO_DO_MOMENTO, type StatusDaEdicao, type TipoDeMomento } from "@workspace/dominio";
+import { formatarReais, ROTULO_DO_MOMENTO, type StatusDaEdicao, type TipoDeMomento } from "@workspace/dominio";
 
+import { canSeeCatalogPrice } from "../permissions";
 import { cronogramaDasLinhas, formatarDia, formatarInstante, linhasDoFormulario, periodoDaEdicao } from "./cronograma";
 import { resumoDosItens } from "./itens";
-import type { EdicaoView, FeitoDoMomentoView, FotoView, MomentoPrevisto, MomentoView, RegistrarMomento } from "./tipos";
+import type { ValorDoPreco } from "./proposta";
+import type { EdicaoView, FeitoDoMomentoView, FotoView, MomentoPrevisto, MomentoView, PrecoView, RegistrarMomento } from "./tipos";
 
 /**
  * A ficha da edição na Armazenagem (docs/superpowers/specs/2026-11-26-eventos-design.md,
@@ -13,7 +15,7 @@ import type { EdicaoView, FeitoDoMomentoView, FotoView, MomentoPrevisto, Momento
  * O nome, o caminho e a recusa do arquivo ficam em `./arquivos`.
  */
 
-export type AcaoDaLinha = "registrar" | "registrar_fim" | "registrar_retorno" | "editar" | "editar_separar_ate" | "ver_pedido";
+export type AcaoDaLinha = "registrar" | "registrar_fim" | "registrar_retorno" | "editar" | "editar_separar_ate" | "ver_pedido" | "fechar";
 
 export type LinhaDaFicha = {
   id: string;
@@ -22,6 +24,7 @@ export type LinhaDaFicha = {
   feito: string | null;
   quem: string | null;
   dado: string | null;
+  valor: string | null;
   /** As fotos do momento; 0 nas linhas sem momento. */
   fotos: number;
   /** O "Separar até 26/01" do pedido confirmado, na coluna das fotos (como a prancha). */
@@ -139,15 +142,21 @@ const FALTA: Record<Exclude<TipoDeMomento, "outro">, { nome: string; artigo: str
 /**
  * O que falta para fechar a edição: os momentos sem feito ("Faltam
  * desmontagem, retorno e entrega de volta", "Falta a entrega de volta"); null
- * com tudo registrado. A parte 10 junta aqui as fotos do retorno e o preço.
+ * com tudo registrado. Só na edição retornada entram as fotos do retorno e
+ * o preço, quando já lido por quem pode vê-lo.
  */
-export function oQueFalta(edicao: Pick<EdicaoView, "cronograma">): string | null {
-  const faltam = edicao.cronograma
+export function oQueFalta(edicao: Pick<EdicaoView, "status" | "cronograma" | "fotos">, preco?: PrecoView | null): string | null {
+  const faltam: { nome: string; artigo: string; plural?: boolean; comArtigoNaLista?: boolean }[] = edicao.cronograma
     .filter((momento) => !momento.feito)
     .map((momento) => (momento.tipo === "outro" ? { nome: tituloDoMomento(momento), artigo: "" } : FALTA[momento.tipo]));
+  if (edicao.status === "retornado") {
+    if (preco !== undefined && preco?.fechado_cents == null) faltam.push({ nome: "preço fechado", artigo: "o", comArtigoNaLista: true });
+    const retorno = edicao.cronograma.find((momento) => momento.tipo === "retorno_ao_estoque" && momento.feito);
+    if (retorno && !edicao.fotos.some((foto) => foto.momento_id === retorno.id)) faltam.push({ nome: "fotos do retorno", artigo: "as", plural: true, comArtigoNaLista: true });
+  }
   if (!faltam.length) return null;
-  if (faltam.length === 1) return `Falta ${faltam[0].artigo ? `${faltam[0].artigo} ` : ""}${faltam[0].nome}`;
-  const nomes = faltam.map((item) => item.nome);
+  const nomes = faltam.map((item) => (faltam.length === 1 || item.comArtigoNaLista) && item.artigo ? `${item.artigo} ${item.nome}` : item.nome);
+  if (faltam.length === 1) return `${faltam[0].plural ? "Faltam" : "Falta"} ${nomes[0]}`;
   return `Faltam ${nomes.slice(0, -1).join(", ")} e ${nomes[nomes.length - 1]}`;
 }
 
@@ -198,10 +207,12 @@ function dadoDoSeparado(edicao: EdicaoView): string | null {
  * coordenação, em confirmado e separado); com o pedido aprovado, "Separado";
  * um por momento do cronograma; e "Fechar a edição", com o que falta.
  */
-export function linhasDaFicha(edicao: EdicaoView, papel: string | null | undefined): LinhaDaFicha[] {
+export function linhasDaFicha(edicao: EdicaoView, papel: string | null | undefined, preco?: PrecoView | null): LinhaDaFicha[] {
   const opera = ["owner", "admin", "interno", "wms"].includes(String(papel ?? ""));
+  const precoVisivel = canSeeCatalogPrice(papel) ? preco : undefined;
+  const valor = precoFormatado(precoVisivel);
   const linhas: LinhaDaFicha[] = [];
-  const vazia = { previsto: null, feito: null, quem: null, dado: null, fotos: 0, prazo: null, acao: null, momento_id: null, emCurso: false } as const;
+  const vazia = { previsto: null, feito: null, quem: null, dado: null, valor: null, fotos: 0, prazo: null, acao: null, momento_id: null, emCurso: false } as const;
   if (edicao.pedido && edicao.status !== "rascunho") {
     if (edicao.status === "enviado") {
       linhas.push({ ...vazia, id: "pedido", titulo: "Pedido enviado", dado: edicao.pedido.request_number ?? null });
@@ -209,7 +220,8 @@ export function linhasDaFicha(edicao: EdicaoView, papel: string | null | undefin
       linhas.push({
         ...vazia,
         id: "pedido",
-        titulo: "Pedido confirmado",
+        titulo: valor ? "Pedido confirmado e preço fechado" : "Pedido confirmado",
+        valor: valor && precoVisivel?.documentos.length ? `${valor} · proposta anexa` : valor,
         dado: dadoDoPedido(edicao),
         feito: edicao.confirmada_em ? formatarInstante(edicao.confirmada_em) || null : null,
         prazo: edicao.separar_ate ? `Separar até ${formatarDia(edicao.separar_ate)}` : null,
@@ -238,6 +250,7 @@ export function linhasDaFicha(edicao: EdicaoView, papel: string | null | undefin
       feito: textoDoFeito(momento.feito, temFim(momento)),
       quem: momento.feito?.registrado_por?.name ?? null,
       dado: dadoDoMomento(edicao, momento),
+      valor: null,
       fotos: fotos.get(momento.id) ?? 0,
       prazo: null,
       acao: acaoDoMomento(momento, edicao.status, opera),
@@ -246,7 +259,7 @@ export function linhasDaFicha(edicao: EdicaoView, papel: string | null | undefin
       emCurso: janelaDoRegistro(edicao.status) && Boolean(momento.feito && !momento.feito.fim && temFim(momento)),
     });
   }
-  linhas.push({ ...vazia, id: "fechar", titulo: "Fechar a edição", previsto: "vira história", dado: oQueFalta(edicao) });
+  linhas.push({ ...vazia, id: "fechar", titulo: "Fechar a edição", previsto: "vira história", dado: oQueFalta(edicao, precoVisivel), acao: edicao.status === "retornado" && ehCoordenacao(papel) ? "fechar" : null });
   return linhas;
 }
 
@@ -275,7 +288,7 @@ export function rotuloDaFoto(edicao: Pick<EdicaoView, "cronograma" | "fotos">, f
 }
 
 /** "BTG Pactual · edição 2027 · 28 e 29/01 · Hotel Unique · PED-0007 separado · lacre 88412". */
-export function subtituloDaFicha(edicao: EdicaoView, nomeDoCliente: string): string {
+export function subtituloDaFicha(edicao: EdicaoView, nomeDoCliente: string, preco?: PrecoView | null): string {
   const periodo = periodoDaEdicao(edicao.cronograma)?.replace(/\/\d{4}$/, "") ?? null;
   const numero = edicao.pedido?.order_number ?? edicao.pedido?.request_number ?? null;
   const pedido = numero ? (edicao.pedido?.separado_em ? `${numero} separado` : numero) : null;
@@ -286,14 +299,15 @@ export function subtituloDaFicha(edicao: EdicaoView, nomeDoCliente: string): str
     edicao.onde.local,
     pedido,
     edicao.pedido?.separado_em && edicao.pedido.lacre ? `lacre ${edicao.pedido.lacre}` : null,
+    precoFormatado(preco),
   ]
     .filter((parte): parte is string => Boolean(parte))
     .join(" · ");
 }
 
 /** Os eventos da edição, do mais novo ao mais antigo, um por linha: "Guilherme · 29/01 08:02". */
-export function historicoDaEdicao(events: readonly EventoLido[]): LinhaDoHistorico[] {
-  return [...events]
+export function historicoDaEdicao(events: readonly EventoLido[], leValores = false): LinhaDoHistorico[] {
+  return events.filter((evento) => leValores || evento.type !== "evento.preco_fechado")
     .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at))
     .map((evento) => {
       const quando = formatarInstante(evento.occurred_at);
@@ -303,6 +317,26 @@ export function historicoDaEdicao(events: readonly EventoLido[]): LinhaDoHistori
 }
 
 // ------------------------------------------------------------- os diálogos
+
+export function precoFormatado(preco?: PrecoView | null): string | null {
+  return preco?.fechado_cents == null ? null : formatarReais(preco.fechado_cents);
+}
+
+const DIA_COM_ANO = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric" });
+
+export function fechadoPor(preco: PrecoView): string | null {
+  const instante = preco.fechado_em ? new Date(preco.fechado_em) : null;
+  const dia = instante && Number.isFinite(instante.getTime()) ? DIA_COM_ANO.format(instante) : null;
+  return [preco.fechado_por?.name, dia].filter(Boolean).join(" · ") || null;
+}
+
+export function podeFecharPreco(papel: string | null | undefined, status: StatusDaEdicao): boolean {
+  return canSeeCatalogPrice(papel) && janelaDoRegistro(status);
+}
+
+export function formDoPreco(preco?: PrecoView | null): ValorDoPreco {
+  return { preco: precoFormatado(preco) ?? "", cobre: preco?.fechado_observacao ?? "", proposta: null };
+}
 
 /** Os instantes da tela: o campo `datetime-local` em São Paulo (sem horário de verão desde 2019). */
 const FUSO = "-03:00";

@@ -10,6 +10,7 @@ import {
   WORKSHOP_NO_EVENTO,
   pedidoDaEdicao,
 } from "@/test/eventos-agenda";
+import { PRECO, retornada } from "@/test/eventos-ficha";
 import { itensDeTeste } from "@/test/eventos-lista";
 import { edicao, feito, momento } from "@/test/eventos-necton";
 
@@ -25,6 +26,9 @@ import {
   rotuloDaFichaNaAgenda,
 } from "./agenda";
 import type { EdicaoView, MomentoView } from "./tipos";
+
+/** O R$ de formatarReais (lib/dominio) vem com espaço que não quebra. */
+const reais = (texto: string) => texto.replace(/R\$ /g, "R$\u00a0");
 
 /**
  * A agenda dos eventos da Armazenagem (docs/mockups/EventosWmsLista.dc.html;
@@ -82,6 +86,21 @@ describe("a linha da agenda: o resumo", () => {
     expect(resumoDaLinha(ENCONTRO_RETORNADO)).toBe("7 itens · voltaram 7");
   });
 
+  it("o preço fechado no fim do resumo de Próximos e de Para fechar, só de quem lê valores (parte 10)", () => {
+    const preco = { ...PRECO, fechado_cents: 620_000 };
+    expect(resumoDaLinha(CONVENCAO_CONFIRMADA, preco)).toBe(reais("PED-0009 · 14 itens · 38 peças · R$ 6.200,00"));
+    expect(resumoDaLinha({ ...CONVENCAO_CONFIRMADA, status: "separado" }, preco)).toBe(reais("PED-0009 · 14 itens · 38 peças · R$ 6.200,00"));
+    expect(resumoDaLinha(ENCONTRO_RETORNADO, preco)).toBe(reais("7 itens · voltaram 7 · R$ 6.200,00"));
+    expect(linhaDaAgenda(CONVENCAO_CONFIRMADA, "Itaú", HOJE_DA_AGENDA, preco).resumo).toBe(reais("PED-0009 · 14 itens · 38 peças · R$ 6.200,00"));
+    // Sem o preço fechado, e para quem não lê valores, o resumo de sempre.
+    expect(resumoDaLinha(CONVENCAO_CONFIRMADA, { ...preco, fechado_cents: null })).toBe("PED-0009 · 14 itens · 38 peças");
+    expect(resumoDaLinha(CONVENCAO_CONFIRMADA, null)).toBe("PED-0009 · 14 itens · 38 peças");
+    expect(linhaDaAgenda(CONVENCAO_CONFIRMADA, "Itaú", HOJE_DA_AGENDA).resumo).toBe("PED-0009 · 14 itens · 38 peças");
+    // Para confirmar e Em andamento ficam como a prancha, sem o preço.
+    expect(resumoDaLinha(NECTON_ENVIADA_COM_PEDIDO, preco)).toBe("PED-0007 · 100 itens · 2.000 peças · coleta no cliente 2.190");
+    expect(resumoDaLinha(WORKSHOP_NO_EVENTO, preco)).toBe("9 itens · 22 peças · 4 fotos");
+  });
+
   it("o rascunho sem label, a enviada sem número e a que só tem coleta", () => {
     expect(resumoDaLinha({ ...FEIRA_EM_RASCUNHO, label: null })).toBe("18 itens · ainda sem envio");
     expect(resumoDaLinha({ ...NECTON_ENVIADA_COM_PEDIDO, pedido: null })).toBe("100 itens · 2.000 peças · coleta no cliente 2.190");
@@ -128,11 +147,20 @@ describe("a linha da agenda: o prazo", () => {
     expect(prazoDaLinha(edicao({ status: "no_evento", cronograma: [momento("evento", { data: "2027-01-28" })] }), "2027-01-28")).toBeNull();
   });
 
-  it("o rascunho, a retornada, a fechada e a cancelada não têm prazo", () => {
+  it("o rascunho, a fechada e a cancelada não têm prazo", () => {
     expect(prazoDaLinha(FEIRA_EM_RASCUNHO, HOJE_DA_AGENDA)).toBeNull();
-    expect(prazoDaLinha(ENCONTRO_RETORNADO, HOJE_DA_AGENDA)).toBeNull();
-    expect(prazoDaLinha({ ...CONVENCAO_CONFIRMADA, status: "fechado" }, HOJE_DA_AGENDA)).toBeNull();
-    expect(prazoDaLinha({ ...CONVENCAO_CONFIRMADA, status: "cancelado" }, HOJE_DA_AGENDA)).toBeNull();
+    expect(prazoDaLinha({ ...CONVENCAO_CONFIRMADA, status: "fechado" }, HOJE_DA_AGENDA, null)).toBeNull();
+    expect(prazoDaLinha({ ...CONVENCAO_CONFIRMADA, status: "cancelado" }, HOJE_DA_AGENDA, null)).toBeNull();
+  });
+
+  it("a retornada: o que falta para fechar, pela conta da ficha (parte 10); o preço só de quem lê valores", () => {
+    expect(prazoDaLinha(retornada(), HOJE_DA_AGENDA, { ...PRECO, fechado_cents: null })).toBe("Faltam o preço fechado e as fotos do retorno");
+    expect(prazoDaLinha(retornada(), HOJE_DA_AGENDA)).toBe("Faltam as fotos do retorno");
+    expect(prazoDaLinha(retornada({ fotoDoRetorno: true }), HOJE_DA_AGENDA, PRECO)).toBeNull();
+    expect(prazoDaLinha(ENCONTRO_RETORNADO, HOJE_DA_AGENDA)).toBe("Faltam as fotos do retorno");
+    expect(prazoDaLinha(ENCONTRO_RETORNADO, HOJE_DA_AGENDA, null)).toBe("Faltam o preço fechado e as fotos do retorno");
+    expect(linhaDaAgenda(ENCONTRO_RETORNADO, "BTG Pactual", HOJE_DA_AGENDA, null).prazo).toBe("Faltam o preço fechado e as fotos do retorno");
+    expect(linhaDaAgenda(ENCONTRO_RETORNADO, "BTG Pactual", HOJE_DA_AGENDA).prazo).toBe("Faltam as fotos do retorno");
   });
 });
 

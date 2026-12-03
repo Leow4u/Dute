@@ -7,11 +7,11 @@ import { Router } from "wouter";
 import { ROTULO_DO_MOMENTO } from "@workspace/dominio";
 
 import { rotuloDaFoto } from "@/lib/eventos/ficha";
-import type { EdicaoView } from "@/lib/eventos/tipos";
+import type { EdicaoView, PrecoView } from "@/lib/eventos/tipos";
 import { violacoesDeAcessibilidade } from "@/test/acessibilidade";
 import { botaoPeloRotulo, rotuloDoBotao } from "@/test/botoes";
 import { pedidoDaEdicao } from "@/test/eventos-agenda";
-import { NECTON_FECHADA, NECTON_NO_EVENTO, NECTON_PARA_RETORNO, SO_COLETA_CONFIRMADA, cronogramaNoEvento } from "@/test/eventos-ficha";
+import { NECTON_FECHADA, NECTON_NO_EVENTO, NECTON_PARA_RETORNO, NECTON_RETORNADA, PRECO, SO_COLETA_CONFIRMADA, cronogramaNoEvento } from "@/test/eventos-ficha";
 import { textosForaDaLista } from "@/test/textos";
 
 /**
@@ -35,6 +35,12 @@ const estado = vi.hoisted(() => ({
   anexarDocumento: vi.fn(),
   retirarFoto: vi.fn(),
   receberRetorno: vi.fn(),
+  fecharPreco: vi.fn(),
+  fecharEdicao: vi.fn(),
+  leuPreco: vi.fn(),
+  url: vi.fn(),
+  historicoDoPreco: false,
+  preco: null as PrecoView | null,
   compactar: vi.fn(),
   enviar: vi.fn(),
 }));
@@ -59,7 +65,7 @@ vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: estado.toast }) 
 vi.mock("@/lib/firebase", () => ({ firestore: {}, firebaseApp: {}, firebaseAuth: null, firebaseStorage: {} }));
 vi.mock("firebase/storage", () => ({
   ref: (_storage: unknown, caminho: string) => ({ fullPath: caminho }),
-  getDownloadURL: async (alvo: { fullPath: string }) => `https://fotos.test/${alvo.fullPath}`,
+  getDownloadURL: estado.url,
 }));
 vi.mock("@/lib/envio-de-fotos", () => ({ compactarFoto: estado.compactar, enviarComProgresso: estado.enviar }));
 vi.mock("@/lib/wms/eventos", () => ({
@@ -70,15 +76,25 @@ vi.mock("@/lib/wms/eventos", () => ({
   anexarDocumento: estado.anexarDocumento,
   retirarFoto: estado.retirarFoto,
   receberRetorno: estado.receberRetorno,
+  fecharPreco: estado.fecharPreco,
+  fecharEdicao: estado.fecharEdicao,
 }));
 vi.mock("@/lib/operacao/leitura", async (original) => ({
   ...(await original<object>()),
   useDocumento: (chave: string | null, _referencia: unknown, mapear: (id: string, data: Record<string, unknown>) => unknown) => {
+    if (chave?.startsWith("evento-preco:")) {
+      estado.leuPreco(chave);
+      const item = estado.preco ? mapear(chave.slice("evento-preco:".length), estado.preco) : null;
+      return { item, erro: false, tentando: false, tentar: async () => undefined, falta: null, lidaEm: null };
+    }
     const id = chave?.replace(/^evento:/, "") ?? "";
     const lida = chave && estado.edicao && estado.edicao.id === id ? mapear(id, { ...estado.edicao }) : chave ? null : undefined;
     return { item: lida, erro: false, tentando: false, tentar: async () => undefined, falta: null, lidaEm: null };
   },
-  useLeitura: () => ({ itens: [], erro: false, tentando: false, tentar: async () => undefined, falta: null, lidaEm: null }),
+  useLeitura: () => ({
+    itens: estado.historicoDoPreco ? [{ id: "e-preco", type: "evento.preco_fechado", title: "Preço fechado", occurred_at: "2026-12-05T14:02:01.000Z", actor: { name: "Guilherme" } }] : [],
+    erro: false, tentando: false, tentar: async () => undefined, falta: null, lidaEm: null,
+  }),
 }));
 
 import PaginaEvento from "./evento";
@@ -231,6 +247,10 @@ beforeEach(() => {
   vi.setSystemTime(Date.parse("2027-01-28T13:00:00Z"));
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   estado.papel.atual = "admin";
+  estado.preco = null;
+  estado.historicoDoPreco = false;
+  estado.url.mockReset().mockImplementation(async (alvo: { fullPath: string }) => `https://fotos.test/${alvo.fullPath}`);
+  for (const simulada of [estado.fecharPreco, estado.fecharEdicao, estado.leuPreco]) simulada.mockReset();
   for (const simulada of [estado.toast, estado.registrar, estado.salvarEdicao, estado.salvarEquipe, estado.anexarFoto, estado.anexarDocumento, estado.retirarFoto, estado.receberRetorno, estado.compactar, estado.enviar]) simulada.mockReset();
   estado.compactar.mockImplementation(async (arquivo: File) => new File([arquivo], "foto.jpg", { type: "image/jpeg" }));
   estado.enviar.mockResolvedValue(undefined);
@@ -248,6 +268,89 @@ afterEach(() => {
 });
 
 describe("a ficha da edição pela página", () => {
+  it("abre a proposta no clique e leva a aba ao arquivo quando o Storage responde; a falha fecha a aba e avisa", async () => {
+    estado.preco = PRECO;
+    await montar(NECTON_NO_EVENTO);
+    const aba = { opener: window, location: { href: "" }, close: vi.fn() };
+    const abrir = vi.spyOn(window, "open").mockReturnValue(aba as unknown as Window);
+    try {
+      const resposta = adiada<string>();
+      estado.url.mockReturnValueOnce(resposta.promessa);
+      await tocar(botaoPeloRotulo(container, "proposta-necton-2027.pdf"));
+      expect(abrir).toHaveBeenCalledWith("", "_blank");
+      expect(aba.opener).toBeNull();
+      expect(aba.location.href).toBe("");
+      expect(estado.url).toHaveBeenLastCalledWith({ fullPath: PRECO.documentos[0]!.caminho });
+      await act(async () => resposta.resolver("https://documentos.test/proposta"));
+      expect(aba.location.href).toBe("https://documentos.test/proposta");
+      estado.url.mockRejectedValueOnce(new Error("Sem conexão"));
+      await tocar(botaoPeloRotulo(container, "proposta-necton-2027.pdf"));
+      expect(aba.close).toHaveBeenCalledOnce();
+      expect(estado.toast).toHaveBeenCalledWith({ title: "Não foi possível abrir o documento.", variant: "destructive" });
+    } finally {
+      abrir.mockRestore();
+    }
+  });
+
+  it("Alterar mostra o preço gravado e repete o mesmo arquivo e a chave se a callable não confirmar", async () => {
+    estado.preco = PRECO;
+    const gravacao = adiada();
+    estado.fecharPreco.mockRejectedValueOnce(recusa("Sem resposta.", "unavailable")).mockReturnValueOnce(gravacao.promessa);
+    await montar(NECTON_RETORNADA);
+    await tocar(botaoPeloRotulo(container, "Alterar"));
+    expect(campo("Preço fechado").value.replace(/\s/g, " ")).toBe("R$ 9.800,00");
+    expect(campo("Cobre").value).toBe("Frete, equipe e montagem");
+    const proposta = new File(["proposta"], "segunda-proposta.pdf", { type: "application/pdf" });
+    const seletor = campo("Proposta");
+    Object.defineProperty(seletor, "files", { configurable: true, value: [proposta] });
+    await act(async () => { seletor.dispatchEvent(new Event("change", { bubbles: true })); });
+    await tocar(botaoPeloRotulo(dialogo()!, "Fechar preço"));
+    const [primeira] = estado.fecharPreco.mock.calls[0]!;
+    expect(primeira).toEqual({ edition_id: NECTON_RETORNADA.id, fechado_cents: 980000, fechado_observacao: "Frete, equipe e montagem",
+      proposta: { nome: "segunda-proposta.pdf", arquivo: expect.stringMatching(/^dc_[0-9a-f]{16}\.pdf$/) }, idempotency_key: expect.any(String) });
+    await tocar(botaoPeloRotulo(dialogo()!, "Tentar de novo"));
+    expect(estado.fecharPreco.mock.calls[1]?.[0]).toEqual(primeira);
+    expect(estado.enviar.mock.calls.map(([alvo]) => alvo.fullPath)).toEqual(Array(2).fill(`eventos/BTG/${NECTON_RETORNADA.id}/valores/${primeira.proposta.arquivo}`));
+    expect(dialogo()?.textContent).toContain("Fechando preço…");
+    await escapar();
+    expect(dialogo()).not.toBeNull();
+    await act(async () => gravacao.resolver({}));
+    await esperar();
+    expect(dialogo()).toBeNull();
+    expect(estado.toast).toHaveBeenCalledWith({ title: "Preço fechado" });
+  });
+
+  it("a coordenação fecha mesmo com registros faltando; o resultado incerto repete a chave e o diálogo fica aberto durante o envio", async () => {
+    estado.papel.atual = "interno";
+    const gravacao = adiada();
+    estado.fecharEdicao.mockRejectedValueOnce(recusa("Sem resposta.", "unavailable")).mockReturnValueOnce(gravacao.promessa);
+    await montar(NECTON_RETORNADA);
+    expect(estado.leuPreco).not.toHaveBeenCalled();
+    await tocar(botaoPeloRotulo(container, "Fechar edição"));
+    expect(dialogo()?.textContent).toContain("Faltam desmontagem, entrega de volta e as fotos do retorno");
+    await tocar(botaoPeloRotulo(dialogo()!, "Fechar edição"));
+    await tocar(botaoPeloRotulo(dialogo()!, "Tentar de novo"));
+    const [primeira] = estado.fecharEdicao.mock.calls[0]!;
+    expect(primeira).toEqual({ edition_id: NECTON_RETORNADA.id, idempotency_key: expect.any(String) });
+    expect(estado.fecharEdicao.mock.calls[1]?.[0]).toEqual(primeira);
+    expect(dialogo()?.textContent).toContain("Fechando…");
+    await escapar();
+    expect(dialogo()).not.toBeNull();
+    await act(async () => gravacao.resolver({}));
+    await esperar();
+    expect(dialogo()).toBeNull();
+    expect(estado.toast).toHaveBeenCalledWith({ title: "Edição fechada" });
+  });
+
+  it("o WMS não assina os valores nem recebe o preço ou a proposta na ficha", async () => {
+    estado.papel.atual = "wms";
+    estado.historicoDoPreco = true;
+    estado.preco = PRECO;
+    await montar(NECTON_RETORNADA);
+    expect(estado.leuPreco).not.toHaveBeenCalled();
+    expect(container.textContent).not.toMatch(/R\$|proposta|preço fechado|Fechar edição/i);
+  });
+
   it("abre a edição da busca (?id=) e 'Registrar' em Montagem manda registrarMomento com edition_id, momento_id, inicio, observacao e a chave, sem campo undefined; o diálogo não fecha em andamento e fecha no sucesso", async () => {
     const gravacao = adiada();
     estado.registrar.mockReturnValue(gravacao.promessa);
@@ -651,6 +754,16 @@ describe("a ficha da edição pela página", () => {
       "Cancelar",
       "Retirar foto",
       "Retirando…",
+      "Preço fechado",
+      "Cobre",
+      "Proposta",
+      "Escolher arquivo",
+      "Fechar preço",
+      "Fechando preço…",
+      "Fechar a edição",
+      "Fechar edição",
+      "Fechando…",
+      "Faltam desmontagem, entrega de volta, o preço fechado e as fotos do retorno",
     ];
     const abertos: string[] = [];
     const conferir = async (abrir: () => Promise<void>) => {
@@ -674,6 +787,10 @@ describe("a ficha da edição pela página", () => {
     await conferir(() => tocar(peloNome("Editar o previsto de Montagem")));
     await conferir(() => tocar(peloNome("Editar onde")));
     act(() => raiz?.unmount());
+    await montar(NECTON_RETORNADA);
+    await conferir(() => tocar(botaoPeloRotulo(container, "Fechar preço")));
+    await conferir(() => tocar(botaoPeloRotulo(container, "Fechar edição")));
+    act(() => raiz?.unmount());
     // A confirmação da retirada da foto.
     await montar(COM_TRES_FOTOS);
     await tocar(peloNome("Retirar foto 2 de Montagem"));
@@ -681,7 +798,7 @@ describe("a ficha da edição pela página", () => {
     abertos.push(confirmacao.outerHTML);
     await tocar(botaoPeloRotulo(confirmacao, "Cancelar"));
     expect(document.querySelector('[role="alertdialog"]')).toBeNull();
-    expect(abertos).toHaveLength(10);
+    expect(abertos).toHaveLength(12);
     // O axe espera pelo relógio de verdade: a tela já foi lida, o relógio falso sai.
     act(() => raiz?.unmount());
     raiz = null;

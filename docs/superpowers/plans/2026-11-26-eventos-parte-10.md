@@ -82,6 +82,210 @@ As do índice. Nesta parte, ainda:
 
 ---
 
+## Conferido contra o código e corrigido antes da execução (02/12/2026)
+
+O rascunho abaixo foi escrito antes das partes 2 a 9. A sessão da parte 10 o
+conferiu contra a `main` no `53b6ceac`, que tem a parte 9. A conferência foi
+feita por um revisor só, que leu o código e confirmou cada item. O que segue
+vale por cima do texto das tarefas, das Global Constraints, do Review Focus e
+do "Pronto quando".
+
+**Os comandos**
+
+1. Os comandos seguem os itens 1 a 5 do "Conferido" da parte 8:
+   - tudo roda no worktree `C:\DEV\Dute\.claude\worktrees\eventos-parte-04-teste`,
+     na branch `claude/eventos-parte-10`, sem `.env.local`;
+   - antes de todo `emulators:exec`, no mesmo comando:
+     `$env:PATH = "$env:JAVA_HOME\bin;$env:PATH"`;
+   - vários arquivos de integração vão num único
+     `node --test --test-concurrency=1 …`. Na T3:
+     `lib/domain/eventos/preco.integration.test.js`,
+     `lib/domain/eventos/confirmacao.integration.test.js`,
+     `lib/domain/eventos/envio.integration.test.js`,
+     `lib/callables-papeis.integration.test.js` e
+     `lib/callables-auth.integration.test.js`. O `envio` entra porque o hash
+     da decisão muda;
+   - a saída do `build:test` não pode ter `error TS`, e `npm run typecheck`
+     roda em `functions\wms` antes de cada commit;
+   - no app, `npx tsc --build` na raiz e `npx tsc -p tsconfig.json --noEmit`
+     em `artifacts\app`, nunca `corepack pnpm`. Os `.test.tsx` entram nesse
+     typecheck;
+   - cada commit leva um segundo
+     `-m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"`;
+   - no `test:unit`, `preco.test.js` entra ao fim, depois de
+     `retorno.test.js`.
+
+**T1 (`preco.ts`)**
+
+2. A proposta se confere por
+   `conferirNoBucket(bucket, caminhoDeValores(...), problemaDaProposta)`
+   (`arquivos.ts:181-193`), que apaga o arquivo pela geração e recusa. Não
+   se chama `bucket.apagar` à mão: a função pede a geração, e a chamada sem
+   ela dá `error TS`. O tipo e o tamanho do `DocumentoDoPreco` saem do
+   retorno de `conferirNoBucket`. `problemaDaProposta` devolve
+   `ProblemaDoArquivo | null`. Os Consumes ganham `conferirNoBucket`,
+   `ProblemaDoArquivo`, `descricaoDaEdicao`, `podeTransitar` e
+   `codigoDaEdicao`. `semExtensao` (`arquivos.ts:132`) passa a ser exportado.
+3. Os rótulos ficam em minúscula, como todo o `ROTULO_DO_CAMPO`:
+   - "o preço fechado";
+   - "a observação do preço";
+   - "o arquivo da proposta";
+   - "o nome da proposta";
+   - `proposta`: "a proposta".
+4. Os recibos:
+   - o recibo do preço guarda só `{ id, proposta }`, sem o valor, pela regra
+     do índice ("só ids, status e contagens"). A repetição devolve o
+     `fechado_cents` da entrada, que o mesmo `input_hash` garante;
+   - o recibo do preço usa `{ customer, nonce }`, com o cliente lido por
+     `codigoDaEdicao` e o `customer_code` no `inputHash`;
+   - o de fechar usa `{ edition: edition_id, nonce }`, como o retorno.
+5. O hash normaliza `preco ?? null`, como a rota própria faz com o
+   `separar_ate`. O `gravarPreco` cria o documento com `id`, `edition_id` e
+   `event_id`, como o salvar.
+6. Os schemas `ARQUIVO_DE_VALORES`, `PropostaSchema` e `PrecoSchema` moram em
+   `edicao.ts`, que só importa zod e `dominio`. Em `preco.ts`, eles criariam
+   o ciclo `preco.ts` → `edicao-gravacao.ts` → `eventos-auditoria.ts` →
+   `operations.ts` → `confirmacao.ts` → `preco.ts`. Nos testes, esse ciclo dá
+   `ReferenceError` conforme a ordem dos imports.
+
+**T2**
+
+7. Confere com o código. Só faltam os imports `readFileSync`, `resolve`,
+   `dirname` e `fileURLToPath`.
+
+**T3**
+
+8. A linha da callable `confirmEventEdition` junta os dois mapas:
+   `{ ...ROTULOS_DA_CONFIRMACAO, ...ROTULOS_DO_PRECO_NO_CONFIRMAR }`. Assim, o
+   "separar até" errado continua dizendo "O separar até inválido". O teste
+   usa o mapa junto e confere as duas frases.
+9. `EdicaoDoPedido` é `{ ref; id; data; view }`. Os casos de
+   `confirmacao.integration` vão de 1 a 24, com 4b, 4c e 4d, e ficam como
+   estão.
+10. Na rota própria, o evento que o `aoConfirmar` gera vai a `events`, mas
+    não entra no resultado. Só a rota com pedido o junta à lista.
+11. A confirmação sem preço preserva o hash dos recibos da parte 7.
+    Com preço ausente ou nulo, a rota própria omite a propriedade `preco`
+    do hash e a rota com pedido omite `event_edition.conteudo`. Quando há
+    preço, as duas rotas incluem o conteúdo para recusar a reutilização
+    da mesma chave com outro valor ou proposta.
+12. O caso 2 chama a callable pelo `.run`:
+    - semeia `users/<uid>` com `{ role: "interno", nome }`;
+    - importa `../../index.js` no `before`;
+    - chama `.run({ auth: { uid, token: { email } }, data, rawRequest: { headers: {} } })`,
+      como `callables-papeis.integration.test.ts:325-353`.
+13. O caso 3 usa um `dc_…pdf` com `contentType: "application/zip"` e a
+    geração no bucket falso, copiado de `arquivos.integration.test.ts:49-64`.
+    O nome `.zip` recusaria antes, no schema.
+14. Os ajudantes vêm de `confirmacao.integration.test.ts`: o `beforeEach`,
+    `necton`, `enviar`, `enviadaComPedido`, `confirmar`, `aprovar` e os
+    atores. O teste declara também o `leonardo`, admin, e o financeiro.
+15. As linhas de hoje: `getProfile` 1440, `requireBillingWrite` 1527-1534,
+    `requireOperationsCoordinator` 1545-1552 e a `MATRIZ` 80-302.
+16. Em `lib/wms/eventos.test.ts`:
+    - as duas callables novas entram antes de `archiveClientEvent`;
+    - o `toHaveLength` passa a 14;
+    - o describe passa a "as catorze chamadas são as catorze callables da
+      lista".
+17. Em `pages/eventos.test.tsx`, os casos da parte 7 passam a rodar com
+    `interno`, que não vê preço. O caso novo roda com `admin`. O rótulo do
+    botão vem de
+    `tentativa.repete(...) ? "Tentar de novo" : rotuloDoConfirmar(escreveValores)`.
+18. As props novas são opcionais (`escreveValores` falso por padrão), para
+    os testes de hoje continuarem compilando.
+19. A nova tentativa com a proposta:
+    - o nome do arquivo sai uma vez por arquivo e fica guardado com o `File`;
+    - `subirProposta(arquivo, alvo, nome, …)` conta `storage/unauthorized`
+      como já subido, como a ficha da parte 8;
+    - a imagem usa `compactarFoto(…, { manterTipo: true })` e
+      `tipoDoArquivo`.
+20. Os centavos vêm de `centavosDoValorDeclarado`
+    (`lib/eventos/formulario.ts:104-113`), a mesma regra de reais dos Eventos.
+    O caso "9800.5" sai do teste.
+21. As regras puras `precoDosCampos`, `rotuloDoConfirmar` e `PRECO_VAZIO`
+    ficam em `lib/eventos/proposta.ts`. O componente fica em `features`.
+
+**T4**
+
+22. `oQueFalta` muda: cada item tem nome, artigo e número.
+    - O preço e as fotos levam o artigo também na lista.
+    - O verbo concorda com o item: "Faltam as fotos do retorno", "Falta o
+      preço fechado", "Faltam o preço fechado e as fotos do retorno".
+    - O caso misto segue a prancha: "Faltam desmontagem, entrega de volta, o
+      preço fechado e as fotos do retorno".
+    - A assinatura é `Pick<EdicaoView, "cronograma" | "fotos">` mais o
+      `preco?`.
+23. O preço e as fotos do retorno só contam em `retornado`. A edição fechada
+    é história.
+24. Os dados de teste:
+    - `PRECO` entra em `src/test/eventos-ficha.ts`;
+    - `retornada({ fotoDoRetorno })` parte de `NECTON_RETORNADA`;
+    - `necton` é uma constante, e não uma função.
+
+    `ENCONTRO_RETORNADO` (`src/test/eventos-agenda.ts`) passa a ter os
+    momentos e o retorno feitos, sem foto, como a prancha. O
+    `agenda.test.ts:133` espera "Faltam as fotos do retorno". Os dois
+    arquivos entram nos Files.
+25. Na ficha:
+    - `LinhaDaFicha` ganha `valor`;
+    - `linhasDaFicha(edicao, papel, preco?)` dá "Pedido confirmado e preço
+      fechado" e o valor;
+    - a edição retornada mostra "Fechar edição" a quem fecha;
+    - o `PERMITIDOS` de `evento-view.test.tsx` ganha "Fechar edição" e a
+      frase nova.
+26. A ficha segue o padrão da parte 8:
+    - `AcaoDaFicha` ganha `fechar_edicao` e `fechar_preco`;
+    - os diálogos vão a `features/eventos/ficha-dialogos.tsx`;
+    - a página grava;
+    - os testes ficam em `pages/evento.test.tsx`.
+
+    O `fecha` do plano deixa de existir.
+27. "Guilherme · 05/12/2026" sai de uma função nova de data com o ano, com
+    teste. As asserções diretas do valor usam o `reais()` de
+    `lib/comercial/autorizacoes.test.ts:63-64`, por causa do espaço fixo
+    depois do "R$".
+28. A leitura do preço segue o carregamento v2: espera e falha como o
+    `historicoPendente` da ficha. Na agenda, o preço lendo ou com falha fica
+    `undefined`, e não `null`, para a linha não dizer que falta o preço.
+    `usePrecosDasEdicoes` lê por `lerDocsDoServidor`, com uma chave que
+    começa por `"eventos"`.
+29. Depois de "Fechar preço" e de "Fechar edição", a tela invalida
+    `["eventos"]`. "Alterar" e "Fechar preço" valem de `confirmado` a
+    `retornado`. A edição fechada mostra o preço sem botão.
+30. O histórico da ficha não mostra o evento "Preço fechado" a quem não lê
+    valores. O `wms` lê os `events`, e o título revelaria o fechamento. Esse
+    filtro tem teste.
+
+**T5**
+
+31. O detalhe do item usa `listPreview(paraFechar.map(edicaoNoDetalhe), 2)`.
+    Quem vê é `podeConfirmar(role)`. A leitura é
+    `edicoesRetornadas = () => edicoesDoInicio("para_fechar")`, que já usa
+    `lerDocsDoServidor`. O teste `use-inicio-do-wms.eventos.test.tsx` entra
+    nos Files: o mock ganha `edicoesRetornadas`, e um caso cobre
+    "event-closings". O ícone é o `CalendarCheck`.
+
+**Pronto quando**
+
+32. Antes do PR, a prévia estática e as fotos com o OK do Leonardo, em
+    `docs/mockups/eventos-wms-ficha/`:
+    - o diálogo "Confirmar e fechar preço";
+    - o bloco "Preço fechado";
+    - o diálogo "Fechar a edição";
+    - a linha "Para fechar" da agenda.
+33. O cliente passa a ver o preço desde a confirmação. A lista do portal já
+    mostra "Preço fechado R$ …". Isso ganha um caso de teste e uma linha no
+    PR.
+34. As perguntas do PR:
+    - "Faturar · ao fechar a edição", que não entra;
+    - "Fechar edição" só em retornado (a prancha o mostra no evento);
+    - o histórico sem o valor;
+    - "Confirmar e fechar preço" com o preço em branco;
+    - o limite de 500 caracteres da observação do preço, que não está em
+      `LIMITES` nem na spec.
+
+---
+
 ### Task 1: `preco.ts`, o preço, a proposta e o fechamento
 
 **Files:**
@@ -434,3 +638,32 @@ na agenda antes, e o Início de quem confirma dizia "1 edição para fechar".
 vitest tocados verdes; `git status` só com os arquivos desta parte. O PR
 registra em `docs/superpowers/plans/2026-11-26-eventos.md` o que mudou de
 nome, se mudou.
+
+### Execução local em 02/12/2026
+
+A ficha e a agenda exibem o preço para quem pode consultá-lo. O histórico e
+as pendências do operador de armazém omitem o fechamento do preço. A
+coordenação pode fechar uma edição retornada mesmo quando o diálogo lista
+momentos, preço ou fotos pendentes. O cliente vê o preço no cartão da edição
+desde a confirmação.
+
+A revisão encontrou dois casos de uso que ganharam cobertura. Repetir uma
+confirmação feita na parte 7 recupera o recibo mesmo depois da atualização.
+Na ficha, a proposta abre no clique, inclusive quando o Storage demora para
+devolver o endereço. O diálogo também permite retirar o arquivo selecionado
+antes de enviar. Os testes de agenda cobrem a leitura em lotes, a troca de
+papel e a diferença entre preço ausente e leitura que falhou.
+
+As [quatro capturas da aplicação com dados de exemplo](../../mockups/eventos-wms-ficha/parte-10.html)
+mostram a confirmação, o preço na ficha, o fechamento e a agenda. A agenda
+foi conferida a 390, 1024, 1366 e 1440 px após o ajuste das colunas.
+Leonardo aprovou as quatro telas em 02/12/2026 e autorizou o merge com o CI verde.
+
+Passaram os 893 testes unitários do WMS e os 1.108 de integração nos
+emuladores de Firestore, Storage e Auth. No app, passaram os 466 testes de
+Eventos, Início, permissões e acessibilidade e os três testes de cores.
+O build TypeScript da raiz e os typechecks do app e do WMS passaram.
+
+Além das escolhas do item 34, fica uma pergunta para o PR. O botão
+“Fechar” do Início abre a agenda em “Próximos”, como os outros avisos de
+Eventos. Deve abrir diretamente o filtro “Para fechar”?

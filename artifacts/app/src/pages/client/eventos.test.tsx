@@ -115,6 +115,14 @@ const TEXTOS = [
 ];
 
 describe("Portal › Eventos, a lista", () => {
+  it("o cartão do cliente mostra o preço fechado desde a confirmação", () => {
+    const confirmada = { ...NECTON_ENVIADA, status: "confirmado" as const };
+    const precos = [{ id: confirmada.id, valor_declarado_cents: 25_000, fechado_cents: 980_000 }];
+    const cartoes = cartoesDaLista(EVENTOS, [confirmada], precos, HOJE);
+    const html = cartao(tela({ cartoes }), confirmada.event_name).replaceAll("\u00a0", " ");
+    expect(html).toContain("Preço fechado R$ 9.800,00");
+  });
+
   it("a lista pronta: só os textos da prancha, e sem violação do axe", async () => {
     const html = tela();
     expect(textosForaDaLista(html, TEXTOS)).toEqual([]);

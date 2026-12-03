@@ -139,6 +139,7 @@ describe("Início da Armazenagem", () => {
   });
 
   it("cada item tem o ícone do que é", () => {
+    expect(itensDoInicioDoWms([{ ...ITENS[0], id: "event-closings" }])[0].icon.displayName).toBe("CalendarCheck");
     expect(itensDoInicioDoWms([{ ...ITENS[0], id: "agent", tone: "agent" }])[0].icon.displayName).toBe("Sparkles");
     expect(itensDoInicioDoWms([ITENS[2]])[0].icon.displayName).toBe("PackageCheck");
     expect(itensDoInicioDoWms([{ ...ITENS[0], id: "blocked:x" }])[0].icon.displayName).toBe("TriangleAlert");

@@ -6,6 +6,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { FormDoRegistro, PrevistoDoFormulario } from "@/lib/eventos/ficha";
+import type { ValorDoPreco } from "@/lib/eventos/proposta";
+import { CamposDoPreco } from "./campos-do-preco";
 
 /**
  * Os diálogos da ficha da edição na Armazenagem (eventos, parte 8): o
@@ -38,7 +40,7 @@ function DialogoDaFicha({
   onConfirmar,
   onFechar,
   children,
-}: BaseDoDialogo & { titulo: string; descricao?: string; rotuloPadrao: string; andamento: string; children: ReactNode }) {
+}: BaseDoDialogo & { titulo: string; descricao?: string; rotuloPadrao: string; andamento: string; children?: ReactNode }) {
   return (
     <Dialog
       open
@@ -52,7 +54,7 @@ function DialogoDaFicha({
           <DialogTitle>{titulo}</DialogTitle>
           {descricao ? <DialogDescription>{descricao}</DialogDescription> : null}
         </DialogHeader>
-        <div className="flex flex-col gap-3">{children}</div>
+        {children ? <div className="flex flex-col gap-3">{children}</div> : null}
         {erro ? (
           <p role="alert" className="text-sm font-semibold text-destructive">
             {erro}
@@ -75,6 +77,19 @@ function Campo({ rotulo, children }: { rotulo: string; children: (id: string) =>
       {children(id)}
     </div>
   );
+}
+
+export function PrecoDialogo({ valor, onPreco, progresso, ...base }: BaseDoDialogo & { valor: ValorDoPreco; onPreco: (valor: ValorDoPreco) => void; progresso: number | null }) {
+  const erroDoCampo = base.erro === "Informe o preço fechado" ? base.erro : null;
+  return (
+    <DialogoDaFicha {...base} erro={erroDoCampo ? null : base.erro} titulo="Preço fechado" rotuloPadrao="Fechar preço" andamento="Fechando preço…">
+      <CamposDoPreco valor={valor} aoMudar={onPreco} ocupado={base.estado === "andamento"} erro={erroDoCampo} progresso={progresso} />
+    </DialogoDaFicha>
+  );
+}
+
+export function FecharEdicaoDialogo({ falta, ...base }: BaseDoDialogo & { falta: string | null }) {
+  return <DialogoDaFicha {...base} titulo="Fechar a edição" descricao={falta ?? undefined} rotuloPadrao="Fechar edição" andamento="Fechando…" />;
 }
 
 function Texto({ rotulo, valor, onValor, tipo = "text", longo = false }: { rotulo: string; valor: string; onValor: (valor: string) => void; tipo?: string; longo?: boolean }) {

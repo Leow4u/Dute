@@ -15,10 +15,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * (parte 9). Dados sintéticos.
  */
 
-const { lerEdicoes, lerNoEvento } = vi.hoisted(() => ({ lerEdicoes: vi.fn(), lerNoEvento: vi.fn() }));
+const { lerEdicoes, lerNoEvento, lerRetornadas } = vi.hoisted(() => ({ lerEdicoes: vi.fn(), lerNoEvento: vi.fn(), lerRetornadas: vi.fn() }));
 
 vi.mock("./liberacao", async (original) => ({ ...(await original<typeof import("./liberacao")>()), EVENTOS_LIBERADO: true }));
-vi.mock("./eventos/agenda", async (original) => ({ ...(await original<typeof import("./eventos/agenda")>()), edicoesEnviadas: lerEdicoes, edicoesNoEvento: lerNoEvento }));
+vi.mock("./eventos/agenda", async (original) => ({ ...(await original<typeof import("./eventos/agenda")>()), edicoesEnviadas: lerEdicoes, edicoesNoEvento: lerNoEvento, edicoesRetornadas: lerRetornadas }));
 
 import { SemConexao } from "./conexao";
 import type { HomeEventEdition } from "./eventos/agenda";
@@ -45,6 +45,7 @@ beforeEach(() => {
   lerEdicoes.mockReset();
   lerNoEvento.mockReset();
   lerNoEvento.mockResolvedValue([]);
+  lerRetornadas.mockReset().mockResolvedValue([]);
   vi.stubGlobal(
     "fetch",
     vi.fn(async (entrada: RequestInfo | URL) => {
@@ -125,6 +126,7 @@ describe("o evento para confirmar no Início da Armazenagem", () => {
       await montar(papel);
       await esperar(() => ultimo().armazemLido && !ultimo().carregando, `o Início do ${papel} chegar`);
       expect(lerEdicoes, papel).not.toHaveBeenCalled();
+      expect(lerRetornadas, papel).not.toHaveBeenCalled();
       expect(ultimo().falhas, papel).toEqual([]);
       expect(ultimo().items.map((item) => item.id), papel).not.toContain("event-editions");
     }
@@ -159,6 +161,20 @@ describe("o evento para confirmar no Início da Armazenagem", () => {
     await esperar(() => ultimo().armazemLido && !ultimo().carregando, "o Início do suporte");
     expect(lerNoEvento).not.toHaveBeenCalled();
     expect(lerEdicoes).not.toHaveBeenCalled();
+  });
+
+  it("reler após a falha nas retornadas traz a edição para fechar para o interno", async () => {
+    lerEdicoes.mockResolvedValue([]);
+    lerRetornadas.mockRejectedValueOnce(new SemConexao());
+    await montar("interno");
+    await esperar(() => !ultimo().carregando && ultimo().falhas.includes("eventos"), "a falha nas retornadas");
+    expect(ultimo().falhaSoNaReleitura).toBe(false);
+    expect(ultimo().semConexao).toBeNull();
+    lerRetornadas.mockResolvedValue([{ ...EDICAO, status: "retornado" }]);
+    await act(async () => ultimo().reler());
+    await esperar(() => ultimo().items.some((item) => item.id === "event-closings"), "a edição para fechar");
+    expect(lerRetornadas).toHaveBeenCalledTimes(2);
+    expect(ultimo().falhas).toEqual([]);
   });
 
   it("com a leitura das edições no evento recusada, 'eventos' aparece uma vez só em falhas", async () => {

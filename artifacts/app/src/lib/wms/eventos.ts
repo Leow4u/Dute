@@ -8,6 +8,8 @@ import type {
   ConfirmarEdicao,
   CriarEdicao,
   EnviarEdicao,
+  FecharEdicao,
+  FecharPreco,
   PatchDaEdicao,
   ReceberRetorno,
   RegistrarMomento,
@@ -20,6 +22,8 @@ import type {
   ResultadoDoArquivamento,
   ResultadoDoCancelamento,
   ResultadoDoEnvio,
+  ResultadoDoFechamento,
+  ResultadoDoPreco,
   ResultadoDoRegistro,
   ResultadoDoRetorno,
   ResultadoDoSalvar,
@@ -58,6 +62,8 @@ export const CALLABLES_DOS_EVENTOS = [
   "registerEventMoment",
   "saveEventEditionTeam",
   "receiveEventReturn",
+  "setEventEditionPrice",
+  "closeEventEdition",
 ] as const;
 export type CallableDosEventos = (typeof CALLABLES_DOS_EVENTOS)[number];
 
@@ -109,7 +115,10 @@ export function retirarFoto(entrada: RetirarFoto): Promise<ResultadoDaRetiradaDa
   return chamarEventos("removeEventPhoto", entrada);
 }
 
-/** A coordenação confirma a edição enviada, com o separar até; o `null` vai de propósito e pede o padrão. */
+/**
+ * A coordenação confirma a edição enviada, com o separar até; o `null` vai de propósito e pede o padrão. O preço
+ * (parte 10) vai só de quem escreve valores, com a proposta que já subiu para valores/.
+ */
 export function confirmarEdicao(entrada: ConfirmarEdicao): Promise<ResultadoDaConfirmacao> {
   return chamarEventos("confirmEventEdition", entrada);
 }
@@ -127,4 +136,14 @@ export function salvarEquipe(entrada: SalvarEquipe): Promise<ResultadoDaEquipe> 
 /** O retorno da edição no evento ao estoque; a coleta só vai na edição com coleta. */
 export function receberRetorno(entrada: ReceberRetorno): Promise<ResultadoDoRetorno> {
   return chamarEventos("receiveEventReturn", entrada);
+}
+
+/** O preço fechado da edição, de confirmado a retornado (o "Fechar preço" e o "Alterar" da ficha); a proposta que já subiu para valores/. */
+export function fecharPreco(entrada: FecharPreco): Promise<ResultadoDoPreco> {
+  return chamarEventos("setEventEditionPrice", entrada);
+}
+
+/** A coordenação fecha a edição retornada. */
+export function fecharEdicao(entrada: FecharEdicao): Promise<ResultadoDoFechamento> {
+  return chamarEventos("closeEventEdition", entrada);
 }

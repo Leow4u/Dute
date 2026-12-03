@@ -6,12 +6,12 @@ import { ROTULO_DO_STATUS, separarAteDoCronograma, type StatusDaEdicao, type Tip
 import { lerDocsDoServidor } from "../cloud-api";
 import { firestore } from "../firebase";
 import { formatarDia, formatarInstante, periodoDaEdicao } from "./cronograma";
-import { hrefDaFicha } from "./ficha";
+import { hrefDaFicha, oQueFalta, precoFormatado } from "./ficha";
 import { resumoDosItens } from "./itens";
 import { EDICOES_COLLECTION, edicaoDaLeitura } from "./leitura";
 import { semAcento } from "./lista";
 import { ROTULO_CURTO_DO_MOMENTO } from "./rotulos";
-import type { EdicaoView, MomentoView } from "./tipos";
+import type { EdicaoView, MomentoView, PrecoView } from "./tipos";
 
 /**
  * A agenda dos eventos da Armazenagem (docs/superpowers/specs/2026-11-26-eventos-design.md,
@@ -128,9 +128,10 @@ function coletaDaLinha(view: EdicaoView, abre: boolean): string | null {
  * 2.190" (o número do pedido ou, antes da aprovação, o da solicitação). O
  * rascunho: "Edição 2027 · 18 itens · ainda sem envio"; no evento, "9 itens ·
  * 22 peças · 4 fotos"; retornada, "7 itens · voltaram 7" (com uma peça,
- * "voltou 1"). Sem preço: o valor entra na parte 10.
+ * "voltou 1").
  */
-export function resumoDaLinha(view: EdicaoView): string {
+export function resumoDaLinha(view: EdicaoView, preco?: PrecoView | null): string {
+  const valor = ["confirmado", "separado", "retornado"].includes(view.status) ? precoFormatado(preco) : null;
   const itens = view.itens.length ? resumoDosItens(view.itens) : null;
   if (view.status === "rascunho") {
     return [view.label ? `Edição ${view.label}` : null, view.itens.length ? plural(view.itens.length, "item", "itens") : null, "ainda sem envio"]
@@ -143,11 +144,11 @@ export function resumoDaLinha(view: EdicaoView): string {
   }
   if (view.status === "retornado" && view.itens.length) {
     const voltaram = view.itens.reduce((soma, item) => soma + (item.voltou ?? 0), 0);
-    return `${plural(view.itens.length, "item", "itens")} · ${voltaram === 1 ? "voltou" : "voltaram"} ${NUMERO.format(voltaram)}`;
+    return [plural(view.itens.length, "item", "itens"), `${voltaram === 1 ? "voltou" : "voltaram"} ${NUMERO.format(voltaram)}`, valor].filter(Boolean).join(" · ");
   }
   const partes = [view.pedido?.order_number ?? view.pedido?.request_number ?? null, itens].filter((parte): parte is string => Boolean(parte));
   const coleta = coletaDaLinha(view, partes.length === 0);
-  return (coleta ? [...partes, coleta] : partes).join(" · ");
+  return [...partes, coleta, valor].filter(Boolean).join(" · ");
 }
 
 /** "Ter 26/01": o dia da semana sem o ponto, na inicial maiúscula, contado no calendário (UTC, sem o fuso). */
@@ -168,10 +169,11 @@ function separarAteProposto(view: EdicaoView): string | null {
  * até" que a confirmação propõe; na confirmada e na separada, o gravado
  * ("Separar até Ter 26/01"); no evento, a desmontagem ("Desmontagem hoje
  * 18:00", "Desmontagem 29/01 20:00"; sem a hora prevista, só o dia). `hoje`
- * em AAAA-MM-DD (o `hojeIso()` da tela). Nos outros, nada: o que falta para
- * fechar entra na parte 10, com o preço.
+ * em AAAA-MM-DD (o `hojeIso()` da tela). Na retornada, a linha mostra os
+ * registros que faltam para o fechamento.
  */
-export function prazoDaLinha(view: EdicaoView, hoje: string): string | null {
+export function prazoDaLinha(view: EdicaoView, hoje: string, preco?: PrecoView | null): string | null {
+  if (view.status === "retornado") return oQueFalta(view, preco);
   if (view.status === "enviado") {
     const proposto = separarAteProposto(view);
     return proposto ? `Separar até ${diaCurto(proposto)}` : null;
@@ -235,7 +237,7 @@ export type LinhaDaAgenda = {
   separarAtePadrao: string | null;
 };
 
-export function linhaDaAgenda(view: EdicaoView, nomeDoCliente: string, hoje: string): LinhaDaAgenda {
+export function linhaDaAgenda(view: EdicaoView, nomeDoCliente: string, hoje: string, preco?: PrecoView | null): LinhaDaAgenda {
   return {
     id: view.id,
     evento: view.event_name,
@@ -246,8 +248,8 @@ export function linhaDaAgenda(view: EdicaoView, nomeDoCliente: string, hoje: str
     momentos: momentosDaLinha(view),
     status: view.status,
     selo: view.status === "rascunho" ? "Rascunho do cliente" : ROTULO_DO_STATUS[view.status],
-    resumo: resumoDaLinha(view),
-    prazo: prazoDaLinha(view, hoje),
+    resumo: resumoDaLinha(view, preco),
+    prazo: prazoDaLinha(view, hoje, preco),
     pedidoId: view.pedido?.request_id ?? null,
     href: hrefDaFicha(view.id),
     expectedEdicao: view.edicao,
@@ -287,4 +289,8 @@ export function edicoesEnviadas(): Promise<HomeEventEdition[]> {
  */
 export function edicoesNoEvento(): Promise<HomeEventEdition[]> {
   return edicoesDoInicio("em_andamento");
+}
+
+export function edicoesRetornadas(): Promise<HomeEventEdition[]> {
+  return edicoesDoInicio("para_fechar");
 }

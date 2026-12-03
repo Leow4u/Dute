@@ -20,6 +20,7 @@ import {
   type GrupoDaAgenda,
   type LinhaDaAgenda,
 } from "@/lib/eventos/agenda";
+import { rotuloDoConfirmar } from "@/lib/eventos/proposta";
 import type { NovaTentativa } from "@/lib/operacao/leitura";
 import { cn } from "@/lib/utils";
 
@@ -30,7 +31,8 @@ import { cn } from "@/lib/utils";
  * Próximos (as confirmadas e as separadas, e os rascunhos dos clientes, só
  * para ler), Em andamento, Para fechar ou Fechados. A linha diz o evento, o
  * cliente e o local, as datas e os momentos, o selo, o resumo e o prazo; o
- * "Confirmar" é da coordenação, e toda linha leva à ficha da edição (parte
+ * "Confirmar" é da coordenação ("Confirmar e fechar preço" de quem escreve
+ * valores, parte 10), e toda linha leva à ficha da edição (parte
  * 8): "Abrir", "Registrar" no evento para quem opera e "Fechar edição" na
  * retornada para a coordenação. O "Ver pedido" fica na ficha. Sem legenda: os
  * grupos têm só o título e o número. Os dados e as ações chegam por props
@@ -88,7 +90,7 @@ function Selo({ linha }: { linha: LinhaDaAgenda }) {
  */
 function LinhaDaAgendaView({ linha, acoes }: { linha: LinhaDaAgenda; acoes: ReactNode }) {
   return (
-    <div className="grid gap-x-4 gap-y-2 px-4 py-3.5 md:px-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1.1fr)_10rem_minmax(0,1.5fr)_8rem] lg:items-center">
+    <div className="grid gap-x-4 gap-y-2 px-4 py-3.5 [overflow-wrap:anywhere] md:px-5 lg:grid-cols-2 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1.1fr)_10rem_minmax(0,1.5fr)_17rem] xl:items-center">
       <div className="min-w-0">
         <h3 className="text-base font-bold text-foreground">{linha.evento}</h3>
         <p className="text-sm font-semibold text-muted-foreground">{linha.local ? `${linha.cliente} · ${linha.local}` : linha.cliente}</p>
@@ -105,7 +107,7 @@ function LinhaDaAgendaView({ linha, acoes }: { linha: LinhaDaAgenda; acoes: Reac
         {linha.prazo ? <p className="font-extrabold text-primary-texto">{linha.prazo}</p> : null}
       </div>
       {/* Toda linha tem a ação da ficha: as colunas das linhas ficam alinhadas. */}
-      <div className="flex gap-2 max-lg:mt-1 lg:justify-end [&>*]:flex-1 sm:[&>*]:flex-none">{acoes}</div>
+      <div className="flex flex-wrap gap-2 max-lg:mt-1 lg:col-span-2 lg:justify-end xl:col-span-1 [&>*]:max-w-full [&>*]:flex-1 [&>*]:whitespace-normal [&>*]:text-center sm:[&>*]:flex-none">{acoes}</div>
     </div>
   );
 }
@@ -120,6 +122,7 @@ export function EventosView({
   onBusca,
   grupos,
   podeConfirmar,
+  escreveValores = false,
   papel,
   confirmacao,
   onConfirmar,
@@ -136,6 +139,8 @@ export function EventosView({
   grupos: Record<GrupoDaAgenda, { linhas: LinhaDaAgenda[] }>;
   /** A coordenação (owner, admin, interno): o "Confirmar" da linha enviada. */
   podeConfirmar: boolean;
+  /** Quem escreve valores (owner e admin) confirma e fecha o preço no mesmo ato: o rótulo da ação. */
+  escreveValores?: boolean;
   /** O papel de quem lê: o rótulo do link da ficha (rotuloDaFichaNaAgenda). */
   papel: string | null;
   /** O diálogo "Confirmar a edição", aberto; null fechado. */
@@ -155,7 +160,7 @@ export function EventosView({
       <>
         {confirmar ? (
           <Button type="button" size="sm" className="max-md:min-h-11" onClick={() => onConfirmar(linha)}>
-            Confirmar
+            {rotuloDoConfirmar(escreveValores)}
           </Button>
         ) : null}
         <Button asChild variant="outline" size="sm" className="max-md:min-h-11">

@@ -202,10 +202,12 @@ describe("Armazenagem › Eventos, a agenda", () => {
     expect(linhaNoHtml(tela({ filtro: "para_fechar", papel: "suporte" }), "Encontro de parceiros")).toContain(">Abrir<");
   });
 
-  it("as colunas alinham: toda linha tem a célula das ações, e as colunas do selo e das ações têm largura fixa; no celular, o filtro quebra em duas linhas", () => {
-    const html = tela();
+  it("as linhas reservam a mesma coluna de ações, que acomoda o botão do preço e permite empilhar Abrir; no celular, o filtro quebra em duas linhas", () => {
+    const html = tela({ escreveValores: true });
     expect(html).not.toContain('<div aria-hidden="true" class="max-lg:hidden"></div>');
-    expect(html).toContain("_10rem_minmax(0,1.5fr)_8rem]");
+    expect(html).toContain("lg:grid-cols-2 xl:grid-cols-");
+    expect(html).toContain("_10rem_minmax(0,1.5fr)_17rem]");
+    expect(linhaNoHtml(html, "B2B Conference Necton")).toContain("flex flex-wrap");
     expect(html).not.toContain("_auto]");
     expect(html).toMatch(/role="group" aria-label="Situação" class="[^"]*max-sm:grid-cols-2/);
   });
@@ -217,6 +219,18 @@ describe("Armazenagem › Eventos, a agenda", () => {
     expect(linhaNoHtml(html, "Lançamento do Fundo")).not.toContain("/pedidos");
     expect(linhaNoHtml(html, "Lançamento do Fundo").match(/<(button|a)\b/g)).toHaveLength(1);
     expect(linhaNoHtml(html, "Lançamento do Fundo")).toContain(">Abrir<");
+  });
+
+  it("quem escreve valores (parte 10): a ação de Para confirmar diz Confirmar e fechar preço; sem escrever valores, Confirmar; passa no axe", async () => {
+    const comPreco = tela({ escreveValores: true });
+    expect(linhaNoHtml(comPreco, "B2B Conference Necton")).toContain(">Confirmar e fechar preço<");
+    expect(linhaNoHtml(comPreco, "B2B Conference Necton")).not.toContain(">Confirmar<");
+    expect(await violacoesDeAcessibilidade(comPreco)).toEqual([]);
+    const semPreco = tela({ escreveValores: false });
+    expect(linhaNoHtml(semPreco, "B2B Conference Necton")).toContain(">Confirmar<");
+    expect(semPreco).not.toContain("fechar preço");
+    // Sem a prop, o rótulo da parte 7.
+    expect(linhaNoHtml(tela(), "B2B Conference Necton")).toContain(">Confirmar<");
   });
 
   it("o Confirmar da linha abre o diálogo dela", async () => {

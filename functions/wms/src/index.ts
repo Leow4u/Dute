@@ -208,6 +208,15 @@ import { assertEventosLiberado } from "./domain/eventos/liberacao.js";
 import { ROTULOS_DO_REGISTRO, RegistrarMomentoSchema, registerEventMomentTransaction } from "./domain/eventos/momentos.js";
 import { SalvarEquipeSchema, saveEventEditionTeamTransaction } from "./domain/eventos/equipe.js";
 import { ROTULOS_DO_RETORNO, ReceberRetornoSchema, receiveEventReturnTransaction } from "./domain/eventos/retorno.js";
+import {
+  FecharEdicaoSchema,
+  FecharPrecoSchema,
+  ROTULOS_DO_PRECO_NO_CONFIRMAR,
+  assertPrecoDeQuemEscreveValores,
+  closeEventEditionTransaction,
+  depsDoPreco,
+  setEventEditionPriceTransaction,
+} from "./domain/eventos/preco.js";
 import { assignMissingRequestNumbers } from "./domain/request-numbers.js";
 import { billingReportWorkbook, buildBillingReport } from "./domain/billing-report.js";
 import {
@@ -7405,12 +7414,34 @@ export const removeEventPhoto = onCall(async (request) => {
   return removeEventPhotoTransaction(db, entradaDe(RetirarFotoSchema, request.data ?? {}), profile);
 });
 
-/** A coordenação confirma a edição enviada, com o separar até; com pedido, a solicitação é aprovada na mesma transação. Recibo e evento. */
+/**
+ * A coordenação confirma a edição enviada, com o separar até; com pedido, a solicitação é aprovada na mesma transação.
+ * Quem escreve valores fecha o preço no mesmo ato (a proposta conferida no bucket antes): um recibo, dois eventos.
+ * O preço do interno recusa antes da liberação.
+ */
 export const confirmEventEdition = onCall(async (request) => {
   const profile = await getProfile(request);
   requireOperationsCoordinator(profile);
+  assertPrecoDeQuemEscreveValores(profile.role, request.data);
   assertEventosLiberado(PROJECT_ID);
-  return confirmEventEditionTransaction(db, entradaDe(ConfirmarEdicaoSchema, request.data ?? {}, ROTULOS_DA_CONFIRMACAO), profile);
+  const input = entradaDe(ConfirmarEdicaoSchema, request.data ?? {}, { ...ROTULOS_DA_CONFIRMACAO, ...ROTULOS_DO_PRECO_NO_CONFIRMAR });
+  return confirmEventEditionTransaction(db, input, profile, await depsDoPreco(db, input, profile, bucketDosEventos()));
+});
+
+/** O preço fechado da edição, de confirmado a retornado: o "Fechar preço" e o "Alterar" da ficha, por quem escreve valores. Recibo e evento, sem valor. */
+export const setEventEditionPrice = onCall(async (request) => {
+  const profile = await getProfile(request);
+  requireBillingWrite(profile);
+  assertEventosLiberado(PROJECT_ID);
+  return setEventEditionPriceTransaction(db, entradaDe(FecharPrecoSchema, request.data ?? {}), profile, bucketDosEventos());
+});
+
+/** A coordenação fecha a edição retornada (retornado → fechado): só o retorno trava. Recibo e evento. */
+export const closeEventEdition = onCall(async (request) => {
+  const profile = await getProfile(request);
+  requireOperationsCoordinator(profile);
+  assertEventosLiberado(PROJECT_ID);
+  return closeEventEditionTransaction(db, entradaDe(FecharEdicaoSchema, request.data ?? {}), profile);
 });
 
 /** O início, o fim ou a observação de um momento, a correção com a versão, ou a entrega do pedido pela ficha, de confirmado a retornado. Recibo e evento. */

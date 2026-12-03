@@ -397,8 +397,18 @@ describe("a confirmação da edição do evento", () => {
 
     const entrada = { id, expected_edicao: 2, separar_ate: "2027-01-26", idempotency_key: "confirmar-0003" };
     const primeira = await confirmar(entrada);
-    // A resposta perdida: a repetição com a mesma chave devolve o mesmo, sem segundo pedido nem segundo evento.
+    // Recibo da parte 7: a decisão trazia a edição, a versão e o prazo, sem o campo do preço.
+    const [reciboAntigo] = (await db.collection(OPERATIONS_COLLECTION).where("kind", "==", "customer_request.approve").get()).docs;
+    const decisaoDaParte7 = {
+      action: "approve",
+      event_edition: { edition_id: id, expected_edicao: 2, separar_ate: entrada.separar_ate },
+      expected_status: "open",
+      idempotency_key: `evento:confirm:${entrada.idempotency_key}`,
+      request_id: requestId,
+    };
+    await reciboAntigo.ref.update({ input_hash: createHash("sha256").update(JSON.stringify(decisaoDaParte7)).digest("hex") });
     assert.deepEqual(await confirmar(entrada), primeira);
+    assert.deepEqual(await confirmar({ ...entrada, preco: null }), primeira);
     assert.equal(await quantos("orders"), 1);
     assert.equal(await quantos("pick_tasks"), 1);
     assert.equal((await gravada(id)).edicao, 3);
@@ -542,7 +552,12 @@ describe("a confirmação da edição do evento", () => {
     assert.equal(await quantos("customer_requests"), 0);
 
     // A repetição devolve o mesmo sem gravar de novo; outro separar até com a mesma chave recusa.
+    const confirmacaoDaParte7 = { expected_edicao: 2, id: criada.id, idempotency_key: entrada.idempotency_key, separar_ate: null };
+    await db.collection(OPERATIONS_COLLECTION).doc(reciboDaConfirmacao(entrada.idempotency_key)).update({
+      input_hash: createHash("sha256").update(JSON.stringify(confirmacaoDaParte7)).digest("hex"),
+    });
     assert.deepEqual(await confirmar(entrada), confirmada);
+    assert.deepEqual(await confirmar({ ...entrada, preco: null }), confirmada);
     assert.equal((await gravada(criada.id)).edicao, 3);
     assert.equal((await eventosDoTipo(criada.id, "evento.edicao_confirmada")).length, 1);
     await recusa(confirmar({ ...entrada, separar_ate: "2027-01-20" }), "already-exists", "A chave de idempotência já foi usada com outro conteúdo.");

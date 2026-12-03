@@ -184,6 +184,40 @@ export const ArquivarEventoSchema = z
   .object({ event_id: z.string().trim().min(1).max(120), idempotency_key: idempotencyKey, customer_code: customerCode })
   .strict();
 
+/** R$ 1 bilhão, em centavos: o preço fechado da edição, como o valor declarado da coleta. */
+export const LIMITE_DO_PRECO_CENTS = 1_000_000_000_00;
+
+/** A proposta com valor, no caminho valores/ do storage.rules: o dc_ em PDF ou imagem, nunca a planilha. */
+export const ARQUIVO_DE_VALORES = /^dc_[a-f0-9]{16}\.(pdf|jpg|png|webp)$/;
+
+/**
+ * A proposta que já subiu para valores/: o arquivo e o nome como a pessoa o
+ * vê. Mora aqui, como o preço, e não em preco.ts: a entrada da confirmação
+ * (confirmacao.ts) leva o preço, e o import de preco.ts fecharia o ciclo
+ * preco.ts → edicao-gravacao.ts → eventos-auditoria.ts → operations.ts →
+ * confirmacao.ts.
+ */
+export const PropostaSchema = z
+  .object({
+    arquivo: z.string().trim().regex(ARQUIVO_DE_VALORES),
+    nome: z.string().trim().min(1).max(120),
+  })
+  .strict();
+
+/**
+ * O preço fechado da edição (parte 10): vai a client_event_prices, nunca à
+ * edição nem ao evento de auditoria. A observação diz o que o preço cobre; o
+ * vazio vira null. O limite de 500 da observação não está em LIMITES nem na
+ * spec (pergunta do PR da parte 10).
+ */
+export const PrecoSchema = z
+  .object({
+    fechado_cents: z.number().int().min(0).max(LIMITE_DO_PRECO_CENTS),
+    fechado_observacao: optionalText(500),
+    proposta: PropostaSchema.nullish(),
+  })
+  .strict();
+
 export type MomentoPrevistoEntrada = z.output<typeof MomentoPrevistoSchema>;
 export type ItemDaEdicao = z.output<typeof ItemDaEdicaoSchema>;
 export type Coleta = z.output<typeof ColetaSchema>;
@@ -194,6 +228,8 @@ export type PatchDaEdicao = z.output<typeof PatchDaEdicaoSchema>;
 export type EnviarEdicao = z.output<typeof EnviarEdicaoSchema>;
 export type CancelarEdicao = z.output<typeof CancelarEdicaoSchema>;
 export type ArquivarEvento = z.output<typeof ArquivarEventoSchema>;
+export type Proposta = z.output<typeof PropostaSchema>;
+export type Preco = z.output<typeof PrecoSchema>;
 
 // ------------------------------------------------------- a recusa por campo
 
@@ -299,6 +335,12 @@ export const ROTULO_DO_CAMPO: Record<string, Rotulo> = {
   "itens.<n>.observacao": ({ deCodigo }) => `a observação ${deCodigo}`,
   coleta: "a coleta",
   "coleta.voltou": "o que voltou da coleta",
+  // O preço fechado da edição (parte 10): setEventEditionPrice. No Confirmar, o preço vem em `preco`, com o mapa da chamada.
+  fechado_cents: "o preço fechado",
+  fechado_observacao: "a observação do preço",
+  proposta: "a proposta",
+  "proposta.arquivo": "o arquivo da proposta",
+  "proposta.nome": "o nome da proposta",
 };
 
 /** A unidade de cada lista, pelo nome dela: "O cronograma leva até 12 momentos". */
