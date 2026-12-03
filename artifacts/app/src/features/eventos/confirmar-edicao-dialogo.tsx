@@ -70,7 +70,7 @@ export function ConfirmarEdicaoDialogo({
         </DialogHeader>
         <div className="flex flex-col gap-2">
           <Label htmlFor={idDoCampo}>Separar até</Label>
-          <Input id={idDoCampo} type="date" value={separarAte} onChange={(evento) => onSepararAte(evento.target.value)} className="sm:w-56" />
+          <Input id={idDoCampo} type="date" value={separarAte} readOnly={estado === "andamento"} onChange={(evento) => onSepararAte(evento.target.value)} className="sm:w-56" />
         </div>
         {preco ? (
           <CamposDoPreco

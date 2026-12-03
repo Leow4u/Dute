@@ -11,9 +11,12 @@ import { PageHeader } from "@/components/ui/page-header";
 import { BotaoDeArquivo } from "@/features/eventos/botao-de-arquivo";
 import { RetornoDaEdicao, type PropsDoRetorno } from "@/features/eventos/retorno-da-edicao";
 import {
+  fechadoPor,
   janelaDoRegistro,
   linhasDaFicha,
   podeEditarPrevisto,
+  podeFecharPreco,
+  precoFormatado,
   rotuloDaFoto,
   subtituloDaFicha,
   textoDasFotos,
@@ -21,7 +24,8 @@ import {
   type LinhaDoHistorico,
 } from "@/lib/eventos/ficha";
 import type { LeituraPendente } from "@/lib/carregando/leitura-pendente";
-import type { DocumentoView, EdicaoView } from "@/lib/eventos/tipos";
+import type { DocumentoView, EdicaoView, PrecoView } from "@/lib/eventos/tipos";
+import { canSeeCatalogPrice } from "@/lib/permissions";
 import type { NovaTentativa } from "@/lib/operacao/leitura";
 import { cn } from "@/lib/utils";
 import { hrefDoRomaneio } from "@/lib/warehouse-ops/romaneio";
@@ -45,7 +49,7 @@ import { TOM_DO_SELO } from "./eventos-view";
 
 export type AcaoDaFicha =
   | { tipo: "registrar" | "registrar_fim" | "editar_feito" | "editar_previsto"; momento_id: string }
-  | { tipo: "registrar_momento" | "registrar_retorno" | "editar_separar_ate" | "editar_onde" | "editar_equipe" };
+  | { tipo: "registrar_momento" | "registrar_retorno" | "editar_separar_ate" | "editar_onde" | "editar_equipe" | "fechar_preco" | "fechar_edicao" };
 
 export type FotoNaFicha = { id: string; momento: string; url: string | null };
 
@@ -74,7 +78,9 @@ export type PropsDaFicha = {
   /** As fotos escolhidas pelo "Adicionar fotos" ou pelo "Adicionar": a página pergunta o momento. */
   onFotos: (arquivos: File[]) => void;
   onAnexar: (arquivo: File) => void;
-  onAbrirDocumento: (documento: DocumentoView) => void;
+  onAbrirDocumento: (documento: Pick<DocumentoView, "caminho">) => void;
+  preco?: PrecoView | null;
+  precoPendente?: LeituraPendente;
   /** A coordenação retira a foto anexada por engano: cada miniatura com rótulo ganha o botão. */
   retiraFoto: boolean;
   onRetirarFoto: (foto_id: string) => void;
@@ -124,13 +130,13 @@ function Valor({ children }: { children: ReactNode }) {
 }
 
 /** O par rótulo e dado dos blocos da coluna da direita. */
-function Pares({ pares }: { pares: Array<[string, string | null]> }) {
+function Pares({ pares }: { pares: Array<[string, ReactNode]> }) {
   return (
     <dl className="flex flex-col gap-2 px-4 py-3 text-sm md:px-5">
       {pares.map(([rotulo, valor]) => (
         <div key={rotulo} className="flex justify-between gap-3">
           <dt className="text-muted-foreground">{rotulo}</dt>
-          <dd className="text-right font-bold text-foreground">{valor?.trim() ? valor : SEM_VALOR}</dd>
+          <dd className="min-w-0 break-words text-right font-bold text-foreground">{(typeof valor === "string" ? valor.trim() : valor) || SEM_VALOR}</dd>
         </div>
       ))}
     </dl>
@@ -144,6 +150,13 @@ function AcoesDaLinha({ linha, edicao, editaPrevisto, onAcao }: { linha: LinhaDa
   const itens: ReactNode[] = [];
   const momento = linha.momento_id;
   const orderId = edicao.pedido?.order_id ?? null;
+  if (linha.acao === "fechar") {
+    itens.push(
+      <Button key="fechar" type="button" size="sm" variant="outline" onClick={() => onAcao({ tipo: "fechar_edicao" })}>
+        Fechar edição
+      </Button>,
+    );
+  }
   if (linha.acao === "ver_pedido" && orderId) {
     if (edicao.pedido?.separado_em) {
       itens.push(
@@ -216,7 +229,7 @@ function Coluna({ vazia, className, children }: { vazia: boolean; className: str
 function LinhaDaFichaView({ linha, indice, edicao, editaPrevisto, onAcao }: { linha: LinhaDaFicha; indice: number; edicao: EdicaoView; editaPrevisto: boolean; onAcao: (acao: AcaoDaFicha) => void }) {
   // O começado com fim previsto ainda não terminou: é o momento atual, com o número em vermelho, e não o check.
   const feita = Boolean(linha.feito) && !linha.emCurso;
-  const dado = linha.id === "pedido" ? null : linha.dado;
+  const dado = linha.id === "pedido" ? linha.valor : linha.dado;
   const terceira = linha.prazo ?? textoDasFotos(linha.fotos);
   return (
     <li className="grid grid-cols-[1.75rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1 border-t border-border px-4 py-3 first:border-t-0 md:px-5 lg:grid-cols-[1.75rem_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.8fr)_auto] lg:items-center">
@@ -285,17 +298,31 @@ function Pronta({ props, estado }: { props: PropsDaFicha; estado: Extract<Estado
   const registra = opera && janelaDoRegistro(edicao.status);
   const anexa = opera && aberta;
   const editaPrevisto = podeEditarPrevisto(papel, edicao.status);
-  const linhas = linhasDaFicha(edicao, opera ? papel : null);
+  const leValores = canSeeCatalogPrice(papel);
+  const preco = leValores ? props.preco : undefined;
+  const valor = precoFormatado(preco);
+  const linhas = linhasDaFicha(edicao, opera ? papel : null, preco);
   const orderId = edicao.pedido?.order_id ?? null;
   const romaneio = orderId && edicao.pedido?.separado_em && edicao.status !== "cancelado" ? hrefDoRomaneio(orderId) : null;
   const fotosVistas = todasAsFotos ? fotos : fotos.slice(0, FOTOS_A_VISTA);
+  const propostas = preco?.documentos.length ? (
+    <ul className="flex flex-col items-end gap-1">
+      {preco.documentos.map((arquivo) => (
+        <li className="max-w-full" key={arquivo.id}>
+          <button type="button" className="max-w-full break-all text-right font-bold text-primary-texto underline" onClick={() => onAbrirDocumento(arquivo)}>
+            {arquivo.nome}
+          </button>
+        </li>
+      ))}
+    </ul>
+  ) : null;
 
   return (
     <>
       <Cabecalho
         titulo={edicao.event_name}
         selo={<Selo edicao={edicao} />}
-        descricao={subtituloDaFicha(edicao, cliente)}
+        descricao={subtituloDaFicha(edicao, cliente, preco)}
         acoes={
           romaneio || registra ? (
             <>
@@ -339,6 +366,31 @@ function Pronta({ props, estado }: { props: PropsDaFicha; estado: Extract<Estado
         </div>
 
         <div className="flex flex-col gap-4">
+          {leValores && (preco !== undefined || props.precoPendente) ? (
+            <Cartao
+              titulo="Preço fechado"
+              acao={
+                preco !== undefined && podeFecharPreco(papel, edicao.status) ? (
+                  <Button type="button" size="sm" variant="outline" onClick={() => onAcao({ tipo: "fechar_preco" })}>
+                    {valor ? "Alterar" : "Fechar preço"}
+                  </Button>
+                ) : undefined
+              }
+            >
+              {props.precoPendente ? (
+                <LeituraPendenteNaRegiao leitura={props.precoPendente} carregando="Carregando o preço…" falha="Não foi possível carregar o preço." semCartao className="px-4 py-3 md:px-5" />
+              ) : (
+                <>
+                  <p className={cn("px-4 pt-3 md:px-5", valor ? "text-2xl font-extrabold tabular-nums tracking-tight" : "pb-3 text-sm text-muted-foreground")}>
+                    {valor ?? "Sem preço fechado"}
+                  </p>
+                  {valor && preco ? (
+                    <Pares pares={[["Cobre", preco.fechado_observacao], ["Proposta", propostas], ["Fechado por", fechadoPor(preco)]]} />
+                  ) : null}
+                </>
+              )}
+            </Cartao>
+          ) : null}
           <Cartao
             titulo="Fotos"
             contagem={fotos.length ? `${fotos.length} até agora` : undefined}

@@ -8,7 +8,7 @@ import { memoryLocation } from "wouter/memory-location";
 
 import type { EdicaoView } from "@/lib/eventos/tipos";
 import { botaoPeloRotulo } from "@/test/botoes";
-import { CONVENCAO_CONFIRMADA, FEIRA_EM_RASCUNHO, NECTON_ENVIADA_COM_PEDIDO } from "@/test/eventos-agenda";
+import { CONVENCAO_CONFIRMADA, ENCONTRO_RETORNADO, FEIRA_EM_RASCUNHO, NECTON_ENVIADA_COM_PEDIDO } from "@/test/eventos-agenda";
 
 /**
  * Armazenagem › Eventos, pelo caminho de verdade: a agenda lê as edições de
@@ -27,8 +27,18 @@ const estado = vi.hoisted(() => ({
   papel: { atual: "admin" },
   toast: vi.fn(),
   confirmar: vi.fn(),
+  lerPrecos: vi.fn(),
 }));
 
+vi.mock("@/lib/firebase", async (original) => ({ ...(await original<object>()), firestore: {} }));
+vi.mock("firebase/firestore", async (original) => ({
+  ...(await original<object>()),
+  collection: (_db: unknown, nome: string) => nome,
+  documentId: () => "__name__",
+  where: (campo: string, operador: string, ids: string[]) => ({ campo, operador, ids }),
+  query: (colecao: string, filtro: object) => ({ colecao, ...filtro }),
+  getDocs: estado.lerPrecos,
+}));
 vi.mock("@/lib/auth", () => ({ useAppUser: () => ({ user: { uid: "u_1", fullName: "Guilherme Dantas", publicMetadata: { role: estado.papel.atual } }, isLoaded: true }) }));
 vi.mock("@/lib/active-customer-context", () => ({
   useActiveCustomer: () => ({
@@ -83,6 +93,10 @@ async function esperar() {
 async function montar() {
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   raiz = createRoot(container);
+  await renderizar();
+}
+
+async function renderizar() {
   await act(async () => {
     raiz!.render(
       <QueryClientProvider client={queryClient}>
@@ -115,6 +129,7 @@ beforeEach(() => {
   estado.papel.atual = "interno";
   estado.toast.mockReset();
   estado.confirmar.mockReset();
+  estado.lerPrecos.mockReset().mockResolvedValue({ docs: [], metadata: { fromCache: false } });
   estado.consultas = {
     "eventos:para_confirmar": [doc(NECTON)],
     "eventos:proximos": [doc(CONVENCAO_CONFIRMADA)],
@@ -255,6 +270,66 @@ describe("a agenda dos eventos", () => {
     expect(confirmarDaLinha()).toBeUndefined();
     expect(container.textContent).not.toContain("Ver pedido");
     expect(container.textContent).toContain("Abrir");
+    expect(estado.lerPrecos).not.toHaveBeenCalled();
+  });
+
+  it("o preço só consulta as edições de Próximos ou Para fechar em lotes de até 30, com a mesma chave para a lista em qualquer ordem", async () => {
+    estado.papel.atual = "admin";
+    const ids = Array.from({ length: 31 }, (_, i) => `ced_${String(i).padStart(2, "0")}`);
+    estado.consultas["eventos:proximos"] = [...ids].reverse().map((id) => doc({ ...CONVENCAO_CONFIRMADA, id }));
+    const ler = (ids: string[]) => ({ colecao: "client_event_prices", campo: "__name__", operador: "in", ids });
+    await montar();
+    expect(estado.lerPrecos.mock.calls.map(([consulta]) => consulta)).toEqual([ler(ids.slice(0, 30)), ler(ids.slice(30))]);
+    expect(queryClient.getQueryData(["eventos", "precos", ids])).toEqual({});
+    estado.consultas["eventos:proximos"].reverse();
+    const situacao = (rotulo: string) => [...container.querySelectorAll('[aria-label="Situação"] button')].find((el) => el.textContent?.startsWith(rotulo));
+    // A busca da agenda é local. Outra renderização lê os IDs em ordem diferente e reutiliza a consulta.
+    const busca = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(busca, "Convenção");
+      busca.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(estado.lerPrecos).toHaveBeenCalledTimes(2);
+    for (const rotulo of ["Em andamento", "Fechados", "Para fechar"]) await tocar(situacao(rotulo));
+    expect(estado.lerPrecos).toHaveBeenCalledTimes(2);
+  });
+
+  it("só aponta preço em falta após resposta do servidor; na falha de releitura, omite o dado anterior, e no refresh mostra o preço atualizado", async () => {
+    estado.papel.atual = "admin";
+    estado.consultas["eventos:proximos"] = [];
+    estado.consultas["eventos:para_fechar"] = [doc(ENCONTRO_RETORNADO)];
+    await montar();
+    let concluir!: (resposta: unknown) => void;
+    estado.lerPrecos.mockImplementationOnce(() => new Promise((resolve) => { concluir = resolve; }));
+    await tocar([...container.querySelectorAll('[aria-label="Situação"] button')].find((el) => el.textContent?.startsWith("Para fechar")));
+    expect(container.textContent).toContain("Faltam as fotos do retorno");
+    expect(container.textContent).not.toContain("o preço fechado");
+    await act(async () => concluir({ docs: [], metadata: { fromCache: false } }));
+    await esperar();
+    expect(container.textContent).toContain("Faltam o preço fechado e as fotos do retorno");
+
+    estado.lerPrecos.mockRejectedValueOnce(new Error("Sem conexão."));
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: ["eventos"] }); });
+    await esperar();
+    expect(container.textContent).toContain("Faltam as fotos do retorno");
+    expect(container.textContent).not.toContain("o preço fechado");
+
+    estado.lerPrecos.mockResolvedValueOnce({
+      docs: [{ id: ENCONTRO_RETORNADO.id, data: () => ({ fechado_cents: 620_000 }) }],
+      metadata: { fromCache: false },
+    });
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: ["eventos"] }); });
+    await esperar();
+    expect(container.textContent?.replace(/\s/g, " ")).toContain("R$ 6.200,00");
+    expect(container.textContent).not.toContain("o preço fechado");
+
+    // O WMS nem usa o preço que a sessão anterior deixou no cache do React Query.
+    estado.papel.atual = "wms";
+    await renderizar();
+    expect(container.textContent).not.toContain("R$");
+    estado.lerPrecos.mockClear();
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: ["eventos"] }); });
+    expect(estado.lerPrecos).not.toHaveBeenCalled();
   });
 
   it("o Abrir da linha leva à ficha da edição (parte 8)", async () => {

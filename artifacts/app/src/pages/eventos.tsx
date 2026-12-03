@@ -28,6 +28,7 @@ import {
   type ValorDoPreco,
 } from "@/lib/eventos/proposta";
 import type { EdicaoView, Preco } from "@/lib/eventos/tipos";
+import { usePrecosDasEdicoes } from "@/lib/eventos/use-precos";
 import { hojeIso } from "@/lib/operacao/fila";
 import { novaTentativaDe, useLeitura, type Leitura, type LeituraAoVivo } from "@/lib/operacao/leitura";
 import { canSeeCatalogPrice } from "@/lib/permissions";
@@ -102,6 +103,8 @@ export default function PaginaEventos() {
   };
 
   const [filtro, setFiltro] = useState<FiltroDaAgenda>("proximos");
+  const edicoesComPreco = filtro === "proximos" || filtro === "para_fechar" ? leituras[filtro].itens ?? [] : [];
+  const precos = usePrecosDasEdicoes(edicoesComPreco.map((edicao) => edicao.id), escreveValores);
   const [busca, setBusca] = useState("");
   const [aberta, setAberta] = useState<LinhaDaAgenda | null>(null);
   const [separarAte, setSepararAte] = useState("");
@@ -116,7 +119,7 @@ export default function PaginaEventos() {
   const nomes = useMemo(() => new Map(options.map((opcao) => [opcao.code, opcao.name])), [options]);
   const hoje = hojeIso();
   const linhasDe = (leitura: LeituraDaAgenda): LinhaDaAgenda[] =>
-    (leitura.itens ?? []).map((view) => linhaDaAgenda(view, nomes.get(view.customer_code) ?? view.customer_code, hoje));
+    (leitura.itens ?? []).map((view) => linhaDaAgenda(view, nomes.get(view.customer_code) ?? view.customer_code, hoje, precos ? precos[view.id] ?? null : undefined));
   const grupos = Object.fromEntries(Object.entries(leituras).map(([grupo, leitura]) => [grupo, { linhas: linhasDe(leitura) }])) as Record<
     GrupoDaAgenda,
     { linhas: LinhaDaAgenda[] }

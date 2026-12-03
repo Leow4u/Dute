@@ -114,7 +114,7 @@ export const WORKSHOP_NO_EVENTO: EdicaoView = edicao({
   updated_at: "2026-11-25T11:00:00.000Z",
 });
 
-/** Para fechar: o encontro que retornou, com tudo de volta. */
+/** Para fechar: o encontro que retornou, com tudo de volta, os momentos e o retorno feitos e sem foto, como a prancha. */
 export const ENCONTRO_RETORNADO: EdicaoView = edicao({
   id: "ced_00000000000000aa",
   event_id: "cve_00000000000000aa",
@@ -122,7 +122,11 @@ export const ENCONTRO_RETORNADO: EdicaoView = edicao({
   label: "2026",
   status: "retornado",
   onde: { local: "Hotel Tivoli", endereco: "Alameda Santos, 1437", contato: { nome: null, telefone: null } },
-  cronograma: [momento("entrega_no_local", { data: "2026-11-18", hora: "08:00" }), momento("evento", { data: "2026-11-18", hora: "19:00" })],
+  cronograma: [
+    momento("entrega_no_local", { data: "2026-11-18", hora: "08:00" }, { feito: feito("2026-11-18T11:05:00.000Z") }),
+    momento("evento", { data: "2026-11-18", hora: "19:00" }, { feito: feito("2026-11-18T22:00:00.000Z", "2026-11-19T02:00:00.000Z") }),
+    momento("retorno_ao_estoque", { data: "2026-11-19", hora: "10:00" }, { feito: { ...feito("2026-11-19T13:20:00.000Z"), origem: "retorno" } }),
+  ],
   itens: itensDeTeste(7, 7, 7),
   retorno: { chegou_em: "2026-11-19T13:20:00.000Z", registrado_por: null, registrado_em: null, observacao: null, return_id: null },
   pedido: pedidoDaEdicao({ request_id: "creq_0000000000000003", request_number: "PED-0003", order_id: "ord_creq_0000000000000003", order_number: "PED-0003" }),

@@ -26,7 +26,7 @@ const LINHA = linhaDaAgenda(NECTON_ENVIADA_COM_PEDIDO, "BTG Pactual", HOJE_DA_AG
 const TEXTOS = ["Confirmar a edição", "B2B Conference Necton · BTG Pactual", "Separar até", "Voltar", "Confirmar", "Confirmando…", "Conferir", "Fechar"];
 
 /** Os textos do preço, para quem escreve valores (parte 10): o botão e os três campos. */
-const TEXTOS_DO_PRECO = ["Confirmar e fechar preço", "Preço fechado", "Cobre", "Proposta"];
+const TEXTOS_DO_PRECO = ["Confirmar e fechar preço", "Preço fechado", "Cobre", "Proposta", "Escolher arquivo"];
 
 const chamadas = { separarAte: [] as string[], confirmou: 0, fechou: 0, preco: [] as ValorDoPreco[] };
 
@@ -192,15 +192,27 @@ describe("Confirmar a edição com o preço (eventos, parte 10)", () => {
     expect(campo("Preço fechado").hasAttribute("aria-invalid")).toBe(false);
   });
 
+  it("a proposta pode ser retirada antes de enviar, preservando preço e observação", async () => {
+    const valor = { preco: "9.800,00", cobre: "Montagem", proposta: new File(["%PDF"], "proposta.pdf", { type: "application/pdf" }) };
+    await abrir({ preco: valor, onPreco: (atual) => chamadas.preco.push(atual) });
+    await clicar(dialogo().querySelector('[aria-label="Retirar proposta selecionada"]'));
+    expect(chamadas.preco).toEqual([{ ...valor, proposta: null }]);
+    expect(document.activeElement).toBe(campo("Proposta"));
+  });
+
   it("a proposta escolhida aparece com o nome; enviando, a barra diz o quanto subiu", async () => {
     const proposta = new File(["%PDF"], "proposta-necton-2027.pdf", { type: "application/pdf" });
     await abrir({ preco: { ...PRECO_VAZIO, preco: "9.800,00", proposta }, onPreco: (valor) => chamadas.preco.push(valor), progresso: 0.4, estado: "andamento" });
     expect(dialogo().textContent).toContain("proposta-necton-2027.pdf");
     expect(dialogo().querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("40");
     expect(campo("Preço fechado").readOnly).toBe(true);
+    expect(campo("Separar até").readOnly).toBe(true);
     expect(campo("Proposta").disabled).toBe(true);
+    expect(dialogo().querySelector<HTMLButtonElement>('[aria-label="Retirar proposta selecionada"]')?.disabled).toBe(true);
     expect(textosForaDaLista(dialogo().outerHTML, [...TEXTOS, ...TEXTOS_DO_PRECO, "proposta-necton-2027.pdf"])).toEqual([]);
-    expect(await violacoesDeAcessibilidade(dialogo().outerHTML)).toEqual([]);
+    await act(async () => {
+      expect(await violacoesDeAcessibilidade(dialogo().outerHTML)).toEqual([]);
+    });
   });
 
   it("quem não escreve valores (preco null): Confirmar, sem nenhum campo do preço, e passa no axe", async () => {

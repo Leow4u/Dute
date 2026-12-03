@@ -9,7 +9,7 @@ import { linhasIniciais } from "@/lib/eventos/retorno";
 import type { EdicaoView } from "@/lib/eventos/tipos";
 import { violacoesDeAcessibilidade } from "@/test/acessibilidade";
 import { acoesPrincipais } from "@/test/botoes";
-import { NECTON_ENVIADA, NECTON_FECHADA, NECTON_NO_EVENTO, NECTON_PARA_RETORNO, NECTON_RASCUNHO, NECTON_RETORNADA, SO_COLETA_CONFIRMADA } from "@/test/eventos-ficha";
+import { NECTON_ENVIADA, NECTON_FECHADA, NECTON_NO_EVENTO, NECTON_PARA_RETORNO, NECTON_RASCUNHO, NECTON_RETORNADA, PRECO, SO_COLETA_CONFIRMADA } from "@/test/eventos-ficha";
 import { textosForaDaLista } from "@/test/textos";
 
 import { EventoView, type EstadoDaFicha } from "./evento-view";
@@ -112,6 +112,8 @@ const PERMITIDOS: ReadonlyArray<string | RegExp> = [
   "Registrar",
   "Registrar fim",
   "Fechar a edição",
+  "Fechar edição",
+  "Faltam desmontagem, entrega de volta e as fotos do retorno",
   "vira história",
   "Faltam desmontagem, retorno e entrega de volta",
   "Faltam desmontagem e entrega de volta",
@@ -185,6 +187,31 @@ const PERMITIDOS: ReadonlyArray<string | RegExp> = [
 
 /** O bloco do retorno como a página o dá a quem opera. */
 const RETORNO = { podeRegistrar: true, estado: "repouso" as const, erro: null, onConfirmar: () => undefined, onFotos: () => undefined };
+
+describe("o preço e o fechamento da ficha", () => {
+  it("o preço, a proposta e a autoria na ficha do admin; no papel wms só aparecem os dados da operação", async () => {
+    const html = tela({ preco: PRECO });
+    expect(textosForaDaLista(html, [...PERMITIDOS, "BTG Pactual · edição 2027 · 28 e 29/01 · Hotel Unique · PED-0007 separado · lacre 88412 · R$ 9.800,00",
+      "Pedido confirmado e preço fechado", "R$ 9.800,00 · proposta anexa", "Preço fechado", "Alterar", "R$ 9.800,00", "Cobre", "Frete, equipe e montagem",
+      "Proposta", "proposta-necton-2027.pdf", "Fechado por", "Guilherme · 05/12/2026"])).toEqual([]);
+    expect(html).toContain("proposta-necton-2027.pdf");
+    expect(html).toContain("Guilherme · 05/12/2026");
+    expect(await violacoesDeAcessibilidade(html)).toEqual([]);
+    expect(tela({ papel: "wms", preco: PRECO })).not.toMatch(/R\$|preço fechado|proposta|Fechado por|Alterar/i);
+  });
+
+  it("a edição fechada preserva o valor e a proposta; a pendência de leitura não afirma que falta o preço", () => {
+    const fechada = tela({ estado: pronta(NECTON_FECHADA), preco: PRECO });
+    expect(fechada).toContain("proposta-necton-2027.pdf");
+    expect(acoes(fechada)).not.toContain("Alterar");
+    const pendente = tela({ estado: pronta(NECTON_RETORNADA), precoPendente: { estado: "erro", tentando: false, tentar() {} } });
+    expect(pendente).toContain("Não foi possível carregar o preço.");
+    expect(pendente).not.toContain("Sem preço fechado");
+    expect(pendente).not.toContain("o preço fechado e as fotos");
+    expect(acoes(pendente)).not.toContain("Fechar preço");
+    expect(acoes(tela({ estado: pronta(NECTON_RETORNADA), papel: "wms" }))).not.toContain("Fechar edição");
+  });
+});
 
 /** Os botões e os links de ação, pelo texto. */
 function acoes(html: string): string[] {

@@ -202,10 +202,12 @@ describe("Armazenagem › Eventos, a agenda", () => {
     expect(linhaNoHtml(tela({ filtro: "para_fechar", papel: "suporte" }), "Encontro de parceiros")).toContain(">Abrir<");
   });
 
-  it("as colunas alinham: toda linha tem a célula das ações, e as colunas do selo e das ações têm largura fixa; no celular, o filtro quebra em duas linhas", () => {
-    const html = tela();
+  it("as linhas reservam a mesma coluna de ações, que acomoda o botão do preço e permite empilhar Abrir; no celular, o filtro quebra em duas linhas", () => {
+    const html = tela({ escreveValores: true });
     expect(html).not.toContain('<div aria-hidden="true" class="max-lg:hidden"></div>');
-    expect(html).toContain("_10rem_minmax(0,1.5fr)_8rem]");
+    expect(html).toContain("lg:grid-cols-2 xl:grid-cols-");
+    expect(html).toContain("_10rem_minmax(0,1.5fr)_17rem]");
+    expect(linhaNoHtml(html, "B2B Conference Necton")).toContain("flex flex-wrap");
     expect(html).not.toContain("_auto]");
     expect(html).toMatch(/role="group" aria-label="Situação" class="[^"]*max-sm:grid-cols-2/);
   });

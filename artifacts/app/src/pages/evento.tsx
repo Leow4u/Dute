@@ -9,8 +9,10 @@ import { Confirmacao } from "@/components/ui/confirmacao";
 import { ProgressoDasFotos } from "@/components/ui/progresso-das-fotos";
 import {
   EquipeDialogo,
+  FecharEdicaoDialogo,
   FotosDialogo,
   OndeDialogo,
+  PrecoDialogo,
   PrevistoDialogo,
   RegistroDialogo,
   SepararAteDialogo,
@@ -31,10 +33,12 @@ import { tipoDoArquivo } from "@/lib/eventos/anexos";
 import { caminhoDoArquivoDaEdicao, nomeDoArquivo, problemaDoArquivoDaEdicao } from "@/lib/eventos/arquivos";
 import {
   cronogramaComPrevisto,
+  formDoPreco,
   formDoRegistro,
   historicoDaEdicao,
   linhasDaFicha,
   modoDaAcao,
+  oQueFalta,
   pedidoDoRegistro,
   podeRetirarFoto,
   rotuloDaFoto,
@@ -47,12 +51,14 @@ import {
 } from "@/lib/eventos/ficha";
 import { edicaoDaLeitura, referenciaDaEdicao } from "@/lib/eventos/leitura";
 import { idDaEdicaoNaBusca } from "@/lib/eventos/navegacao";
-import type { DocumentoView, EdicaoView, MomentoView, ReceberRetorno } from "@/lib/eventos/tipos";
+import { nomeDaProposta, precoDosCampos, problemaDaProposta, propostaDoArquivo, subirProposta, type ValorDoPreco } from "@/lib/eventos/proposta";
+import type { EdicaoView, MomentoView, ReceberRetorno } from "@/lib/eventos/tipos";
+import { usePrecoView } from "@/lib/eventos/use-precos";
 import { firebaseStorage } from "@/lib/firebase";
 import { novaChave } from "@/lib/operacao/api";
 import { novaTentativaDe, useDocumento, useLeitura } from "@/lib/operacao/leitura";
-import { canOperateWarehouse } from "@/lib/permissions";
-import { anexarDocumento, anexarFoto, receberRetorno, registrarMomento, retirarFoto, salvarEdicao, salvarEquipe } from "@/lib/wms/eventos";
+import { canOperateWarehouse, canSeeCatalogPrice } from "@/lib/permissions";
+import { anexarDocumento, anexarFoto, fecharEdicao, fecharPreco, receberRetorno, registrarMomento, retirarFoto, salvarEdicao, salvarEquipe } from "@/lib/wms/eventos";
 
 import { EventoView, ID_DO_ADICIONAR_FOTOS, type AcaoDaFicha, type EstadoDaFicha, type FotoNaFicha } from "./evento-view";
 
@@ -84,6 +90,8 @@ type Aberto =
   | { tipo: "separar_ate"; valor: string; versao: number }
   | { tipo: "onde"; onde: OndeDoFormulario; versao: number }
   | { tipo: "equipe"; equipe: EquipeDoFormulario; versao: number }
+  | { tipo: "fechar_edicao"; edition_id: string }
+  | { tipo: "fechar_preco"; edition_id: string; valor: ValorDoPreco; nome: string | null }
   | { tipo: "fotos"; arquivos: File[]; momento_id: string };
 
 /** O arquivo de cada foto e de cada documento, guardado entre as tentativas. */
@@ -115,6 +123,13 @@ function momentoDasFotos(edicao: EdicaoView): string {
 /** Os status em que a ficha desenha o bloco do retorno: o registro, no evento; o que voltou, depois. */
 const STATUS_DO_RETORNO = ["no_evento", "retornado", "fechado"];
 
+function pedidoDoPreco(alvo: Extract<Aberto, { tipo: "fechar_preco" }>) {
+  const { preco } = precoDosCampos(alvo.valor);
+  if (!preco) return null;
+  const proposta = alvo.valor.proposta && alvo.nome ? propostaDoArquivo(alvo.valor.proposta, alvo.nome) : null;
+  return { edition_id: alvo.edition_id, ...preco, ...(proposta ? { proposta } : {}) };
+}
+
 /** O texto vazio não vai: o servidor recusa o campo só opcional com null (o SDK troca o undefined por null). */
 /**
  * O pedido do registro para a tentativa: sem a chave e sem a versão (a
@@ -136,6 +151,7 @@ export default function PaginaEvento() {
   const { user } = useAppUser();
   const papel = user?.publicMetadata.role ?? null;
   const opera = canOperateWarehouse(papel);
+  const leValores = canSeeCatalogPrice(papel);
   const { options } = useActiveCustomer();
   const { toast } = useToast();
   const tentativa = useTentativaDaEscrita();
@@ -150,9 +166,12 @@ export default function PaginaEvento() {
     eventoLido,
   );
   const edicao = leituraDaEdicao.item ?? null;
+  const leituraDoPreco = usePrecoView(id, leValores);
+  const preco = leValores ? leituraDoPreco.item : undefined;
 
   const [aberto, setAberto] = useState<Aberto | null>(null);
   const [erro, setErro] = useState<string | null>(null);
+  const [progressoDaProposta, setProgressoDaProposta] = useState<number | null>(null);
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [anexoQueFalhou, setAnexoQueFalhou] = useState<File | null>(null);
   /** A foto em confirmação: o id e o rótulo lidos no clique (a foto pode sair da leitura ao vivo com a confirmação aberta). */
@@ -258,6 +277,22 @@ export default function PaginaEvento() {
       const atual = ultimaEdicao.current;
       if (!atual) throw new Error("Edição não encontrada.");
       if (alvo.tipo === "fotos") throw new Error("Nada para gravar.");
+      if (alvo.tipo === "fechar_edicao") {
+        const pedido = { edition_id: alvo.edition_id };
+        return tentativa.enviar(pedido, () => pedido, fecharEdicao);
+      }
+      if (alvo.tipo === "fechar_preco") {
+        const pedido = pedidoDoPreco(alvo);
+        if (!pedido) throw Object.assign(new Error("Informe o preço fechado"), { code: "invalid-argument" });
+        const arquivo = alvo.valor.proposta;
+        if (arquivo) {
+          const problema = problemaDaProposta(arquivo);
+          if (problema || !alvo.nome) throw Object.assign(new Error(problema ?? "A proposta precisa ser PDF ou imagem."), { code: "invalid-argument" });
+          setProgressoDaProposta(0);
+          await subirProposta(arquivo, { customer_code: atual.customer_code, edition_id: alvo.edition_id }, alvo.nome, setProgressoDaProposta);
+        }
+        return tentativa.enviar(pedido, () => pedido, fecharPreco);
+      }
       const base = { id: atual.id, expected_edicao: alvo.versao, customer_code: atual.customer_code };
       switch (alvo.tipo) {
         case "registro": {
@@ -293,9 +328,15 @@ export default function PaginaEvento() {
       }
     },
     onMutate: () => setErro(null),
-    onSuccess: () => {
+    onSettled: () => setProgressoDaProposta(null),
+    onSuccess: (_resultado, alvo) => {
       setAberto(null);
-      toast({ title: "Salvo." });
+      if (alvo.tipo === "fechar_preco" || alvo.tipo === "fechar_edicao") {
+        toast({ title: alvo.tipo === "fechar_preco" ? "Preço fechado" : "Edição fechada" });
+        void queryClient.invalidateQueries({ queryKey: ["eventos"] });
+      } else {
+        toast({ title: "Salvo." });
+      }
     },
     onError: (falha: Error) => {
       // A recusa fica no diálogo, com a frase do servidor (a entrega no local sem hora, a versão que mudou).
@@ -366,7 +407,7 @@ export default function PaginaEvento() {
             fase: "pronta",
             edicao,
             cliente,
-            historico: historicoDaEdicao(leituraDoHistorico.itens ?? []),
+            historico: historicoDaEdicao(leituraDoHistorico.itens ?? [], leValores),
             // Até a primeira leitura, a espera ou a falha; com a lista já lida, a falha fica na faixa ao vivo do topo.
             historicoPendente: leituraDoHistorico.itens === null ? leituraPendente(leituraDoHistorico) : undefined,
             fotos,
@@ -387,6 +428,12 @@ export default function PaginaEvento() {
     setErro(null);
     tentativa.esquecer();
     switch (acao.tipo) {
+      case "fechar_edicao":
+        setAberto({ tipo: "fechar_edicao", edition_id: edicao.id });
+        return;
+      case "fechar_preco":
+        setAberto({ tipo: "fechar_preco", edition_id: edicao.id, valor: formDoPreco(preco), nome: null });
+        return;
       case "registrar":
       case "registrar_fim":
       case "editar_feito": {
@@ -466,6 +513,23 @@ export default function PaginaEvento() {
   let dialogo = null;
   if (aberto && edicao) {
     switch (aberto.tipo) {
+      case "fechar_edicao":
+        if (aberto.edition_id === edicao.id) dialogo = <FecharEdicaoDialogo {...base(aberto)} falta={oQueFalta(edicao, preco)} rotulo={tentativa.repete({ edition_id: edicao.id }) ? "Tentar de novo" : undefined} />;
+        break;
+      case "fechar_preco":
+        if (leValores && aberto.edition_id === edicao.id) dialogo = (
+          <PrecoDialogo {...base(aberto)}
+            valor={aberto.valor}
+            progresso={progressoDaProposta}
+            rotulo={tentativa.repete(pedidoDoPreco(aberto)) ? "Tentar de novo" : undefined}
+            onPreco={(valor) => {
+              const nome = valor.proposta && valor.proposta !== aberto.valor.proposta ? nomeDaProposta(tipoDoArquivo(valor.proposta)) : aberto.nome;
+              setAberto({ ...aberto, valor, nome });
+              setErro(null);
+            }}
+          />
+        );
+        break;
       case "registro": {
         const momento = edicao.cronograma.find((item) => item.id === aberto.form.momento_id);
         dialogo = (
@@ -576,7 +640,9 @@ export default function PaginaEvento() {
   return (
     <EventoView
       estado={estado}
-      leitura={novaTentativaDe([leituraDaEdicao, leituraDoHistorico])}
+      leitura={novaTentativaDe(leValores ? [leituraDaEdicao, leituraDoHistorico, leituraDoPreco] : [leituraDaEdicao, leituraDoHistorico])}
+      preco={preco}
+      precoPendente={leValores && preco === undefined ? leituraPendente({ ...leituraDoPreco, itens: null }) : undefined}
       papel={papel}
       opera={opera}
       onAcao={abrir}
@@ -588,12 +654,22 @@ export default function PaginaEvento() {
       onAnexar={(arquivo) => {
         if (!anexar.isPending) anexar.mutate(arquivo);
       }}
-      onAbrirDocumento={(documento: DocumentoView) => {
-        if (!firebaseStorage) return;
-        getDownloadURL(ref(firebaseStorage, documento.caminho)).then(
-          (url) => window.open(url, "_blank", "noopener"),
-          () => toast({ title: "Não foi possível abrir o documento.", variant: "destructive" }),
-        );
+      onAbrirDocumento={(documento) => {
+        const falhou = () => toast({ title: "Não foi possível abrir o documento.", variant: "destructive" });
+        if (!firebaseStorage) {
+          falhou();
+          return;
+        }
+        // A aba precisa abrir no clique para o navegador aceitar mesmo que o Storage demore.
+        const aba = window.open("", "_blank");
+        if (aba) aba.opener = null;
+        void getDownloadURL(ref(firebaseStorage, documento.caminho)).then((url) => {
+          if (aba) aba.location.href = url;
+          else window.location.assign(url);
+        }).catch(() => {
+          aba?.close();
+          falhou();
+        });
       }}
       retiraFoto={edicao ? podeRetirarFoto(papel, edicao.status) : false}
       onRetirarFoto={(fotoId) => {

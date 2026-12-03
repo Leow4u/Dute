@@ -8,6 +8,7 @@ import type {
   ItemView,
   MomentoView,
   PedidoView,
+  PrecoView,
   RetornoView,
 } from "./tipos";
 
@@ -247,6 +248,27 @@ export function eventoDaLeitura(id: string, data: DocumentData): EventoView | nu
 
 export function precoDaLeitura(id: string, data: DocumentData): PrecoDaEdicao {
   return { id, valor_declarado_cents: numeroOuNulo(data.valor_declarado_cents), fechado_cents: numeroOuNulo(data.fechado_cents) };
+}
+
+/** A ficha lê também os metadados do fechamento e as propostas anexadas. */
+export function precoLido(id: string, data: DocumentData): PrecoView {
+  const { valor_declarado_cents, fechado_cents } = precoDaLeitura(id, data);
+  return {
+    valor_declarado_cents,
+    fechado_cents,
+    fechado_observacao: texto(data.fechado_observacao),
+    fechado_por: ator(data.fechado_por),
+    fechado_em: iso(data.fechado_em),
+    documentos: lista(data.documentos).flatMap((arquivo) => {
+      const registrado_por = ator(arquivo.registrado_por);
+      const registrado_em = iso(arquivo.registrado_em);
+      if (!arquivo.id || !arquivo.caminho || !registrado_por || !registrado_em) return [];
+      return [{
+        id: String(arquivo.id), caminho: String(arquivo.caminho), nome: String(arquivo.nome ?? arquivo.id),
+        tipo: String(arquivo.tipo ?? ""), tamanho: numero(arquivo.tamanho), registrado_por, registrado_em,
+      }];
+    }),
+  };
 }
 
 /** As edições do cliente, da mudada por último à mais antiga (o índice customer_code + updated_at desc). */

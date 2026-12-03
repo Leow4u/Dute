@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { NECTON_ENVIADA, NECTON_FECHADA, NECTON_NO_EVENTO, NECTON_RASCUNHO, SO_COLETA_CONFIRMADA, feitoPor } from "@/test/eventos-ficha";
+import { NECTON_ENVIADA, NECTON_FECHADA, NECTON_NO_EVENTO, NECTON_RASCUNHO, NECTON_RETORNADA, PRECO, SO_COLETA_CONFIRMADA, feitoPor, retornada } from "@/test/eventos-ficha";
 
 import {
   acaoDoMomento,
   campoDoInstante,
   cronogramaComPrevisto,
+  fechadoPor,
+  formDoPreco,
   formDoRegistro,
   instanteDoCampo,
   modoDaAcao,
@@ -16,6 +18,7 @@ import {
   linhasDaFicha,
   oQueFalta,
   podeEditarPrevisto,
+  podeFecharPreco,
   podeRetirarFoto,
   rotuloDaFoto,
   subtituloDaFicha,
@@ -23,7 +26,11 @@ import {
   textoDoFeito,
   textoDoPrevisto,
 } from "./ficha";
+import { PRECO_VAZIO } from "./proposta";
 import type { EdicaoView, MomentoView } from "./tipos";
+
+/** O R$ de formatarReais (lib/dominio) vem com espaço que não quebra. */
+const reais = (texto: string) => texto.replace(/R\$ /g, "R$\u00a0");
 
 /**
  * A ficha da edição na Armazenagem (docs/mockups/EventosWmsFicha.dc.html;
@@ -39,13 +46,15 @@ const coleta = doTipo(necton, "coleta_no_cliente");
 const montagem = doTipo(necton, "montagem");
 const evento = doTipo(necton, "evento");
 
+/** A Necton com três fotos: uma na Coleta no cliente e duas na Montagem, nesta ordem. */
+const fotoEm = (id: string, momentoId: string) => ({ ...necton.fotos[0]!, id, caminho: `eventos/BTG/${necton.id}/fotos/${id}.jpg`, momento_id: momentoId });
+/** Retornada, com tudo feito menos a entrega de volta, e a foto do retorno (parte 10: sem ela, faltariam as fotos). */
 const soEntregaDeVolta: EdicaoView = {
   ...necton,
   status: "retornado",
   cronograma: necton.cronograma.map((item) => (item.tipo === "entrega_de_volta" || item.feito ? item : { ...item, feito: feitoPor("2027-01-30T12:00:00.000Z") })),
+  fotos: [...necton.fotos, fotoEm("ft_0000000000000030", doTipo(necton, "retorno_ao_estoque").id)],
 };
-/** A Necton com três fotos: uma na Coleta no cliente e duas na Montagem, nesta ordem. */
-const fotoEm = (id: string, momentoId: string) => ({ ...necton.fotos[0]!, id, caminho: `eventos/BTG/${necton.id}/fotos/${id}.jpg`, momento_id: momentoId });
 const comTresFotos: EdicaoView = {
   ...necton,
   fotos: [fotoEm("ft_0000000000000001", coleta.id), fotoEm("ft_0000000000000002", montagem.id), fotoEm("ft_0000000000000003", montagem.id)],
@@ -285,5 +294,85 @@ describe("a retirada da foto (decisão 16 da spec)", () => {
     expect(rotuloDaFoto(comTresFotos, "ft_ffffffffffffffff")).toBeNull();
     expect(rotuloDaFoto({ ...comTresFotos, fotos: comTresFotos.fotos.map((foto) => ({ ...foto, momento_id: null })) }, "ft_0000000000000001")).toBeNull();
     expect(rotuloDaFoto({ ...comTresFotos, fotos: comTresFotos.fotos.map((foto) => ({ ...foto, momento_id: "mo_ffffffff" })) }, "ft_0000000000000001")).toBeNull();
+  });
+});
+
+describe("o preço fechado e o fechamento da edição (parte 10)", () => {
+  it("o que falta numa conta só: os momentos, o preço (só de quem lê valores) e as fotos do retorno, com o verbo que concorda", () => {
+    expect(oQueFalta(retornada(), { ...PRECO, fechado_cents: null })).toBe("Faltam o preço fechado e as fotos do retorno");
+    expect(oQueFalta(retornada(), null)).toBe("Faltam o preço fechado e as fotos do retorno");
+    expect(oQueFalta(retornada(), undefined)).toBe("Faltam as fotos do retorno");
+    expect(oQueFalta(retornada({ fotoDoRetorno: true }), { ...PRECO, fechado_cents: null })).toBe("Falta o preço fechado");
+    expect(oQueFalta(retornada({ fotoDoRetorno: true }), PRECO)).toBeNull();
+    expect(oQueFalta(retornada({ fotoDoRetorno: true }), undefined)).toBeNull();
+    // O caso misto da prancha: os momentos sem o artigo, o preço e as fotos com ele.
+    expect(oQueFalta(NECTON_RETORNADA, null)).toBe("Faltam desmontagem, entrega de volta, o preço fechado e as fotos do retorno");
+    expect(oQueFalta(NECTON_RETORNADA, undefined)).toBe("Faltam desmontagem, entrega de volta e as fotos do retorno");
+  });
+
+  it("o preço e as fotos do retorno só contam na retornada: no evento, o retorno ainda não foi registrado; a fechada é história", () => {
+    expect(oQueFalta(necton, null)).toBe("Faltam desmontagem, retorno e entrega de volta");
+    expect(oQueFalta({ ...necton, status: "confirmado" }, null)).toBe("Faltam desmontagem, retorno e entrega de volta");
+    expect(tudoFeito.fotos.some((foto) => foto.momento_id === doTipo(tudoFeito, "retorno_ao_estoque").id)).toBe(false);
+    expect(oQueFalta(tudoFeito, null)).toBeNull();
+  });
+
+  it("a linha Fechar a edição tem a ação só em retornado e só para quem confirma, com o que falta da mesma conta", () => {
+    expect(linhasDaFicha(retornada(), "admin", PRECO).at(-1)?.acao).toBe("fechar");
+    for (const papel of ["owner", "interno"]) expect(linhasDaFicha(retornada(), papel).at(-1)?.acao, papel).toBe("fechar");
+    for (const papel of ["wms", "suporte", null]) expect(linhasDaFicha(retornada(), papel, undefined).at(-1)?.acao, String(papel)).toBeNull();
+    expect(linhasDaFicha(necton, "admin", PRECO).at(-1)?.acao).toBeNull();
+    expect(linhasDaFicha(tudoFeito, "admin", PRECO).at(-1)?.acao).toBeNull();
+    expect(linhasDaFicha(retornada(), "admin", { ...PRECO, fechado_cents: null }).at(-1)?.dado).toBe("Faltam o preço fechado e as fotos do retorno");
+    expect(linhasDaFicha(retornada(), "wms").at(-1)?.dado).toBe("Faltam as fotos do retorno");
+  });
+
+  it("o pedido confirmado com o preço: o título e o valor, com a proposta anexa; sem o preço, e para quem não lê valores, Pedido confirmado", () => {
+    expect(linhasDaFicha(necton, "admin", PRECO)[0]).toMatchObject({ titulo: "Pedido confirmado e preço fechado", valor: reais("R$ 9.800,00 · proposta anexa") });
+    expect(linhasDaFicha(necton, "admin", { ...PRECO, documentos: [] })[0]?.valor).toBe(reais("R$ 9.800,00"));
+    expect(linhasDaFicha(necton, "admin", { ...PRECO, fechado_cents: null })[0]).toMatchObject({ titulo: "Pedido confirmado", valor: null });
+    expect(linhasDaFicha(necton, "admin", null)[0]).toMatchObject({ titulo: "Pedido confirmado", valor: null });
+    expect(linhasDaFicha(necton, "wms")[0]).toMatchObject({ titulo: "Pedido confirmado", valor: null });
+    expect(linhasDaFicha(necton, "admin", PRECO).slice(1).every((linha) => linha.valor === null)).toBe(true);
+  });
+
+  it("o cabeçalho leva o preço fechado no fim, só com ele", () => {
+    expect(subtituloDaFicha(necton, "BTG Pactual", PRECO)).toBe(reais("BTG Pactual · edição 2027 · 28 e 29/01 · Hotel Unique · PED-0007 separado · lacre 88412 · R$ 9.800,00"));
+    expect(subtituloDaFicha(necton, "BTG Pactual", { ...PRECO, fechado_cents: null })).toBe("BTG Pactual · edição 2027 · 28 e 29/01 · Hotel Unique · PED-0007 separado · lacre 88412");
+    expect(subtituloDaFicha(necton, "BTG Pactual", undefined)).not.toContain("R$");
+  });
+
+  it("Fechado por: quem fechou e o dia com o ano, na hora de São Paulo", () => {
+    expect(fechadoPor(PRECO)).toBe("Guilherme · 05/12/2026");
+    // 23:30 de 05/12 em São Paulo já é 06/12 em UTC.
+    expect(fechadoPor({ ...PRECO, fechado_em: "2026-12-06T02:30:00.000Z" })).toBe("Guilherme · 05/12/2026");
+    expect(fechadoPor({ ...PRECO, fechado_por: null })).toBe("05/12/2026");
+    expect(fechadoPor({ ...PRECO, fechado_por: null, fechado_em: null })).toBeNull();
+  });
+
+  it("Fechar preço e Alterar: quem escreve valores (owner, admin e financeiro), de confirmado a retornado", () => {
+    for (const papel of ["owner", "admin", "financeiro"]) {
+      expect((["confirmado", "separado", "no_evento", "retornado"] as const).map((status) => podeFecharPreco(papel, status)), papel).toEqual([true, true, true, true]);
+      expect((["rascunho", "enviado", "fechado", "cancelado"] as const).map((status) => podeFecharPreco(papel, status)), papel).toEqual([false, false, false, false]);
+    }
+    expect(["interno", "wms", "suporte", "comercial", "cliente", null].map((papel) => podeFecharPreco(papel, "retornado"))).toEqual([false, false, false, false, false, false]);
+  });
+
+  it("o formulário do Alterar abre com o preço em reais e o que ele cobre, sem proposta; sem preço, vazio", () => {
+    expect(formDoPreco(PRECO)).toEqual({ preco: reais("R$ 9.800,00"), cobre: "Frete, equipe e montagem", proposta: null });
+    expect(formDoPreco({ ...PRECO, fechado_cents: null, fechado_observacao: null })).toEqual(PRECO_VAZIO);
+    expect(formDoPreco(null)).toEqual(PRECO_VAZIO);
+  });
+
+  it("o histórico não mostra o preço fechado a quem não lê valores: o título revelaria o fechamento", () => {
+    const eventos = [
+      { id: "e1", type: "evento.edicao_confirmada", title: "Edição confirmada", occurred_at: "2026-12-05T14:02:00.000Z", actor: { name: "Guilherme" } },
+      { id: "e2", type: "evento.preco_fechado", title: "Preço fechado", occurred_at: "2026-12-05T14:02:01.000Z", actor: { name: "Guilherme" } },
+      { id: "e3", type: "evento.edicao_fechada", title: "Edição fechada", occurred_at: "2027-02-03T12:00:00.000Z", actor: { name: "Guilherme" } },
+    ];
+    expect(historicoDaEdicao(eventos, true).map((linha) => linha.titulo)).toEqual(["Edição fechada", "Preço fechado", "Edição confirmada"]);
+    expect(historicoDaEdicao(eventos, false).map((linha) => linha.titulo)).toEqual(["Edição fechada", "Edição confirmada"]);
+    // Sem dizer, a ficha não mostra o preço.
+    expect(historicoDaEdicao(eventos).map((linha) => linha.titulo)).toEqual(["Edição fechada", "Edição confirmada"]);
   });
 });

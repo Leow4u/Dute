@@ -1,5 +1,7 @@
-import { useId } from "react";
+import { Paperclip, X } from "lucide-react";
+import { useId, useRef } from "react";
 
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
@@ -33,6 +35,7 @@ export function CamposDoPreco({
   const idDoErro = useId();
   const idDoCobre = useId();
   const idDaProposta = useId();
+  const entradaDaProposta = useRef<HTMLInputElement>(null);
   return (
     <>
       <div className="flex flex-col gap-2">
@@ -60,19 +63,43 @@ export function CamposDoPreco({
       </div>
       <div className="flex flex-col gap-2">
         <Label htmlFor={idDaProposta}>Proposta</Label>
-        <Input
-          id={idDaProposta}
-          type="file"
-          accept="application/pdf,image/*"
-          disabled={ocupado}
-          onChange={(evento) => {
-            const arquivo = evento.target.files?.[0] ?? null;
-            evento.target.value = "";
-            if (arquivo) aoMudar({ ...valor, proposta: arquivo });
-          }}
-          className="h-auto cursor-pointer py-1.5"
-        />
-        {valor.proposta ? <p className="text-sm font-semibold text-foreground">{valor.proposta.name}</p> : null}
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="relative flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-md border border-input bg-background px-3 py-2 text-sm focus-within:outline-hidden focus-within:ring-2 focus-within:ring-foco">
+            <Paperclip aria-hidden="true" className="size-4 shrink-0" />
+            <span id={`${idDaProposta}-nome`} className="min-w-0 break-all">{valor.proposta?.name ?? "Escolher arquivo"}</span>
+            <input
+              id={idDaProposta}
+              ref={entradaDaProposta}
+              type="file"
+              accept="application/pdf,image/*"
+              disabled={ocupado}
+              aria-describedby={`${idDaProposta}-nome`}
+              onChange={(evento) => {
+                const arquivo = evento.target.files?.[0] ?? null;
+                if (arquivo) aoMudar({ ...valor, proposta: arquivo });
+              }}
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+            />
+          </div>
+          {valor.proposta ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Retirar proposta selecionada"
+              disabled={ocupado}
+              onClick={() => {
+                if (entradaDaProposta.current) {
+                  entradaDaProposta.current.value = "";
+                  entradaDaProposta.current.focus();
+                }
+                aoMudar({ ...valor, proposta: null });
+              }}
+            >
+              <X aria-hidden="true" />
+            </Button>
+          ) : null}
+        </div>
         {progresso !== null ? <Progress value={Math.round(progresso * 100)} aria-label="Enviando a proposta" /> : null}
       </div>
     </>

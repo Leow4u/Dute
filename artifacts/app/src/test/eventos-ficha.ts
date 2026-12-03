@@ -1,4 +1,4 @@
-import type { ActorRef, DocumentoView, EdicaoView, FeitoDoMomentoView, FotoView, MomentoView } from "@/lib/eventos/tipos";
+import type { ActorRef, DocumentoView, EdicaoView, FeitoDoMomentoView, FotoView, MomentoView, PrecoView } from "@/lib/eventos/tipos";
 
 import { pedidoDaEdicao } from "./eventos-agenda";
 import { edicao, edicaoDaNecton, momento } from "./eventos-necton";
@@ -155,4 +155,35 @@ export const NECTON_RETORNADA: EdicaoView = {
   coleta: { ...NECTON_PARA_RETORNO.coleta, voltou: 1930, distribuidos: 260 },
   cronograma: NECTON_PARA_RETORNO.cronograma.map((item) => (item.tipo === "retorno_ao_estoque" ? { ...item, feito: feitoPor("2027-01-30T12:30:00.000Z", null, { origem: "retorno" }) } : item)),
   retorno: { chegou_em: "2027-01-30T12:30:00.000Z", registrado_por: GUILHERME, registrado_em: "2027-01-30T12:41:00.000Z", observacao: null, return_id: "ret_evt_0123456789abcdef" },
+};
+
+/**
+ * A Necton retornada com os outros momentos registrados (a desmontagem e a
+ * entrega de volta): falta só o que a parte 10 conta, o preço e as fotos do
+ * retorno; com `fotoDoRetorno`, uma foto no momento do retorno.
+ */
+export function retornada({ fotoDoRetorno = false }: { fotoDoRetorno?: boolean } = {}): EdicaoView {
+  const cronograma = NECTON_RETORNADA.cronograma.map((item) => (item.feito ? item : { ...item, feito: feitoPor("2027-01-30T12:00:00.000Z") }));
+  const retorno = cronograma.find((item) => item.tipo === "retorno_ao_estoque")!;
+  return { ...NECTON_RETORNADA, cronograma, fotos: fotoDoRetorno ? [...NECTON_RETORNADA.fotos, ...fotosDo(retorno.id, 1, 20)] : NECTON_RETORNADA.fotos };
+}
+
+/** O preço fechado da Necton na confirmação, como a prancha (parte 10): R$ 9.800,00, o que cobre e a proposta. */
+export const PRECO: PrecoView = {
+  valor_declarado_cents: null,
+  fechado_cents: 980_000,
+  fechado_observacao: "Frete, equipe e montagem",
+  fechado_por: GUILHERME,
+  fechado_em: "2026-12-05T14:02:00.000Z",
+  documentos: [
+    {
+      id: "dc_00000000000000b7",
+      caminho: "eventos/BTG/ced_0123456789abcdef/valores/dc_00000000000000b7.pdf",
+      nome: "proposta-necton-2027.pdf",
+      tipo: "application/pdf",
+      tamanho: 240_000,
+      registrado_por: GUILHERME,
+      registrado_em: "2026-12-05T14:02:00.000Z",
+    },
+  ],
 };
