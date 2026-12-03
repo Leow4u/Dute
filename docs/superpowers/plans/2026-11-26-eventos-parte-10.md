@@ -657,6 +657,7 @@ papel e a diferença entre preço ausente e leitura que falhou.
 As [quatro capturas da aplicação com dados de exemplo](../../mockups/eventos-wms-ficha/parte-10.html)
 mostram a confirmação, o preço na ficha, o fechamento e a agenda. A agenda
 foi conferida a 390, 1024, 1366 e 1440 px após o ajuste das colunas.
+Leonardo aprovou as quatro telas em 02/12/2026 e autorizou o merge com o CI verde.
 
 Passaram os 893 testes unitários do WMS e os 1.108 de integração nos
 emuladores de Firestore, Storage e Auth. No app, passaram os 466 testes de
