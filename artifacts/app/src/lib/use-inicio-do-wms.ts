@@ -8,7 +8,7 @@ import { semConexaoNaLeitura, type LeituraNaTela } from "./conexao";
 import { playbooksKey } from "./agent-playbooks";
 import { CHAVE_DAS_ANOTACOES, chaveNoAlvo, clienteDoNucleo } from "./agente/cliente";
 import { revisaODoAgente } from "./agente/navegacao";
-import { CONFIRMA_EDICAO_ROLES, edicoesEnviadas, edicoesNoEvento } from "./eventos/agenda";
+import { edicoesEnviadas, edicoesNoEvento, edicoesRetornadas, podeConfirmar } from "./eventos/agenda";
 import { buildHomeInbox, type HomeAgentDecisions, type HomeInbox, type HomeRequest } from "./home-inbox";
 import { EVENTOS_LIBERADO, MEMORIA_LIBERADA } from "./liberacao";
 import { ALERTA_PARADO_ROLES, alertaLido, type AlertaProposto } from "./memoria/alertas";
@@ -45,7 +45,7 @@ export type InicioDoWms = HomeInbox & {
 /**
  * As leituras do Início do WMS (o armazém, as solicitações do portal, onde
  * a memória roda, os alertas de itens parados para aprovar, onde os Eventos
- * estão liberados, as edições enviadas para quem as confirma e as no evento
+ * estão liberados, as edições enviadas e retornadas para a coordenação e as no evento
  * para quem opera registrar o retorno e, para quem as
  * decide com o agente do núcleo, as anotações e os playbooks para aprovar do
  * cliente ativo). A entrada usa as mesmas chaves para o contador do card: a
@@ -55,7 +55,7 @@ export function useInicioDoWms(role: ProfileRole | null | undefined, ligado = tr
   const seesWarehouse = ligado && canAccessModule(role, WMS_ROLES);
   const seesRequests = ligado && canAccessModule(role, COORDINATION_NAV_ROLES);
   const seesAlerts = ligado && MEMORIA_LIBERADA && canAccessModule(role, ALERTA_PARADO_ROLES);
-  const seesEventos = ligado && EVENTOS_LIBERADO && canAccessModule(role, [...CONFIRMA_EDICAO_ROLES]);
+  const seesEventos = ligado && EVENTOS_LIBERADO && podeConfirmar(role);
   const seesRetornos = ligado && EVENTOS_LIBERADO && canAccessModule(role, WMS_OPERATOR_ROLES);
   const decidesAgent = ligado && revisaODoAgente(role);
   const { code } = useActiveCustomer();
@@ -101,6 +101,13 @@ export function useInicioDoWms(role: ProfileRole | null | undefined, ligado = tr
     refetchInterval: 60_000,
     refetchOnWindowFocus: false,
   });
+  const leituraDosFechamentos = useQuery({
+    queryKey: ["eventos", "para-fechar"],
+    queryFn: edicoesRetornadas,
+    enabled: seesEventos,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: false,
+  });
   // As mesmas chaves do Conhecimento e do painel do agente: a decisão lá atualiza o Início.
   const leituraDasAnotacoes = useQuery({
     queryKey: chaveNoAlvo(agente, CHAVE_DAS_ANOTACOES),
@@ -123,6 +130,7 @@ export function useInicioDoWms(role: ProfileRole | null | undefined, ligado = tr
   const alerts = useLeituraComFalha(leituraDosAlertas);
   const edicoes = useLeituraComFalha(leituraDasEdicoes);
   const retornos = useLeituraComFalha(leituraDosRetornos);
+  const fechamentos = useLeituraComFalha(leituraDosFechamentos);
   const notes = useLeituraComFalha(leituraDasAnotacoes);
   const playbooks = useLeituraComFalha(leituraDosPlaybooks);
   const agentDecisions: HomeAgentDecisions | undefined = decidesAgent
@@ -135,8 +143,11 @@ export function useInicioDoWms(role: ProfileRole | null | undefined, ligado = tr
     .map(alertaLido)
     .filter((alerta): alerta is AlertaProposto => alerta !== null)
     .map((alerta) => ({ id: alerta.id, customer_code: alerta.customerCode, itens: alerta.itens.length }));
-  // Uma lista só: as enviadas (de quem confirma) e as no evento (de quem opera), cada uma com o papel dela.
-  const eventEditions = seesEventos || seesRetornos ? [...(seesEventos ? (edicoes.data ?? []) : []), ...(seesRetornos ? (retornos.data ?? []) : [])] : undefined;
+  const eventEditions = [
+    ...(seesEventos ? edicoes.data ?? [] : []),
+    ...(seesRetornos ? retornos.data ?? [] : []),
+    ...(seesEventos ? fechamentos.data ?? [] : []),
+  ];
   const inbox = buildHomeInbox({ role, ops: ops.data, requests: requests.data?.items, stockAlerts, eventEditions, agentDecisions });
   // As anotações e os playbooks leem o Firestore direto, fora de lib/cloud-api.ts:
   // só as leituras de /api/* dizem que faltou conexão. As edições enviadas também
@@ -154,6 +165,7 @@ export function useInicioDoWms(role: ProfileRole | null | undefined, ligado = tr
       seesRequests ? requests : null,
       seesAlerts ? alerts : null,
       seesEventos ? edicoes : null,
+      seesEventos ? fechamentos : null,
       seesRetornos ? retornos : null,
       decidesAgent ? notes : null,
       decidesAgent ? playbooks : null,
@@ -163,6 +175,7 @@ export function useInicioDoWms(role: ProfileRole | null | undefined, ligado = tr
       requests.isFetching ||
       alerts.isFetching ||
       edicoes.isFetching ||
+      fechamentos.isFetching ||
       retornos.isFetching ||
       (decidesAgent && (notes.isFetching || playbooks.isFetching)),
     // Também as edições enviadas, as anotações e os playbooks do Agent Dute: a fonte que falhou é a que precisa ser relida.
@@ -173,19 +186,20 @@ export function useInicioDoWms(role: ProfileRole | null | undefined, ligado = tr
         ["stock-alerts"],
         ["eventos", "para-confirmar"],
         ["eventos", "em-andamento"],
+        ["eventos", "para-fechar"],
         ...(decidesAgent ? [chaveNoAlvo(agente, CHAVE_DAS_ANOTACOES), chaveNoAlvo(agente, playbooksKey)] : []),
       ]),
     carregando:
       (seesWarehouse && ops.isLoading) ||
       (seesRequests && requests.isLoading) ||
       (seesAlerts && alerts.isLoading) ||
-      (seesEventos && edicoes.isLoading) ||
+      (seesEventos && (edicoes.isLoading || fechamentos.isLoading)) ||
       (seesRetornos && retornos.isLoading) ||
       (decidesAgent && (notes.isLoading || playbooks.isLoading)),
     falhas: [
       seesWarehouse && ops.isError ? "armazém" : null,
       seesRequests && requests.isError ? "solicitações" : null,
-      (seesEventos && edicoes.isError) || (seesRetornos && retornos.isError) ? "eventos" : null,
+      (seesEventos && (edicoes.isError || fechamentos.isError)) || (seesRetornos && retornos.isError) ? "eventos" : null,
       seesAlerts && alerts.isError ? "alertas" : null,
       decidesAgent && (notes.isError || playbooks.isError) ? "Agent Dute" : null,
     ].filter((fonte): fonte is string => Boolean(fonte)),

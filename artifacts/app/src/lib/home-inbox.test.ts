@@ -213,6 +213,24 @@ describe("o retorno do evento para registrar (eventos, parte 9)", () => {
   });
 });
 
+describe("edições para fechar no Início", () => {
+  const retornada = { id: "ced_1", customer_code: "BTG", event_name: "Encontro de parceiros", label: "2026", status: "retornado" as const };
+
+  it("a coordenação vê as retornadas, depois dos retornos a registrar", () => {
+    const eventEditions = [retornada, { ...retornada, id: "ced_2", status: "no_evento" as const }];
+    const { items } = buildHomeInbox({ role: "admin", eventEditions });
+    expect(items.map((item) => item.id)).toEqual(["event-returns", "event-closings"]);
+    expect(items[1]).toEqual({ id: "event-closings", tone: "attention", title: "1 edição para fechar", detail: "Encontro de parceiros (BTG)", href: "/eventos", actionLabel: "Fechar" });
+    for (const role of ["interno", "owner"] as const) {
+      const duas = buildHomeInbox({ role, eventEditions: [retornada, { ...retornada, id: "ced_3", event_name: "Feira" }] });
+      expect(duas.items[0]).toMatchObject({ title: "2 edições para fechar", detail: "Encontro de parceiros (BTG) · Feira (BTG)" });
+    }
+    for (const role of ["wms", "suporte", "financeiro"] as const) {
+      expect(buildHomeInbox({ role, eventEditions }).items.map((item) => item.id)).not.toContain("event-closings");
+    }
+  });
+});
+
 describe("isAwaitingTriage", () => {
   it.each([
     [undefined, true],

@@ -1,4 +1,4 @@
-import { AlertTriangle, BookOpenCheck, CalendarDays, ClipboardList, Hourglass, NotebookPen, PackageCheck, RotateCcw, Sparkles, Truck, type LucideIcon } from "lucide-react";
+import { AlertTriangle, BookOpenCheck, CalendarCheck, CalendarDays, ClipboardList, Hourglass, NotebookPen, PackageCheck, RotateCcw, Sparkles, Truck, type LucideIcon } from "lucide-react";
 
 import type { HomeInboxItem, HomeSummary } from "./home-inbox";
 import type { ItemDoInicio } from "./inicio-do-modulo";
@@ -22,6 +22,7 @@ const ICONE_DO_ITEM: Record<string, LucideIcon> = {
   "event-editions": CalendarDays,
   // A edição no evento, com o retorno para registrar na ficha (eventos, parte 9).
   "event-returns": RotateCcw,
+  "event-closings": CalendarCheck,
 };
 
 const ICONE_DO_TOM: Record<HomeInboxItem["tone"], LucideIcon> = {

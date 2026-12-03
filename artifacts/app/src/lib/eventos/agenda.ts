@@ -288,3 +288,7 @@ export function edicoesEnviadas(): Promise<HomeEventEdition[]> {
 export function edicoesNoEvento(): Promise<HomeEventEdition[]> {
   return edicoesDoInicio("em_andamento");
 }
+
+export function edicoesRetornadas(): Promise<HomeEventEdition[]> {
+  return edicoesDoInicio("para_fechar");
+}

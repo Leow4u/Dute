@@ -167,14 +167,15 @@ export function buildHomeInbox({
   const triage = (requests ?? []).filter(
     (request) => isAwaitingTriage(request.status) && !request.event_edition_id,
   );
-  // A edição enviada espera a coordenação (owner, admin e interno) confirmar
-  // na agenda; as de outro status ficam para as partes seguintes.
   const toConfirm = podeConfirmar(role)
     ? (eventEditions ?? []).filter((edition) => edition.status === "enviado")
     : [];
   // A edição no evento espera quem opera o armazém registrar o retorno (eventos, parte 9).
   const toReturn = canAccessModule(role, WMS_OPERATOR_ROLES)
     ? (eventEditions ?? []).filter((edition) => edition.status === "no_evento")
+    : [];
+  const toClose = podeConfirmar(role)
+    ? (eventEditions ?? []).filter((edition) => edition.status === "retornado")
     : [];
   const agentAlerts = ops?.alerts ?? [];
   const agentCount = Number(ops?.metrics?.agent_alerts ?? agentAlerts.length);
@@ -226,6 +227,17 @@ export function buildHomeInbox({
       detail: listPreview(toReturn.map(edicaoNoDetalhe), 2),
       href: "/eventos",
       actionLabel: "Registrar retorno",
+    });
+  }
+
+  if (toClose.length) {
+    items.push({
+      id: "event-closings",
+      tone: "attention",
+      title: `${plural(toClose.length, "edição", "edições")} para fechar`,
+      detail: listPreview(toClose.map(edicaoNoDetalhe), 2),
+      href: "/eventos",
+      actionLabel: "Fechar",
     });
   }
 
