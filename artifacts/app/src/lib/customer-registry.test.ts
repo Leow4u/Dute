@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import { EVENTOS_LIBERADO } from "./liberacao";
 import { resolveOperationProfile } from "./operations";
 import { buildShelves } from "./warehouse-map";
 import type { WarehouseBox } from "./warehouse-boxes";
@@ -341,7 +342,10 @@ describe("a página: dados que vêm de outras telas", () => {
 
   it("as telas do portal: o modelo dentro do contrato, na ordem do menu; sem portal, nenhuma", () => {
     const perfil = resolveOperationProfile({ customer_code: "X", operation_template: "uniformes", modules: ["wms", "financeiro"] });
-    expect(portalScreens(perfil)).toEqual(["Agent Dute", "Início", "Estoque", "Eventos", "Envios para a Dutelog", "Pedidos", "Faturas", "Documentos"]);
+    expect(portalScreens(perfil)).toEqual([
+      "Agent Dute", "Início", "Estoque", ...(EVENTOS_LIBERADO ? ["Eventos"] : []),
+      "Envios para a Dutelog", "Pedidos", "Faturas", "Documentos",
+    ]);
     expect(portalScreens({ ...perfil, portalStatus: "inactive" })).toEqual([]);
     expect(portalScreens(resolveOperationProfile({ customer_code: "X", operation_template: "insumos" }))).toEqual([]);
   });

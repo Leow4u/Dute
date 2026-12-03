@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -322,17 +322,30 @@ describe("o recebimento por caixa igual em todo lugar (recebimento com caixas, p
 describe("os Eventos iguais em todo lugar (eventos, parte 1)", () => {
   const liberacao = read("functions/wms/src/domain/eventos/liberacao.ts");
 
-  it("a liberação das callables é a do app: só a homologação até a parte 12", () => {
+  it("o app e as callables liberam só a homologação até o OK da produção", () => {
     expect(tsList(liberacao, "EVENTOS_PROJECTS")).toEqual([...EVENTOS_AMBIENTES_LIBERADOS]);
     expect([...EVENTOS_AMBIENTES_LIBERADOS]).toEqual(["dute-homolog"]);
     expect([eventosLiberado("dute-homolog"), eventosLiberado("dute-prod"), eventosLiberado("dute-btg"), eventosLiberado(undefined)]).toEqual([true, false, false, false]);
   });
 
-  it("o portal só troca de Eventos com a liberação: a lista e as rotas do formulário (parte 4)", () => {
-    expect(read("artifacts/app/src/pages/client/eventos.tsx")).toContain("EVENTOS_LIBERADO ? <ListaDeEventos /> : <ClienteEventosModelos />");
-    expect(read("artifacts/app/src/App.tsx")).toContain(
-      '...(EVENTOS_LIBERADO ? [protectedRoute("/portal/eventos/novo", ClienteEventoNovo), protectedRoute("/portal/eventos/edicao", ClienteEventoEdicao)] : [])',
-    );
+  it("a lista, a ficha, o formulário e o romaneio do portal seguem a liberação", () => {
+    const app = read("artifacts/app/src/App.tsx");
+    const rotas = (fonte: string) => [...fonte.matchAll(/protectedRoute\("(\/portal\/eventos[^"]*)"/g)].map((m) => m[1]).sort();
+    const sobLiberacao = [...app.matchAll(/\.\.\.\(EVENTOS_LIBERADO\s*\?\s*\[([^\]]*)\]\s*:\s*\[\]\s*\)/g)].map((m) => m[1]).join("\n");
+    expect(rotas(sobLiberacao)).toEqual(["/portal/eventos", "/portal/eventos/edicao", "/portal/eventos/novo", "/portal/eventos/romaneio"]);
+    expect(rotas(app)).toEqual(rotas(sobLiberacao));
+  });
+
+  it("o portal e o WMS usam somente o fluxo de edições", () => {
+    for (const arquivo of [
+      "artifacts/app/src/pages/client/events-api.ts", "artifacts/app/src/pages/client/eventos-modelos.tsx",
+      "artifacts/app/src/lib/client-events.ts", "functions/wms/src/domain/client-events.ts",
+    ]) {
+      expect(existsSync(resolve(root, arquivo)), arquivo).toBe(false);
+    }
+    expect(read("functions/wms/src/index.ts")).not.toMatch(/ClientEventTemplate|client-events\.js/);
+    expect(read("artifacts/app/src/lib/functions-api.ts")).not.toMatch(/ClientEventTemplate|\/api\/client\/events/);
+    expect(read("artifacts/app/src/pages/client/estoque.tsx")).not.toMatch(/Salvar como evento|events-api/);
   });
 
   it("cada callable dos Eventos existe numa linha do index.ts e confere a liberação", () => {

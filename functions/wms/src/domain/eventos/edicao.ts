@@ -27,7 +27,7 @@ import {
 
 // ------------------------------------------------------------------ entradas
 
-/** Texto livre opcional: o vazio vira null (o molde de client-events.ts). Só onde o objeto vem inteiro. */
+/** Texto livre opcional: o vazio vira null. Só onde o objeto vem inteiro. */
 const optionalText = (max: number) =>
   z.string().trim().max(max).nullish().transform((value) => value || null);
 
@@ -463,9 +463,19 @@ export function entradaDoSalvar(raw: unknown): CriarEdicao | PatchDaEdicao {
 export const CAMPOS_DO_CONTEUDO = ["label", "onde", "cronograma", "itens", "coleta", "observacoes", "separar_ate", "evento"] as const;
 export type CampoDoConteudo = (typeof CAMPOS_DO_CONTEUDO)[number];
 
-/** Quem mexe nos eventos do cliente: o cliente e a coordenação em nome dele (assertClientEventEditor). */
-const EDITORES = ["cliente", "owner", "admin", "interno"];
 const COORDENACAO = ["owner", "admin", "interno"];
+const EDITORES = ["cliente", ...COORDENACAO];
+
+/** O cliente com código operacional e a coordenação podem editar os eventos do cliente. */
+export function assertClientEventEditor(actor: { role: string; customer_code?: string }): void {
+  if (actor.role === "cliente") {
+    if (!actor.customer_code) throw new HttpsError("permission-denied", "Cliente sem código operacional.");
+    return;
+  }
+  if (!COORDENACAO.includes(actor.role)) {
+    throw new HttpsError("permission-denied", "Perfil sem acesso aos eventos do cliente.");
+  }
+}
 
 /**
  * O rascunho muda inteiro, menos o separar até, que nasce na confirmação.

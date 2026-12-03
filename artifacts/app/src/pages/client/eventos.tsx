@@ -20,7 +20,6 @@ import { FaixaAoVivo, FalhaAoVivo, type LeituraAoVivoNaTela } from "@/components
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { useAppUser } from "@/lib/auth";
-import { EVENTOS_LIBERADO } from "@/lib/liberacao";
 import { cartoesDaLista, contagemDosFiltros, filtrarCartoes, type CartaoDoEvento } from "@/lib/eventos/lista";
 import { ROTA_NOVO_EVENTO, hrefDaEdicao } from "@/lib/eventos/navegacao";
 import { hrefDaNovaEdicao } from "@/lib/eventos/nova-edicao";
@@ -34,7 +33,6 @@ import { leiturasDoPortal } from "@/lib/operations";
 import { cn } from "@/lib/utils";
 import { cancelarEdicao } from "@/lib/wms/eventos";
 
-import { ClienteEventosModelos } from "./eventos-modelos";
 import { ClientDataBoundary, ClientModuleShell } from "./shared";
 
 export type ListaDeEventosViewProps = {
@@ -318,5 +316,4 @@ export function ListaDeEventos() {
   );
 }
 
-/** Portal › Eventos: a lista nova só com a liberação dos Eventos; fora dela, a tela de hoje (o legado, até a parte 12). */
-export const ClienteEventos = () => (EVENTOS_LIBERADO ? <ListaDeEventos /> : <ClienteEventosModelos />);
+export { ListaDeEventos as ClienteEventos };

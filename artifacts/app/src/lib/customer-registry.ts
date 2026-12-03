@@ -20,8 +20,7 @@ import {
 import { summarizeZones, type WarehousePosition } from "./warehouse-positions";
 import { LEGACY_CUSTOMER_CODE } from "./active-customer";
 import { RECEBIMENTO_POR_CAIXA_LIBERADO } from "./liberacao";
-import { APP_MODULES } from "./modules";
-import { portalModulesFor, type PortalModuleKey } from "./operations";
+import { getNavigationForProfileRole } from "./modules";
 import { groupByAisle, inZone, summarizeZone, type Shelf } from "./warehouse-map";
 
 /**
@@ -418,15 +417,10 @@ export function customerSince(customer: Pick<CustomerRecord, "created_at">, time
   return date.toLocaleDateString("pt-BR", { timeZone, day: "2-digit", month: "2-digit", year: "numeric" });
 }
 
-const PORTAL_SCREENS: ReadonlyArray<{ key: PortalModuleKey; label: string }> = APP_MODULES.filter(
-  (module): module is typeof module & { portal: PortalModuleKey } => Boolean(module.portal),
-).map((module) => ({ key: module.portal, label: module.label }));
-
 /** As telas que o portal mostra ao cliente (o modelo dentro do contrato), na ordem do menu. */
 export function portalScreens(profile: OperationProfile): string[] {
   if (profile.portalStatus !== "active") return [];
-  const screens = portalModulesFor(profile) ?? [];
-  return PORTAL_SCREENS.filter((screen) => screens.includes(screen.key)).map((screen) => screen.label);
+  return getNavigationForProfileRole("cliente", profile).map((module) => module.label);
 }
 
 /**

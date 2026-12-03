@@ -24,6 +24,7 @@ vi.mock("@/lib/liberacao", async (original) => ({
   ...await original<typeof import("@/lib/liberacao")>(),
   PLATAFORMA_LIBERADA: true,
   COMERCIAL_LIBERADO: false,
+  EVENTOS_LIBERADO: true,
   RECEBIMENTO_POR_CAIXA_LIBERADO: true,
 }));
 vi.mock("firebase/firestore", async (original) => ({

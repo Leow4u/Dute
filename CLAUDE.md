@@ -590,6 +590,45 @@ documentação de produto e operação está em `docs/`.
   leitura, `relatorio.mjs`, com as escolhas de 06/11 em `decisoes.mjs` por
   cima, recibo e evento por SKU); roteiro e registro no README da pasta,
   pranchas "proposta" em `docs/mockups/Nome*.dc.html`.
+- **Eventos do cliente** (Armazenagem, modelo Uniformes). O evento reúne
+  edições. O portal planeja, envia, consulta, imprime e inicia a próxima
+  edição. A equipe executa pela agenda e ficha v3 em `/eventos` e
+  `/eventos/edicao`. O portal abre em `/portal/eventos`, com as subrotas
+  `/portal/eventos/novo`, `/portal/eventos/edicao` e `/portal/eventos/romaneio`. A spec e as decisões estão em
+  [Eventos](docs/superpowers/specs/2026-11-26-eventos-design.md) e as
+  pranchas em [Mockups](docs/mockups/README.md).
+  - Só as Functions do WMS escrevem `client_events`, `client_event_editions`
+    e `client_event_prices`. Dinheiro e referência da proposta ficam na
+    terceira coleção. Firestore e Storage permitem ao próprio cliente com
+    Armazenagem ler os valores, e a `owner`, `admin`, `comercial` e `financeiro`
+    ler o preço e a proposta. O papel `wms` não lê valores. A agenda e a ficha
+    internas exigem papel da Armazenagem. A escrita de preço no servidor é
+    de `owner`, `admin` e `financeiro`.
+  - As 14 callables em `functions/wms/src/index.ts` conferem o papel e
+    `assertEventosLiberado`. O domínio está em `functions/wms/src/domain/eventos/`.
+    Rascunho e ciclo da edição usam `saveEventEdition`, `sendEventEdition`,
+    `cancelEventEdition` e `archiveClientEvent`. Arquivos usam
+    `attachEventDocument`, `removeEventDocument`, `attachEventPhoto` e
+    `removeEventPhoto`. As demais são `confirmEventEdition`, `registerEventMoment`,
+    `saveEventEditionTeam`, `receiveEventReturn`, `setEventEditionPrice` e
+    `closeEventEdition`. Os recibos ficam em `operational_operations`
+    (`op_evento_*`), a auditoria em `events` (`functions_client_events`, tipo
+    `evento.*`, payload estrito sem valores).
+  - Enviar itens cria a solicitação com `event_edition_id`. Aprovação, packing
+    e entrega atualizam a edição. O retorno das peças boas grava ENTRADA na
+    EXPEDICAO com origem `functions_event_return`, fora da cobrança, e abre
+    guarda. As avariadas geram devolução. A zeragem preserva as três
+    coleções e os registros `functions_client_events` com prefixo `evento.`
+    (`EVENTOS_EVENT_TYPE_PREFIX`). O histórico dos modelos antigos segue
+    as regras anteriores da zeragem.
+  - Liberação atual do fluxo de edições no app e nas Functions:
+    `dute-homolog`. O corte remove do código as três callables dos modelos
+    em `client_event_templates` e o “Salvar como evento” do carrinho. A
+    produção usa a versão já implantada com modelos. A janela única depende
+    de novo OK do Leonardo para incluir `dute-prod` e efetuar o corte lá.
+    Como o CI publica sem `--force`, retire manualmente as functions antigas
+    no projeto da janela antes da publicação. [Function removida do código](docs/deploy-functions-manual.md#function-removida-do-código)
+
 - **`pnpm` não está no PATH.** Use `corepack pnpm`. Os diretórios
   `functions/wms/` e `functions/comercial/` usam **npm** (cada um tem
   `package-lock.json` próprio), não pnpm. Como o `pnpm-workspace.yaml` inclui

@@ -225,12 +225,10 @@ describe("o nome nas linhas de Seu pedido", () => {
         { product: produto("BTG-000084"), quantity: 6 },
       ]}
       isSubmitting={false}
-      isSavingEvent={false}
       outboundBlocked={false}
       expanded={false}
       onToggleExpanded={noop}
       onClose={noop}
-      onSaveEvent={noop}
       onIncrement={noop}
       onDecrement={noop}
       onQuantityChange={noop}

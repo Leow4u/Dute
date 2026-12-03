@@ -8,6 +8,7 @@ import {
   CancelarEdicaoSchema,
   CriarEdicaoSchema,
   PatchDaEdicaoSchema,
+  assertClientEventEditor,
   camposDoPatchPermitidos,
   entradaDe,
   entradaDoSalvar,
@@ -64,6 +65,22 @@ function vista(overrides: Partial<EdicaoView> = {}): EdicaoView {
     ...overrides,
   });
 }
+
+describe("permissão para editar os eventos do cliente", () => {
+  it("admite o próprio cliente com código operacional e a coordenação", () => {
+    assert.doesNotThrow(() => assertClientEventEditor({ role: "cliente", customer_code: "BTG Pactual" }));
+    for (const role of ["owner", "admin", "interno"]) assert.doesNotThrow(() => assertClientEventEditor({ role }));
+  });
+
+  it("preserva a recusa específica do cliente sem código e a de outros papéis", () => {
+    assert.throws(() => assertClientEventEditor({ role: "cliente" }), {
+      code: "permission-denied", message: "Cliente sem código operacional.",
+    });
+    assert.throws(() => assertClientEventEditor({ role: "wms" }), {
+      code: "permission-denied", message: "Perfil sem acesso aos eventos do cliente.",
+    });
+  });
+});
 
 describe("entradaDe: a recusa diz o campo e o limite", () => {
   it("a observação de 301 caracteres no segundo momento diz o momento", () => {

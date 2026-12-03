@@ -32,12 +32,10 @@ function renderCart(outboundBlocked: boolean, cartKey = "") {
       seed={0}
       lines={[]}
       isSubmitting={false}
-      isSavingEvent={false}
       outboundBlocked={outboundBlocked}
       expanded={false}
       onToggleExpanded={noop}
       onClose={noop}
-      onSaveEvent={noop}
       onIncrement={noop}
       onDecrement={noop}
       onQuantityChange={noop}
@@ -72,12 +70,10 @@ describe("a quantidade no carrinho", () => {
         seed={0}
         lines={[{ product: toalha!, quantity: 100 }]}
         isSubmitting={false}
-        isSavingEvent={false}
         outboundBlocked={false}
         expanded={false}
         onToggleExpanded={noop}
         onClose={noop}
-        onSaveEvent={noop}
         onIncrement={noop}
         onDecrement={noop}
         onQuantityChange={noop}
@@ -106,33 +102,6 @@ describe("pedido do portal neste aparelho", () => {
     expect(renderCart(false, "dute.portal.pedido.BTG Pactual.uid-ana")).not.toContain("Salvo neste aparelho");
   });
 });
-
-describe("Salvar como evento, o legado do pedido (spec dos Eventos, 'Liberação por ambiente e o legado')", () => {
-  it("sem onSaveEvent, o painel do pedido não oferece Salvar como evento", () => {
-    const noop = () => undefined;
-    const html = renderToStaticMarkup(
-      <CartPanel
-        cartKey=""
-        seed={0}
-        lines={[]}
-        isSubmitting={false}
-        expanded={false}
-        onToggleExpanded={noop}
-        onClose={noop}
-        onIncrement={noop}
-        onDecrement={noop}
-        onQuantityChange={noop}
-        onRemove={noop}
-        onSubmit={noop}
-      />,
-    );
-    expect(textosDaTela(html)).not.toContain("Salvar como evento");
-    expect(textosDaTela(html)).toContain("Enviar pedido para a Dutelog");
-    // Com ele, o painel do legado (sem a liberação dos Eventos) continua oferecendo.
-    expect(textosDaTela(renderCart(false))).toContain("Salvar como evento");
-  });
-});
-
 
 // Como a projeção do portal chega: nome é a descrição, categoria é o tipo.
 const estoque: InventoryItem[] = [

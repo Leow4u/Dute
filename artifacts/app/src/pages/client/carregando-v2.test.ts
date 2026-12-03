@@ -50,6 +50,6 @@ describe("o portal do cliente no carregamento v2", () => {
   });
 
   it("o botão que espera uma ação não fica disabled: aria-disabled com a trava no código", () => {
-    expect(ocorrencias(/(?<!aria-)disabled=\{[^}]*\b(?:isPending|isRetrying|isFetching|isSavingEvent|isSubmitting|busy|enviando|reading|preparing)\b/)).toEqual([]);
+    expect(ocorrencias(/(?<!aria-)disabled=\{[^}]*\b(?:isPending|isRetrying|isFetching|isSubmitting|busy|enviando|reading|preparing)\b/)).toEqual([]);
   });
 });

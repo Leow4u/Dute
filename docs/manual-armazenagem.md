@@ -15,6 +15,7 @@ nas fases 4, 5 e 7 de `docs/plataforma/`.
 | Início | O "Precisa de você" e "Hoje no armazém". |
 | Agent Dute | O assistente, com o "Painel" e o "Conhecimento" do agente. |
 | Pedidos | "Para aprovar", "Para separar", "Para entregar" e "Entregues". |
+| Eventos | A agenda de todos os clientes e a ficha de cada edição, na homologação. |
 | Estoque › Itens | Os itens do cliente ativo, a ficha de cada um e o "Histórico". |
 | Estoque › Receber | As chegadas para conferir, as guardas e a "Chegada avulsa". |
 | Estoque › Contagem | O "Inventário de abertura" e a "Contagem cíclica" do cliente ativo. |
@@ -27,7 +28,7 @@ nas fases 4, 5 e 7 de `docs/plataforma/`.
 Fora do menu: Estoque › Etiquetas (pela Contagem, por Posições, pelo Mapa e pelo Receber),
 Estoque › Alertas (pelo Início), a triagem das solicitações (pelo Início e por
 Pedidos) e Devoluções, só pelo endereço `/wms/devolucoes`. Início, Pedidos,
-Itens, Receber e Alertas estão no visual novo (v3); as outras, no anterior do
+Itens, Receber, Alertas e Eventos estão no visual novo (v3); as outras, no anterior do
 WMS, em geral com uma frase sob o título. O número ao lado do Início conta
 as linhas do "Precisa de você"; o de Pedidos, Estoque e Agent Dute, as que
 levam a eles; fica vermelho com alguma crítica. Sem rede: "Sem conexão".
@@ -51,7 +52,7 @@ levam a eles; fica vermelho com alguma crítica. Sem rede: "Sem conexão".
 - **Seguem o cliente ativo:** a chegada avulsa e os avisos do Receber, a
   Contagem (a troca recomeça a tela), Itens, Etiquetas, Devoluções, Faturamento
   e o Agent Dute do núcleo. **Mostram todos:** Início, Pedidos, a fila do
-  Receber, Histórico, Mapa, Posições, Alertas e Relatórios.
+  Receber, Histórico, Mapa, Posições, Alertas, Relatórios e a agenda de Eventos.
 - **O servidor isola:** produto, caixa, sessão e aviso de outro cliente são
   recusados; o registro antigo, sem o cliente, é da BTG.
 - **O SKU não se digita:** o produto novo nasce com `<SIGLA>-000001`, gerado
@@ -64,6 +65,9 @@ levam a eles; fica vermelho com alguma crítica. Sem rede: "Sem conexão".
 |---|---|---|
 | "Pedido PED-0118 com exceção" | Pedido com bloqueio ou exceção aberta; até três. Crítico. | "Resolver" |
 | "2 solicitações para aprovar" | Solicitações do portal sem decisão. | "Aprovar" |
+| "1 evento para confirmar" | Edição enviada pelo cliente, para a coordenação. | "Confirmar" |
+| "Retorno do evento para registrar" | Edição no evento, para quem opera a Armazenagem e tem acesso ao Início. | "Registrar retorno" |
+| "1 edição para fechar" | Edição retornada, para a coordenação. | "Fechar" |
 | "Alerta de 3 itens parados para aprovar" | A proposta do alerta; com mais clientes, "2 alertas de itens parados para aprovar". | "Revisar" |
 | "3 pedidos para separar" | Pedidos em "Para separar", sem exceção. | "Separar" |
 | "2 pedidos para entregar" | Prontos para envio ou em rota, sem exceção. | "Entregar" |
@@ -230,6 +234,38 @@ Operação".
   (se pedida) e, com retorno, "Desmontagem e retorno ao armazém do pedido
   PED-0118". As OS nascem agendadas, sem equipe nem veículo: a ida, do "Armazém
   Dutelog" ao destino, e, com retorno, a volta. **A retirada** não gera OS.
+
+## Eventos
+
+A agenda da homologação reúne todos os clientes. Em **Para confirmar** ficam
+as edições enviadas. “Próximos” reúne confirmadas, separadas e rascunhos,
+que aparecem como “Rascunho do cliente · ainda sem envio”. Os demais filtros
+são “Em andamento”, “Para fechar” e “Fechados”. “Abrir” leva à ficha. No
+celular, a agenda fica em “Mais”.
+
+- **Confirmar.** A coordenação informa “Separar até”. Com itens do estoque, a
+  confirmação aprova a solicitação vinculada. Aprovar pela fila de Pedidos
+  também confirma a edição. Na agenda, `owner` e `admin` podem usar “Confirmar
+  e fechar preço” com o valor e a proposta. O preço pode ser registrado depois.
+- **Registrar o que aconteceu.** Abra a ficha, escolha o momento e use
+  “Registrar” ou “Registrar fim”. Em “Editar”, corrija o previsto ou o registro
+  conforme a sua permissão. A entrega no local mantém a data e a hora depois do
+  envio. O fim da separação do pedido preenche os volumes, o lacre e o que foi.
+  Para entregar pela ficha, abra “Entrega no local” e preencha “Quem levou”,
+  “Placa” e “Quem recebeu”.
+- **Fotos, documentos e equipe.** Anexe as fotos ao momento correspondente.
+  A coordenação pode usar “Retirar foto” e confirmar para tirar uma foto
+  anexada por engano. Registre os documentos, a equipe e o veículo na ficha.
+  O Histórico mostra as mudanças da edição.
+- **Registrar o retorno ao estoque.** Confira “Foi”, “Voltou” e “Avariadas”
+  por item. Use a busca, “Com diferença” e “Os outros N voltaram iguais”.
+  Registre separadamente o que voltou da coleta no cliente. “Confirmar retorno”
+  registra a entrada das peças boas na expedição e cria a guarda. As avariadas
+  seguem para Devoluções. O retorno da coleta fica na edição.
+- **Fechar a edição.** Depois do retorno, a coordenação abre a ficha e usa
+  “Fechar edição”. A ficha mostra se faltam registros, fotos ou preço para
+  quem pode lê-lo. A coordenação pode fechar mesmo com essas pendências. O
+  preço fica no histórico da edição. A fatura continua no Faturamento.
 
 ## Receber
 
@@ -525,7 +561,9 @@ ao menos um), recebe uma vez e vira devolução. "Registrar devolução" pede
 "Origem", "Referência" e os itens (só produto cadastrado) e não altera o saldo.
 Na "Disposição física", "Volta para disponível" pede o "Endereço de retorno"
 (vem "DEVOLUCAO") e devolve ao estoque; "Quarentena", "Avaria" e "Descarte"
-pedem a "Nota da triagem" (6 caracteres ou mais).
+pedem a "Nota da triagem" (6 caracteres ou mais). As avariadas registradas
+na volta de uma edição entram nessa mesma triagem. A referência identifica
+“Evento”, o nome da edição e o número do pedido, quando houver.
 
 ## Faturamento
 
@@ -559,10 +597,16 @@ mostra o custo a `owner` e `admin`; ao `interno`, o campo diz "sem custo". A
 Contagem mostra "Valor controlado" e o valor de cada linha a quem conta. O
 custo da mercadoria se digita na Contagem, no Receber e nas Devoluções.
 
+Na agenda e na ficha de Eventos da Armazenagem, `owner` e `admin` têm acesso
+à proposta e ao bloco “Preço fechado”. Operação, coordenação com papel
+`interno` e suporte acompanham a execução sem consultar valores. O próprio
+cliente consulta os valores na edição do portal.
+
 ## O que muda por ambiente
 
 | O que | Onde está ligado (o `dute-btg` não tem nenhum) |
 |---|---|
+| Agenda, ficha e avisos de Eventos | Homologação. A produção aguarda liberação. |
 | A entrega do pedido e os "Retornos da Operação" | Homologação e produção |
 | Os dias parado, os filtros "Parados" e "Sem giro", Estoque › Alertas e a linha do Início | Homologação e produção |
 | O Agent Dute do núcleo em `/agente`; fora dele, o do WMS | Homologação e produção |

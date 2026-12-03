@@ -9,7 +9,6 @@ import { Router } from "wouter";
 import { Anunciador } from "@/lib/carregando/anunciador";
 import { CARREGANDO } from "@/lib/carregando/tempo";
 import { browserCartStorage, cartStorageKey, patchStoredCart, readStoredCart } from "@/lib/client-cart";
-import type { ClientEvent } from "@/lib/client-events";
 import { periodoDaEdicao } from "@/lib/eventos/cronograma";
 import { comQuantidade, faltasDeSaldo, itemDeEntrada, textoDasFaltas, type ProdutoDoEstoque } from "@/lib/eventos/itens";
 import { hrefDaEdicao, hrefDoEstoqueDoEvento } from "@/lib/eventos/navegacao";
@@ -56,6 +55,7 @@ type ItemDoPortal = {
 
 const estado = vi.hoisted(() => {
   const estado = {
+    projeto: "dute-homolog",
     /** O documento da edição no servidor, o que a escuta entrega: `undefined` lendo, `null` sem documento. */
     edicao: undefined as EdicaoView | null | undefined,
     /** A leitura falhou; a falta é a que ela diz. */
@@ -75,8 +75,6 @@ const estado = vi.hoisted(() => {
     dialogo: null as PropsDoDialogo | null,
     /** O que o overview do portal devolve em `inventory.items`. */
     estoque: [] as ItemDoPortal[],
-    /** O que o Eventos de hoje (`/api/client/events`) devolve. */
-    eventosDoLegado: [] as ClientEvent[],
     /** O caminho de cada pedido ao servidor, na ordem. */
     pedidos: [] as string[],
     /** Os envios do pedido avulso (POST /api/client/requests), cada um preso até o teste dar a resposta. */
@@ -104,8 +102,15 @@ vi.mock("@/hooks/use-toast", () => ({
     },
   }),
 }));
-// O .env.local da máquina pode ligar ou desligar a liberação: o teste a fixa.
-vi.mock("@/lib/liberacao", async (original) => ({ ...(await original<typeof import("@/lib/liberacao")>()), EVENTOS_LIBERADO: true }));
+vi.mock("@/lib/liberacao", async (original) => {
+  const liberacao = await original<typeof import("@/lib/liberacao")>();
+  return {
+    ...liberacao,
+    get EVENTOS_LIBERADO() {
+      return liberacao.eventosLiberado(estado.projeto);
+    },
+  };
+});
 // O Anunciador de verdade, com o registro do que a tela pede para dizer: a confirmação que não pode ser dita se confere
 // sem esperar o intervalo dele.
 vi.mock("@/lib/carregando/anunciador", async (original) => {
@@ -269,24 +274,7 @@ function produtosDe(estoque: readonly ItemDoPortal[]): ProdutoDoEstoque[] {
   }));
 }
 
-/**
- * O Eventos de hoje, que o "Usar no pedido" lia pelo `?evento=`: se o legado
- * lesse a URL, acharia aqui o mesmo id (a edição ou um modelo antigo, cev_) e
- * montaria o pedido com a polo M.
- */
 const MODELO_ANTIGO = "cev_00000000000000a1";
-const EVENTOS_DO_LEGADO: ClientEvent[] = [EDICAO.id, MODELO_ANTIGO].map((id) => ({
-  id,
-  name: "B2B Conference Necton",
-  description: null,
-  venue: "Hotel Unique",
-  address: null,
-  next_date: null,
-  schedule: null,
-  logistics: null,
-  items: [{ sku_code: POLO_M.sku_code, client_item_code: POLO_M.client_item_code, product_name: POLO_M.product_name, quantity: 300 }],
-}));
-
 // O arnês (o de estoque-carregando.test.tsx), com as ajudas dos casos.
 
 const json = (corpo: unknown, status = 200) => new Response(JSON.stringify(corpo), { status, headers: { "content-type": "application/json" } });
@@ -296,6 +284,7 @@ let container: HTMLDivElement;
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  estado.projeto = "dute-homolog";
   estado.edicao = EDICAO;
   estado.erro = false;
   estado.falta = "servidor";
@@ -307,7 +296,6 @@ beforeEach(() => {
   estado.toasts = [];
   estado.dialogo = null;
   estado.estoque = ESTOQUE;
-  estado.eventosDoLegado = EVENTOS_DO_LEGADO;
   estado.pedidos = [];
   estado.envios = [];
   estado.anuncios = [];
@@ -324,9 +312,8 @@ beforeEach(() => {
       estado.pedidos.push(url.pathname);
       if (url.pathname === "/api/client/requests" && init?.method === "POST") return new Promise<Response>((responder) => estado.envios.push(responder));
       if (url.pathname === "/api/client/overview") return json({ customer: { code: "BTG", name: "BTG Pactual" }, inventory: { items: estado.estoque } });
-      if (url.pathname === "/api/client/events") return json({ events: estado.eventosDoLegado });
       if (url.pathname.startsWith("/api/client/inventory/dates/")) return json({ datas: [] });
-      return json({});
+      throw new Error(`Requisição inesperada: ${url.pathname}`);
     }),
   );
   container = document.createElement("div");
@@ -3037,7 +3024,16 @@ const TEXTOS_DO_PEDIDO = [
 /** As camadas do envio que não estão à vista no repouso (o erro repete o rótulo). */
 const CAMADAS_DO_ENVIO = ["Enviando o pedido…", "Conferir"];
 
-describe("com a liberação, o legado do carrinho sai (spec, 'Liberação por ambiente e o legado')", PRAZO_DO_CASO, () => {
+describe("o pedido avulso e os links de edição no Estoque", PRAZO_DO_CASO, () => {
+  it("fora da liberação, um link de edição mantém o pedido avulso e não lê a edição", async () => {
+    estado.projeto = "dute-btg";
+    await abrirOEstoque(hrefDoEstoqueDoEvento(EDICAO.id));
+    expect([...estado.idsLidos]).toEqual([null]);
+    expect(aFaixa()).toBeNull();
+    expect(botao("Adicionar", card(TOALHA.product_name))).toBeDefined();
+    expect(pedidosA("/api/client/events")).toBe(0);
+  });
+
   it("o painel 'Seu pedido' não tem 'Salvar como evento', e o resto do painel é o de sempre; textos e axe", async () => {
     await abrirOEstoque();
     const toalha = () => card(TOALHA.product_name);
