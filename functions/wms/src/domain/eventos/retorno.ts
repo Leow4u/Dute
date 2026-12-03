@@ -24,7 +24,7 @@ import {
 import { LOCAL_DO_CANCELADO } from "../order-cancel.js";
 import { resolveGuardDestination } from "../warehouse-positions.js";
 
-import { LIMITES, naoVoltaram, podeTransitar } from "./dominio.js";
+import { LIMITES, naoVoltaram, podeTransitar, referenciaDaDevolucaoConfere } from "./dominio.js";
 import { iso, nomeDoItem, viewDaEdicao, type EdicaoView } from "./edicao.js";
 import { OPERATIONS_COLLECTION, actorRef, descricaoDaEdicao } from "./edicao-gravacao.js";
 import { createEventoEvent } from "./eventos-auditoria.js";
@@ -268,11 +268,9 @@ async function conferirDevolucao(
   }
   const pedidoAdotado = edicao.pedido!;
   const returnIdNoPedido = texto(registro(pedido.retorno).return_id);
-  const numeroDoPedido = texto(pedidoAdotado.order_number || pedido.order_number || pedido.num_pedido).toUpperCase();
-  const referencias: string[] = texto(fonte.reference).toUpperCase().match(/\bPED-\d+\b/g) ?? [];
-  if (fonte.order_number) referencias.push(texto(fonte.order_number).toUpperCase());
+  const numerosDoPedido = [pedidoAdotado.order_number || texto(pedido.order_number || pedido.num_pedido), pedidoAdotado.request_number || texto(pedido.request_number)];
   if (pedido.customer_code !== edicao.customer_code || (returnIdNoPedido && returnIdNoPedido !== returnId) ||
-      (fonte.order_id && fonte.order_id !== pedidoAdotado.order_id) || (numeroDoPedido && referencias.some((numero) => numero !== numeroDoPedido))) {
+      (fonte.order_id && fonte.order_id !== pedidoAdotado.order_id) || !referenciaDaDevolucaoConfere(texto(fonte.reference), texto(fonte.order_number), numerosDoPedido)) {
     recusar("A devolução é de outro pedido.");
   }
   const vinculo = db.collection(OPERATIONS_COLLECTION).doc(`op_evento_devolucao_${digest(returnId)}`);

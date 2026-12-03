@@ -1,4 +1,4 @@
-import { nomeComTamanho, naoVoltaram } from "@workspace/dominio";
+import { nomeComTamanho, naoVoltaram, referenciaDaDevolucaoConfere } from "@workspace/dominio";
 
 import type { EdicaoView, ReceberRetorno } from "./tipos";
 
@@ -40,20 +40,18 @@ export type DevolucaoParaLigar = { id: string; texto: string; recebidaEm: string
 export const PAGINA_DE_DEVOLUCOES = 30;
 export type DevolucaoLida = {
   id: string; reference: string | null; received_at: string | null; qty_total: number | null;
-  status?: string | null; source?: string | null; order_id?: string | null; order_number?: string | null;
+  status?: string | null; source?: string | null; event_edition_id?: string | null; order_id?: string | null; order_number?: string | null;
 };
 
 const DIA = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo" });
 
 export function devolucoesParaLigar(recebidas: readonly DevolucaoLida[], pedido?: EdicaoView["pedido"]): DevolucaoParaLigar[] {
-  const numeroDoPedido = pedido?.order_number?.toUpperCase();
+  const numerosDoPedido = [pedido?.order_number, pedido?.request_number];
   const elegiveis = recebidas.filter((d) => {
-    if (d.source === "retorno_do_evento") return false;
+    if (d.source === "retorno_do_evento" || d.event_edition_id) return false;
     if (d.status ? !["received", "in_disposition", "completed"].includes(d.status) : !d.received_at) return false;
     if (d.order_id && pedido && d.order_id !== pedido.order_id) return false;
-    const numeros: string[] = d.reference?.toUpperCase().match(/\bPED-\d+\b/g) ?? [];
-    if (d.order_number) numeros.push(d.order_number.toUpperCase());
-    return !numeroDoPedido || numeros.every((n) => n === numeroDoPedido);
+    return referenciaDaDevolucaoConfere(d.reference, d.order_number, numerosDoPedido);
   });
   return elegiveis.map((d) => {
     const data = d.received_at ? Date.parse(d.received_at) : NaN;

@@ -38,6 +38,8 @@ const estado = vi.hoisted(() => ({
   fecharPreco: vi.fn(),
   fecharEdicao: vi.fn(),
   leuPreco: vi.fn(),
+  devolucoes: [] as Array<Record<string, unknown>>,
+  lerVinculos: vi.fn(),
   url: vi.fn(),
   historicoDoPreco: false,
   preco: null as PrecoView | null,
@@ -63,6 +65,13 @@ vi.mock("@/lib/active-customer-context", () => ({
 }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: estado.toast }) }));
 vi.mock("@/lib/firebase", () => ({ firestore: {}, firebaseApp: {}, firebaseAuth: null, firebaseStorage: {} }));
+vi.mock("firebase/firestore", async (original) => ({
+  ...(await original<object>()),
+  collection: (_db: unknown, nome: string) => nome,
+  where: (campo: string, operador: string, ids: string[]) => ({ campo, operador, ids }),
+  query: (colecao: string, filtro: object) => ({ colecao, ...filtro }),
+  getDocs: estado.lerVinculos,
+}));
 vi.mock("firebase/storage", () => ({
   ref: (_storage: unknown, caminho: string) => ({ fullPath: caminho }),
   getDownloadURL: estado.url,
@@ -91,8 +100,8 @@ vi.mock("@/lib/operacao/leitura", async (original) => ({
     const lida = chave && estado.edicao && estado.edicao.id === id ? mapear(id, { ...estado.edicao }) : chave ? null : undefined;
     return { item: lida, erro: false, tentando: false, tentar: async () => undefined, falta: null, lidaEm: null };
   },
-  useLeitura: () => ({
-    itens: estado.historicoDoPreco ? [{ id: "e-preco", type: "evento.preco_fechado", title: "Preço fechado", occurred_at: "2026-12-05T14:02:01.000Z", actor: { name: "Guilherme" } }] : [],
+  useLeitura: (chave: string | null, _consulta: unknown, mapear: (id: string, dados: Record<string, unknown>) => unknown) => ({
+    itens: chave?.startsWith("evento-devolucoes:") ? estado.devolucoes.map((d) => mapear(String(d.id), d)) : estado.historicoDoPreco ? [{ id: "e-preco", type: "evento.preco_fechado", title: "Preço fechado", occurred_at: "2026-12-05T14:02:01.000Z", actor: { name: "Guilherme" } }] : [],
     erro: false, tentando: false, tentar: async () => undefined, falta: null, lidaEm: null,
   }),
 }));
@@ -249,6 +258,8 @@ beforeEach(() => {
   estado.papel.atual = "admin";
   estado.preco = null;
   estado.historicoDoPreco = false;
+  estado.devolucoes = [];
+  estado.lerVinculos.mockReset();
   estado.url.mockReset().mockImplementation(async (alvo: { fullPath: string }) => `https://fotos.test/${alvo.fullPath}`);
   for (const simulada of [estado.fecharPreco, estado.fecharEdicao, estado.leuPreco]) simulada.mockReset();
   for (const simulada of [estado.toast, estado.registrar, estado.salvarEdicao, estado.salvarEquipe, estado.anexarFoto, estado.anexarDocumento, estado.retirarFoto, estado.receberRetorno, estado.compactar, estado.enviar]) simulada.mockReset();
@@ -268,6 +279,42 @@ afterEach(() => {
 });
 
 describe("a ficha da edição pela página", () => {
+  it("retira da seleção as devoluções já ligadas, inclusive quando somente a edição A guarda o vínculo", async () => {
+    const base = { reference: "PED-0042", received_at: "2026-11-24T12:00:00Z", qty_total: 10 };
+    estado.devolucoes = [
+      { id: "no-cabecalho", ...base, event_edition_id: "ced_a" },
+      { id: "somente-na-edicao", ...base }, { id: "disponivel", ...base },
+    ];
+    const resposta = adiada<{ docs: { data: () => object }[]; metadata: { fromCache: boolean } }>();
+    estado.lerVinculos.mockReturnValueOnce(resposta.promessa);
+    await montar({ ...NECTON_PARA_RETORNO, pedido: { ...NECTON_PARA_RETORNO.pedido!, adotado_em: base.received_at, order_number: "SOL-A1234567", request_number: "PED-0042" } });
+    expect(estado.lerVinculos).not.toHaveBeenCalled();
+    await tocar(container.querySelector('input[type="checkbox"]'));
+    expect(estado.lerVinculos).toHaveBeenCalledWith({ colecao: "client_event_editions", campo: "retorno.return_id", operador: "in", ids: ["somente-na-edicao", "disponivel"] });
+    const valores = () => [...container.querySelectorAll<HTMLOptionElement>("#retorno-devolucao option")].map((opcao) => opcao.value);
+    expect(valores()).toEqual([""]);
+    await act(async () => resposta.resolver({ docs: [{ data: () => ({ retorno: { return_id: "somente-na-edicao" } }) }], metadata: { fromCache: false } }));
+    await esperar();
+    expect(valores()).toEqual(["", "disponivel"]);
+  });
+
+  it("deixa as opções fora da seleção se a conferência falha e busca apenas o lote adicional ao carregar anteriores", async () => {
+    const recebida = "2026-11-24T12:00:00Z";
+    estado.devolucoes = Array.from({ length: 32 }, (_, i) => ({ id: `ret_${i}`, received_at: recebida, qty_total: 10 }));
+    estado.lerVinculos.mockRejectedValueOnce(new Error("Indisponível")).mockResolvedValue({ docs: [], metadata: { fromCache: false } });
+    await montar({ ...NECTON_PARA_RETORNO, pedido: { ...NECTON_PARA_RETORNO.pedido!, adotado_em: recebida } });
+    await tocar(container.querySelector('input[type="checkbox"]'));
+    expect(container.textContent).toContain("Não foi possível carregar as devoluções.");
+    const opcoes = () => container.querySelectorAll("#retorno-devolucao option");
+    expect(opcoes()).toHaveLength(1);
+    await tocar(botaoPeloRotulo(container, "Tentar de novo"));
+    expect(opcoes()).toHaveLength(31);
+    await tocar(botaoPeloRotulo(container, "Carregar devoluções anteriores"));
+    expect(estado.lerVinculos).toHaveBeenCalledTimes(3);
+    expect(estado.lerVinculos.mock.lastCall?.[0].ids).toEqual(["ret_30", "ret_31"]);
+    expect(opcoes()).toHaveLength(33);
+  });
+
   it("abre a proposta no clique e leva a aba ao arquivo quando o Storage responde; a falha fecha a aba e avisa", async () => {
     estado.preco = PRECO;
     await montar(NECTON_NO_EVENTO);

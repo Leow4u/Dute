@@ -159,7 +159,7 @@ export function devolucaoDaLeitura(id: string, dados: DocumentData) {
   return {
     id, reference: texto(dados.reference), received_at: iso(dados.received_at),
     qty_total: typeof dados.qty_total === "number" ? dados.qty_total : null,
-    status: texto(dados.status), source: texto(dados.source),
+    status: texto(dados.status), source: texto(dados.source), event_edition_id: texto(dados.event_edition_id),
     order_id: texto(dados.order_id), order_number: texto(dados.order_number),
   };
 }

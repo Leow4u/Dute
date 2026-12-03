@@ -55,6 +55,7 @@ import { idDaEdicaoNaBusca } from "@/lib/eventos/navegacao";
 import { nomeDaProposta, precoDosCampos, problemaDaProposta, propostaDoArquivo, subirProposta, type ValorDoPreco } from "@/lib/eventos/proposta";
 import type { EdicaoView, MomentoView, ReceberRetorno } from "@/lib/eventos/tipos";
 import { usePrecoView } from "@/lib/eventos/use-precos";
+import { useDevolucoesDisponiveis } from "@/lib/eventos/use-devolucoes-disponiveis";
 import { firebaseStorage } from "@/lib/firebase";
 import { novaChave } from "@/lib/operacao/api";
 import { novaTentativaDe, useDocumento, useLeitura } from "@/lib/operacao/leitura";
@@ -180,6 +181,7 @@ export default function PaginaEvento() {
     devolucaoDaLeitura,
   );
   const candidatas = (leituraDasDevolucoes.itens ?? []).slice(0, limiteDevolucoes);
+  const disponiveis = useDevolucoesDisponiveis(codigoDasDevolucoes ? id : null, devolucoesParaLigar(candidatas, edicao?.pedido));
   const leituraDoPreco = usePrecoView(id, leValores);
   const preco = leValores ? leituraDoPreco.item : undefined;
 
@@ -698,12 +700,12 @@ export default function PaginaEvento() {
         edicao && STATUS_DO_RETORNO.includes(edicao.status)
           ? {
               podeRegistrar: opera && edicao.status === "no_evento",
-              devolucoes: devolucoesParaLigar(candidatas, edicao.pedido),
-              carregandoDevolucoes: leituraDasDevolucoes.itens === null && !leituraDasDevolucoes.erro,
+              devolucoes: disponiveis.opcoes,
+              carregandoDevolucoes: (leituraDasDevolucoes.itens === null && !leituraDasDevolucoes.erro) || disponiveis.carregando,
               aoMarcarSemEstoque: (marcado) => setBuscaDevolucoes(marcado ? { edicaoId: edicao.id, limite: PAGINA_DE_DEVOLUCOES } : null),
               maisDevolucoes: (leituraDasDevolucoes.itens?.length ?? 0) > limiteDevolucoes
                 ? () => setBuscaDevolucoes({ edicaoId: edicao.id, limite: limiteDevolucoes + PAGINA_DE_DEVOLUCOES }) : undefined,
-              tentarDevolucoes: leituraDasDevolucoes.erro ? leituraDasDevolucoes.tentar : undefined,
+              tentarDevolucoes: leituraDasDevolucoes.erro ? leituraDasDevolucoes.tentar : disponiveis.tentar,
               estado: retornar.isPending ? "andamento" : "repouso",
               erro: erroDoRetorno,
               rotulo: ultimoRetorno && !retornar.isPending && tentativaDoRetorno.repete(ultimoRetorno) ? "Tentar de novo" : undefined,

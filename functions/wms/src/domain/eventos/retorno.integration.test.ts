@@ -600,6 +600,21 @@ describe("o retorno da edição do evento ao estoque", () => {
     assert.equal((await movimentosDoRetorno()).length, 0);
   });
 
+  it("pedido com número SOL e solicitação renumerada aceita o PED dela e recusa números ou IDs conflitantes", async () => {
+    const { id, orderId, entrada, returnId } = await prepararDevolucao();
+    await db.collection(EDICOES_COLLECTION).doc(id).update({ "pedido.order_number": "SOL-A1234567", "pedido.request_number": "PED-0042" });
+    await db.collection("orders").doc(orderId).update({ order_number: "SOL-A1234567", num_pedido: "SOL-A1234567" });
+    const fonte = db.collection("returns").doc(returnId);
+    for (const reference of ["PED-0042 e PED-9999", "SOL-B7654321"]) {
+      await fonte.update({ reference });
+      await recusa(retornar(entrada), "failed-precondition", "A devolução é de outro pedido.");
+    }
+    await fonte.update({ reference: "PED-0042", order_id: "ord_outro" });
+    await recusa(retornar(entrada), "failed-precondition", "A devolução é de outro pedido.");
+    await fonte.update({ order_id: orderId, order_number: "SOL-A1234567" });
+    assert.equal((await retornar(entrada)).return_id, returnId);
+  });
+
   it("fonte antiga sem linhas confere pelo total recebido, incluindo as avariadas quando presentes", async () => {
     const { id, entrada, returnId, orderId, orderNumber } = await prepararDevolucao();
     const docs = (await db.collection("return_items").where("return_id", "==", returnId).get()).docs;
