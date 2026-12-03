@@ -21,8 +21,10 @@ fictícios. [Capturas da agenda, retorno e portal](../mockups/eventos-adocao/REA
 
 1. No portal de Uniformes da BTG, Cristiane confere se já existe a edição
    2027 de **B2B Conference Necton**. Se precisar abri-la, usa **Novo evento**,
-   preenche Hotel Unique, endereço, contato, cronograma, coleta e observações
-   com os dados do pedido e anexa o layout disponível. Envia a edição com os
+   preenche Hotel Unique, endereço, contato e observações e anexa o layout
+   disponível. O roteiro prevê sete momentos entre 28/01 e 02/02/2027 e uma
+   coleta de 2.190 peças no cliente. Cristiane confere essas previsões com o
+   pedido antes de preenchê-las. Envia a edição com os
    itens do estoque em branco para aproveitar o pedido existente. Se houver
    um vínculo prévio, confira o número na ficha antes de prosseguir.
 2. Na agenda da Armazenagem, Guilherme abre **Para confirmar** e **Adotar
