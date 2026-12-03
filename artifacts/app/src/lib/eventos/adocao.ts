@@ -1,4 +1,4 @@
-import { getQuantityTotal, parseRequestDate, type CustomerRequest } from "@/lib/customer-request-data";
+import { coerceNumber, getQuantityTotal, parseRequestDate, type CustomerRequest } from "@/lib/customer-request-data";
 import { normalizeProfileRole } from "@/lib/modules";
 import { canDecideRequests } from "@/lib/permissions";
 import type { LinhaDaAgenda } from "./agenda";
@@ -16,20 +16,20 @@ export function podeAdotar(linha: Pick<LinhaDaAgenda, "status" | "pedidoId">, pa
 
 export function candidatosAAdocao(solicitacoes: readonly CustomerRequest[]): CandidatoAAdocao[] {
   return solicitacoes
-    .filter((r) => r.type === "retirada" && !r.event_edition_id && r.status !== "rejected" && r.status !== "cancelled")
-    .map((r) => ({ r, data: parseRequestDate(r.created_at) }))
+    .filter((pedido) => pedido.type === "retirada" && !pedido.event_edition_id && pedido.status !== "rejected" && pedido.status !== "cancelled")
+    .map((pedido) => ({ pedido, data: parseRequestDate(pedido.created_at) }))
     .sort((a, b) => (b.data?.getTime() ?? 0) - (a.data?.getTime() ?? 0))
-    .map(({ r, data }) => {
-      const itens = Number(r.item_count ?? r.items?.length ?? 0);
-      const pecas = getQuantityTotal(r) ?? 0;
+    .map(({ pedido, data }) => {
+      const itens = coerceNumber(pedido.item_count) ?? pedido.items?.length;
+      const pecas = getQuantityTotal(pedido);
       const texto = [
-        r.request_number || r.title || r.id,
+        pedido.request_number || pedido.title || pedido.id,
         data && DIA.format(data),
-        `${NUMERO.format(itens)} ${itens === 1 ? "item" : "itens"}`,
-        `${NUMERO.format(pecas)} ${pecas === 1 ? "peça" : "peças"}`,
-        r.status && STATUS[r.status],
+        itens !== undefined && `${NUMERO.format(itens)} ${itens === 1 ? "item" : "itens"}`,
+        pecas !== undefined && `${NUMERO.format(pecas)} ${pecas === 1 ? "peça" : "peças"}`,
+        pedido.status && STATUS[pedido.status],
       ].filter(Boolean).join(" · ");
-      return { request_id: r.id, texto };
+      return { request_id: pedido.id, texto };
     });
 }
 

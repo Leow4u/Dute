@@ -11,6 +11,12 @@ describe("adoção de pedidos", () => {
     expect(podeAdotar({ ...linha, status: "confirmado" }, "admin")).toBe(false);
   });
 
+  it("distingue um total ausente de um total registrado como zero", () => {
+    const pedido = { id: "creq_antiga", type: "retirada", request_number: "SOL-42" };
+    expect(candidatosAAdocao([pedido])[0].texto).toBe("SOL-42");
+    expect(candidatosAAdocao([{ ...pedido, items: [], quantity_total: 0 }])[0].texto).toBe("SOL-42 · 0 itens · 0 peças");
+  });
+
   it("mostra as saídas disponíveis do cliente, da mais recente para a mais antiga", () => {
     const base = { id: "creq_42", request_number: "PED-0042", created_at: "2026-11-24T22:00:00Z", item_count: 100, quantity_total: 2000, status: "approved", type: "retirada" };
     const outra = { ...base, id: "creq_43", request_number: "PED-0043", created_at: "2026-11-25T20:00:00Z", status: "open", item_count: 1, quantity_total: 1 };
