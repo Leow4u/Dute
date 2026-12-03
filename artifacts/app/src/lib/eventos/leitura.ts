@@ -286,6 +286,10 @@ export function consultaDosPrecosDoCliente(db: Firestore, customerCode: string):
   return query(collection(db, PRECOS_COLLECTION), where("customer_code", "==", customerCode));
 }
 
+export function consultaDoPrecoDaEdicao(db: Firestore, customerCode: string, editionId: string): Query<DocumentData> {
+  return query(consultaDosPrecosDoCliente(db, customerCode), where("edition_id", "==", editionId));
+}
+
 export function referenciaDaEdicao(db: Firestore, id: string): DocumentReference<DocumentData> {
   return doc(db, EDICOES_COLLECTION, id);
 }

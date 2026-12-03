@@ -26,6 +26,7 @@ export function Confirmacao({
   ocupada,
   titulo,
   descricao,
+  voltar = "Cancelar",
   confirmar,
   confirmando,
   classeDoConfirmar,
@@ -38,6 +39,7 @@ export function Confirmacao({
   ocupada: boolean;
   titulo: ReactNode;
   descricao?: ReactNode;
+  voltar?: string;
   confirmar: string;
   confirmando: string;
   classeDoConfirmar?: string;
@@ -67,7 +69,7 @@ export function Confirmacao({
           {texto.current.descricao ? <AlertDialogDescription>{texto.current.descricao}</AlertDialogDescription> : null}
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancelar</AlertDialogCancel>
+          <AlertDialogCancel>{voltar}</AlertDialogCancel>
           <AlertDialogAction
             className={classeDoConfirmar}
             perigo={perigo}

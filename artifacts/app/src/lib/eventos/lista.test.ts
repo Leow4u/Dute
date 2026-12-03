@@ -115,6 +115,8 @@ describe("a navegação", () => {
     expect(idDaEdicaoNaBusca(new URL(`https://x${hrefDaEdicao("ced_0123456789abcdef")}`).search)).toBe("ced_0123456789abcdef");
     expect(idDaEdicaoNaBusca("")).toBeNull();
     expect(idDaEdicaoNaBusca("?id=")).toBeNull();
+    expect(idDaEdicaoNaBusca("?id=edicao%2Ffilha")).toBeNull();
+    expect(idDaEdicaoNaBusca(`?id=${"a".repeat(121)}`)).toBeNull();
     expect(eventoDaBusca("?evento=cve_1")).toBe("cve_1");
     expect(eventoDaBusca("evento=cve_2")).toBe("cve_2");
     expect(eventoDaBusca("?x=1")).toBeNull();

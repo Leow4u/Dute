@@ -4,14 +4,16 @@ import {
   consultaDasEdicoesDoCliente,
   consultaDosEventosDoCliente,
   consultaDosPrecosDoCliente,
+  consultaDoPrecoDaEdicao,
   edicaoDaLeitura,
   eventoDaLeitura,
   precoDaLeitura,
+  precoLido,
   referenciaDaEdicao,
   type EventoView,
   type PrecoDaEdicao,
 } from "./leitura";
-import type { EdicaoView } from "./tipos";
+import type { EdicaoView, PrecoView } from "./tipos";
 
 /**
  * As leituras do portal dos Eventos, ao vivo e pelo código do cliente da
@@ -38,6 +40,12 @@ export function useEdicoesDoCliente(customerCode: string | null | undefined, lig
 export function usePrecosDoCliente(customerCode: string | null | undefined, ligado: boolean): LeituraDoPortal<PrecoDaEdicao> {
   const { chave, codigo } = chaveDo("client_event_prices", customerCode, ligado);
   return useLeituraDoPortal(chave, (db) => consultaDosPrecosDoCliente(db, codigo), precoDaLeitura);
+}
+
+/** A consulta por cliente e ID devolve uma lista vazia quando o preço ainda não existe. */
+export function usePrecoDaEdicaoDoCliente(customerCode: string | null | undefined, editionId: string | null | undefined): LeituraDoPortal<PrecoView> {
+  const { chave, codigo } = chaveDo("client_event_prices", customerCode, Boolean(editionId));
+  return useLeituraDoPortal(chave && editionId ? `${chave}:${editionId}` : null, (db) => consultaDoPrecoDaEdicao(db, codigo, editionId!), precoLido);
 }
 
 export type EdicaoAoVivo = {

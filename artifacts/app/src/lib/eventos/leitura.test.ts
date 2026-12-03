@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { deleteApp, initializeApp } from "firebase/app";
+import { collection, getFirestore, query, queryEqual, where } from "firebase/firestore";
 
-import { edicaoDaLeitura, eventoDaLeitura, precoDaLeitura } from "./leitura";
+import { consultaDoPrecoDaEdicao, edicaoDaLeitura, eventoDaLeitura, precoDaLeitura } from "./leitura";
 
 /**
  * A leitura das três coleções pelo portal (as regras do Firestore, ao vivo):
@@ -11,6 +13,17 @@ import { edicaoDaLeitura, eventoDaLeitura, precoDaLeitura } from "./leitura";
 const timestamp = (iso: string) => ({ toDate: () => new Date(iso) });
 
 describe("a leitura das edições, dos eventos e dos preços", () => {
+  it("consulta o preço pelos campos do cliente e da edição aceitos pelas regras mesmo sem documento", async () => {
+    const app = initializeApp({ projectId: "demo-eventos" }, "consulta-do-preco");
+    try {
+      const db = getFirestore(app);
+      const esperada = query(collection(db, "client_event_prices"), where("customer_code", "==", "BTG"), where("edition_id", "==", "ced_a"));
+      expect(queryEqual(consultaDoPrecoDaEdicao(db, "BTG", "ced_a"), esperada)).toBe(true);
+    } finally {
+      await deleteApp(app);
+    }
+  });
+
   it("edicaoDaLeitura converte Timestamp em ISO, listas ausentes em [], a hora ausente ou vazia do previsto em null e recusa sem status; eventoDaLeitura recusa sem name", () => {
     const lida = edicaoDaLeitura("ced_0123456789abcdef", {
       customer_code: "BTG",

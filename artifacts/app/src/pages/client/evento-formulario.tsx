@@ -25,7 +25,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useAppUser } from "@/lib/auth";
 import { horaDaLeitura } from "@/lib/conexao";
 import { documentosDoCliente, linhaDoDocumento, problemaDoAnexo } from "@/lib/eventos/anexos";
-import { adicionarOutro, comIdsGravados, type LinhaDoCronograma } from "@/lib/eventos/cronograma";
+import { adicionarOutro, comIdsGravados, linhasDoFormulario, type LinhaDoCronograma } from "@/lib/eventos/cronograma";
 import { enviarAnexoDoEvento } from "@/lib/eventos/enviar-anexo";
 import {
   ATRASO_DO_AUTOSAVE_MS,
@@ -54,10 +54,11 @@ import {
   type ProdutoDoEstoque,
 } from "@/lib/eventos/itens";
 import type { EventoView } from "@/lib/eventos/leitura";
-import { ROTA_EVENTOS, eventoDaBusca, hrefDaEdicao, hrefDoEstoqueDoEvento, idDaEdicaoNaBusca } from "@/lib/eventos/navegacao";
+import { ROTA_EVENTOS, eventoDaBusca, hrefDaEdicao, hrefDoEstoqueDoEvento, idDaEdicaoNaBusca, idDeEdicaoValido } from "@/lib/eventos/navegacao";
+import { aPartirDeDaBusca, conteudoDaNovaEdicao } from "@/lib/eventos/nova-edicao";
 import { CAMPOS_DO_MOMENTO, ROTULO_DO_OUTRO } from "@/lib/eventos/rotulos";
 import type { ConteudoDaEdicao, CriarEdicao, DocumentoView, EdicaoView } from "@/lib/eventos/tipos";
-import { useEdicaoDoEvento, useEventosDoCliente, usePrecosDoCliente } from "@/lib/eventos/use-eventos";
+import { useEdicaoDoEvento, useEventosDoCliente, usePrecoDaEdicaoDoCliente, usePrecosDoCliente } from "@/lib/eventos/use-eventos";
 import { hojeIso } from "@/lib/operacao/fila";
 import { novaChave } from "@/lib/operacao/api";
 import { novaTentativaDe, type NovaTentativa } from "@/lib/operacao/leitura";
@@ -68,6 +69,7 @@ import { enviarEdicao, salvarEdicao, tirarDocumento } from "@/lib/wms/eventos";
 
 import { groupInventoryProducts } from "./estoque";
 import { ItensDoEventoDialogo } from "./evento-itens-dialogo";
+import { ClienteEventoRegistrado } from "./evento-registrado";
 import { ClientDataBoundary, getInventoryItems } from "./shared";
 
 const TITULO = "Novo evento";
@@ -1044,17 +1046,102 @@ export function ClienteEventoFormulario({ id, eventoId = null }: { id: string | 
   );
 }
 
-/** /portal/eventos/novo; com ?evento=, a nova edição de um evento que já existe. */
+function CriarEdicaoDaOrigem({ id, codigo }: { id: string; codigo: string }) {
+  const [, navegar] = useLocation();
+  const viva = useEdicaoDoEvento(id);
+  const origem = viva.edicao;
+  const doCliente = origem?.id === id && origem.customer_code === codigo && origem.status !== "rascunho";
+  const precos = usePrecoDaEdicaoDoCliente(codigo, doCliente ? id : null);
+  const eventos = useEventosDoCliente(codigo, doCliente);
+  const capa = eventos.itens?.find((evento) => evento.id === origem?.event_id && evento.customer_code === codigo && evento.status === "active");
+  const leitura = novaTentativaDe([{ ...viva, item: origem }, eventos, precos]);
+  const [erro, setErro] = useState<string | null>(null);
+  const montada = useRef(false);
+  const ocupada = useRef(false);
+  const tentativa = useRef<{ entrada: CriarEdicao; cronograma: LinhaDoCronograma[]; capa: EventoView; valor: number | null } | null>(null);
+
+  async function criar() {
+    if (ocupada.current || !origem || !doCliente || !capa || precos.itens === null || leitura.falhou) return;
+    if (!tentativa.current) {
+      const valor = precos.itens[0]?.valor_declarado_cents ?? null;
+      const copia = conteudoDaNovaEdicao(origem, { valorDeclaradoCents: valor });
+      // Tanto a chave quanto o conteúdo são os da primeira tentativa, mesmo se a origem mudar.
+      tentativa.current = {
+        entrada: { idempotency_key: novaChave(), event_id: copia.eventId, origem_edicao_id: id, patch: copia.patch },
+        cronograma: linhasDoFormulario(copia.cronogramaSemData.map(({ tipo, rotulo, ...previsto }) => ({ tipo, rotulo, previsto }))),
+        capa,
+        valor,
+      };
+    }
+    ocupada.current = true;
+    setErro(null);
+    try {
+      const pedido = tentativa.current;
+      const resposta = await salvarEdicao(pedido.entrada);
+      if (!montada.current) return;
+      // Se outra aba já editou o rascunho, a rota lê sua versão atual.
+      if (resposta.edicao === 1 && resposta.edition.status === "rascunho") {
+        const preco = { id: resposta.id, valor_declarado_cents: pedido.valor, fechado_cents: null };
+        const form = formularioDaEdicao(resposta.edition, pedido.capa, preco);
+        ENTREGAS.set(resposta.id, {
+          form: { ...form, cronograma: pedido.cronograma },
+          gravado: gravadoDaEdicao(resposta.edition, pedido.capa, preco),
+          versao: resposta.edicao,
+          edicao: resposta.edition,
+          sujo: false,
+          salvoAs: horaDaLeitura(Date.now()),
+        });
+      }
+      navegar(hrefDaEdicao(resposta.id), { replace: true });
+    } catch (falha) {
+      ocupada.current = false;
+      if (montada.current) setErro(falha instanceof Error ? falha.message : "Não foi possível criar a edição.");
+    }
+  }
+
+  useEffect(() => {
+    montada.current = true;
+    return () => { montada.current = false; };
+  }, []);
+  useEffect(() => {
+    if (!tentativa.current) void criar();
+  });
+
+  const semCapa = doCliente && eventos.itens !== null && !capa && !eventos.erro;
+  if (origem === null || (origem && !doCliente) || semCapa) return <Redirect to={ROTA_EVENTOS} replace />;
+  return (
+    <main className="mx-auto w-full max-w-7xl px-4 py-5 sm:px-6 lg:px-8">
+      <h1 className="mb-4 text-2xl font-semibold tracking-tight">{TITULO}</h1>
+      {leitura.falhou ? (
+        <FalhaAoVivo leitura={leitura} mensagem="Não foi possível carregar a edição." />
+      ) : erro ? (
+        <ErroNaLeitura mensagem={erro} tentando={false} onTentar={() => void criar()} />
+      ) : (
+        <CarregandoNaRegiao rotulo="Preparando a nova edição…" onTentar={leitura.tentar} />
+      )}
+    </main>
+  );
+}
+
+function NovaEdicaoComOrigem({ id }: { id: string }) {
+  const { user, isLoaded } = useAppUser();
+  const { profile, isLoading } = useOperationProfile();
+  const codigo = user?.publicMetadata.customer_code;
+  if (!isLoaded || isLoading) return <CarregandoNaRegiao rotulo="Carregando a edição…" />;
+  if (!codigo || user.publicMetadata.role !== "cliente" || !profile || !leiturasDoPortal(profile.modules).eventos || !idDeEdicaoValido(id)) return <Redirect to={ROTA_EVENTOS} replace />;
+  return <CriarEdicaoDaOrigem key={JSON.stringify([user.uid, codigo, id])} codigo={codigo} id={id} />;
+}
+
+/** /portal/eventos/novo; ?evento= escolhe a capa e ?a_partir_de= copia a edição. */
 export function ClienteEventoNovo() {
-  const eventoId = eventoDaBusca(useSearch());
-  return <ClienteEventoFormulario id={null} eventoId={eventoId} />;
+  const busca = useSearch();
+  const origem = aPartirDeDaBusca(busca);
+  return origem ? <NovaEdicaoComOrigem id={origem} /> : <ClienteEventoFormulario id={null} eventoId={eventoDaBusca(busca)} />;
 }
 
 /**
- * /portal/eventos/edicao?id=: o formulário no rascunho; fora dele, a volta à
- * lista (a parte 11 troca só esse ramo pela edição registrada). A edição
- * apagada ou de outro cliente nega a leitura: fica a falha, com a nova
- * tentativa.
+ * /portal/eventos/edicao?id=: o formulário no rascunho e a ficha registrada
+ * desde o envio. Quando as regras recusam a leitura, a tela permite tentar de novo.
  */
 export function ClienteEventoEdicao() {
   const id = idDaEdicaoNaBusca(useSearch());
@@ -1065,9 +1152,9 @@ function EdicaoPeloId({ id }: { id: string }) {
   const viva = useEdicaoDoEvento(id);
   // A edição que acabou de nascer nesta aba abre na hora, com o que a pessoa digitou; e a tela aberta fica aberta.
   const [aberta, setAberta] = useState(() => ENTREGAS.has(id));
-  const foraDoRascunho = viva.edicao === null || (viva.edicao !== undefined && viva.edicao.status !== "rascunho");
-  if (!aberta && !foraDoRascunho && viva.edicao?.status === "rascunho") setAberta(true);
-  if (foraDoRascunho) return <Redirect to={ROTA_EVENTOS} replace />;
+  if (!aberta && viva.edicao?.status === "rascunho") setAberta(true);
+  if (viva.edicao === null) return <Redirect to={ROTA_EVENTOS} replace />;
+  if (viva.edicao && viva.edicao.status !== "rascunho") return <ClienteEventoRegistrado id={id} viva={viva} />;
   if (aberta) return <ClienteEventoFormulario id={id} />;
   if (viva.erro) {
     return (

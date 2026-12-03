@@ -8,7 +8,7 @@
  * abrem a edição. Nada aqui movimenta estoque.
  */
 import { Fragment, useRef, useState } from "react";
-import { ROTULO_DO_STATUS, type StatusDaEdicao } from "@workspace/dominio";
+import { ROTULO_DO_STATUS } from "@workspace/dominio";
 import { Banknote, CalendarDays, Clock, Copy, MapPin, Package, Plus, Search } from "lucide-react";
 import { Link } from "wouter";
 
@@ -22,8 +22,9 @@ import { useToast } from "@/hooks/use-toast";
 import { useAppUser } from "@/lib/auth";
 import { EVENTOS_LIBERADO } from "@/lib/liberacao";
 import { cartoesDaLista, contagemDosFiltros, filtrarCartoes, type CartaoDoEvento } from "@/lib/eventos/lista";
-import { ROTA_NOVO_EVENTO, hrefDaEdicao, hrefDoNovoDoEvento } from "@/lib/eventos/navegacao";
-import { ETAPAS_DA_EDICAO, FILTROS_DA_LISTA, ROTULO_DO_FILTRO, type FiltroDaLista } from "@/lib/eventos/rotulos";
+import { ROTA_NOVO_EVENTO, hrefDaEdicao } from "@/lib/eventos/navegacao";
+import { hrefDaNovaEdicao } from "@/lib/eventos/nova-edicao";
+import { ETAPAS_DA_EDICAO, FILTROS_DA_LISTA, ROTULO_DO_FILTRO, TOM_DO_SELO, type FiltroDaLista } from "@/lib/eventos/rotulos";
 import { useEdicoesDoCliente, useEventosDoCliente, usePrecosDoCliente } from "@/lib/eventos/use-eventos";
 import { hojeIso } from "@/lib/operacao/fila";
 import { novaChave } from "@/lib/operacao/api";
@@ -54,17 +55,6 @@ export type ListaDeEventosViewProps = {
 
 const TITULO = "Eventos";
 const DESCRICAO = "O que vai para cada evento, como a Dutelog leva, monta e traz de volta, e o registro de cada edição.";
-
-const TOM_DO_SELO: Record<StatusDaEdicao, string> = {
-  rascunho: "border-border bg-muted text-muted-foreground",
-  enviado: "border-info-soft-border bg-info-soft text-info-soft-foreground",
-  confirmado: "border-info-soft-border bg-info-soft text-info-soft-foreground",
-  separado: "border-info-soft-border bg-info-soft text-info-soft-foreground",
-  no_evento: "border-amber-soft-border bg-amber-soft text-amber-soft-foreground",
-  retornado: "border-amber-soft-border bg-amber-soft text-amber-soft-foreground",
-  fechado: "border-success-soft-border bg-success-soft text-success-soft-foreground",
-  cancelado: "border-border bg-muted text-muted-foreground",
-};
 
 function NovoEvento({ variante }: { variante: "default" | "outline" }) {
   return (
@@ -188,7 +178,7 @@ function Cartao({ cartao, onExcluir }: { cartao: CartaoDoEvento; onExcluir: () =
           ) : null}
           {cartao.acoes.novaEdicaoAPartirDe ? (
             <Button asChild size="sm">
-              <Link href={hrefDoNovoDoEvento(evento.id)}>
+              <Link href={hrefDaNovaEdicao(atual.id)}>
                 <Copy aria-hidden="true" />
                 Nova edição a partir de {cartao.acoes.novaEdicaoAPartirDe}
               </Link>
