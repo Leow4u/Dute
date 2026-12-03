@@ -15,7 +15,7 @@ nas fases 4, 5 e 7 de `docs/plataforma/`.
 | Início | O "Precisa de você" e "Hoje no armazém". |
 | Agent Dute | O assistente, com o "Painel" e o "Conhecimento" do agente. |
 | Pedidos | "Para aprovar", "Para separar", "Para entregar" e "Entregues". |
-| Eventos | A agenda de todos os clientes e a ficha de cada edição, na homologação. |
+| Eventos | A agenda de todos os clientes e a ficha de cada edição. |
 | Estoque › Itens | Os itens do cliente ativo, a ficha de cada um e o "Histórico". |
 | Estoque › Receber | As chegadas para conferir, as guardas e a "Chegada avulsa". |
 | Estoque › Contagem | O "Inventário de abertura" e a "Contagem cíclica" do cliente ativo. |
@@ -237,7 +237,7 @@ Operação".
 
 ## Eventos
 
-A agenda da homologação reúne todos os clientes. Em **Para confirmar** ficam
+A agenda reúne todos os clientes. Em **Para confirmar** ficam
 as edições enviadas. “Próximos” reúne confirmadas, separadas e rascunhos,
 que aparecem como “Rascunho do cliente · ainda sem envio”. Os demais filtros
 são “Em andamento”, “Para fechar” e “Fechados”. “Abrir” leva à ficha. No
@@ -630,7 +630,7 @@ cliente consulta os valores na edição do portal.
 
 | O que | Onde está ligado (o `dute-btg` não tem nenhum) |
 |---|---|
-| Agenda, ficha e avisos de Eventos | Homologação. A produção aguarda liberação. |
+| Agenda, ficha e avisos de Eventos | Homologação e produção |
 | A entrega do pedido e os "Retornos da Operação" | Homologação e produção |
 | Os dias parado, os filtros "Parados" e "Sem giro", Estoque › Alertas e a linha do Início | Homologação e produção |
 | O Agent Dute do núcleo em `/agente`; fora dele, o do WMS | Homologação e produção |

@@ -322,10 +322,10 @@ describe("o recebimento por caixa igual em todo lugar (recebimento com caixas, p
 describe("os Eventos iguais em todo lugar (eventos, parte 1)", () => {
   const liberacao = read("functions/wms/src/domain/eventos/liberacao.ts");
 
-  it("o app e as callables liberam só a homologação até o OK da produção", () => {
+  it("o app e as callables liberam Eventos na homologação e na produção", () => {
     expect(tsList(liberacao, "EVENTOS_PROJECTS")).toEqual([...EVENTOS_AMBIENTES_LIBERADOS]);
-    expect([...EVENTOS_AMBIENTES_LIBERADOS]).toEqual(["dute-homolog"]);
-    expect([eventosLiberado("dute-homolog"), eventosLiberado("dute-prod"), eventosLiberado("dute-btg"), eventosLiberado(undefined)]).toEqual([true, false, false, false]);
+    expect([...EVENTOS_AMBIENTES_LIBERADOS]).toEqual(["dute-homolog", "dute-prod"]);
+    expect([eventosLiberado("dute-homolog"), eventosLiberado("dute-prod"), eventosLiberado("dute-btg"), eventosLiberado(undefined)]).toEqual([true, true, false, false]);
   });
 
   it("a lista, a ficha, o formulário e o romaneio do portal seguem a liberação", () => {

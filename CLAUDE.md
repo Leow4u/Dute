@@ -629,13 +629,13 @@ documentação de produto e operação está em `docs/`.
     coleções e os registros `functions_client_events` com prefixo `evento.`
     (`EVENTOS_EVENT_TYPE_PREFIX`). O histórico dos modelos antigos segue
     as regras anteriores da zeragem.
-  - Liberação atual do fluxo de edições no app e nas Functions:
-    `dute-homolog`. O corte remove do código as três callables dos modelos
-    em `client_event_templates` e o “Salvar como evento” do carrinho. A
-    produção usa a versão já implantada com modelos. A janela única depende
-    de novo OK do Leonardo para incluir `dute-prod` e efetuar o corte lá.
-    Como o CI publica sem `--force`, retire manualmente as functions antigas
-    no projeto da janela antes da publicação. [Function removida do código](docs/deploy-functions-manual.md#function-removida-do-código)
+  - As callables de Eventos usam a lista `EVENTOS_PROJECTS` com
+    `dute-homolog` e `dute-prod`. Leonardo aprovou a inclusão de produção e
+    a publicação única em 03/12/2026. O app mantém o espelho dessa lista em
+    `EVENTOS_AMBIENTES_LIBERADOS`. O acesso às telas segue os papéis da
+    Armazenagem e o modelo Uniformes do cliente. O `dute-btg` fica fora da
+    liberação. Antes da publicação, retire manualmente as três callables dos
+    modelos antigos no projeto da janela. [Function removida do código](docs/deploy-functions-manual.md#function-removida-do-código)
 
 - **`pnpm` não está no PATH.** Use `corepack pnpm`. Os diretórios
   `functions/wms/` e `functions/comercial/` usam **npm** (cada um tem
