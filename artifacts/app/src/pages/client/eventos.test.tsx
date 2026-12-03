@@ -9,7 +9,7 @@ import { Router } from "wouter";
 import { cartoesDaLista, contagemDosFiltros } from "@/lib/eventos/lista";
 import { ETAPAS_DA_EDICAO } from "@/lib/eventos/rotulos";
 import { violacoesDeAcessibilidade } from "@/test/acessibilidade";
-import { CANCELADA, EDICOES, EVENTOS, FEIRA_2025, HOJE, NECTON_ENVIADA, PRECOS, RASCUNHO } from "@/test/eventos-lista";
+import { CANCELADA, EDICOES, EVENTOS, FEIRA_2025, FEIRA_2026, HOJE, NECTON_ENVIADA, PRECOS, RASCUNHO } from "@/test/eventos-lista";
 import { textosForaDaLista } from "@/test/textos";
 
 import { ListaDeEventosView, type ListaDeEventosViewProps } from "./eventos";
@@ -180,7 +180,7 @@ describe("Portal › Eventos, a lista", () => {
     expect(necton).toContain("(esta)");
     const feira = cartao(html, "Feira de Investimentos");
     expect(feira).toContain(">Abrir<");
-    expect(feira).toContain('href="/portal/eventos/novo?evento=cve_00000000000000c1"');
+    expect(feira).toContain(`href="/portal/eventos/novo?a_partir_de=${FEIRA_2026.id}"`);
     expect(feira).toContain("Nova edição a partir de 2026");
     expect(feira).toContain(`href="/portal/eventos/edicao?id=${FEIRA_2025.id}"`);
     expect(feira).not.toContain("(esta)");
@@ -189,6 +189,7 @@ describe("Portal › Eventos, a lista", () => {
     expect(cancelada).toContain(`href="/portal/eventos/edicao?id=${CANCELADA.id}"`);
     expect(cancelada).not.toContain("Etapas da edição");
     expect(cancelada).toContain("Nova edição a partir de 2026");
+    expect(cancelada).toContain(`href="/portal/eventos/novo?a_partir_de=${CANCELADA.id}"`);
   });
 
   it("o filtro Em andamento deixa só o Workshop de líderes; a busca 'Unique' deixa só a Necton", () => {

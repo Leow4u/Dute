@@ -108,6 +108,9 @@ const ClienteEventoNovo = telaSobDemanda("pages/client", () =>
 const ClienteEventoEdicao = telaSobDemanda("pages/client", () =>
   import("./pages/client").then((m) => ({ default: m.ClienteEventoEdicao })),
 );
+const ClienteEventoRomaneio = telaSobDemanda("pages/client", () =>
+  import("./pages/client").then((m) => ({ default: m.ClienteEventoRomaneio })),
+);
 const ClienteServicos = telaSobDemanda("pages/client", () =>
   import("./pages/client").then((m) => ({ default: m.ClienteServicos })),
 );
@@ -451,6 +454,7 @@ const PROTECTED_ROUTES: ProtectedRouteConfig[] = [
   protectedRoute("/portal/eventos", ClienteEventos),
   // O formulário da edição do evento só existe com a liberação dos Eventos (parte 4).
   ...(EVENTOS_LIBERADO ? [protectedRoute("/portal/eventos/novo", ClienteEventoNovo), protectedRoute("/portal/eventos/edicao", ClienteEventoEdicao)] : []),
+  ...(EVENTOS_LIBERADO ? [protectedRoute("/portal/eventos/romaneio", ClienteEventoRomaneio)] : []),
   protectedRoute("/portal/recebimentos", ClienteEnvios),
   protectedRoute("/portal/solicitacoes", ClientRequestsRedirect),
   protectedRoute("/portal/pedidos", ClientePedidos),

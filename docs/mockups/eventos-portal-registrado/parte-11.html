@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Eventos · A edição no portal do cliente</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, sans-serif; background: #f5f5f3; color: #161616; }
+    body { margin: auto; max-width: 1440px; padding: 24px clamp(12px, 3vw, 44px) 48px; }
+    h1 { font-size: clamp(1.45rem, 3vw, 2rem); margin: 0 0 16px; }
+    nav { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0 0 20px; }
+    a { color: #16408c; text-underline-offset: .2em; }
+    :focus-visible { outline: 3px solid #1459ba; outline-offset: 2px; }
+    label { cursor: pointer; font-weight: 600; margin-right: 1em; }
+    main { margin-top: 24px; }
+    figure { margin: 0 0 36px; }
+    figcaption { margin: 0 0 8px; font-size: 1.1rem; font-weight: 650; }
+    img { display: block; width: 100%; height: auto; border: 1px solid #d2d2cc; box-sizing: border-box; }
+    .celular { display: none; max-width: 390px; }
+    #celular:checked ~ main .computador { display: none; }
+    #celular:checked ~ main .celular { display: block; }
+  </style>
+</head>
+<body>
+  <h1>Eventos · A edição no portal do cliente</h1>
+  <nav aria-label="Telas">
+    <a href="#edicao">Ficha da edição</a>
+    <a href="#itens">O que foi e o que voltou</a>
+    <a href="#preco">Preço fechado</a>
+    <a href="#fotos">Fotos por momento</a>
+    <a href="#romaneio">Romaneio</a>
+    <a href="#documentos">Documentos</a>
+    <a href="#nova-edicao">Nova edição a partir desta</a>
+    <a href="#cancelar">Cancelar a edição</a>
+  </nav>
+  <input type="radio" name="largura" id="computador" checked> <label for="computador">Computador</label>
+  <input type="radio" name="largura" id="celular"> <label for="celular">Celular</label>
+  <main>
+    <figure id="edicao">
+      <figcaption>Ficha da edição</figcaption>
+      <a class="computador" href="./01-edicao-1440.png"><img src="./01-edicao-1440.png" width="2880" height="1800" loading="lazy" alt="O pedido, o status e os registros da Dutelog."></a>
+      <a class="celular" href="./01-edicao-390.png"><img src="./01-edicao-390.png" width="390" height="844" loading="lazy" alt="O pedido, o status e os registros da Dutelog."></a>
+    </figure>
+    <figure id="itens">
+      <figcaption>O que foi e o que voltou</figcaption>
+      <a class="computador" href="./02-itens-1440.png"><img src="./02-itens-1440.png" width="2880" height="1800" loading="lazy" alt="A conferência dos itens com diferença."></a>
+      <a class="celular" href="./02-itens-390.png"><img src="./02-itens-390.png" width="390" height="844" loading="lazy" alt="A conferência dos itens com diferença."></a>
+    </figure>
+    <figure id="preco">
+      <figcaption>Preço fechado</figcaption>
+      <a class="computador" href="./03-preco-1440.png"><img src="./03-preco-1440.png" width="2880" height="1800" loading="lazy" alt="A proposta, a data e o valor declarado da coleta."></a>
+      <a class="celular" href="./03-preco-390.png"><img src="./03-preco-390.png" width="390" height="844" loading="lazy" alt="A proposta, a data e o valor declarado da coleta."></a>
+    </figure>
+    <figure id="fotos">
+      <figcaption>Fotos por momento</figcaption>
+      <a class="computador" href="./04-fotos-1440.png"><img src="./04-fotos-1440.png" width="2880" height="1800" loading="lazy" alt="Os registros de coleta, montagem, evento, desmontagem e retorno."></a>
+      <a class="celular" href="./04-fotos-390.png"><img src="./04-fotos-390.png" width="390" height="844" loading="lazy" alt="Os registros de coleta, montagem, evento, desmontagem e retorno."></a>
+    </figure>
+    <figure id="romaneio">
+      <figcaption>Romaneio</figcaption>
+      <a class="computador" href="./05-romaneio-1440.png"><img src="./05-romaneio-1440.png" width="2880" height="1800" loading="lazy" alt="Os volumes, as unidades, os itens e o lacre da edição."></a>
+      <a class="celular" href="./05-romaneio-390.png"><img src="./05-romaneio-390.png" width="390" height="844" loading="lazy" alt="Os volumes, as unidades, os itens e o lacre da edição."></a>
+    </figure>
+    <figure id="documentos">
+      <figcaption>Documentos</figcaption>
+      <a class="computador" href="./06-documentos-1440.png"><img src="./06-documentos-1440.png" width="2880" height="1800" loading="lazy" alt="O layout, a planilha, a proposta e o romaneio."></a>
+      <a class="celular" href="./06-documentos-390.png"><img src="./06-documentos-390.png" width="390" height="844" loading="lazy" alt="O layout, a planilha, a proposta e o romaneio."></a>
+    </figure>
+    <figure id="nova-edicao">
+      <figcaption>Nova edição a partir desta</figcaption>
+      <a class="computador" href="./07-nova-edicao-1440.png"><img src="./07-nova-edicao-1440.png" width="2880" height="1800" loading="lazy" alt="O rascunho com itens, local e cronograma a preencher."></a>
+      <a class="celular" href="./07-nova-edicao-390.png"><img src="./07-nova-edicao-390.png" width="390" height="844" loading="lazy" alt="O rascunho com itens, local e cronograma a preencher."></a>
+    </figure>
+    <figure id="cancelar">
+      <figcaption>Cancelar a edição</figcaption>
+      <a class="computador" href="./08-cancelar-1440.png"><img src="./08-cancelar-1440.png" width="2880" height="1800" loading="lazy" alt="A confirmação de cancelamento de uma edição enviada."></a>
+      <a class="celular" href="./08-cancelar-390.png"><img src="./08-cancelar-390.png" width="390" height="844" loading="lazy" alt="A confirmação de cancelamento de uma edição enviada."></a>
+    </figure>
+  </main>
+</body>
+</html>

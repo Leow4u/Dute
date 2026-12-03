@@ -115,6 +115,7 @@ const ROUTE_ACCESS: Array<[string, ProfileRole[]]> = [
   ["/portal/eventos", ["cliente"]],
   ["/portal/eventos/novo", ["cliente"]],
   ["/portal/eventos/edicao", ["cliente"]],
+  ["/portal/eventos/romaneio", ["cliente"]],
   ["/portal/recebimentos", ["cliente"]],
   ["/portal/solicitacoes", ["cliente"]],
   ["/portal/pedidos", ["cliente"]],
@@ -466,6 +467,7 @@ describe("menu do portal por modelo de operação", () => {
     expect(portalModuleForPath("/portal/eventos")).toBe("events");
     expect(portalModuleForPath("/portal/eventos/novo")).toBe("events");
     expect(portalModuleForPath("/portal/eventos/edicao?id=ced_1")).toBe("events");
+    expect(portalModuleForPath("/portal/eventos/romaneio?id=ced_1")).toBe("events");
     expect(portalModuleForPath("/portal/faturas/fatura")).toBe("invoices");
     expect(portalModuleForPath("/portal/faturas/relatorio?de=2026-05&ate=2026-10")).toBe("invoices");
     expect(portalModuleForPath("/portal/agente?x=1")).toBe("assistant");

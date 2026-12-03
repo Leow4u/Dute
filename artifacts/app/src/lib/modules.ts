@@ -987,6 +987,7 @@ const MERGED_SCREEN_PATHS: Array<{ path: string; roles: ProfileRole[] }> = [
   // O formulário da edição do evento (Eventos, parte 4): o novo e o rascunho pelo id.
   { path: "/portal/eventos/novo", roles: CLIENT_ROLES },
   { path: "/portal/eventos/edicao", roles: CLIENT_ROLES },
+  { path: "/portal/eventos/romaneio", roles: CLIENT_ROLES },
   // Endereços antigos do portal que redirecionam.
   { path: "/portal/solicitacoes", roles: CLIENT_ROLES },
   { path: "/portal/agente/operacional", roles: CLIENT_ROLES },

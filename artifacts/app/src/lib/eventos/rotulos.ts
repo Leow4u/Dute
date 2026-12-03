@@ -10,6 +10,17 @@ import { ROTULO_DO_STATUS, STATUS_DA_EDICAO, type StatusDaEdicao, type TipoDeMom
 /** O selo do cartão: o rótulo do status, com o enviado dizendo a quem. */
 export const SELO_DO_STATUS: Record<StatusDaEdicao, string> = { ...ROTULO_DO_STATUS, enviado: "Enviado à Dutelog" };
 
+export const TOM_DO_SELO: Record<StatusDaEdicao, string> = {
+  rascunho: "border-border bg-muted text-muted-foreground",
+  enviado: "border-info-soft-border bg-info-soft text-info-soft-foreground",
+  confirmado: "border-info-soft-border bg-info-soft text-info-soft-foreground",
+  separado: "border-info-soft-border bg-info-soft text-info-soft-foreground",
+  no_evento: "border-amber-soft-border bg-amber-soft text-amber-soft-foreground",
+  retornado: "border-amber-soft-border bg-amber-soft text-amber-soft-foreground",
+  fechado: "border-success-soft-border bg-success-soft text-success-soft-foreground",
+  cancelado: "border-border bg-muted text-muted-foreground",
+};
+
 /** As sete etapas do cartão, de rascunho a fechado; o cancelado sai do caminho. */
 export const ETAPAS_DA_EDICAO = STATUS_DA_EDICAO.filter((status) => status !== "cancelado");
 

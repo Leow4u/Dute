@@ -38,7 +38,9 @@ function linhaVazia(tipo: TipoDeMomento): LinhaDoCronograma {
   return { id: null, tipo, rotulo: "", data: "", hora: "", ate: "", local: "", observacao: "" };
 }
 
-function linhaDoMomento(momento: MomentoView): LinhaDoCronograma {
+type MomentoDoFormulario = Pick<MomentoView, "tipo" | "rotulo" | "previsto"> & { id?: string };
+
+function linhaDoMomento(momento: MomentoDoFormulario): LinhaDoCronograma {
   return {
     id: momento.id || null,
     tipo: momento.tipo,
@@ -52,7 +54,7 @@ function linhaDoMomento(momento: MomentoView): LinhaDoCronograma {
 }
 
 /** Os sete tipos na ordem, preenchidos pelo gravado, e os outros gravados depois deles. */
-export function linhasDoFormulario(cronograma: readonly MomentoView[]): LinhaDoCronograma[] {
+export function linhasDoFormulario(cronograma: readonly MomentoDoFormulario[]): LinhaDoCronograma[] {
   const fixas = TIPOS_FIXOS.map((tipo) => {
     const gravado = cronograma.find((momento) => momento.tipo === tipo);
     return gravado ? linhaDoMomento(gravado) : linhaVazia(tipo);

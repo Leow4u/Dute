@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { Suspense, act } from "react";
+import { Fragment, StrictMode, Suspense, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Route, Router, Switch } from "wouter";
@@ -29,6 +29,8 @@ const estado = vi.hoisted(() => ({
   overview: {} as Record<string, unknown>,
   falhaEventos: false,
   falhaPrecos: false,
+  modulos: ["wms"],
+  precoDaOrigem: vi.fn(),
   tentativas: [] as string[],
   versao: 0,
   ouvintes: new Set<() => void>(),
@@ -66,6 +68,10 @@ vi.mock("@/lib/eventos/use-eventos", async () => {
       if (estado.falhaPrecos) return { ...aoVivo, erro: true, falta: "servidor", itens: null, tentar: () => estado.tentativas.push("precos") };
       return { ...aoVivo, itens: estado.precos };
     },
+    usePrecoDaEdicaoDoCliente: (codigo: string, id: string | null) => {
+      ouvir();
+      return { ...aoVivo, ...estado.precoDaOrigem(codigo, id) };
+    },
     useEdicoesDoCliente: () => {
       ouvir();
       return { ...aoVivo, itens: [] };
@@ -74,7 +80,7 @@ vi.mock("@/lib/eventos/use-eventos", async () => {
 });
 
 vi.mock("@/lib/auth", () => ({ useAppUser: () => ({ user: { publicMetadata: { customer_code: "BTG", role: "cliente" } }, isLoaded: true }) }));
-vi.mock("@/lib/operation-profile", () => ({ useOperationProfile: () => ({ profile: { modules: ["wms"] } }) }));
+vi.mock("@/lib/operation-profile", () => ({ useOperationProfile: () => ({ profile: { modules: estado.modulos } }) }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: (aviso: Record<string, unknown>) => estado.toasts.push(aviso) }) }));
 vi.mock("./shared", async (importOriginal) => {
   const original = await importOriginal<typeof import("./shared")>();
@@ -150,14 +156,15 @@ function SuspendeUmaVez() {
   return null;
 }
 
-async function abrir(caminho: string, opcoes: { edicaoQueSuspende?: boolean } = {}) {
+async function abrir(caminho: string, opcoes: { edicaoQueSuspende?: boolean; strictMode?: boolean } = {}) {
   memoria = memoryLocation({ path: caminho, record: true });
+  const Modo = opcoes.strictMode ? StrictMode : Fragment;
   container = document.createElement("div");
   document.body.appendChild(container);
   raiz = createRoot(container);
   await act(async () =>
     raiz!.render(
-      <Router hook={memoria.hook} searchHook={memoria.searchHook}>
+      <Modo><Router hook={memoria.hook} searchHook={memoria.searchHook}>
         <Switch>
           <Route path="/portal/eventos/novo" component={ClienteEventoNovo} />
           {opcoes.edicaoQueSuspende ? (
@@ -174,7 +181,7 @@ async function abrir(caminho: string, opcoes: { edicaoQueSuspende?: boolean } = 
             <p>Lista dos eventos</p>
           </Route>
         </Switch>
-      </Router>,
+      </Router></Modo>,
     ),
   );
 }
@@ -264,6 +271,8 @@ beforeEach(() => {
   estado.overview = overviewCom();
   estado.falhaEventos = false;
   estado.falhaPrecos = false;
+  estado.modulos = ["wms"];
+  estado.precoDaOrigem.mockReset().mockReturnValue({ itens: [PRECO] });
   estado.tentativas = [];
   estado.versao = 0;
   suspensao.liberada = false;
@@ -279,6 +288,83 @@ afterEach(() => {
   estado.ouvintes.clear();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+describe("o nascimento a partir da edição anterior", () => {
+  const origem = { ...NECTON, status: "fechado" as const };
+  const rota = `/portal/eventos/novo?a_partir_de=${origem.id}`;
+
+  it("espera o valor declarado, cria uma vez em StrictMode e grava a primeira data só no rascunho novo", async () => {
+    estado.viva.set(origem.id, origem);
+    estado.precoDaOrigem.mockReturnValue({ itens: null });
+    await abrir(rota, { strictMode: true });
+    expect(estado.salvar).toHaveLength(0);
+    servidor(() => estado.precoDaOrigem.mockReturnValue({ itens: [PRECO] }));
+    expect(estado.salvar).toHaveLength(1);
+    expect(estado.salvar[0].entrada).toMatchObject({
+      event_id: origem.event_id, origem_edicao_id: origem.id, idempotency_key: expect.any(String),
+      patch: { coleta: { valor_declarado_cents: PRECO.valor_declarado_cents }, observacoes: origem.observacoes },
+    });
+    expect(estado.salvar[0].entrada.patch).not.toHaveProperty("cronograma");
+    const nova = { ...origem, id: "ced_000000000000ab11", status: "rascunho" as const, edicao: 1, cronograma: [], origem_edicao_id: origem.id };
+    await responder(estado.salvar[0], { id: nova.id, edicao: 1, created: true, edition: nova });
+    expect(memoria.history).toEqual([`/portal/eventos/edicao?id=${nova.id}`]);
+    const datas = [...container!.querySelectorAll<HTMLInputElement>('input[type="date"]')];
+    expect(datas).toHaveLength(7);
+    expect(datas.every((data) => data.value === "")).toBe(true);
+    const horas = [...container!.querySelectorAll<HTMLInputElement>('input[type="time"]')];
+    expect(horas.some((hora) => hora.value === origem.cronograma[0].previsto.hora)).toBe(true);
+    await avancar(1_001);
+    expect(estado.salvar).toHaveLength(1);
+    await digitar('input[type="date"]', "2028-01-05");
+    await avancar(1_001);
+    expect(ultimoPatch()).toMatchObject({ id: nova.id, expected_edicao: 1, patch: { cronograma: [{ data: "2028-01-05", hora: origem.cronograma[0].previsto.hora }] } });
+    const [momento] = ultimoPatch().patch.cronograma as object[];
+    expect(momento).not.toHaveProperty("id");
+    expect(momento).not.toHaveProperty("feito");
+  });
+
+  it("repete a mesma chave e o conteúdo original após perder a resposta; ao sair, a resposta tardia não troca a rota", async () => {
+    estado.viva.set(origem.id, origem);
+    await abrir(rota, { strictMode: true });
+    expect(estado.salvar).toHaveLength(1);
+    await recusar(estado.salvar[0], "unavailable", "Sem confirmação do servidor");
+    servidor(() => estado.precoDaOrigem.mockReturnValue({ itens: [] }));
+    await clicar("Tentar de novo");
+    expect(estado.salvar).toHaveLength(2);
+    expect(estado.salvar[1].entrada).toEqual(estado.salvar[0].entrada);
+    await act(async () => memoria.navigate("/portal/eventos"));
+    await responder(estado.salvar[1], { id: "ced_000000000000ab11", edicao: 1, created: false, edition: { ...origem, status: "rascunho" } });
+    expect(memoria.history.at(-1)).toBe("/portal/eventos");
+  });
+
+  it("recusa origem de outro cliente antes de ler seus valores ou criar o rascunho", async () => {
+    estado.viva.set(origem.id, { ...origem, customer_code: "Outro cliente" });
+    await abrir(rota);
+    expect(estado.precoDaOrigem.mock.calls.every(([, id]) => id == null)).toBe(true);
+    expect(estado.salvar).toHaveLength(0);
+    expect(memoria.history).toEqual(["/portal/eventos"]);
+  });
+
+  it("fora do contrato de Armazenagem, nem assina o preço; uma falha de leitura também não vira preço em branco", async () => {
+    estado.viva.set(origem.id, origem);
+    estado.modulos = [];
+    await abrir(rota);
+    expect(estado.salvar).toHaveLength(0);
+    expect(estado.precoDaOrigem).not.toHaveBeenCalled();
+    expect(memoria.history).toEqual(["/portal/eventos"]);
+
+    estado.modulos = ["wms"];
+    const tentar = vi.fn();
+    estado.precoDaOrigem.mockReturnValue({ itens: null, erro: true, falta: "servidor", tentar });
+    await act(async () => memoria.navigate(rota));
+    expect(estado.salvar).toHaveLength(0);
+    await clicar("Tentar de novo");
+    expect(tentar).toHaveBeenCalledOnce();
+    servidor(() => estado.precoDaOrigem.mockReturnValue({ itens: [] }));
+    expect(estado.salvar).toHaveLength(1);
+    expect(estado.salvar[0].entrada.patch).not.toHaveProperty("coleta.valor_declarado_cents");
+  });
 });
 
 describe("o nascimento", () => {

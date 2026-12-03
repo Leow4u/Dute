@@ -91,7 +91,7 @@ beforeEach(async () => {
         status: "enviado",
         updated_at: new Date("2026-11-26T12:00:00.000Z"),
       });
-      await setDoc(doc(database, "client_event_prices", `ced-${sufixo}`), { customer_code: customerCode, fechado_cents: 1_250_000, valor_declarado_cents: 10_000_000 });
+      await setDoc(doc(database, "client_event_prices", `ced-${sufixo}`), { edition_id: `ced-${sufixo}`, customer_code: customerCode, fechado_cents: 1_250_000, valor_declarado_cents: 10_000_000 });
     }
   });
 });
@@ -135,6 +135,18 @@ describe("os Eventos nas regras do Firestore", () => {
       await assertFails(getDoc(doc(signedAs(uid), "client_event_prices", "ced-a")));
     }
     await assertFails(getDocs(collection(signedAs("wms-a"), "client_event_prices")));
+  });
+
+  it("a ficha e a cópia no portal consultam o preço por cliente e edição, inclusive quando não existe", async () => {
+    const ler = (uid: string, cliente: string, id: string) => getDocs(query(
+      collection(signedAs(uid), "client_event_prices"), where("customer_code", "==", cliente), where("edition_id", "==", id),
+    ));
+    assert.equal((await assertSucceeds(ler("client-a", CUSTOMER_A, "ced-a"))).docs[0].data().fechado_cents, 1_250_000);
+    assert.equal((await assertSucceeds(ler("client-a", CUSTOMER_A, "ced-ausente"))).size, 0);
+    assert.equal((await assertSucceeds(ler("client-a", CUSTOMER_A, "ced-b"))).size, 0);
+    await assertFails(ler("client-a", CUSTOMER_B, "ced-b"));
+    await assertFails(ler("client-c", SEM_ARMAZENAGEM, "ced-c"));
+    await assertFails(ler("client-off", PORTAL_DESLIGADO, "ced-off"));
   });
 
   it("o cliente sem a armazenagem no contrato e o de portal desligado não leem nem os próprios", async () => {
