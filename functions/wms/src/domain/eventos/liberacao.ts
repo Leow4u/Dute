@@ -3,16 +3,14 @@ import { HttpsError } from "firebase-functions/https";
 /**
  * Liberação por ambiente dos Eventos do portal, do portal ao histórico
  * (docs/superpowers/specs/2026-11-26-eventos-design.md, "Liberação por ambiente
- * e o legado"). Toda callable nova dos Eventos chama assertEventosLiberado logo
- * depois do gate de papel. As três callables do legado (client_event_templates)
- * não passam por ela e saem na parte 12.
+ * e o legado"). As callables dos Eventos conferem o papel e, em seguida,
+ * verificam o ambiente antes de tratar a edição.
  */
 
 /**
- * Onde as callables dos Eventos atendem: só a homologação, até a parte 12,
- * quando o dute-prod entra com o OK do Leonardo; o dute-btg fica de fora.
- * Cópia de EVENTOS_AMBIENTES_LIBERADOS do app (lib/liberacao.ts), travada pelo
- * platform-lists.test.ts do app.
+ * A homologação recebe o corte do legado. A inclusão de dute-prod depende
+ * do OK do Leonardo para a publicação única. O teste platform-lists.test.ts
+ * confere o espelho desta lista no app.
  */
 export const EVENTOS_PROJECTS = ["dute-homolog"];
 

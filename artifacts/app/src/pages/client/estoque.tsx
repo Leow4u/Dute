@@ -34,7 +34,7 @@ import {
 import { BotaoDeAcao } from "@/components/ui/botao-de-acao";
 import { Button } from "@/components/ui/button";
 import { CarregandoNaRegiao } from "@/components/ui/carregando-na-regiao";
-import { Dialog, DialogCancelar, useConteudoEmAcao } from "@/components/ui/dialog";
+import { Dialog, useConteudoEmAcao } from "@/components/ui/dialog";
 import { Chip as UiChip } from "@/components/ui/chip";
 import { FalhaAoVivo } from "@/components/ui/erro-na-leitura";
 import { FilterGroup, FilterSheet } from "@/components/ui/filter-panel";
@@ -69,7 +69,6 @@ import {
   type EnvioDoPedido,
   type StoredCart,
 } from "@/lib/client-cart";
-import { cartFromEvent, eventDateFromDueAt, eventDestination, eventDueAt, eventNotes } from "@/lib/client-events";
 import { comQuantidade, resumoDosItens } from "@/lib/eventos/itens";
 import { itensComProduto, limiteDosItensAtingido, quantidadesNoEvento } from "@/lib/eventos/itens-do-estoque";
 import { eventoDaBusca, hrefDaEdicao } from "@/lib/eventos/navegacao";
@@ -97,7 +96,6 @@ import { FaixaDoEvento, PainelDoEvento, useFecharTravado, useGravacaoDosItens } 
 import { ItensDoEventoDialogo } from "./evento-itens-dialogo";
 import { QuantityStepper, clampQuantity } from "./quantity-stepper";
 import { StockTypeFilter } from "./stock-type-filter";
-import { clientEventsQueryKey, useClientEvents, useSaveClientEvent } from "./events-api";
 import {
   ClientDataBoundary,
   useClientOverview,
@@ -318,15 +316,7 @@ export function ClienteEstoque() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const search = useSearch();
-  const searchParams = new URLSearchParams(search);
-  const wantsDraft = searchParams.get("rascunho") === "1";
-  // "Usar no pedido" da tela Eventos.
-  const wantsEvent = searchParams.get("evento");
-  // Com os Eventos novos liberados, o ?evento= é a edição que se monta no Estoque: o evento de
-  // hoje não é lido nem vira pedido (spec, "Liberação por ambiente e o legado"). Sai na parte 12.
-  const legado = !EVENTOS_LIBERADO;
-  const eventsQuery = useClientEvents({ enabled: legado && Boolean(wantsEvent) });
-  const saveEvent = useSaveClientEvent();
+  const wantsDraft = new URLSearchParams(search).get("rascunho") === "1";
 
   // Antes do modo, que espera o envio a caminho (abaixo).
   const requestMutation = useMutation({
@@ -591,43 +581,6 @@ export function ClienteEstoque() {
     });
   }
 
-  /** Evento no pedido: itens até o saldo livre, local, entrega na véspera e as instruções. */
-  function applyEvent(products: StockProduct[]) {
-    navigate("/portal/estoque", { replace: true });
-    const event = eventsQuery.data?.find((entry) => entry.id === wantsEvent);
-    if (!event) {
-      toast({
-        title: eventsQuery.isError ? "Não foi possível abrir o evento" : "Evento não encontrado",
-        description: eventsQuery.isError ? eventsQuery.error.message : "Ele pode ter sido excluído. Veja a lista em Eventos.",
-        variant: "destructive",
-      });
-      return;
-    }
-    const { cart: eventCart, missing } = cartFromEvent(event, products);
-    const due = eventDueAt(event.next_date);
-    const next = {
-      cart: eventCart,
-      orderName: event.name,
-      destination: eventDestination(event),
-      dueAt: due,
-      notes: eventNotes(event),
-      mensagemDoAgente: undefined,
-    };
-    setCart(eventCart);
-    if (cartKey) patchStoredCart(browserCartStorage(), cartKey, next);
-    setCartSeed((current) => current + 1);
-    setCartOpen(true);
-    toast({
-      title: `${event.name} no pedido`,
-      description: [
-        missing.length ? `Saldo menor que o evento: ${missing.join(", ")}.` : "",
-        due ? "Entrega na véspera do evento, às 7h. Confira e envie." : "O evento está sem data futura: preencha Para quando.",
-      ]
-        .filter(Boolean)
-        .join(" "),
-    });
-  }
-
   const acoesDosProdutos = useAcaoNaLinha<string>();
   const productActionMutation = useMutation({
     mutationFn: async (command: ProductActionCommand) => {
@@ -704,15 +657,6 @@ export function ClienteEstoque() {
         const cartLines = getCartLines(cartDaTela, productByKey);
         const draftLoader = wantsDraft ? (
           <DraftLoader products={products} onLoad={applyDraft} />
-        ) : legado && wantsEvent && (eventsQuery.data || eventsQuery.isError) ? (
-          <DraftLoader key="evento" products={products} onLoad={applyEvent} />
-        ) : legado && wantsEvent && eventsQuery.isLoading ? (
-          // "Usar no pedido" espera o evento: aos 300 ms, a caixa e o rótulo, nunca nada (parte 13f).
-          <CarregandoNaRegiao
-            rotulo="Abrindo o evento…"
-            continuaARota
-            onTentar={() => void relerDoZero(queryClient, [clientEventsQueryKey])}
-          />
         ) : null;
         const cartQuantity = cartLines.reduce(
           (sum, line) => sum + line.quantity,
@@ -1070,58 +1014,6 @@ export function ClienteEstoque() {
           void acoesDosProdutos.executar(product.key, "archive", () => productActionMutation.mutateAsync({ action, product }), {
             releitura: () => invalidateClientData(queryClient),
           });
-        }
-
-        /** Guarda o pedido montado como evento: itens, "Entregar em" como local e as observações. */
-        function saveCartAsEvent(
-          fields: Pick<StoredCart, "destination" | "notes">,
-          input: { name: string; nextDate: string; key: string },
-          onSaved: () => void,
-        ) {
-          if (!fields.destination.trim()) {
-            toast({
-              title: "Informe onde entregar",
-              description: "É o local do evento: preencha Entregar em antes de salvar.",
-              variant: "destructive",
-            });
-            return;
-          }
-          saveEvent.mutate(
-            {
-              idempotency_key: input.key,
-              name: input.name.trim(),
-              description: null,
-              venue: fields.destination.trim(),
-              address: null,
-              next_date: input.nextDate || null,
-              schedule: fields.notes.trim() || null,
-              logistics: null,
-              // O nome do cadastro, como sempre foi guardado: a falta do evento
-              // e o aviso do pedido listam por ele, e Eventos mostra o nome e
-              // o tamanho pelo código do cliente.
-              items: cartLines.map((line) => ({
-                sku_code: line.product.sku,
-                client_item_code: line.product.clientItemCode ?? null,
-                product_name: displayName(line.product.name),
-                quantity: line.quantity,
-              })),
-            },
-            {
-              onSuccess: () => {
-                onSaved();
-                toast({
-                  title: "Evento salvo",
-                  description: `${input.name.trim()} está em Eventos, pronto para a próxima edição.`,
-                });
-              },
-              onError: (error) =>
-                toast({
-                  title: "Evento não salvo",
-                  description: error instanceof Error ? error.message : "Tente de novo em alguns instantes.",
-                  variant: "destructive",
-                }),
-            },
-          );
         }
 
         function submitCart(fields: Pick<StoredCart, "orderName" | "destination" | "dueAt" | "notes">) {
@@ -1494,8 +1386,7 @@ export function ClienteEstoque() {
                 title="Seu pedido"
                 onClose={() => setCartOpen(false)}
                 wide={cartExpanded}
-                // O "Salvar como evento" é do legado: com os Eventos liberados, só o envio segura o painel.
-                ocupado={requestMutation.isPending || (legado && saveEvent.isPending)}
+                ocupado={requestMutation.isPending}
                 // O pedido enviado esvazia o pedido, e o "Pedido ·" do celular sai da tela: o foco vai ao título.
                 focoAoFechar={() => document.querySelector<HTMLElement>("main h1")}
               >
@@ -1506,10 +1397,8 @@ export function ClienteEstoque() {
                   onToggleExpanded={() => setCartExpanded((current) => !current)}
                   lines={cartLines}
                   isSubmitting={requestMutation.isPending}
-                  isSavingEvent={legado && saveEvent.isPending}
                   outboundBlocked={overview.inventory?.outbound_blocked === true}
                   // Com os Eventos liberados, o pedido não vira evento: a edição se monta no Estoque, pelo ?evento=.
-                  onSaveEvent={legado ? saveCartAsEvent : undefined}
                   onClose={() => setCartOpen(false)}
                   onIncrement={(product) => addSingleToCart(product)}
                   onDecrement={(product) =>
@@ -2865,12 +2754,10 @@ export function CartPanel({
   seed,
   lines,
   isSubmitting,
-  isSavingEvent = false,
   outboundBlocked = false,
   expanded,
   onToggleExpanded,
   onClose,
-  onSaveEvent,
   onIncrement,
   onDecrement,
   onQuantityChange,
@@ -2881,20 +2768,10 @@ export function CartPanel({
   seed: number;
   lines: CartLine[];
   isSubmitting: boolean;
-  isSavingEvent?: boolean;
   outboundBlocked?: boolean;
   expanded: boolean;
   onToggleExpanded: () => void;
   onClose: () => void;
-  /**
-   * O "Salvar como evento" do Eventos de hoje. Sem ele, o painel não o oferece: com os Eventos novos liberados, a
-   * edição se monta no Estoque (spec, "Liberação por ambiente e o legado"). Sai na parte 12.
-   */
-  onSaveEvent?: (
-    fields: Pick<StoredCart, "destination" | "notes">,
-    input: { name: string; nextDate: string; key: string },
-    onSaved: () => void,
-  ) => void;
   onIncrement: (product: StockProduct) => void;
   onDecrement: (product: StockProduct) => void;
   onQuantityChange: (product: StockProduct, quantity: number) => void;
@@ -2923,8 +2800,6 @@ export function CartPanel({
     patchStoredCart(storage, cartKey, { orderName, destination, dueAt, notes });
     setSavedKey(isStoredCartSaved(storage, cartKey) ? cartKey : "");
   }, [hydratedKey, cartKey, orderName, destination, dueAt, notes]);
-  // Salvar como evento: nome, data do evento e a chave que evita salvar duas vezes.
-  const [eventDraft, setEventDraft] = useState<{ name: string; nextDate: string; key: string } | null>(null);
   const totalQuantity = lines.reduce((sum, line) => sum + line.quantity, 0);
   const needle = normalizeSlug(query);
   const shownLines = needle
@@ -3071,72 +2946,6 @@ export function CartPanel({
         bloqueado={!isSubmitting && (lines.length === 0 || outboundBlocked)}
         onClick={() => onSubmit({ orderName, destination, dueAt, notes })}
       />
-      {!onSaveEvent ? null : eventDraft ? (
-        <form
-          className="flex flex-col gap-3 rounded-lg border border-border p-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!eventDraft.name.trim() || isSavingEvent) return;
-            onSaveEvent({ destination, notes }, eventDraft, () => setEventDraft(null));
-          }}
-        >
-          <div>
-            <p className="text-sm font-medium">Salvar como evento</p>
-            <p className="text-xs text-muted-foreground">
-              Guarda os itens, o local (Entregar em) e as observações. Na próxima edição, é só usar no pedido.
-            </p>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="cart-event-name">Nome do evento</Label>
-            <Input
-              id="cart-event-name"
-              autoFocus
-              value={eventDraft.name}
-              onChange={(event) => setEventDraft({ ...eventDraft, name: event.target.value })}
-              placeholder="Ex.: Feira de Investimentos"
-              maxLength={120}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="cart-event-date">Data do evento</Label>
-            <Input
-              id="cart-event-date"
-              type="date"
-              value={eventDraft.nextDate}
-              onChange={(event) => setEventDraft({ ...eventDraft, nextDate: event.target.value })}
-            />
-          </div>
-          <div className="flex justify-end gap-2">
-            {/* Gravando, o Cancelar fica travado no código e o Salvar diz o gerúndio aos 300 ms (parte 13f). */}
-            <DialogCancelar variant="ghost" size="sm" className="cursor-pointer" ocupado={isSavingEvent} onClick={() => setEventDraft(null)}>
-              Cancelar
-            </DialogCancelar>
-            <BotaoDeAcao
-              type="submit"
-              variant="outline"
-              size="sm"
-              className="cursor-pointer"
-              estado={isSavingEvent ? "andamento" : "repouso"}
-              rotulo="Salvar evento"
-              andamento="Salvando o evento…"
-              bloqueado={!isSavingEvent && !eventDraft.name.trim()}
-            />
-          </div>
-        </form>
-      ) : (
-        <Button
-          type="button"
-          variant="outline"
-          className="w-full cursor-pointer"
-          disabled={lines.length === 0}
-          onClick={() =>
-            setEventDraft({ name: orderName.trim(), nextDate: eventDateFromDueAt(dueAt), key: crypto.randomUUID() })
-          }
-        >
-          <CalendarDays className="h-4 w-4" />
-          Salvar como evento
-        </Button>
-      )}
     </div>
   );
 
@@ -3160,12 +2969,12 @@ export function CartPanel({
             type="button"
             className={cn(
               "flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-muted-foreground hover:bg-muted max-md:h-11 max-md:w-11",
-              (isSubmitting || isSavingEvent) && "opacity-45 hover:bg-transparent",
+              isSubmitting && "opacity-45 hover:bg-transparent",
             )}
             // O pedido que vai para a Dutelog segura o painel: aria-disabled, nunca disabled.
-            aria-disabled={isSubmitting || isSavingEvent || undefined}
+            aria-disabled={isSubmitting || undefined}
             onClick={() => {
-              if (!isSubmitting && !isSavingEvent) onClose();
+              if (!isSubmitting) onClose();
             }}
             aria-label="Fechar pedido"
           >

@@ -40,9 +40,32 @@ Portal e solicitacoes:
 - `customer_request.approved`
 - `customer_request.rejected`
 - `customer_request.closed`
-- `client_event_template.created`
-- `client_event_template.updated`
-- `client_event_template.archived`
+
+**Eventos do cliente.** As edições emitem os tipos abaixo na mesma transação
+da mudança. A origem é `functions_client_events`. Cada tipo tem um esquema
+estrito de payload com IDs, contagens, instantes, estados ou indicadores. O
+preço, o valor declarado, o conteúdo dos anexos e os contatos ficam fora do
+payload. Cada transição gera seu registro de auditoria. Os registros históricos dos
+modelos já implantados em produção continuam identificados pela origem e tipo
+originais.
+
+- `evento.edicao_salva`
+- `evento.edicao_enviada`
+- `evento.edicao_confirmada`
+- `evento.edicao_separada`
+- `evento.edicao_no_evento`
+- `evento.momento_registrado`
+- `evento.momento_corrigido`
+- `evento.foto_anexada`
+- `evento.foto_retirada`
+- `evento.documento_anexado`
+- `evento.documento_retirado`
+- `evento.retorno_registrado`
+- `evento.preco_fechado`
+- `evento.edicao_fechada`
+- `evento.edicao_cancelada`
+- `evento.edicao_excluida`
+- `evento.arquivado`
 
 Pedido e estoque:
 

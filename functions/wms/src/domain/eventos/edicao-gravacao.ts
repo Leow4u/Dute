@@ -69,7 +69,7 @@ export type AtorDoCliente = OperationalActor & { customer_code: string };
 
 // ------------------------------------------------------------------ apoio
 
-/** Quem grava `created_by`, `updated_by` e companhia: o formato do actorRef de client-events.ts. */
+/** Identificação de quem gravou a edição e seus registros. */
 export function actorRef(actor: OperationalActor): ActorRef {
   return { uid: actor.uid, name: actor.name ?? null, role: actor.role };
 }

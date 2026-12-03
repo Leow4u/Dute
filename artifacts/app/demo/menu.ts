@@ -1,4 +1,4 @@
-/* DEMO: põe Kits e Destinatários no menu do portal, em volta de Estoque e Eventos (que são do app). */
+/* A demo tem suas próprias telas de Kits, Eventos e Destinatários. */
 import { BookUser, Gift, type LucideIcon } from "lucide-react";
 import { APP_MODULES, type AppModule } from "../src/lib/modules";
 
@@ -19,6 +19,8 @@ export function installDemoMenu() {
   if (!base) return;
   // Fica Estoque, Kits, Eventos, Destinatários.
   APP_MODULES.splice(APP_MODULES.indexOf(base) + 1, 0, pageLike(base, "client-kits", "Kits", "/portal/kits", Gift));
-  const events = APP_MODULES.find((module) => module.id === "client-events") ?? base;
-  APP_MODULES.splice(APP_MODULES.indexOf(events) + 1, 0, pageLike(base, "client-recipients", "Destinatários", "/portal/destinatarios", BookUser));
+  const events = APP_MODULES.find((module) => module.id === "client-events");
+  // O protótipo local trabalha com os modelos da demo em qualquer build dela.
+  if (events) delete events.liberacao;
+  APP_MODULES.splice(APP_MODULES.indexOf(events ?? base) + 1, 0, pageLike(base, "client-recipients", "Destinatários", "/portal/destinatarios", BookUser));
 }

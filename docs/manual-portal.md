@@ -58,7 +58,7 @@ valor de custo do próprio estoque, base do seguro.
 | Agent Dute | O assistente: consulta e monta rascunhos de pedido e de envio. | Armazenagem |
 | Início | Pedidos em andamento, envios a caminho, o estoque e as faturas. | Armazenagem (sem ela, sai do menu) |
 | Estoque | Os itens com o saldo; o pedido nasce aqui. | Armazenagem |
-| Eventos | O que vai para cada evento que se repete. | Armazenagem, no modelo Uniformes |
+| Eventos | As edições de cada evento, do planejamento ao retorno. Veja o fluxo de cada ambiente em Eventos. | Armazenagem, no modelo Uniformes |
 | Envios para a Dutelog | Os avisos da mercadoria que o fornecedor entrega no armazém. | Armazenagem |
 | Pedidos | Os pedidos do estoque e a entrega de cada um. | Armazenagem |
 | Minhas OS | As OS da empresa, o comprovante e o "Solicitar OS". | Operação |
@@ -135,8 +135,11 @@ saldo", "Menor saldo" e "Nome: A-Z"; a exibição em "Cards" ou "Lista".
   produto em duas posições são dois): acima, o carrinho avisa antes de enviar
   ("Divida em mais de um pedido"). Durante o inventário de abertura
   ("Inventário inicial em andamento"), o envio espera.
-- **"Salvar como evento"** guarda os itens, o "Entregar em" (o local,
-  obrigatório) e as observações, com o "Nome do evento" e a "Data do evento".
+- **Montando o evento** (homologação). Na edição, “Escolher no Estoque” abre a
+  faixa com o nome e o total. Use “Adicionar ao evento” ou “Alterar no evento”
+  nos cartões. O filtro “No evento” mostra a seleção. No painel “Itens do evento”,
+  confira “Ver os N itens” e use “Voltar ao evento”. Seu pedido avulso fica
+  guardado separadamente.
 - **Item sem saldo:** "Avisar reposição" manda à Dutelog a solicitação
   "Reposição: …", que não aparece em Pedidos nem em Envios. "Arquivar" (só
   sem saldo e sem reserva) leva o item a "Arquivados"; "Devolver à vitrine"
@@ -163,24 +166,61 @@ saldo", "Menor saldo" e "Nome: A-Z"; a exibição em "Cards" ou "Lista".
 
 ## Eventos
 
-Só no modelo Uniformes. O evento é um modelo de pedido: não reserva nem
-movimenta estoque. Nasce em Estoque › "Salvar como evento".
+Eventos atende clientes com Armazenagem e modelo Uniformes. Na homologação,
+cada evento guarda a história das suas edições. Na produção, o portal ainda
+usa os modelos salvos pelo carrinho do Estoque. Quem está em produção pode
+editar um modelo e preparar um pedido com ele. A publicação das edições em
+produção está pendente. [Instruções para os modelos da produção](https://github.com/Leow4u/Dute/blob/9e1b4cae3e70c302af88ae04061c149909648c6d/docs/manual-portal.md#eventos)
 
-- **O cartão** mostra "Próxima edição" (ou "Última data"), o local, a
-  montagem e o transporte, os itens ("Ver os N itens" com mais de 6), "Falta
-  no estoque de hoje: …" ou "Tudo disponível no estoque de hoje" e o valor das
-  peças, base do seguro de transporte.
-- **"Usar no pedido"** abre o Estoque com o pedido montado: os itens até o
-  saldo livre (o que falta, a tela avisa), o local em "Entregar em", "Para
-  quando" na véspera às 7h e a montagem e o transporte nas observações. Sem
-  data futura, "Para quando" fica vazio. Quem envia é a pessoa.
-- **"Editar"** muda "Nome", "Próxima edição", "Descrição", "Local",
-  "Endereço", "Montagem e retorno", "Transporte e equipe" e as quantidades.
-  Tirar item vale; incluir é salvar um novo evento pelo Estoque.
-- **Limites:** nome até 120 caracteres, local até 160, os outros textos até
-  300; de 1 a 200 itens.
-- **Excluir** (a lixeira) arquiva: "O evento sai da lista. Pedidos já
-  enviados com ele continuam como estão."
+**Na homologação**, abra Eventos. Cada cartão mostra a edição mais recente e
+as anteriores. Busque pelo nome ou local e filtre por “Próximos”, “Em
+andamento”, “Fechados” ou “Todos”.
+
+1. Escolha **Novo evento** e informe o nome. O rascunho começa a ser salvo
+   no servidor. Confira a indicação “Salvo” ou use “Salvar rascunho”. Se outra
+   aba alterou a edição, recarregue antes de continuar. “Excluir rascunho”
+   retira a edição enquanto ela ainda é rascunho.
+2. Em **Onde**, preencha local, endereço e contato, e anexe o layout se houver.
+   O **Cronograma** reúne coleta no cliente, entrega no local, montagem, evento,
+   desmontagem, retorno ao estoque e entrega de volta. “Outro momento” acrescenta
+   uma etapa. Para enviar, informe a data do evento. Com itens do estoque, a
+   entrega no local precisa de data e hora e o retorno ao estoque, de data.
+   Com coleta no cliente, informe a data da coleta. Se incluir uma entrega
+   no local numa edição só de coleta, ela também precisa da hora. Nos outros
+   momentos a hora é opcional. O rascunho guarda o plano incompleto.
+3. Em **O que vai · do estoque Dutelog**, use “Escolher no Estoque” e volte ao
+   resumo. “Ver os N itens” abre a lista completa. Em **O que vai · coleta no
+   cliente**, informe quantidade, local e valor declarado, se houver, e anexe
+   a planilha. Acrescente as observações da edição.
+4. Use **Enviar para a Dutelog**. Com itens do estoque, o envio confere o saldo,
+   reserva as peças e gera o pedido vinculado. Se faltar saldo, ajuste os itens
+   indicados. Uma edição só de coleta segue para confirmação sem pedido. Para
+   desistir enquanto estiver enviada, abra a ficha, escolha “Cancelar” e confirme
+   “Cancelar edição”. A reserva do pedido, quando houver, é liberada.
+
+A partir de **Enviado**, a ficha mostra o status e o pedido vinculado. A
+coordenação confirma, o fim da separação marca “Separado” e a entrega marca
+“No evento”. Na edição só de coleta, registrar a entrega no local ou o momento do
+evento marca “No evento”. A equipe registra o retorno e a coordenação fecha a edição.
+Em “O que aconteceu”, confira o previsto e o feito. Em “O que foi e o que
+voltou”, consulte as quantidades e o filtro “Com diferença”. Abra as fotos de
+cada momento, os documentos, a proposta e o preço fechado quando disponíveis.
+“PDF da edição” imprime a ficha. “Romaneio” abre a folha imprimível com o
+conteúdo dos volumes quando o pedido tem volumes registrados na separação.
+
+**Nova edição a partir desta** cria um rascunho do mesmo evento e guarda a
+referência à edição de origem. Aproveita local e contato, itens, coleta, valor
+declarado e observações. Os momentos aparecem com as datas em branco para
+preencher. Pedido, execução, retorno, fotos, documentos e preço fechado
+pertencem à edição anterior.
+
+**Limites do formulário.** O nome tem até 120 caracteres, a descrição 300,
+o local 160, o endereço 300, o nome do contato 120 e o telefone 40. A
+observação de cada momento admite 300 caracteres e as observações da edição,
+2.000. São até 100 itens, com quantidade inteira de 1 a 1.000.000 por item,
+12 momentos (até cinco “Outro momento”), 200 fotos e 20 documentos por
+edição. A legenda da foto tem até 60 caracteres. O aviso indica qual campo
+corrigir.
 
 ## Envios para a Dutelog
 

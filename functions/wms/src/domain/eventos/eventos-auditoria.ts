@@ -12,7 +12,7 @@ import { ORIGENS_DO_FEITO, STATUS_DA_EDICAO, TIPOS_DE_MOMENTO } from "./dominio.
  * Os eventos de auditoria dos Eventos do portal
  * (docs/superpowers/specs/2026-11-26-eventos-design.md, "Eventos de
  * auditoria"): todo tipo começa com `evento.` (a zeragem guarda só esses da
- * origem functions_client_events; o legado grava a mesma origem com
+ * origem functions_client_events; o legado gravava a mesma origem com
  * client_event_template.*), o payload é estrito e leva só ids, contagens,
  * instantes, enums e booleanos: nunca valor, nome de pessoa ou contato (o
  * dinheiro mora em client_event_prices). Nenhum tipo leva as palavras que o

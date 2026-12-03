@@ -1,4 +1,32 @@
-# Eventos · parte 12: desligar o legado, documentação e produção
+# Eventos · parte 12: corte do legado em homologação e publicação futura
+
+## Execução em duas janelas
+
+A etapa atual remove do código as três callables dos modelos e as telas
+correspondentes, atualiza os manuais e prepara a homologação. A liberação do
+app e das Functions permanece exclusiva de `dute-homolog`. As rotas, menus,
+leituras do Início e ações continuam respeitando o ambiente, inclusive depois
+da retirada da tela antiga. Os testes devem impedir tanto a reintrodução do
+legado quanto a exposição das edições em `dute-prod` e `dute-btg`.
+
+- **Agora (T1, T2 e etapa de homologação da T4).** Com o CI verde, retirar
+  manualmente as três functions em homologação antes do merge, acompanhar o
+  deploy e conferir o portal e a agenda. A
+  [receita operacional](../../deploy-functions-manual.md#function-removida-do-código)
+  discrimina cada projeto e suas verificações.
+- **Depois (T3 e etapa de produção da T4).** A produção continua no build
+  implantado com os modelos. A liberação de `dute-prod` nas duas listas, a
+  retirada manual lá e a publicação única exigem novo OK expresso do
+  Leonardo. A migração de dados e a adoção do pedido da Necton ficam fora
+  do corte de homologação.
+
+O detalhamento abaixo registra o plano original para consulta. As instruções
+originais de remover as verificações de ambiente, liberar produção e publicar
+os dois projetos na mesma etapa foram substituídas pelas duas janelas acima.
+
+<details>
+<summary>Plano original de 26/11/2026</summary>
+
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -465,3 +493,5 @@ git commit -m "docs(plataforma): a publicação dos Eventos na produção e a fu
 a homologação e a produção publicadas com as conferências verdes e sem as
 três functions; a BTG com o Eventos novo e os modelos que tinha recriados
 (fora o da Necton); a parte 13 pode começar.
+
+</details>

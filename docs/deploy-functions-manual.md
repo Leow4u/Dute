@@ -498,6 +498,65 @@ foreach ($segredo in @("OMIE_APP_KEY", "OMIE_APP_SECRET")) {
   falha e nada mais sobe. Por isso o segredo nasce antes do PR, também na
   produção, que só publica com o OK do Leonardo.
 
+### Function removida do código
+
+O deploy de todas as codebases usa `--non-interactive`. Se uma function existe
+no projeto mas saiu do código, o Firebase CLI pode abortar com “Aborting because
+deletion cannot proceed in non-interactive mode”. O projeto já teve uma function
+antiga ainda publicada, `comercialStatus` (ver [registro do Comercial](plataforma/comercial-producao.md)).
+A exclusão é manual e nomeia exatamente as functions e o projeto. O workflow
+continua sem `--force`.
+
+**Eventos em homologação.** Com o CI do PR verde, confirme os nomes e a região
+e execute a exclusão no `dute-homolog` antes do merge. A tela das edições já
+está liberada nesse ambiente. Estes comandos tratam exclusivamente das três
+functions do modelo antigo. Os documentos do Firestore permanecem no projeto.
+
+```powershell
+cd C:\DEV\Dute
+$antes = firebase functions:list --project dute-homolog
+if ($LASTEXITCODE -ne 0) { throw "Falhou a leitura das functions de homologação." }
+$antes | Select-String ClientEventTemplate
+firebase functions:delete listClientEventTemplates saveClientEventTemplate archiveClientEventTemplate --region southamerica-east1 --project dute-homolog --force
+if ($LASTEXITCODE -ne 0) { throw "Falhou a exclusão em homologação." }
+$inventario = firebase functions:list --project dute-homolog
+if ($LASTEXITCODE -ne 0) { throw "Falhou a leitura do inventário." }
+if ($inventario | Select-String ClientEventTemplate) { throw "Ainda há functions dos modelos antigos." }
+```
+
+A última conferência passa quando os três nomes estão ausentes. Após o merge, acompanhe o CI de `main`
+e a publicação de homologação até as conferências do invoker, da API e do
+frontend. Se a publicação já falhou por exclusão pendente, confirme o projeto,
+retire as functions remanescentes e repita os jobs que falharam. Com o login
+de cliente de Uniformes, confira lista, rascunho e “Escolher no Estoque”. Com
+a coordenação, abra a agenda `/eventos`. Confira também as 14 callables da
+edição listadas em [CLAUDE.md](../CLAUDE.md) e a revisão que recebe o tráfego.
+
+**Janela futura de produção.** O legado continua implantado no `dute-prod`.
+É necessário o OK expresso do Leonardo para liberar Eventos no app e nas
+Functions e realizar a publicação única. Planeje o intervalo com a BTG, pois
+a tela dos modelos fica indisponível entre a retirada das functions e a troca do
+frontend. Na janela aprovada:
+
+1. Confira no Firestore a quantidade de modelos ativos e os dados necessários
+   para a BTG recriar os eventos pertinentes. Reserve a Necton de 2027 para a
+   parte 13. Se houver mais de dez modelos ativos, siga o plano de migração
+   em PR próprio antes do corte. A remoção das functions não apaga os modelos.
+2. Confira o commit da `main` com CI e homologação verdes, a liberação de
+   `dute-prod` nas duas listas, o PITR e o backup diário. Anote o instante
+   anterior. Use a mesma sequência de listagem, exclusão nominada e
+   conferência acima, com `--project dute-prod` nas três chamadas. Uma
+   aprovação para homologação não autoriza essa sequência em produção.
+3. Dispare o workflow **CI** nesse commit com `publicar_producao`. Confira
+   regras de Firestore e Storage, os cinco índices dos Eventos em `READY`
+   (quatro de `client_event_editions` e um de `client_events`), as 14
+   callables da edição, os invokers e a API. Confira a revisão com tráfego,
+   os assets servidos e a entrada do portal. Com as contas corretas, valide
+   Eventos, agenda, Pedidos, Estoque e Faturamento.
+4. Só depois das conferências, registre o projeto, commit, revisão, horário,
+   contagem de modelos e resultado da janela. O histórico de produção e a
+   adoção do pedido da Necton são etapas posteriores.
+
 ### Pré-requisito: criar a identidade do job (manual, uma vez)
 
 Feito no `dute-btg` antes do primeiro deploy automático (16/10/2026), como

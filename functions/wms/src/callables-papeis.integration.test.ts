@@ -93,11 +93,6 @@ const MATRIZ: Record<string, Linha> = {
   },
   // Os Eventos (docs/superpowers/specs/2026-11-26-eventos-design.md): o cliente e a coordenação em nome dele; fora da liberação, quem passa para no failed-precondition.
   archiveClientEvent: { passam: [...COORDENACAO, "cliente"], recusa: SO_EVENTOS_DO_CLIENTE },
-  archiveClientEventTemplate: {
-    passam: [...COORDENACAO, "cliente"],
-    recusa: SO_EVENTOS_DO_CLIENTE,
-    entrada: { id: "evento-que-nao-existe" },
-  },
   assignRequestNumbers: { passam: OWNER, recusa: "Só o owner roda esta manutenção." },
   // Eventos, parte 3: o cliente anexa e tira os próprios documentos; quem opera anexa documentos e fotos.
   attachEventDocument: { passam: [...ARMAZEM, "cliente"], recusa: SO_ARMAZEM },
@@ -188,7 +183,6 @@ const MATRIZ: Record<string, Linha> = {
   listAgentNotes: { passam: AGENTE, recusa: SO_ANOTACOES },
   listAgentPlaybooks: { passam: AGENTE, recusa: SO_PLAYBOOKS },
   listAgentRoutines: { passam: TODOS },
-  listClientEventTemplates: { passam: [...COORDENACAO, "cliente"], recusa: SO_EVENTOS_DO_CLIENTE },
   // Pública: o token do convite é a credencial (callables-auth.integration.test.ts).
   lookupInvite: { passam: TODOS },
   manageCatalogPhotos: { passam: ARMAZEM, recusa: SO_ARMAZEM },
@@ -262,11 +256,6 @@ const MATRIZ: Record<string, Linha> = {
     entrada: { name: "Resumo", prompt: "Resumo do dia do estoque", frequency: "daily", time: "08:00" },
   },
   saveBillingManual: { passam: FATURA, recusa: SO_FATURA },
-  saveClientEventTemplate: {
-    passam: [...COORDENACAO, "cliente"],
-    recusa: SO_EVENTOS_DO_CLIENTE,
-    entrada: { name: "Feira", venue: "Galpão", items: [{ sku_code: "BTG-000001", product_name: "Camisa", quantity: 1 }] },
-  },
   saveEventEdition: { passam: [...COORDENACAO, "cliente"], recusa: SO_EVENTOS_DO_CLIENTE },
   saveInboundBoxLine: { passam: ARMAZEM, recusa: SO_ARMAZEM },
   saveOpeningConferenceLine: { passam: ARMAZEM, recusa: SO_ARMAZEM },

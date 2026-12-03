@@ -210,9 +210,8 @@ export type AppModule = {
    */
   portal?: PortalModuleKey;
   /**
-   * Liberação por ambiente do módulo (lib/liberacao.ts). Sem ela ligada, o
-   * item não existe no menu. Comercial, Operação e Financeiro têm a sua; a
-   * agenda dos Eventos da Armazenagem (parte 7) também, até a parte 12.
+   * Liberação por ambiente do módulo (lib/liberacao.ts). Eventos no portal
+   * e a agenda da Armazenagem seguem a mesma liberação.
    */
   liberacao?: "comercial" | "operacao" | "financeiro" | "rh" | "eventos";
   /**
@@ -793,10 +792,11 @@ export const APP_MODULES: AppModule[] = [
       }),
     ],
   }),
-  // Eventos: o que vai para cada evento que se repete; vira pedido no Estoque.
+  // O cliente planeja, envia e acompanha cada edição do evento.
   appModule({
     id: "client-events",
     portal: "events",
+    liberacao: "eventos",
     label: "Eventos",
     audience: "client",
     icon: CalendarDays,
@@ -1183,8 +1183,8 @@ function navigationForAmbiente(
 /**
  * Menu do WMS e do portal. Não inclui o Comercial: ele tem shell próprio.
  * O terceiro argumento permanece para os chamadores de antes; a liberação
- * não põe o Comercial neste menu. O quinto é a liberação dos Eventos: com
- * ela, a agenda entra entre o Estoque e o Faturamento (eventos, parte 7).
+ * não põe o Comercial neste menu. O quinto libera Eventos no portal
+ * e a agenda entre o Estoque e o Faturamento no WMS.
  */
 export function getNavigationForProfileRole(
   role: ProfileRole | null | undefined,

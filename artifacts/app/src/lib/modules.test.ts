@@ -370,7 +370,7 @@ describe("tela inicial por perfil", () => {
 
 describe("menu do portal da BTG", () => {
   it("Agent Dute vem primeiro e cada tela é um item próprio", () => {
-    expect(getNavigationForProfileRole("cliente").map((module) => [module.label, module.href])).toEqual([
+    expect(getNavigationForProfileRole("cliente", null, false, false, true).map((module) => [module.label, module.href])).toEqual([
       ["Agent Dute", "/portal/agente"],
       ["Início", "/portal"],
       ["Estoque", "/portal/estoque"],
@@ -388,8 +388,13 @@ describe("menu do portal da BTG", () => {
 describe("menu do portal por modelo de operação", () => {
   const profileFor = (template: string) =>
     resolveOperationProfile({ customer_code: "Cliente X", operation_template: template });
-  const labels = (template: string) =>
-    getNavigationForProfileRole("cliente", profileFor(template)).map((module) => module.label);
+  const labels = (template: string, eventos = true) =>
+    getNavigationForProfileRole("cliente", profileFor(template), false, false, eventos).map((module) => module.label);
+
+  it("fora da liberação o menu do cliente não oferece a lista de edições", () => {
+    expect(labels("uniformes", false)).toEqual(labels("uniformes", true).filter((label) => label !== "Eventos"));
+    expect(labels("uniformes", false)).not.toContain("Eventos");
+  });
 
   it("uniformes é o portal da BTG de hoje, inteiro", () => {
     expect(labels("uniformes")).toEqual([
@@ -425,6 +430,7 @@ describe("menu do portal por modelo de operação", () => {
       getNavigationForProfileRole(
         "cliente",
         resolveOperationProfile({ customer_code: "Cliente X", operation_template: "uniformes", modules }),
+        false, false, true,
       ).map((module) => module.label);
     // O Início é o do armazém: sem a armazenagem, o menu começa em Minhas OS.
     expect(comModulos(["operacao"])).toEqual(["Minhas OS"]);
@@ -455,8 +461,8 @@ describe("menu do portal por modelo de operação", () => {
   });
 
   it("sem perfil carregado nada é escondido; o perfil não mexe no menu interno", () => {
-    expect(getNavigationForProfileRole("cliente", null).length).toBe(9);
-    expect(getNavigationForProfileRole("cliente", undefined).length).toBe(9);
+    expect(getNavigationForProfileRole("cliente", null, false, false, true).length).toBe(9);
+    expect(getNavigationForProfileRole("cliente", undefined, false, false, true).length).toBe(9);
     expect(getNavigationForProfileRole("admin", profileFor("insumos")).map((module) => module.label)).toEqual(
       getNavigationForProfileRole("admin").map((module) => module.label),
     );
@@ -491,10 +497,10 @@ describe("menu do portal por modelo de operação", () => {
 });
 
 describe("barra inferior do celular", () => {
-  const bar = (role: ProfileRole) =>
-    getMobileNavigation(getNavigationForProfileRole(role, null, false)).bar.map((module) => module.label);
-  const more = (role: ProfileRole) =>
-    getMobileNavigation(getNavigationForProfileRole(role, null, false)).more.flatMap(({ module, routes }) =>
+  const bar = (role: ProfileRole, eventos = false) =>
+    getMobileNavigation(getNavigationForProfileRole(role, null, false, false, eventos)).bar.map((module) => module.label);
+  const more = (role: ProfileRole, eventos = false) =>
+    getMobileNavigation(getNavigationForProfileRole(role, null, false, false, eventos)).more.flatMap(({ module, routes }) =>
       routes.map((route) => `${module.label} · ${route.label}`),
     );
 
@@ -533,8 +539,8 @@ describe("barra inferior do celular", () => {
   });
 
   it("portal da BTG: Início, Pedidos, Estoque e Agent Dute; Eventos, Envios, Faturas e Documentos em Mais", () => {
-    expect(bar("cliente")).toEqual(["Início", "Pedidos", "Estoque", "Agent Dute"]);
-    expect(more("cliente")).toEqual([
+    expect(bar("cliente", true)).toEqual(["Início", "Pedidos", "Estoque", "Agent Dute"]);
+    expect(more("cliente", true)).toEqual([
       "Eventos · Eventos",
       "Envios para a Dutelog · Envios para a Dutelog",
       "Minhas OS · Minhas OS",
