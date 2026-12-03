@@ -49,6 +49,14 @@ const GRUPOS: Record<GrupoDaAgenda, { linhas: LinhaDaAgenda[] }> = {
 
 type Props = Parameters<typeof EventosView>[0];
 
+it("só a coordenação pode adotar na linha enviada sem pedido", () => {
+  const semPedido = linha({ ...NECTON_ENVIADA_COM_PEDIDO, pedido: null });
+  const grupos = { ...GRUPOS, para_confirmar: { linhas: [semPedido] } };
+  expect(tela({ grupos, papel: "admin" })).toContain("Adotar pedido");
+  expect(tela({ grupos, papel: "wms" })).not.toContain("Adotar pedido");
+  expect(tela({ papel: "admin" })).not.toContain("Adotar pedido");
+});
+
 function props(extra: Partial<Props> = {}): Props {
   return {
     estado: "pronto",
@@ -62,6 +70,8 @@ function props(extra: Partial<Props> = {}): Props {
     podeConfirmar: true,
     papel: "admin",
     confirmacao: null,
+    adocao: null,
+    onAdotar: () => undefined,
     onConfirmar: () => undefined,
     ...extra,
   };

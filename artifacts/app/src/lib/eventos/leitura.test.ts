@@ -1,14 +1,29 @@
 import { describe, expect, it } from "vitest";
 import { deleteApp, initializeApp } from "firebase/app";
-import { collection, getFirestore, query, queryEqual, where } from "firebase/firestore";
+import { collection, getFirestore, query, queryEqual, Timestamp, where } from "firebase/firestore";
 
 import { consultaDoPrecoDaEdicao, edicaoDaLeitura, eventoDaLeitura, precoDaLeitura } from "./leitura";
+
+it("lê o carimbo e a coordenação da adoção e preserva pedidos anteriores", () => {
+  const iso = "2027-02-02T13:00:00.000Z";
+  const por = { uid: "u_coord", name: "Coordenação", role: "interno" };
+  const doc = { status: "enviado", event_id: "cve_1", customer_code: "BTG", event_name: "Necton" };
+  const pedido = (campos: object) => edicaoDaLeitura("ced_1", { ...doc, pedido: { request_id: "creq_1", ...campos } })?.pedido;
+  expect(pedido({})).toMatchObject({ adotado_em: null, adotado_por: null });
+  expect(pedido({ adotado_em: Timestamp.fromDate(new Date(iso)), adotado_por: por })).toMatchObject({ adotado_em: iso, adotado_por: por });
+});
 
 /**
  * A leitura das três coleções pelo portal (as regras do Firestore, ao vivo):
  * o mesmo contrato de viewDaEdicao (functions/wms/src/domain/eventos/edicao.ts),
  * com os carimbos em ISO, o ausente em null e as listas sempre listas.
  */
+
+it("preserva o retorno antigo e identifica o vínculo sem estoque", () => {
+  const edicao = { status: "retornado", retorno: { return_id: "ret_1" } };
+  expect(edicaoDaLeitura("ced_1", edicao)?.retorno?.sem_estoque).toBe(false);
+  expect(edicaoDaLeitura("ced_1", { ...edicao, retorno: { ...edicao.retorno, sem_estoque: true } })?.retorno?.sem_estoque).toBe(true);
+});
 
 const timestamp = (iso: string) => ({ toDate: () => new Date(iso) });
 

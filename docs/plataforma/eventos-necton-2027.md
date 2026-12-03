@@ -15,7 +15,7 @@ registros operacionais. [Decisão 8 do projeto](../superpowers/specs/2026-11-26-
 Quando os documentos estiverem disponíveis, registre aqui a data e o
 responsável, o número do pedido, a edição, a devolução, o commit publicado
 e a conferência dos movimentos. A demonstração nos emuladores usa dados
-fictícios.
+fictícios. [Capturas da agenda, retorno e portal](../mockups/eventos-adocao/README.md)
 
 ## Registro pela operação
 
@@ -33,7 +33,8 @@ fictícios.
    a referência, o cliente, os itens, as quantidades e as avarias. Na ficha
    da edição entregue, abre **Registrar o retorno ao estoque**, marca **Sem
    mexer no estoque**, escolhe essa devolução e informa o que voltou por
-   SKU. A coleta no cliente é conferida separadamente. Ao confirmar, a edição
+   SKU. A chegada conserva a data e a hora do recebimento original. A coleta
+   no cliente é conferida separadamente. Ao confirmar, a edição
    passa a **Retornado**. Confira que os saldos e os movimentos do pedido
    continuam os mesmos e que a ficha aponta para o recebimento original.
 4. No portal do cliente, abra a edição e confira **Pedido adotado** em

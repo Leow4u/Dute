@@ -63,7 +63,7 @@ interface Guardada {
 
 const assinaturaDo = (pedido: unknown) => JSON.stringify(pedido ?? null);
 
-export function criarTentativaDaEscrita(novaChave: () => string = () => crypto.randomUUID()): TentativaDaEscrita {
+export function criarTentativaDaEscrita(novaChave: () => string = () => crypto.randomUUID(), manterChaveNaRecusa = false): TentativaDaEscrita {
   let guardada: Guardada | null = null;
   return {
     enviar<Corpo extends object, Resultado>(
@@ -85,8 +85,10 @@ export function criarTentativaDaEscrita(novaChave: () => string = () => crypto.r
           return resultado;
         },
         (erro: unknown) => {
-          if (desfechoDoErro(erro) === "recusado") encerrar();
-          else tentativa.incerta = true;
+          if (desfechoDoErro(erro) === "recusado") {
+            tentativa.incerta = false;
+            if (!manterChaveNaRecusa) encerrar();
+          } else tentativa.incerta = true;
           throw erro;
         },
       );
@@ -111,7 +113,7 @@ export function avisoDoErroDaEscrita(erro: unknown, naRecusa: string): { title: 
 }
 
 /** A tentativa de uma escrita da tela, que dura enquanto a tela está montada. */
-export function useTentativaDaEscrita(): TentativaDaEscrita {
-  const [tentativa] = useState(() => criarTentativaDaEscrita());
+export function useTentativaDaEscrita(opcoes?: { manterChaveNaRecusa: boolean }): TentativaDaEscrita {
+  const [tentativa] = useState(() => criarTentativaDaEscrita(undefined, opcoes?.manterChaveNaRecusa));
   return tentativa;
 }

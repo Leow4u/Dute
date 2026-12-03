@@ -263,8 +263,9 @@ celular, a agenda fica em “Mais”.
   registra a entrada das peças boas na expedição e cria a guarda. As avariadas
   seguem para Devoluções. O retorno da coleta fica na edição.
   Se o pedido foi adotado e Devoluções já recebeu as peças, marque **Sem mexer
-  no estoque** e selecione o recebimento existente. Confira as quantidades por
-  item e a coleta antes de confirmar. A edição guarda o vínculo e o resultado.
+  no estoque** e selecione o recebimento existente. A hora de chegada vem
+  desse recebimento. Confira as quantidades por item e a coleta antes de
+  confirmar. A edição guarda o vínculo e o resultado.
 - **Fechar a edição.** Depois do retorno, a coordenação abre a ficha e usa
   “Fechar edição”. A ficha mostra se faltam registros, fotos ou preço para
   quem pode lê-lo. A coordenação pode fechar mesmo com essas pendências. O

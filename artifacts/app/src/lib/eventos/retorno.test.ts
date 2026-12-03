@@ -4,6 +4,8 @@ import { NECTON_PARA_RETORNO, NECTON_RETORNADA } from "@/test/eventos-ficha";
 
 import {
   comDiferenca,
+  devolucoesParaLigar,
+  podeSemEstoque,
   coletaNoFiltro,
   contagens,
   distribuidosDaColeta,
@@ -46,6 +48,26 @@ const conferidas = (): LinhaDaTela[] =>
       }),
     linhasIniciais(NECTON_PARA_RETORNO),
   );
+
+describe("o retorno já recebido", () => {
+  it("descreve a devolução e preserva a chegada completa para o registro histórico", () => {
+    const d = { id: "ret_1", reference: "PED-0042", received_at: "2027-01-30T12:30:00.000Z", qty_total: 1994 };
+    expect(devolucoesParaLigar([d])).toEqual([{ id: d.id, texto: "PED-0042 · 30/01/2027 · 1.994 peças", recebidaEm: d.received_at }]);
+    const pedido = { ...NECTON_PARA_RETORNO.pedido!, order_number: "PED-0042" };
+    const candidatas = devolucoesParaLigar([
+      { ...d, id: "livre", reference: null }, { ...d, id: "outro", reference: "PED-00420" },
+      { ...d, id: "pendente", status: "draft" }, { ...d, id: "ja-ligada", source: "retorno_do_evento" },
+      { ...d, id: "recebida", reference: "Devolução ped-0042", status: "completed" },
+    ], pedido);
+    expect(candidatas.map((item) => item.id)).toEqual(["livre", "recebida"]);
+    expect(podeSemEstoque(NECTON_PARA_RETORNO)).toBe(false);
+    const dados = { editionId: "ced_1", chegouEm: new Date(d.received_at), linhas: conferidas(), coletaVoltou: 1930, observacao: "" };
+    expect(entradaDoRetorno(dados)).not.toHaveProperty("sem_estoque");
+    expect(entradaDoRetorno({ ...dados, semEstoque: { return_id: d.id } }).sem_estoque).toEqual({ return_id: d.id });
+    expect(podeConfirmarRetorno(dados.linhas, { quantidade: 2190, voltou: 1930 }, { marcado: true, return_id: null })).toBe("Escolha a devolução registrada em Devoluções");
+    expect(fraseDoRodape(totaisDaTela(dados.linhas), true)).toContain("1.994 voltaram · 3 não voltaram · 3 avariadas · nada entra no estoque");
+  });
+});
 
 describe("as linhas do retorno", () => {
   it("nascem dos itens que foram, com o nome e o tamanho, todas por conferir", () => {

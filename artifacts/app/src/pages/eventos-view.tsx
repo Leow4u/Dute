@@ -11,6 +11,8 @@ import { PageHeader } from "@/components/ui/page-header";
 import { QueueGroup } from "@/components/ui/queue-list";
 import { Segmented } from "@/components/ui/segmented";
 import { ConfirmarEdicaoDialogo } from "@/features/eventos/confirmar-edicao-dialogo";
+import { AdotarPedidoDialogo, type PropsDaAdocao } from "@/features/eventos/adotar-pedido-dialogo";
+import { podeAdotar } from "@/lib/eventos/adocao";
 import {
   FILTROS_DA_AGENDA,
   GRUPOS_DO_FILTRO,
@@ -90,7 +92,7 @@ function Selo({ linha }: { linha: LinhaDaAgenda }) {
  */
 function LinhaDaAgendaView({ linha, acoes }: { linha: LinhaDaAgenda; acoes: ReactNode }) {
   return (
-    <div className="grid gap-x-4 gap-y-2 px-4 py-3.5 [overflow-wrap:anywhere] md:px-5 lg:grid-cols-2 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1.1fr)_10rem_minmax(0,1.5fr)_17rem] xl:items-center">
+    <div id={`evento-da-agenda-${linha.id}`} className="grid gap-x-4 gap-y-2 px-4 py-3.5 [overflow-wrap:anywhere] md:px-5 lg:grid-cols-2 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1.1fr)_10rem_minmax(0,1.5fr)_17rem] xl:items-center">
       <div className="min-w-0">
         <h3 className="text-base font-bold text-foreground">{linha.evento}</h3>
         <p className="text-sm font-semibold text-muted-foreground">{linha.local ? `${linha.cliente} · ${linha.local}` : linha.cliente}</p>
@@ -125,6 +127,8 @@ export function EventosView({
   escreveValores = false,
   papel,
   confirmacao,
+  adocao,
+  onAdotar,
   onConfirmar,
 }: {
   estado: EstadoDaAgenda;
@@ -145,6 +149,8 @@ export function EventosView({
   papel: string | null;
   /** O diálogo "Confirmar a edição", aberto; null fechado. */
   confirmacao: Parameters<typeof ConfirmarEdicaoDialogo>[0] | null;
+  adocao: PropsDaAdocao | null;
+  onAdotar: (linha: LinhaDaAgenda) => void;
   onConfirmar: (linha: LinhaDaAgenda) => void;
 }) {
   const buscando = busca.trim() !== "";
@@ -163,6 +169,9 @@ export function EventosView({
             {rotuloDoConfirmar(escreveValores)}
           </Button>
         ) : null}
+        {podeAdotar(linha, papel) && (
+          <Button type="button" variant="outline" size="sm" className="max-md:min-h-11" onClick={() => onAdotar(linha)}>Adotar pedido</Button>
+        )}
         <Button asChild variant="outline" size="sm" className="max-md:min-h-11">
           <Link href={linha.href}>{rotuloDaFichaNaAgenda(linha.status, papel)}</Link>
         </Button>
@@ -219,6 +228,7 @@ export function EventosView({
       )}
 
       {confirmacao ? <ConfirmarEdicaoDialogo {...confirmacao} /> : null}
+      {adocao ? <AdotarPedidoDialogo {...adocao} /> : null}
     </div>
   );
 }

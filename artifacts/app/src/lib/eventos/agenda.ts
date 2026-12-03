@@ -146,7 +146,8 @@ export function resumoDaLinha(view: EdicaoView, preco?: PrecoView | null): strin
     const voltaram = view.itens.reduce((soma, item) => soma + (item.voltou ?? 0), 0);
     return [plural(view.itens.length, "item", "itens"), `${voltaram === 1 ? "voltou" : "voltaram"} ${NUMERO.format(voltaram)}`, valor].filter(Boolean).join(" · ");
   }
-  const partes = [view.pedido?.order_number ?? view.pedido?.request_number ?? null, itens].filter((parte): parte is string => Boolean(parte));
+  const numero = view.pedido?.order_number ?? view.pedido?.request_number;
+  const partes = [numero ?? (view.status === "enviado" && !view.pedido ? "sem pedido" : null), itens].filter((parte): parte is string => Boolean(parte));
   const coleta = coletaDaLinha(view, partes.length === 0);
   return [...partes, coleta, valor].filter(Boolean).join(" · ");
 }
@@ -219,6 +220,7 @@ export type LinhaDaAgenda = {
   label: string | null;
   /** O nome do cadastro, ou o código do cliente. */
   cliente: string;
+  codigoDoCliente: string;
   local: string | null;
   /** O período ("28 e 29/01/2027"); "" sem nenhum dia. */
   datas: string;
@@ -243,6 +245,7 @@ export function linhaDaAgenda(view: EdicaoView, nomeDoCliente: string, hoje: str
     evento: view.event_name,
     label: view.label,
     cliente: nomeDoCliente.trim() || view.customer_code,
+    codigoDoCliente: view.customer_code,
     local: view.onde.local,
     datas: periodoDaEdicao(view.cronograma) ?? "",
     momentos: momentosDaLinha(view),

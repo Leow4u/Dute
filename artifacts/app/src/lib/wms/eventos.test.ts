@@ -14,6 +14,7 @@ vi.mock("../firebase-functions", () => ({ functionsDoApp: () => ({}) }));
 import { detalheDaRecusa } from "./erro-da-callable";
 import {
   CALLABLES_DOS_EVENTOS,
+  adotarPedido,
   anexarDocumento,
   anexarFoto,
   arquivarEvento,
@@ -38,6 +39,14 @@ import {
  */
 
 const EDICAO = "ced_0123456789abcdef";
+
+it("adota a solicitação na edição com a chave da tentativa", async () => {
+  const entrada = { edition_id: EDICAO, request_id: "creq_necton", idempotency_key: "adocao-001" };
+  await adotarPedido(entrada);
+  expect(nome.atual).toBe("adoptOrderIntoEdition");
+  expect(enviado()).toEqual(entrada);
+  expect(CALLABLES_DOS_EVENTOS).toContain("adoptOrderIntoEdition");
+});
 
 function enviado(): Record<string, unknown> {
   const dados = chamada.mock.lastCall?.[0];
@@ -238,7 +247,7 @@ describe("o preço e o fechamento da edição (eventos, parte 10)", () => {
   });
 });
 
-describe("as catorze chamadas são as catorze callables da lista", () => {
+describe("as chamadas correspondem às callables da lista", () => {
   it("cada wrapper chama a callable do mesmo nome, e a lista não tem outra", async () => {
     const chamadas: Record<(typeof CALLABLES_DOS_EVENTOS)[number], () => Promise<unknown>> = {
       saveEventEdition: () => salvarEdicao({ id: EDICAO, expected_edicao: 1, patch: {} }),
@@ -255,10 +264,11 @@ describe("as catorze chamadas são as catorze callables da lista", () => {
         receberRetorno({ edition_id: EDICAO, chegou_em: "2027-01-30T12:30:00.000Z", itens: [], coleta: { voltou: 280 }, idempotency_key: "retorno-0002" }),
       setEventEditionPrice: () => fecharPreco({ edition_id: EDICAO, fechado_cents: 980000, idempotency_key: "preco-0003" }),
       closeEventEdition: () => fecharEdicao({ edition_id: EDICAO, idempotency_key: "fechar-0002" }),
+      adoptOrderIntoEdition: () => adotarPedido({ edition_id: EDICAO, request_id: "creq_necton", idempotency_key: "adota-0002" }),
       archiveClientEvent: () => arquivarEvento({ event_id: "cve_fedcba9876543210", idempotency_key: "arquivar-0001" }),
     };
     expect(Object.keys(chamadas).sort()).toEqual([...CALLABLES_DOS_EVENTOS].sort());
-    expect(CALLABLES_DOS_EVENTOS).toHaveLength(14);
+    expect(CALLABLES_DOS_EVENTOS).toHaveLength(15);
     for (const [callable, chamar] of Object.entries(chamadas)) {
       await chamar();
       expect(nome.atual).toBe(callable);
