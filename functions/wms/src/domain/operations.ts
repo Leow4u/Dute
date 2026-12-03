@@ -5723,7 +5723,7 @@ export async function decideCustomerRequestTransaction(
               edition_id: eventEdition.edition_id,
               expected_edicao: eventEdition.expected_edicao ?? null,
               separar_ate: eventEdition.separar_ate ?? null,
-              conteudo: eventEdition.conteudo ?? null,
+              ...(eventEdition.conteudo ? { conteudo: eventEdition.conteudo } : {}),
             },
           }
         : {}),

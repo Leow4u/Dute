@@ -121,7 +121,8 @@ function digest(value: unknown, length = 32) {
  * outra operação nas duas rotas.
  */
 function conteudoDaConfirmacao(input: ConfirmarEdicao): string {
-  return digest({ ...input, separar_ate: input.separar_ate ?? null, preco: input.preco ?? null }, 64);
+  // Sem preço, preserva o hash dos recibos já emitidos na parte 7. O digest omite undefined.
+  return digest({ ...input, separar_ate: input.separar_ate ?? null, preco: input.preco ?? undefined }, 64);
 }
 
 /** O ator do recibo, como edicao-gravacao.ts. */
@@ -530,7 +531,7 @@ async function confirmarComPedido(
         expected_edicao: input.expected_edicao,
         separar_ate: input.separar_ate ?? null,
         // O recibo é o da decisão: sem o conteúdo no hash dela, a mesma chave com outro preço devolveria o primeiro.
-        conteudo: conteudoDaConfirmacao(input),
+        ...(input.preco ? { conteudo: conteudoDaConfirmacao(input) } : {}),
         ...(deps.aoConfirmar ? { aoConfirmar: deps.aoConfirmar } : {}),
       },
     },
