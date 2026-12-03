@@ -319,10 +319,10 @@ saída e movimentações. Depende das pendências P3 e P4.
 - **Caixa de expedição:** pedido ou solicitação, destinatário, volume 1/N,
   lista de SKU × quantidade, peso, data.
 - **Posição:** código da prateleira em código de barras e zona.
-- **Impressão:** pela impressão do navegador (Imprimir → Salvar PDF), na
-  folha A4 comum, presa com fita nas bordas, ou no rolo da Zebra (pendência
-  P6, decidida em 16/10 e revista em 11 e 12/11/2026); depois ZPL para Zebra
-  com o mesmo conteúdo. "Etiqueta impressa" é evento.
+- **Impressão:** desde a definição de 03/12/2026, a saída padrão é a térmica
+  DUTELOG por USB, 100 × 150 mm em retrato, uma etiqueta por página pelo
+  navegador. Folha A4 e rolo Zebra 101,6 × 50,8 mm seguem disponíveis em
+  “Saída”. As configurações do driver estão no [manual da Armazenagem](manual-armazenagem.md#estoque--posições-mapa-e-etiquetas).
 - **Leitura:** câmera do celular (a tela de contagem já é usada no celular) ou
   digitação do código. Coletor dedicado fica para depois.
 

@@ -379,10 +379,11 @@ documentação de produto e operação está em `docs/`.
   no código e só entra com o cadastro vazio). A caixa é a unidade de manuseio
   (`warehouse_boxes`, código `CX-000001`); a prateleira é escolhida pelo motor
   em `functions/wms/src/domain/warehouse-boxes.ts`, nunca digitada. Etiquetas em
-  Estoque › Etiquetas (impressão do navegador; "Folha A4", em papel comum, com a
-  caixa e o volume em 148,5 × 105 mm, quatro por folha deitada, e a posição em
-  101,6 × 50,8 mm, dez por folha, ou "Rolo Zebra", 101,6 × 50,8 mm; decisões de
-  11 e 12/11/2026, `docs/mockups/EtiquetaA4*.dc.html`) e o mapa em
+  Estoque › Etiquetas. A saída padrão desde 03/12/2026 é a DUTELOG de
+  100 × 150 mm em retrato, uma etiqueta por página pelo navegador. A central
+  também oferece folha A4 com quatro etiquetas de caixa ou de volume por folha
+  deitada ou dez posições por folha em pé, e rolo Zebra de 101,6 × 50,8 mm.
+  Configuração da impressora em `docs/manual-armazenagem.md`. O mapa fica em
   Estoque › Mapa (só leitura). Desenho completo e decisões em
   `docs/mapa-do-armazem-enderecamento-dirigido.md`.
   Na abertura, caixas passam por conferência (`counting`), revisão
@@ -489,7 +490,9 @@ documentação de produto e operação está em `docs/`.
   sem baixa), e "Imprimir lista" (`/pedidos/lista`, a folha A4 em
   `features/warehouse-ops/lista-de-separacao-documento.tsx`). **A parte 6 (a
   etiqueta com todos os produtos) também, para a caixa e a posição:**
-  `boxLabels` (`lib/warehouse-labels.ts`) devolve, no rolo, a primeira
+  `boxLabels` (`lib/warehouse-labels.ts`) leva até oito produtos a cada
+  etiqueta DUTELOG de 100 × 150 mm, com barras em todas as partes. No rolo
+  Zebra de 101,6 × 50,8 mm, devolve a primeira
   etiqueta, com até cinco produtos, e as de continuação, com onze cada
   ("etiqueta 2 de 2"); na folha A4, etiquetas completas de até cinco (a
   paginação depende da saída); o rodapé de toda etiqueta leva o logo da

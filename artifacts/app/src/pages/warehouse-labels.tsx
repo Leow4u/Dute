@@ -7,12 +7,10 @@
  * chegada, parte 6 do recebimento com caixas), com os códigos na URL. A
  * impressão é a do navegador.
  *
- * Duas saídas (decisões de 11 e 12/11/2026, docs/mockups/EtiquetaA4Tela.dc.html):
- * "Folha A4", a padrão, em papel comum (a caixa e o volume quatro por folha
- * deitada, a posição dez por folha em pé, com as linhas de corte), e "Rolo
- * Zebra", uma por etiqueta. A escolha fica guardada no computador: a mesa da
- * Zebra abre no rolo. A prévia encolhe para caber na largura; a impressão
- * sai em tamanho real.
+ * A saída principal é a etiqueta DUTELOG de 100 × 150 mm, uma por página.
+ * A pessoa também pode escolher folha A4 ou rolo Zebra de 101,6 × 50,8 mm.
+ * O computador guarda o formato escolhido. A prévia encolhe para caber na
+ * tela e a impressão usa as dimensões do papel.
  *
  * As etiquetas dos volumes de um pedido (separação com caixas, parte 4c)
  * também saem daqui: `?pedido=` com `volumes=12` (o volume que acabou de
@@ -47,6 +45,7 @@ import {
   type LabelMode,
   type LabelPage,
   BOX_SHEET_MM,
+  DUTELOG_LABEL_MM,
   LABEL_MM,
   SHEET_MM,
   boxLabels,
@@ -79,6 +78,7 @@ type PositionsResponse = { items?: WarehousePosition[] };
 
 /** A largura da página mais larga da impressão, em milímetros: a folha deitada, a em pé ou a etiqueta do rolo. */
 function larguraDaPagina(mode: LabelMode, pages: LabelPage[]) {
+  if (mode === "dutelog") return DUTELOG_LABEL_MM.width;
   if (mode === "zebra") return LABEL_MM.width;
   return pages.some((page) => page.kind === "quatro") ? BOX_SHEET_MM.width : SHEET_MM.width;
 }
@@ -176,7 +176,6 @@ export default function WarehouseLabelsPage() {
 
   const labels = useMemo<LabelData[]>(() => {
     const lines = sessionQuery.data?.lines ?? [];
-    // Quantos produtos cada etiqueta leva depende da saída: na folha, cinco em cada; no rolo, cinco e onze.
     return [
       ...boxes.flatMap((box) => boxLabels(box, lines, { mode })),
       ...positions.map(positionLabel),
@@ -298,11 +297,12 @@ export default function WarehouseLabelsPage() {
           <div className="flex flex-wrap items-end gap-4 rounded-lg border border-border bg-card p-4">
             <div className="flex min-w-60 flex-col gap-1">
               <Label htmlFor="labels-mode">Saída</Label>
-              <Select value={mode} onValueChange={(value) => escolherSaida(value === "zebra" ? "zebra" : "a4")}>
+              <Select value={mode} onValueChange={(value) => escolherSaida(value === "a4" || value === "zebra" ? value : "dutelog")}>
                 <SelectTrigger id="labels-mode">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
+                  <SelectItem value="dutelog">DUTELOG · 100 × 150 mm</SelectItem>
                   <SelectItem value="a4">Folha A4</SelectItem>
                   <SelectItem value="zebra">Rolo Zebra</SelectItem>
                 </SelectContent>

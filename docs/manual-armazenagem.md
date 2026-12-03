@@ -200,7 +200,7 @@ pedido abre com o selo "separado", os volumes e o lacre.
   unidades e o peso. "Etiqueta" abre a etiqueta daquele volume.
 - **"Etiquetas dos volumes"** abre o lote, com o total em cada uma ("Volume
   12 de 42"): é o que substitui as etiquetas que saíram ao fechar cada
-  volume. Na folha A4 ou no rolo da Zebra, como as outras etiquetas.
+  volume. A saída padrão é a térmica DUTELOG de 100 × 150 mm.
 - **"Romaneio"** abre a folha A4 do pedido: o cliente, o destino, o prazo, o
   lacre, os volumes e as unidades, de quando a quando o pedido separou e
   quem concluiu; e o conteúdo de cada volume, com o código do cliente, a
@@ -465,26 +465,33 @@ separação tirou tudo sai da prateleira, deixa de contar em "Posições ocupada
 e fica em "Saíram desta prateleira", com a data e o pedido ("inteira em
 11/11/2026 · PED-0001" ou "vazia em 12/11/2026 · PED-0001").
 
-**A etiqueta** sai em "Folha A4" (a padrão) ou "Rolo Zebra", escolhida em
-"Saída"; o computador guarda a escolha. "Imprimir / Salvar PDF" usa o
-navegador e a página sai em tamanho real (a prévia da tela encolhe para
-caber). Na folha A4, em papel comum, a etiqueta da caixa e a do volume têm
-148,5 × 105 mm, quatro por folha deitada, com as linhas de corte: recorte e
-prenda na caixa com fita nas bordas (ficam 7 mm livres em volta). A da posição
-tem 101,6 × 50,8 mm, dez por folha em pé, também com as linhas de corte. No
-rolo, toda etiqueta tem 101,6 × 50,8 mm, uma por página. Todas trazem o código
-em barras (Code 128) e em texto. A da caixa traz a posição, o cliente, medidas
-e peso, a origem e a data ("Abertura · 22/10/2026", "Recebimento · NF 48.377 ·
-06/11/2026" ou "Manual · 12/11/2026"), os produtos com o tamanho ao lado do nome, o código
-do cliente e o SKU, e as unidades. Todos os produtos saem. Na folha, cada
-etiqueta leva até 5, cada produto em duas linhas, e com mais a caixa sai em
-mais etiquetas, todas completas, com "etiqueta 1 de 2" ao lado do logo; o nome
-comprido encurta e o tamanho fica. No rolo, a primeira leva até 5 e diz
-"etiqueta 1 de 2"; os outros vêm em etiquetas de continuação do mesmo tamanho,
-com a caixa, a posição, "etiqueta 2 de 2", até 11 produtos cada e as unidades
-da caixa, sem código de barras. A caixa aberta traz o saldo e "saldo em" com a
-data. A contagem da tela soma todas. O rodapé de toda etiqueta leva o logo da
-Dutelog (na folha A4, nas cores dele; no rolo da Zebra, em preto). Sai da caixa guardada do cliente ativo
+**DUTELOG · 100 × 150 mm** é a saída padrão para caixa, posição e volume.
+Em **Imprimir / Salvar PDF**, escolha a impressora **DUTELOG**, papel **100 × 150 mm**,
+retrato e escala **100%**. Cada página ocupa uma etiqueta da bobina. No driver
+Fujun **Label Printer Driver v2.0.6**, a configuração da bancada é
+**Label With Gaps**, intervalo de **3 mm**, velocidade **8**, densidade **8** e **Tear OFF**.
+O intervalo é controlado pelo driver. A prévia encolhe para caber na tela.
+
+- **DUTELOG.** Caixa e volume levam até oito produtos por etiqueta. Quando há
+  mais produtos, cada parte repete a identificação e as barras Code 128. Uma
+  posição ocupa uma etiqueta inteira. Há espaço para até quatro linhas do nome
+  do cliente na caixa e seis de cliente e destino no volume. O logo sai em preto.
+- **Folha A4.** Caixa e volume usam 148,5 × 105 mm, quatro por folha deitada,
+  com até cinco produtos em cada parte. As linhas de corte e 7 mm livres nas
+  bordas facilitam recortar e prender com fita. As posições usam 101,6 × 50,8 mm,
+  dez por folha em pé.
+- **Rolo Zebra.** Para a bobina de 101,6 × 50,8 mm, a primeira etiqueta leva
+  até cinco produtos e as barras. Cada continuação leva até onze produtos, com
+  identificação por escrito, parte e unidades.
+
+Ao primeiro acesso após a atualização, a central escolhe a DUTELOG. Para usar
+outra saída, selecione-a em **Saída**. O navegador guarda essa escolha. Um link
+que já especifica o formato abre nesse formato.
+
+A etiqueta da caixa traz a posição, o cliente, as medidas e o peso quando
+aplicável, a origem e a data, o tamanho do produto, o código do cliente, o SKU
+e as unidades. A caixa aberta traz o saldo e a data em “saldo em”. O total de
+etiquetas da prévia inclui as continuações. A etiqueta sai da caixa guardada do cliente ativo
 (o conteúdo da abertura vem da sessão) e da caixa do recebimento com o destino
 confirmado ou guardada (o conteúdo vem da própria caixa); aberta pelo Receber,
 a tela volta ao Receber, diz a chegada e nomeia a caixa ainda sem destino. Na

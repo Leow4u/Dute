@@ -1,6 +1,8 @@
 /**
  * Desenho das etiquetas de caixa, de posição e de volume e das folhas.
  *
+ * - DUTELOG: uma etiqueta de 100 × 150 mm por página em retrato; caixa e
+ *   volume levam até oito produtos por parte e sempre repetem o Code 128.
  * - Rolo da Zebra: cada etiqueta é uma página de 101,6 × 50,8 mm, pelo driver
  *   do Windows. A caixa e o volume com mais de cinco produtos saem em mais de
  *   uma etiqueta do mesmo tamanho: a primeira e as de continuação (separação
@@ -29,6 +31,7 @@ import {
   type PositionLabelData,
   type VolumeLabelData,
   BOX_SHEET_MM,
+  DUTELOG_LABEL_MM,
   LABEL_MM,
   SHEET_LABEL_MM,
   SHEET_MM,
@@ -378,7 +381,7 @@ function SheetBarcodeRow({ code, info }: { code: string; info: [string, string] 
  * grade (sheetContent): a quantidade numa coluna só, do tamanho da maior, e
  * todos os nomes começam juntos ("1.200 ×" e "9 ×" na mesma etiqueta).
  */
-function SheetContentLines({ lines }: { lines: LabelContentLine[] }) {
+function SheetContentLines({ lines, compact = false }: { lines: LabelContentLine[]; compact?: boolean }) {
   return (
     <>
       {lines.map((line) => {
@@ -387,15 +390,15 @@ function SheetContentLines({ lines }: { lines: LabelContentLine[] }) {
         return (
           // A linha não tem caixa própria: a quantidade e o nome são as duas células dela na grade.
           <div key={`${line.code}-${line.name}`} className="lbl-line" style={{ display: "contents" }}>
-            <strong style={{ justifySelf: "end", whiteSpace: "nowrap", fontSize: "13pt", fontWeight: 800, lineHeight: 1.15, fontVariantNumeric: "tabular-nums" }}>
+            <strong style={{ justifySelf: "end", whiteSpace: "nowrap", fontSize: compact ? "11pt" : "13pt", fontWeight: 800, lineHeight: 1.15, fontVariantNumeric: "tabular-nums" }}>
               {quantity.format(line.qty)} ×
             </strong>
             <div style={{ minWidth: 0 }}>
-              <div style={{ display: "flex", minWidth: 0, fontSize: "13pt", fontWeight: 600, lineHeight: 1.15 }}>
+              <div style={{ display: "flex", minWidth: 0, fontSize: compact ? "11pt" : "13pt", fontWeight: 600, lineHeight: 1.15 }}>
                 <span style={{ ...ellipsis, minWidth: 0 }}>{name}</span>
                 {size ? <span style={{ flexShrink: 0, whiteSpace: "pre" }}> · {size}</span> : null}
               </div>
-              {codes.length ? <div style={{ ...ellipsis, fontSize: "8.5pt", lineHeight: 1.15, color: INK_SOFT }}>{codes.join(" · ")}</div> : null}
+              {codes.length ? <div style={{ ...ellipsis, fontSize: "8.5pt", lineHeight: 1.15, color: compact ? INK : INK_SOFT }}>{codes.join(" · ")}</div> : null}
             </div>
           </div>
         );
@@ -482,8 +485,69 @@ export function SheetVolumeLabelCard({ label }: { label: VolumeLabelData }) {
   );
 }
 
-/** A etiqueta como a saída pede: na folha A4, a caixa e o volume em 148,5 × 105 mm; a posição e o rolo, como sempre. */
+/** A posição tem leitura à distância. As partes de caixa e volume têm identificação e barras próprias. */
+function DutelogLabelCard({ label }: { label: LabelData }) {
+  const logo = <img className="dtl-logo" src="/dutelog-logo-etiqueta.png" alt="Dutelog" />;
+  if (label.kind === "position") {
+    return (
+      <div className="lbl dtl-label dtl-position" role="group" aria-label={`Etiqueta da posição ${label.code}`}>
+        <div>
+          <div style={sheetCaption}>Posição</div>
+          <strong className="dtl-shelf-code">{label.code}</strong>
+          <div className="dtl-aisle">Rua {label.aisle} · Prateleira {label.shelf}</div>
+        </div>
+        <Barcode value={label.code} heightMm={26} />
+        <dl className="dtl-position-details">
+          <div><dt>Zona</dt><dd>{label.zone ?? "sem cliente"}</dd></div>
+          <div><dt>Comprimento × largura × altura livre</dt><dd>{label.dimensions}</dd></div>
+          <div><dt>Peso máximo</dt><dd>{label.maxWeight}</dd></div>
+        </dl>
+        <footer className="dtl-footer">{logo}</footer>
+      </div>
+    );
+  }
+
+  const caixa = label.kind === "box";
+  const titulo = caixa ? `Etiqueta da caixa ${label.code}` : `Etiqueta do volume ${label.number} do pedido ${label.order}`;
+  const parte = partLabel(label);
+  return (
+    <div className="lbl dtl-label" role="group" aria-label={parte ? `${titulo}, ${label.part} de ${label.parts}` : titulo}>
+      <div className="dtl-header">
+        <div>
+          <div style={sheetCaption}>{caixa ? "Caixa" : "Pedido"}</div>
+          <strong data-longo={(caixa ? label.code : label.order).length > 12 || undefined}>{caixa ? label.code : label.order}</strong>
+        </div>
+        <div>
+          <div style={sheetCaption}>{caixa ? "Posição" : "Volume"}</div>
+          <strong data-longo={(caixa && label.position.length > 5) || undefined}>{caixa ? label.position : quantity.format(label.number)}{!caixa && label.total ? <small> de {quantity.format(label.total)}</small> : null}</strong>
+        </div>
+      </div>
+      <div className="dtl-barcode">
+        <Barcode value={label.code} heightMm={13} />
+        <span>{label.code}</span>
+      </div>
+      <div className="dtl-info">
+        <strong>{caixa ? label.customer : label.recipient}</strong>
+        <div>{caixa ? label.dimensions : label.closing}</div>
+        {caixa ? <div className="dtl-origin"><span>{label.origin}</span><span className="dtl-date"> · {label.date}</span></div> : null}
+      </div>
+      {/* Reserva as oito linhas completas mesmo com um destino ou uma referência de NF compridos. */}
+      <div className="lbl-content dtl-content" style={{ ...sheetContent, flex: "1 0 auto", minHeight: "min-content" }}>
+        <SheetContentLines lines={label.lines} compact />
+        {caixa && !label.lines.length ? <div style={{ gridColumn: "1 / -1" }}>Conteúdo a lançar na contagem.</div> : null}
+      </div>
+      <footer className="dtl-footer">
+        {logo}
+        {parte ? <span>{parte}</span> : null}
+        <div><strong>{quantity.format(label.units)} un.</strong>{caixa && label.balanceAt ? <small>saldo em {label.balanceAt}</small> : null}</div>
+      </footer>
+    </div>
+  );
+}
+
+/** Seleciona o cartão físico correspondente à saída e ao objeto. */
 export function LabelCard({ label, mode = "zebra" }: { label: LabelData; mode?: LabelMode }) {
+  if (mode === "dutelog") return <DutelogLabelCard label={label} />;
   if (label.kind === "box") return mode === "a4" ? <SheetBoxLabelCard label={label} /> : <BoxLabelCard label={label} />;
   if (label.kind === "volume") return mode === "a4" ? <SheetVolumeLabelCard label={label} /> : <VolumeLabelCard label={label} />;
   return <PositionLabelCard label={label} />;
@@ -491,6 +555,7 @@ export function LabelCard({ label, mode = "zebra" }: { label: LabelData; mode?: 
 
 /** As folhas e o rolo têm @page próprio: o tamanho de cada página e margem zero. */
 function pageRules(mode: LabelMode, kinds: ReadonlySet<LabelPage["kind"]>) {
+  if (mode === "dutelog") return `@page { size: ${DUTELOG_LABEL_MM.width}mm ${DUTELOG_LABEL_MM.height}mm; margin: 0; }`;
   if (mode === "zebra") return `@page { size: ${LABEL_MM.width}mm ${LABEL_MM.height}mm; margin: 0; }`;
   const deitada = `${BOX_SHEET_MM.width}mm ${BOX_SHEET_MM.height}mm`;
   const emPe = `${SHEET_MM.width}mm ${SHEET_MM.height}mm`;
@@ -510,11 +575,60 @@ function pageRules(mode: LabelMode, kinds: ReadonlySet<LabelPage["kind"]>) {
   .print-area.lbl-print { position: static !important; }`;
 }
 
-/** CSS das folhas e do rolo: o @page muda com a saída e com o tipo de folha, por isso vai inline. */
+/** Medidas físicas e tipografia do rolo DUTELOG. */
+function dutelogCss() {
+  return `
+.dtl-label {
+  width: ${DUTELOG_LABEL_MM.width}mm;
+  height: ${DUTELOG_LABEL_MM.height}mm;
+  box-sizing: border-box;
+  padding: 4mm;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5mm;
+  font: 10pt/1.2 ${FONT};
+  color: #000;
+  background: #fff;
+  break-inside: avoid;
+}
+.dtl-header { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 2mm; align-items: end; }
+.dtl-header > :last-child { text-align: right; }
+.dtl-header strong { display: block; font: 700 19pt/1.1 ${MONO}; overflow-wrap: anywhere; }
+.dtl-header > :last-child strong { font-family: ${FONT}; font-size: 24pt; }
+.dtl-header strong[data-longo] { font-size: 15pt; }
+.dtl-header small { font-size: 12pt; white-space: nowrap; }
+.dtl-barcode { text-align: center; }
+.dtl-barcode span { display: block; font: 700 9pt/1.15 ${MONO}; }
+.dtl-header, .dtl-barcode, .dtl-footer { flex-shrink: 0; }
+.dtl-info { min-height: 0; display: flex; flex-direction: column; overflow: hidden; overflow-wrap: anywhere; font-size: 9pt; line-height: 1.15; }
+.dtl-info strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; min-height: 0; overflow: hidden; font-size: 9pt; line-height: 1.15; }
+.dtl-info:has(.dtl-origin) strong { -webkit-line-clamp: 4; }
+.dtl-info > div { flex-shrink: 0; }
+.dtl-origin { display: flex; align-items: end; }
+.dtl-origin > :first-child { min-width: 0; overflow: hidden; overflow-wrap: anywhere; word-break: break-all; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.dtl-date { flex: none; white-space: pre; }
+.dtl-logo { display: block; width: auto; height: 6mm; filter: brightness(0); }
+.dtl-footer { display: flex; align-items: center; gap: 2mm; border-top: .3mm solid #000; padding-top: 1.5mm; font-size: 9pt; font-weight: 700; }
+.dtl-footer > div { margin-left: auto; text-align: right; }
+.dtl-footer strong { display: block; font-size: 14pt; }
+.dtl-footer small { display: block; font-size: 8pt; }
+.dtl-position { justify-content: space-between; }
+.dtl-shelf-code { display: block; font: 800 44pt/1.12 ${FONT}; overflow-wrap: anywhere; }
+.dtl-aisle { font-size: 15pt; }
+.dtl-position-details { display: grid; gap: 2mm; margin: 0; }
+.dtl-position-details > div { border-top: .3mm solid #000; padding-top: 1.5mm; }
+.dtl-position-details dt { font-size: 9pt; }
+.dtl-position-details dd { margin: 0; font-size: 15pt; font-weight: 700; overflow-wrap: anywhere; }
+`;
+}
+
+/** O @page muda com a saída e com os tipos de etiqueta presentes na folha. */
 export function labelSheetCss(mode: LabelMode, kinds: ReadonlySet<LabelPage["kind"]> = new Set()) {
   const margins = sheetMargins();
+  const larguraRolo = mode === "dutelog" ? DUTELOG_LABEL_MM.width : LABEL_MM.width;
   return `
-.lbl-print { background: ${PAPER}; color: ${INK}; }
+.lbl-print { background: ${PAPER}; color: ${INK}; }${mode === "dutelog" ? dutelogCss() : ""}
 .lbl-sheet {
   width: ${SHEET_MM.width}mm;
   height: ${SHEET_MM.height}mm;
@@ -549,7 +663,7 @@ export function labelSheetCss(mode: LabelMode, kinds: ReadonlySet<LabelPage["kin
 .lbl-sheet:last-child, .lbl-folha:last-child, .lbl-roll .lbl:last-child { break-after: auto; page-break-after: auto; }${mode === "zebra" ? "\n.lbl-logo { filter: brightness(0); }" : ""}
 @media screen {
   .lbl-sheet, .lbl-folha, .lbl-roll { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.12); margin: 0 auto 12px; }
-  .lbl-roll { width: ${LABEL_MM.width}mm; }
+  .lbl-roll { width: ${larguraRolo}mm; }
   .lbl-roll .lbl { outline: 0.2mm dashed rgba(0, 0, 0, 0.25); outline-offset: -0.2mm; }
 }
 @media print {
@@ -569,10 +683,10 @@ export function LabelSheet({ pages, mode }: { pages: LabelPage[]; mode: LabelMod
   return (
     <div className="print-area lbl-print">
       <style>{css}</style>
-      {mode === "zebra" ? (
+      {mode !== "a4" ? (
         <div className="lbl-roll">
           {pages.flatMap((page) => page.labels).map((label, index) => (
-            <LabelCard key={`${label.kind}-${label.code}-${index}`} label={label} mode="zebra" />
+            <LabelCard key={`${label.kind}-${label.code}-${index}`} label={label} mode={mode} />
           ))}
         </div>
       ) : (

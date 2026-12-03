@@ -44,7 +44,7 @@ vi.mock("@/lib/warehouse-ops/model", async (original) => ({
 
 import WarehouseLabelsPage from "./warehouse-labels";
 
-/** A caixa da abertura com 16 produtos: no rolo, 2 etiquetas (5 e 11); na folha, 4 (5, 5, 5 e 1). */
+/** A caixa com 16 produtos ocupa duas etiquetas DUTELOG (8 e 8), duas Zebra (5 e 11) ou quatro quartos de A4. */
 const CAIXA_DA_ABERTURA = {
   code: "CX-000226",
   customer_code: "BTG",
@@ -101,7 +101,7 @@ async function abrir(busca: string) {
 }
 
 /** Escolhe a saída pelo teclado, como no Select de verdade (o jsdom não tem as APIs de ponteiro que o Radix usa). */
-async function escolherSaida(rotulo: "Folha A4" | "Rolo Zebra") {
+async function escolherSaida(rotulo: "DUTELOG · 100 × 150 mm" | "Folha A4" | "Rolo Zebra") {
   Element.prototype.scrollIntoView ??= () => undefined;
   Element.prototype.hasPointerCapture ??= () => false;
   Element.prototype.releasePointerCapture ??= () => undefined;
@@ -145,13 +145,12 @@ afterEach(() => {
 });
 
 describe("Estoque › Etiquetas: a saída", () => {
-  it("sem saída guardada nem no endereço, abre na folha A4: a caixa de 16 produtos em 4 etiquetas, quatro por folha", async () => {
+  it("sem preferência, abre em DUTELOG e distribui os 16 produtos em duas etiquetas de oito", async () => {
     await abrir("caixas=CX-000226");
-    expect(saida()).toBe("Folha A4");
-    expect(container.querySelectorAll(".lbl-folha")).toHaveLength(1);
-    expect(etiquetasEm(".lbl-folha")).toBe(4);
-    expect(container.querySelector(".lbl-roll")).toBeNull();
-    expect(contador()).toBe("4 etiquetas · 1 folha · 1 caixa");
+    expect(saida()).toBe("DUTELOG · 100 × 150 mm");
+    const etiquetas = [...container.querySelectorAll('.lbl-print .lbl[role="group"]')];
+    expect(etiquetas.map((etiqueta) => etiqueta.textContent?.match(/Produto \d{2}/g)?.length)).toEqual([8, 8]);
+    expect(contador()).toBe("2 etiquetas · 1 caixa");
   });
 
   it("com o rolo guardado neste computador, abre no rolo: as mesmas 16 linhas em 2 etiquetas (5 e 11)", async () => {
@@ -181,6 +180,10 @@ describe("Estoque › Etiquetas: a saída", () => {
     // A guardada já vale nesta tela, antes do endereço mudar.
     expect(saida()).toBe("Rolo Zebra");
     expect(etiquetasEm(".lbl-roll")).toBe(2);
+    await escolherSaida("DUTELOG · 100 × 150 mm");
+    expect(window.localStorage.getItem(SAIDA_GUARDADA)).toBe("dutelog");
+    expect(estado.navegar).toHaveBeenLastCalledWith("/estoque/etiquetas?caixas=CX-000226&modo=dutelog", { replace: true });
+    expect(saida()).toBe("DUTELOG · 100 × 150 mm");
   });
 });
 
@@ -214,6 +217,11 @@ describe("Estoque › Etiquetas: a prévia", () => {
     };
     try {
       await abrir("caixas=CX-000226");
+      await mudarLargura(300);
+      // O rolo DUTELOG tem 100 mm de largura, cerca de 378 px.
+      expect(zoom()).toBe("0.793");
+      await mudarLargura(800);
+      await escolherSaida("Folha A4");
       // A folha deitada (297 mm, 1.122,5 px) em 800 px. Que isso sai antes de pintar (useLayoutEffect) só se vê
       // no navegador: no Chromium, a primeira pintura da folha já vem no zoom final (revisão do PR 606).
       expect(zoom()).toBe("0.712");
@@ -235,7 +243,7 @@ describe("Estoque › Etiquetas: a prévia", () => {
 describe("Estoque › Etiquetas: os textos da tela", () => {
   it("pela Contagem: só os rótulos, a saída e a contagem, sem frase de explicação; passa no axe", async () => {
     await abrir("caixas=CX-000226");
-    expect(cabecalho()).toEqual(["Contagem", "Etiquetas", "Imprimir / Salvar PDF", "Saída", "Folha A4", "4 etiquetas · 1 folha · 1 caixa"]);
+    expect(cabecalho()).toEqual(["Contagem", "Etiquetas", "Imprimir / Salvar PDF", "Saída", "DUTELOG · 100 × 150 mm", "2 etiquetas · 1 caixa"]);
     // Sem o "Pular etiquetas usadas" de antes.
     expect(container.querySelector("input")).toBeNull();
     expect(await violacoesDeAcessibilidade(container.innerHTML)).toEqual([]);
@@ -243,12 +251,12 @@ describe("Estoque › Etiquetas: os textos da tela", () => {
 
   it("pelo Receber: a linha de cima diz a chegada, a NF e o cliente; passa no axe", async () => {
     await abrir("caixas=CX-000225&chegada=AVL-7C21A9F0");
-    expect(cabecalho()).toEqual(["Receber", "Etiquetas", "Chegada AVL-7C21A9F0 · NF 48.377 · BTG", "Imprimir / Salvar PDF", "Saída", "Folha A4", "1 etiqueta · 1 folha · 1 caixa"]);
+    expect(cabecalho()).toEqual(["Receber", "Etiquetas", "Chegada AVL-7C21A9F0 · NF 48.377 · BTG", "Imprimir / Salvar PDF", "Saída", "DUTELOG · 100 × 150 mm", "1 etiqueta · 1 caixa"]);
     expect(await violacoesDeAcessibilidade(container.innerHTML)).toEqual([]);
   });
 
   it("pelas Posições: as posições dez por folha em pé, com a contagem delas; passa no axe", async () => {
-    await abrir("posicoes=B-01,B-02");
+    await abrir("posicoes=B-01,B-02&modo=a4");
     expect(cabecalho()).toEqual(["Posições", "Etiquetas", "Imprimir / Salvar PDF", "Saída", "Folha A4", "2 etiquetas · 1 folha · 2 posições"]);
     expect(etiquetasEm(".lbl-sheet")).toBe(2);
     expect(await violacoesDeAcessibilidade(container.innerHTML)).toEqual([]);
