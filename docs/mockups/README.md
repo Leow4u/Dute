@@ -832,7 +832,10 @@ voltou, fotos e preço fechado), para a história do ano seguinte; o Guilherme,
 operador WMS, registra tudo pela Armazenagem, e o cliente abre, envia e lê.
 Prancha aprovada pelo Leonardo em 25/11/2026. As partes 1 a 11 entraram na
 `main` pelos PRs 645, 647, 651, 652, 656, 657, 658, 659, 660, 661 e 662 e
-estão em homologação. A parte 12 prepara ali a retirada dos modelos antigos.
+estão em homologação. A parte 12 retirou os modelos antigos ali pelo PR 663.
+A parte 13 acrescenta “Adotar pedido” à agenda, o vínculo com Devoluções na
+ficha e “Pedido adotado” no histórico do portal. O registro operacional está
+no [roteiro da Necton](../plataforma/eventos-necton-2027.md).
 A produção segue na versão legada e aguarda a janela única com aprovação.
 As telas do
 portal seguem o visual do WMS, como o Estoque do portal; as da Armazenagem, o

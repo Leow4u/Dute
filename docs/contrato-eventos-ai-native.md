@@ -51,6 +51,7 @@ originais.
 
 - `evento.edicao_salva`
 - `evento.edicao_enviada`
+- `evento.pedido_adotado`
 - `evento.edicao_confirmada`
 - `evento.edicao_separada`
 - `evento.edicao_no_evento`

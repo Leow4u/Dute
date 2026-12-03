@@ -1,0 +1,44 @@
+# B2B Conference Necton 2027
+
+Em 24/11/2026, a BTG enviou o pedido do evento pelo portal. A edição
+histórica permite reunir o que já está registrado nesse pedido e em
+Devoluções. A especificação identifica o evento de 28 e 29/01/2027 no Hotel
+Unique. Datas de execução, quantidades, volumes e comprovantes vêm dos
+registros operacionais. [Decisão 8 do projeto](../superpowers/specs/2026-11-26-eventos-design.md)
+
+## Registro em homologação
+
+| Data | Projeto e banco | Conferência | Resultado |
+| --- | --- | --- | --- |
+| 03/12/2026 | `dute-homolog`, Firestore `(default)` | Quatro solicitações, dois pedidos, nenhuma edição e nenhuma devolução. O pedido da Necton de 24/11 não apareceu. | Vínculo e retorno reais pendentes. A conferência foi somente de leitura. |
+
+Quando os documentos estiverem disponíveis, registre aqui a data e o
+responsável, o número do pedido, a edição, a devolução, o commit publicado
+e a conferência dos movimentos. A demonstração nos emuladores usa dados
+fictícios.
+
+## Registro pela operação
+
+1. No portal de Uniformes da BTG, Cristiane confere se já existe a edição
+   2027 de **B2B Conference Necton**. Se precisar abri-la, usa **Novo evento**,
+   preenche Hotel Unique, endereço, contato, cronograma, coleta e observações
+   com os dados do pedido e anexa o layout disponível. Envia a edição com os
+   itens do estoque em branco para aproveitar o pedido existente. Se houver
+   um vínculo prévio, confira o número na ficha antes de prosseguir.
+2. Na agenda da Armazenagem, Guilherme abre **Para confirmar** e **Adotar
+   pedido**. Confere a solicitação de saída da BTG de 24/11 pelo número e
+   pelas quantidades. Depois da adoção, confere na ficha os itens que saíram,
+   os volumes, o lacre e a entrega, conforme o estágio real do pedido.
+3. Em **Devoluções**, a equipe localiza o recebimento já registrado, confere
+   a referência, o cliente, os itens, as quantidades e as avarias. Na ficha
+   da edição entregue, abre **Registrar o retorno ao estoque**, marca **Sem
+   mexer no estoque**, escolhe essa devolução e informa o que voltou por
+   SKU. A coleta no cliente é conferida separadamente. Ao confirmar, a edição
+   passa a **Retornado**. Confira que os saldos e os movimentos do pedido
+   continuam os mesmos e que a ficha aponta para o recebimento original.
+4. No portal do cliente, abra a edição e confira **Pedido adotado** em
+   **O que aconteceu**, o romaneio quando houver volumes e **O que foi e o que
+   voltou**. Os momentos, fotos, equipe, preço e fechamento seguem as etapas
+   da ficha à medida que a operação tem os respectivos registros.
+
+O registro em produção depende da publicação única aprovada pelo Leonardo.

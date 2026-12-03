@@ -262,10 +262,26 @@ celular, a agenda fica em “Mais”.
   Registre separadamente o que voltou da coleta no cliente. “Confirmar retorno”
   registra a entrada das peças boas na expedição e cria a guarda. As avariadas
   seguem para Devoluções. O retorno da coleta fica na edição.
+  Se o pedido foi adotado e Devoluções já recebeu as peças, marque **Sem mexer
+  no estoque** e selecione o recebimento existente. Confira as quantidades por
+  item e a coleta antes de confirmar. A edição guarda o vínculo e o resultado.
 - **Fechar a edição.** Depois do retorno, a coordenação abre a ficha e usa
   “Fechar edição”. A ficha mostra se faltam registros, fotos ou preço para
   quem pode lê-lo. A coordenação pode fechar mesmo com essas pendências. O
   preço fica no histórico da edição. A fatura continua no Faturamento.
+
+### Adotar um pedido existente
+
+Na agenda, a coordenação abre **Adotar pedido** em uma edição enviada que
+ainda está sem pedido. Escolha a solicitação de saída do mesmo cliente pelo
+número, data e quantidades e confirme. Uma solicitação cancelada, recusada
+ou já ligada a outra edição não pode ser adotada.
+
+Se a solicitação ainda aguarda aprovação, ela segue pela fila de Pedidos.
+Quando o pedido já está separado, a ficha traz o que foi, os volumes e o
+lacre registrados. Quando já foi entregue, a edição passa a **No evento**
+com a entrega registrada. A adoção preserva o pedido e os saldos.
+[Roteiro da Necton 2027](plataforma/eventos-necton-2027.md)
 
 ## Receber
 
