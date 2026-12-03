@@ -81,6 +81,50 @@ function etiquetas(html: string) {
   return { dom, lista: [...dom.window.document.querySelectorAll('.lbl[role="group"]')] };
 }
 
+describe("o rolo DUTELOG de 100 × 150 mm", () => {
+  it("imprime uma caixa em partes de oito produtos, com a identificação completa em cada etiqueta", () => {
+    const partes = boxLabels(CAIXA, linhas(NOVE), { mode: "dutelog", printedAt: AGORA });
+    const { lista, dom } = etiquetas(folha(partes, "dutelog"));
+    expect(lista.map((parte) => parte.querySelectorAll(".lbl-line").length)).toEqual([8, 1]);
+    for (const [indice, parte] of lista.entries()) {
+      expect(parte.querySelector('[aria-label="Código de barras CX-000142"]')).not.toBeNull();
+      expect(parte.querySelector('img[alt="Dutelog"]')).not.toBeNull();
+      expect(parte.textContent).toContain(`etiqueta ${indice + 1} de 2`);
+      for (const texto of ["CX-000142", "B-07", "BTG", "Abertura", "39 un."]) expect(parte.textContent).toContain(texto);
+    }
+    const produtosImpressos = lista.flatMap((parte) => [...parte.querySelectorAll(".lbl-line")].map((linha) => linha.textContent ?? ""));
+    for (const [, codigoCliente, sku] of NOVE) {
+      expect(produtosImpressos.filter((texto) => texto.includes(codigoCliente) && texto.includes(sku))).toHaveLength(1);
+    }
+    dom.window.close();
+  });
+
+  it("imprime a posição em uma página retrato com zona, rua, medidas e capacidade", () => {
+    const { lista, dom } = etiquetas(folha([POSICAO], "dutelog"));
+    expect(lista).toHaveLength(1);
+    expect(lista[0].querySelector('[aria-label="Código de barras B-07"]')).not.toBeNull();
+    for (const texto of ["B-07", "Rua B", "Prateleira 7", "BTG", "2,40 m × 1,00 m × 1,80 m", "500 kg"]) expect(lista[0].textContent).toContain(texto);
+    expect(labelSheetCss("dutelog")).toContain("@page { size: 100mm 150mm; margin: 0; }");
+    expect(labelSheetCss("dutelog")).toContain("padding: 4mm;");
+    expect(dom.window.document.querySelector(".lbl-sheet, .lbl-folha, .lbl-corte-h")).toBeNull();
+    dom.window.close();
+  });
+
+  it("reserva o espaço dos oito produtos quando a caixa tem prateleira, cliente e NF compridos", () => {
+    const dados = boxLabels(CAIXA, linhas(NOVE), { mode: "dutelog", printedAt: AGORA })[0];
+    const referencia = "Recebimento · NF 12345678901234567890123456789012345678901234";
+    const caixa = { ...dados, position: "AAAA-999", origin: referencia, customer: "Cliente do centro de distribuição regional ".repeat(6).trim() };
+    const { lista, dom } = etiquetas(folha([caixa], "dutelog"));
+    const cartao = lista[0];
+    expect(cartao.querySelector(".dtl-header strong[data-longo]")?.textContent).toBe("AAAA-999");
+    expect(cartao.querySelector(".dtl-origin > :first-child")?.textContent).toBe(referencia);
+    expect(cartao.querySelector(".dtl-date")?.textContent).toContain(dados.date);
+    expect(cartao.querySelector<HTMLElement>(".dtl-content")?.style.flexShrink).toBe("0");
+    expect(cartao.querySelectorAll(".lbl-line")).toHaveLength(8);
+    dom.window.close();
+  });
+});
+
 describe("no rolo da Zebra, a etiqueta da caixa com todos os produtos", () => {
   const duas = boxLabels(CAIXA, linhas(NOVE), { printedAt: AGORA, mode: "zebra" });
 
@@ -158,7 +202,7 @@ describe("no rolo da Zebra, a etiqueta da caixa com todos os produtos", () => {
 
   it("a caixa sem conteúdo lançado continua com o aviso, no rolo e na folha", () => {
     expect(textosDaTela(folha(boxLabels(CAIXA, [], { printedAt: AGORA, mode: "zebra" }), "zebra"))).toContain("Conteúdo a lançar na contagem.");
-    expect(textosDaTela(folha(boxLabels(CAIXA, [], { printedAt: AGORA })))).toContain("Conteúdo a lançar na contagem.");
+    expect(textosDaTela(folha(boxLabels(CAIXA, [], { printedAt: AGORA, mode: "a4" })))).toContain("Conteúdo a lançar na contagem.");
   });
 });
 
@@ -249,7 +293,7 @@ describe("na folha A4, a etiqueta da caixa", () => {
       { box_code: "CX-000138", product_name: "Polo Masculino Piquet Azul-Marinho", client_item_code: "A.01.0805.002.GG", sku_code: "BTG-000152", counted_qty: 61 },
       { box_code: "CX-000138", product_name: "Polo Masculino Piquet Azul-Marinho", client_item_code: "A.01.0805.002.XGG", sku_code: "BTG-000154", counted_qty: 1 },
     ];
-    const { dom, lista } = etiquetas(folha(boxLabels(azul, entrada, { printedAt: AGORA })));
+    const { dom, lista } = etiquetas(folha(boxLabels(azul, entrada, { printedAt: AGORA, mode: "a4" })));
     const nomes = [...lista[0].querySelectorAll(".lbl-line")].map((linha) => {
       const [nome, tamanho] = [...linha.querySelectorAll("div > span")];
       return [nome?.textContent, nome?.getAttribute("style")?.includes("text-overflow:ellipsis"), tamanho?.textContent, tamanho?.getAttribute("style")?.includes("flex-shrink:0")];
@@ -267,7 +311,7 @@ describe("na folha A4, a etiqueta da caixa", () => {
       { box_code: "CX-000227", product_name: "Polo Masculino Piquet Preto", client_item_code: "A.01.0805.001.M", sku_code: "BTG-000140", counted_qty: 1200 },
       { box_code: "CX-000227", product_name: "Polo Masculino Piquet Preto", client_item_code: "A.01.0805.001.G", sku_code: "BTG-000141", counted_qty: 9 },
     ];
-    const { dom, lista } = etiquetas(folha(boxLabels(grande, entrada, { printedAt: AGORA })));
+    const { dom, lista } = etiquetas(folha(boxLabels(grande, entrada, { printedAt: AGORA, mode: "a4" })));
     const lista0 = lista[0].querySelector(".lbl-content")!;
     // docs/mockups/EtiquetaA4Caixas.dc.html: grid-template-columns max-content minmax(0,1fr), a quantidade justify-self end.
     expect(lista0.getAttribute("style")).toContain("display:grid;grid-template-columns:max-content minmax(0, 1fr);column-gap:2.5mm;row-gap:1mm");
@@ -307,7 +351,7 @@ describe("na folha A4, a etiqueta da caixa", () => {
       { box_code: "CX-000028", product_name: "Calça Social Masculino Preta", client_item_code: "A.01.0712.001.42", sku_code: "BTG-000084", counted_qty: 28 },
       { box_code: "CX-000028", product_name: "Calça Social Masculino Preta", client_item_code: "A.01.0712.001.44", sku_code: "BTG-000085", counted_qty: 40 },
     ];
-    const { dom, lista } = etiquetas(folha(boxLabels(aberta, entrada, { printedAt: AGORA })));
+    const { dom, lista } = etiquetas(folha(boxLabels(aberta, entrada, { printedAt: AGORA, mode: "a4" })));
     expect(textosDaTela(lista[0].outerHTML)).toEqual([
       "Caixa",
       "CX-000028",
@@ -329,7 +373,7 @@ describe("na folha A4, a etiqueta da caixa", () => {
   });
 
   it("passa nas regras WCAG 2.1 A e AA do axe", async () => {
-    expect(await violacoesDeAcessibilidade(folha([...duas, ...boxLabels(CAIXA, [], { printedAt: AGORA })]))).toEqual([]);
+    expect(await violacoesDeAcessibilidade(folha([...duas, ...boxLabels(CAIXA, [], { printedAt: AGORA, mode: "a4" })]))).toEqual([]);
   });
 });
 
@@ -350,7 +394,7 @@ describe("o logo da Dutelog nas etiquetas", () => {
   });
 
   it("na folha A4, a etiqueta da caixa leva o logo sem a borda transparente do arquivo, para os 9 mm serem do logo; a de posição, o de sempre", () => {
-    const { dom, lista } = etiquetas(folha([...boxLabels(CAIXA, linhas(NOVE), { printedAt: AGORA }), POSICAO]));
+    const { dom, lista } = etiquetas(folha([...boxLabels(CAIXA, linhas(NOVE), { printedAt: AGORA, mode: "a4" }), POSICAO]));
     expect(lista.map((etiqueta) => etiqueta.querySelector("img.lbl-logo")?.getAttribute("src"))).toEqual([
       "/dutelog-logo-etiqueta.png",
       "/dutelog-logo-etiqueta.png",
@@ -374,7 +418,7 @@ describe("o logo da Dutelog nas etiquetas", () => {
 });
 
 describe("as folhas A4 e o rolo", () => {
-  const todas = [...boxLabels(CAIXA, linhas(NOVE), { printedAt: AGORA }), POSICAO];
+  const todas = [...boxLabels(CAIXA, linhas(NOVE), { printedAt: AGORA, mode: "a4" }), POSICAO];
 
   it("na folha A4, a caixa e o volume vão quatro por folha deitada, com as linhas de corte; a posição, dez por folha em pé; no rolo, cada uma é uma página", () => {
     const a4 = new JSDOM(`<!doctype html><body>${folha(todas)}</body>`);
@@ -385,7 +429,7 @@ describe("as folhas A4 e o rolo", () => {
     expect(documento.querySelectorAll(".lbl-sheet")).toHaveLength(1);
     expect(documento.querySelectorAll('.lbl-sheet .lbl[role="group"]')).toHaveLength(1);
     a4.window.close();
-    const cinco = [...boxLabels(CAIXA, linhas(NOVE), { printedAt: AGORA }), ...boxLabels(CAIXA, linhas(NOVE), { printedAt: AGORA }), ...boxLabels(CAIXA, [], { printedAt: AGORA })];
+    const cinco = [...boxLabels(CAIXA, linhas(NOVE), { printedAt: AGORA, mode: "a4" }), ...boxLabels(CAIXA, linhas(NOVE), { printedAt: AGORA, mode: "a4" }), ...boxLabels(CAIXA, [], { printedAt: AGORA, mode: "a4" })];
     const duasFolhas = new JSDOM(`<!doctype html><body>${folha(cinco)}</body>`);
     expect([...duasFolhas.window.document.querySelectorAll(".lbl-folha")].map((folhaA4) => folhaA4.querySelectorAll('.lbl[role="group"]').length)).toEqual([4, 1]);
     duasFolhas.window.close();
@@ -536,6 +580,20 @@ describe("a etiqueta do volume", () => {
     ],
   };
 
+  it("no DUTELOG, cada parte identifica o volume e o destino e leva apenas os códigos externos dos produtos", async () => {
+    const partes = volumeLabels(VOLUME_20, PEDIDO, { mode: "dutelog" });
+    const html = folha(partes, "dutelog");
+    const { lista, dom } = etiquetas(html);
+    expect(lista.map((parte) => parte.querySelectorAll(".lbl-line").length)).toEqual([8, 2]);
+    for (const parte of lista) {
+      expect(parte.querySelector('[aria-label="Código de barras PED-0001-V20"]')).not.toBeNull();
+      for (const texto of ["PED-0001-V20", "20 de 42", "BTG Pactual · Agência Faria Lima", "4,2 kg", "16 un."]) expect(parte.textContent).toContain(texto);
+      expect(parte.textContent).not.toMatch(/CX-000190|Posição|R\$/);
+    }
+    expect(await violacoesDeAcessibilidade(html)).toEqual([]);
+    dom.window.close();
+  });
+
   it("no rolo, diz o pedido, o volume com o total, o cliente e o destino, a data e o peso, os produtos com o código do cliente e as unidades", () => {
     const { dom, lista } = etiquetas(folha(volumeLabels(VOLUME_12, PEDIDO, { mode: "zebra" }), "zebra"));
     expect(lista).toHaveLength(1);
@@ -617,7 +675,7 @@ describe("a etiqueta do volume", () => {
   });
 
   it("passa nas regras WCAG 2.1 A e AA do axe, na folha e no rolo", async () => {
-    expect(await violacoesDeAcessibilidade(folha([...volumeLabels(VOLUME_12, PEDIDO), ...volumeLabels(VOLUME_20, PEDIDO)]))).toEqual([]);
+    expect(await violacoesDeAcessibilidade(folha([...volumeLabels(VOLUME_12, PEDIDO, { mode: "a4" }), ...volumeLabels(VOLUME_20, PEDIDO, { mode: "a4" })]))).toEqual([]);
     expect(await violacoesDeAcessibilidade(folha(volumeLabels(VOLUME_20, PEDIDO, { mode: "zebra" }), "zebra"))).toEqual([]);
   });
 });

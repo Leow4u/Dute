@@ -5,6 +5,7 @@ import {
   lotesDoRegistro,
   BOXES_PER_SHEET,
   CONTINUATION_LABEL_LINES,
+  DUTELOG_LABEL_MM,
   FIRST_LABEL_LINES,
   FOLGA_DA_PREVIA_PX,
   POSITIONS_PER_SHEET,
@@ -110,11 +111,11 @@ describe("etiqueta da caixa", () => {
 describe("etiqueta da caixa com todos os produtos", () => {
   const produtos = (quantos: number) => Array.from({ length: quantos }, (_, index) => line(`P${String(index + 1).padStart(2, "0")}`, 100 - index));
 
-  it("a caixa com nove produtos sai em duas etiquetas: cinco na primeira e quatro na de continuação", () => {
+  it("no padrão DUTELOG, uma caixa com nove produtos leva oito na primeira etiqueta e um na continuação", () => {
     const labels = boxLabels(box, produtos(9), { printedAt: new Date("2026-10-17T12:00:00Z") });
     expect(labels.map((label) => [label.part, label.parts, label.lines.length])).toEqual([
-      [1, 2, 5],
-      [2, 2, 4],
+      [1, 2, 8],
+      [2, 2, 1],
     ]);
     // Nenhum produto fica de fora, e a ordem é a de sempre: a maior quantidade primeiro.
     expect(labels.flatMap((label) => label.lines.map((item) => item.sku))).toEqual(["P01", "P02", "P03", "P04", "P05", "P06", "P07", "P08", "P09"]);
@@ -164,8 +165,15 @@ describe("etiqueta da caixa com todos os produtos", () => {
       [4, 4, 1],
     ]);
     expect(boxLabels(box, produtos(11), { mode: "zebra" })).toHaveLength(2);
-    // Sem a saída, vale a da folha: a de menos produtos por etiqueta, que serve às duas e nunca esconde produto.
-    expect(boxLabels(box, produtos(11)).map((label) => label.lines.length)).toEqual([5, 5, 1]);
+  });
+
+  it("o rolo DUTELOG mede 100 × 150 mm e leva até oito produtos em cada parte da caixa", () => {
+    expect(DUTELOG_LABEL_MM).toEqual({ width: 100, height: 150 });
+    expect(labelLines("dutelog")).toEqual({ first: 8, next: 8 });
+    const saida = { mode: "dutelog" as const };
+    expect(boxLabels(box, produtos(8), saida).map((label) => label.lines.length)).toEqual([8]);
+    expect(boxLabels(box, produtos(16), saida).map((label) => label.lines.length)).toEqual([8, 8]);
+    expect(boxLabels(box, produtos(17), saida).map((label) => label.lines.length)).toEqual([8, 8, 1]);
   });
 });
 
@@ -218,8 +226,8 @@ describe("as páginas da impressão", () => {
     expect(labelPages([], "a4")).toEqual([]);
   });
 
-  it("no rolo, uma etiqueta por página, na ordem", () => {
-    expect(labelPages([caixa("CX-000001"), posicao("A-01")], "zebra")).toEqual([
+  it.each(["zebra", "dutelog"] as const)("no rolo %s, uma etiqueta por página, na ordem", (mode) => {
+    expect(labelPages([caixa("CX-000001"), posicao("A-01")], mode)).toEqual([
       { kind: "rolo", labels: [caixa("CX-000001")] },
       { kind: "rolo", labels: [posicao("A-01")] },
     ]);
@@ -231,6 +239,7 @@ describe("as páginas da impressão", () => {
     expect(textoDaImpressao({ etiquetas: 12, folhas: 2, caixas: 0, posicoes: 12, volumes: 0, mode: "a4" })).toBe("12 etiquetas · 2 folhas · 12 posições");
     expect(textoDaImpressao({ etiquetas: 44, folhas: 11, caixas: 0, posicoes: 0, volumes: 42, mode: "a4" })).toBe("44 etiquetas · 11 folhas · 42 volumes");
     expect(textoDaImpressao({ etiquetas: 3, folhas: 3, caixas: 2, posicoes: 1, volumes: 0, mode: "zebra" })).toBe("3 etiquetas · 2 caixas · 1 posição");
+    expect(textoDaImpressao({ etiquetas: 3, folhas: 3, caixas: 2, posicoes: 1, volumes: 0, mode: "dutelog" })).toBe("3 etiquetas · 2 caixas · 1 posição");
   });
 });
 
@@ -260,10 +269,19 @@ describe("a saída guardada no computador", () => {
     expect(saidaGuardada(null)).toBeNull();
   });
 
-  it("a saída do endereço vale primeiro; sem ela, a guardada; sem nenhuma, a folha A4", () => {
+  it("a saída do endereço vale primeiro; sem ela, a guardada; sem nenhuma, o rolo DUTELOG", () => {
     expect(saidaDaTela({ mode: "a4" }, "zebra")).toBe("a4");
     expect(saidaDaTela({ mode: null }, "zebra")).toBe("zebra");
-    expect(saidaDaTela({ mode: null }, null)).toBe("a4");
+    expect(saidaDaTela({ mode: null }, null)).toBe("dutelog");
+  });
+
+  it.each(["a4", "zebra", "dutelog"] as const)("equipamento com preferência antiga começa em DUTELOG e lembra a nova escolha %s", (mode) => {
+    const antiga = "dute.etiquetas.saida";
+    const local = armazenamento({ [antiga]: "zebra" });
+    expect(saidaDaTela({ mode: null }, saidaGuardada(local))).toBe("dutelog");
+    guardarSaida(mode, local);
+    expect(saidaDaTela({ mode: null }, saidaGuardada(local))).toBe(mode);
+    expect(local.getItem(antiga)).toBe("zebra");
   });
 });
 
@@ -338,6 +356,7 @@ describe("endereço da tela de etiquetas", () => {
     });
     expect(labelsUrl({ boxes: ["CX-000001"], mode: "a4" })).toBe("/estoque/etiquetas?caixas=CX-000001&modo=a4");
     expect(parseLabelsQuery("?modo=a4").mode).toBe("a4");
+    expect(parseLabelsQuery(labelsUrl({ mode: "dutelog" }).split("?")[1]!).mode).toBe("dutelog");
     expect(parseLabelsQuery("?modo=laser").mode).toBeNull();
     expect(labelsUrl({})).toBe("/estoque/etiquetas");
   });
@@ -408,6 +427,11 @@ describe("etiqueta do volume", () => {
   it("o volume com mais de cinco produtos sai em mais etiquetas, todas com as unidades do volume inteiro: no rolo, cinco e onze; na folha, cinco em cada", () => {
     const itens = Array.from({ length: 17 }, (_, indice) => ({ nome: `Produto ${String(indice + 1).padStart(2, "0")}`, codigo: `C.${indice + 1}`, quantidade: 17 - indice }));
     const volume = { ...VOLUME_12, numero: 20, unidades: 153, itens };
+    const padrao = volumeLabels(volume, { ...PEDIDO, total: 42 });
+    expect(padrao.map((etiqueta) => [etiqueta.part, etiqueta.parts, etiqueta.lines.length])).toEqual([
+      [1, 3, 8], [2, 3, 8], [3, 3, 1],
+    ]);
+    expect(padrao.flatMap((etiqueta) => etiqueta.lines.map((item) => item.code))).toEqual(itens.map((item) => item.codigo));
     const rolo = volumeLabels(volume, { ...PEDIDO, total: 42 }, { mode: "zebra" });
     expect(rolo.map((etiqueta) => [etiqueta.part, etiqueta.parts, etiqueta.lines.length, etiqueta.units, etiqueta.code])).toEqual([
       [1, 3, FIRST_LABEL_LINES, 153, "PED-0001-V20"],

@@ -95,6 +95,7 @@ afterEach(() => {
   act(() => root.unmount());
   client.clear();
   container.remove();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -111,21 +112,20 @@ async function abrir() {
 
 describe("Estoque › Etiquetas: a espera", () => {
   it("antes de ler, a contagem não diz 0 etiquetas nem 0 folhas; depois, a contagem lida", async () => {
+    vi.useFakeTimers();
     estado.atrasoMs = 700;
     await abrir();
-    await act(async () => {
-      await new Promise((pronto) => setTimeout(pronto, 100));
-    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(299); });
+    expect(naTela()).not.toContain("Carregando etiquetas…");
     expect(naTela()).not.toMatch(/\b0 etiquetas|\b0 folhas/);
-    expect(textosDaTela(container.querySelector(".no-print")!.outerHTML)).toEqual(["Contagem", "Etiquetas", "Imprimir / Salvar PDF", "Saída", "Folha A4"]);
+    expect(textosDaTela(container.querySelector(".no-print")!.outerHTML)).toEqual(["Contagem", "Etiquetas", "Imprimir / Salvar PDF", "Saída", "DUTELOG · 100 × 150 mm"]);
     // Aos 300 ms, a caixa com o rótulo no lugar da prévia, e o anúncio.
-    await act(async () => {
-      await new Promise((pronto) => setTimeout(pronto, 250));
-    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
     expect(naTela()).toContain("Carregando etiquetas…");
     expect(container.querySelector("[data-carregando-na-regiao] [data-spinner]")?.getAttribute("aria-hidden")).toBe("true");
-    await esperar(() => Boolean(container.querySelector(".lbl-print")), "a prévia");
-    expect(naTela()).toContain("1 etiqueta · 1 folha · 1 caixa");
+    await act(async () => { await vi.advanceTimersByTimeAsync(401); });
+    expect(container.querySelector(".lbl-print")).not.toBeNull();
+    expect(naTela()).toContain("1 etiqueta · 1 caixa");
   });
 
   it("a leitura que falha: o aviso com Tentar de novo; a nova tentativa traz a prévia", async () => {

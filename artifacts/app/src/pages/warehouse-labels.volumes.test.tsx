@@ -171,9 +171,9 @@ async function abrir(busca: string) {
   expect(container.querySelector(".lbl-print"), "a prévia das etiquetas").not.toBeNull();
 }
 
-/** Na folha A4, cada produto como as duas partes da linha o mostram: o nome, que encurta, e o tamanho, que fica. */
-const linhasDaFolha = () =>
-  [...container.querySelectorAll(".lbl-folha .lbl-line")].map((linha) => [...linha.querySelectorAll("span")].map((parte) => parte.textContent));
+/** Em DUTELOG e A4, o nome e o tamanho ocupam campos separados. */
+const nomesETamanhos = () =>
+  [...container.querySelectorAll(".lbl-print .lbl-line")].map((linha) => [...linha.querySelectorAll("span")].map((parte) => parte.textContent));
 /** No rolo, cada produto numa linha só. */
 const linhasDoRolo = () => [...container.querySelectorAll(".lbl-roll .lbl-line")].map((linha) => linha.textContent?.replace(/\s+/g, " ").trim());
 
@@ -201,8 +201,8 @@ describe("Estoque › Etiquetas: o volume com o tamanho que mora só no campo Ta
     emSeparacao();
     // As fotos da bancada leram o cadastro: a etiqueta usa o mesmo, sem ler de novo.
     client.setQueryData(["estoque", "skus"], { items: CADASTRO });
-    await abrir("pedido=ord_1&volumes=1");
-    expect(linhasDaFolha()).toEqual([["Copo Beercup em Inox", " · 475ML"]]);
+    await abrir("pedido=ord_1&volumes=1&modo=a4");
+    expect(nomesETamanhos()).toEqual([["Copo Beercup em Inox", " · 475ML"]]);
     expect(pedidas).toEqual([]);
   });
 
@@ -218,7 +218,7 @@ describe("Estoque › Etiquetas: o volume com o tamanho que mora só no campo Ta
     concluido();
     await abrir("pedido=ord_1&volumes=todos");
     expect(pedidas).toEqual(["/api/skus?limit=2000"]);
-    expect(linhasDaFolha()).toEqual([
+    expect(nomesETamanhos()).toEqual([
       ["Copo Beercup em Inox", " · 475ML"],
       // O tamanho do fim do código continua o do código.
       ["Polo Masculino Piquet Preto", " · GG"],
@@ -230,6 +230,6 @@ describe("Estoque › Etiquetas: o volume com o tamanho que mora só no campo Ta
     pedidas = [];
     cadastroPeloFetch(true);
     await abrir("pedido=ord_1&volumes=todos");
-    expect(linhasDaFolha()).toEqual([["Copo Beercup em Inox"], ["Polo Masculino Piquet Preto", " · GG"]]);
+    expect(nomesETamanhos()).toEqual([["Copo Beercup em Inox"], ["Polo Masculino Piquet Preto", " · GG"]]);
   });
 });

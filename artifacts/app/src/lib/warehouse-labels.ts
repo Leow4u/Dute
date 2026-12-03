@@ -5,7 +5,7 @@
  * components/labels e a impressão é do navegador (Imprimir → Salvar PDF),
  * como a fatura.
  *
- * Duas saídas (decisões de 11 e 12/11/2026, docs/mockups/EtiquetaA4*.dc.html):
+ * - "DUTELOG" é a saída padrão, com uma etiqueta de 100 × 150 mm por página.
  * - "Folha A4", em papel comum: a caixa e o volume saem em etiquetas de
  *   148,5 × 105 mm, quatro por folha deitada, cada uma completa, porque é
  *   recortada e presa na caixa; a posição continua com 101,6 × 50,8 mm, dez
@@ -22,6 +22,8 @@ import { pesoDoVolume, textoDeVolumes, type VolumeDoPedido } from "@/lib/warehou
 
 /** A etiqueta do rolo da Zebra, que é também a da posição na folha A4. */
 export const LABEL_MM = { width: 101.6, height: 50.8 } as const;
+
+export const DUTELOG_LABEL_MM = { width: 100, height: 150 } as const;
 
 /** A folha A4 em pé das posições: dez etiquetas, duas colunas por cinco linhas, sem vão; margens centram o bloco. */
 export const SHEET_MM = {
@@ -52,7 +54,12 @@ export function sheetMargins() {
   };
 }
 
-export type LabelMode = "a4" | "zebra";
+export type LabelMode = "dutelog" | "a4" | "zebra";
+const DEFAULT_LABEL_MODE: LabelMode = "dutelog";
+
+function parseLabelMode(mode: string | null | undefined): LabelMode | null {
+  return mode === "dutelog" || mode === "a4" || mode === "zebra" ? mode : null;
+}
 
 /**
  * Uma linha da etiqueta: o código do cliente, o SKU, o nome com o tamanho
@@ -131,25 +138,24 @@ export type BoxContentSource = {
 };
 
 /**
- * Toda etiqueta mostra todos os produtos (separação com caixas, decisão 13 de
- * 10/11/2026). No rolo, a primeira leva até cinco e as de continuação, do
- * mesmo tamanho e sem código de barras, onze cada
- * (docs/mockups/WmsEtiquetaTodosCaixa.dc.html). Na folha A4, cada etiqueta é
- * completa e leva até cinco: uma caixa com 11 a 16 produtos sai em 3 ou 4
- * etiquetas na folha e em 2 no rolo. Os números são o que cabe no desenho de
- * components/labels.
+ * Todos os produtos são impressos. O rolo DUTELOG leva oito por etiqueta.
+ * O rolo Zebra leva cinco na primeira e onze em cada continuação.
+ * Na folha A4, cada etiqueta leva até cinco produtos.
  */
 export const FIRST_LABEL_LINES = 5;
 export const CONTINUATION_LABEL_LINES = 11;
 export const SHEET_LABEL_LINES = 5;
+const DUTELOG_LABEL_LINES = 8;
 
 /** Quantos produtos cabem na primeira etiqueta e em cada uma das outras, por saída. */
 export function labelLines(mode: LabelMode): { first: number; next: number } {
-  return mode === "zebra" ? { first: FIRST_LABEL_LINES, next: CONTINUATION_LABEL_LINES } : { first: SHEET_LABEL_LINES, next: SHEET_LABEL_LINES };
+  if (mode === "zebra") return { first: FIRST_LABEL_LINES, next: CONTINUATION_LABEL_LINES };
+  const lines = mode === "a4" ? SHEET_LABEL_LINES : DUTELOG_LABEL_LINES;
+  return { first: lines, next: lines };
 }
 
 /** O conteúdo repartido pelas etiquetas: a primeira e as seguintes, na ordem. */
-function labelChunks<T>(content: T[], mode: LabelMode): T[][] {
+function labelChunks<T>(content: T[], mode: LabelMode = DEFAULT_LABEL_MODE): T[][] {
   const { first, next } = labelLines(mode);
   const pages = [content.slice(0, first)];
   for (let start = first; start < content.length; start += next) {
@@ -363,8 +369,7 @@ export function boxLabelAvailability(box: Pick<WarehouseBox, "code" | "status" |
  * As etiquetas de uma caixa: a primeira, com a posição, o código de barras e
  * os primeiros produtos, e as outras com o resto, na mesma ordem (a maior
  * quantidade primeiro). Todas levam as unidades da caixa inteira. Quantos
- * produtos cada uma leva depende da saída (labelLines); sem a saída, vale a
- * da folha A4, a de menos produtos por etiqueta, que serve às duas.
+ * produtos cada uma leva depende da saída (labelLines).
  *
  * A caixa aberta (docs/mockups/WmsSepararEtiquetaCaixa.dc.html) sai com o
  * saldo e "saldo em", sem o peso de entrada. A data é sempre a de entrada da
@@ -379,7 +384,7 @@ export function boxLabels(
   const entrada = box.lines.length ? ownBoxContent(box) : boxContent(lines, box.code);
   const aberta = boxBalanceChanged(box);
   const content = balanceContent(entrada, box.taken_lines ?? [], box.count_adjustments ?? []);
-  const pages = labelChunks(content, options.mode ?? "a4");
+  const pages = labelChunks(content, options.mode);
   const units = content.reduce((sum, line) => sum + line.qty, 0);
   const base = {
     kind: "box" as const,
@@ -422,7 +427,7 @@ export function volumeLabels(
     // O tamanho à parte, do código ou do campo Tamanho ("475ML"), como na caixa: a folha A4 encurta o nome sem cortar o tamanho.
     .map((item) => contentLine({ code: item.codigo, sku: "", name: item.nome, qty: item.quantidade }, sizeInName(item.nome, { codigo: item.codigo, tamanho: item.tamanho })))
     .sort((left, right) => right.qty - left.qty || left.name.localeCompare(right.name, "pt-BR"));
-  const pages = labelChunks(content, options.mode ?? "a4");
+  const pages = labelChunks(content, options.mode);
   const base = {
     kind: "volume" as const,
     code: `${order.number}-V${volume.numero}`,
@@ -466,7 +471,7 @@ function chunk<T>(items: T[], size: number): T[][] {
  * as duas nunca dividem a folha. No rolo, uma etiqueta por página.
  */
 export function labelPages(labels: LabelData[], mode: LabelMode): LabelPage[] {
-  if (mode === "zebra") return labels.map((label) => ({ kind: "rolo" as const, labels: [label] }));
+  if (mode !== "a4") return labels.map((label) => ({ kind: "rolo" as const, labels: [label] }));
   const grandes = labels.filter((label) => label.kind !== "position");
   const posicoes = labels.filter((label) => label.kind === "position");
   return [
@@ -519,8 +524,8 @@ export function zoomDaPrevia(atual: number, livrePx: number, larguraMm: number):
   return livrePx - larguraPx * atual > FOLGA_DA_PREVIA_PX ? cabe : atual;
 }
 
-/** A saída escolhida neste computador (decisão de 11/11/2026): a mesa da Zebra abre no rolo, o escritório na folha. */
-export const SAIDA_GUARDADA = "dute.etiquetas.saida";
+/** Preferência do aparelho desde a adoção do rolo DUTELOG como padrão. */
+export const SAIDA_GUARDADA = "dute.etiquetas.saida.v2";
 
 type Armazenamento = Pick<Storage, "getItem" | "setItem">;
 
@@ -535,8 +540,7 @@ function armazenamentoDoAparelho(): Armazenamento | null {
 
 export function saidaGuardada(armazenamento: Armazenamento | null = armazenamentoDoAparelho()): LabelMode | null {
   try {
-    const valor = armazenamento?.getItem(SAIDA_GUARDADA);
-    return valor === "zebra" || valor === "a4" ? valor : null;
+    return parseLabelMode(armazenamento?.getItem(SAIDA_GUARDADA));
   } catch {
     return null;
   }
@@ -550,9 +554,9 @@ export function guardarSaida(mode: LabelMode, armazenamento: Armazenamento | nul
   }
 }
 
-/** A saída da tela: a do endereço; sem ela, a guardada neste computador; sem nenhuma, a folha A4. */
+/** A saída do endereço tem prioridade sobre a escolha do aparelho e o padrão. */
 export function saidaDaTela(query: Pick<LabelsQuery, "mode">, guardada: LabelMode | null): LabelMode {
-  return query.mode ?? guardada ?? "a4";
+  return query.mode ?? guardada ?? DEFAULT_LABEL_MODE;
 }
 
 export const LABELS_PATH = "/estoque/etiquetas";
@@ -591,7 +595,6 @@ function codes(value: string | null) {
 
 export function parseLabelsQuery(search: string): LabelsQuery {
   const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
-  const modo = params.get("modo");
   return {
     boxes: codes(params.get("caixas")),
     positions: codes(params.get("posicoes")),
@@ -599,7 +602,7 @@ export function parseLabelsQuery(search: string): LabelsQuery {
     receipt: (params.get("chegada") ?? "").trim() || null,
     order: (params.get("pedido") ?? "").trim() || null,
     volumes: volumeNumbers(params.get("volumes")),
-    mode: modo === "zebra" || modo === "a4" ? modo : null,
+    mode: parseLabelMode(params.get("modo")),
   };
 }
 

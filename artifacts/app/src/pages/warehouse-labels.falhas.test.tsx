@@ -122,7 +122,7 @@ async function abrir(conexao: "conectado" | "reconectando" = "conectado") {
 }
 
 /** O que a tela das etiquetas pode mostrar fora da prévia, em cada estado da leitura (a trava contra legenda). */
-const TEXTOS = ["Contagem", "Etiquetas", "Imprimir / Salvar PDF", "Saída", "Folha A4"];
+const TEXTOS = ["Contagem", "Etiquetas", "Imprimir / Salvar PDF", "Saída", "DUTELOG · 100 × 150 mm"];
 
 describe("Etiquetas, a sessão que falha", () => {
   it("o aviso fica com o foco no Tentar de novo enquanto tenta, e o foco vai ao resumo quando a prévia chega", async () => {
@@ -149,7 +149,7 @@ describe("Etiquetas, a sessão que falha", () => {
     expect(container.querySelector(".lbl-print")).not.toBeNull();
     // O aviso saiu com o foco nele: o foco vai ao resumo da impressão, nunca ao body (2.4.3).
     expect(document.activeElement?.id).toBe("etiquetas-resumo");
-    expect(document.activeElement?.textContent).toBe("1 etiqueta · 1 folha · 1 caixa");
+    expect(document.activeElement?.textContent).toBe("1 etiqueta · 1 caixa");
   });
 
   it("sem rede e sem nada lido: \"Reconectando…\", nunca o erro genérico", async () => {
