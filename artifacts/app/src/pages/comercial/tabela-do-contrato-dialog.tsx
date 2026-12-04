@@ -88,7 +88,7 @@ export function CamposDaTabela({ form, ocupado, onForm, onAdicionar }: {
                   <Input id={`${prefixo}-preco`} value={item.preco} onChange={(event) => mudarItem(item.chave, "preco", event.target.value)} inputMode="decimal" disabled={ocupado} />
                 </Campo>
               </div>
-              {aviso ? <p role="status" className="text-sm font-semibold text-muted-foreground">{aviso}</p> : null}
+              {aviso ? <p className="text-sm font-semibold text-muted-foreground">{aviso}</p> : null}
               <Button
                 type="button" variant="ghost" size="sm" className="justify-self-end" disabled={ocupado}
                 onClick={() => onForm((atual) => ({ ...atual, itens: atual.itens.filter((linha) => linha.chave !== item.chave) }))}
