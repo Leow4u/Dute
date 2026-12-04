@@ -25,6 +25,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { useAppUser } from "@/lib/auth";
+import { useAnuncio } from "@/lib/carregando/anunciador";
 import { horaDaLeitura } from "@/lib/conexao";
 import { documentosDoCliente, linhaDoDocumento, problemaDoAnexo } from "@/lib/eventos/anexos";
 import { adicionarOutro, comIdsGravados, dataDoCampo, lerDataDigitada, linhasDoFormulario, type LinhaDoCronograma } from "@/lib/eventos/cronograma";
@@ -299,6 +300,8 @@ function LinhaDoResumo({ rotulo, valor }: { rotulo: string; valor: string | null
 /** O formulário, só a apresentação: o estado e as ações chegam por props (useRascunhoDaEdicao). */
 export function FormularioDaEdicaoView(props: FormularioDaEdicaoViewProps) {
   const { form, eventos, nascida, nascendo = false, produtos, salvoAs, salvando, enviando, erros, acoes, idDaEdicao } = props;
+  const anunciar = useAnuncio();
+  useEffect(() => salvoAs && !salvando ? anunciar("Rascunho salvo") : undefined, [anunciar, salvoAs, salvando]);
   const resumo = resumoDaEdicao(form, produtos, hojeIso());
   const falta = !RESERVA_POR_PERIODO && form.itens.length ? textoDasFaltas(faltasDeSaldo(form.itens, produtos)) : null;
   const onde = <K extends keyof FormularioDaEdicao["onde"]>(campo: K, valor: string) => acoes.mudar("onde", { ...form.onde, [campo]: valor });
@@ -317,7 +320,7 @@ export function FormularioDaEdicaoView(props: FormularioDaEdicaoViewProps) {
           <h1 className="text-2xl font-semibold tracking-tight">{TITULO}</h1>
           <p className="max-w-3xl text-sm text-muted-foreground">{DESCRICAO}</p>
         </div>
-        {(salvando || salvoAs) ? <span role="status" className="shrink-0 pt-1 text-sm font-semibold text-muted-foreground">{salvando ? "Salvando…" : `Salvo ${salvoAs}`}</span> : null}
+        {(salvando || salvoAs) ? <span className="shrink-0 pt-1 text-sm font-semibold text-muted-foreground">{salvando ? "Salvando…" : `Salvo ${salvoAs}`}</span> : null}
       </header>
 
       <form

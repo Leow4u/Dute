@@ -30,7 +30,7 @@ it("mostra o compromisso no período escolhido e remove o aviso ao mudar a data"
   }
   try {
     await mostrar(consulta("2027-02-12"));
-    await vi.waitFor(() => expect(painel.querySelector('[role="status"]')?.textContent).toBe(aviso));
+    await vi.waitFor(() => expect(painel.textContent).toBe(aviso));
     expect(preverReserva).toHaveBeenCalledWith({ customer_code: "Cliente de teste", separation_date: "2027-02-11", return_date: "2027-02-12", items: itens });
     await mostrar(consulta("2027-02-20"));
     await vi.waitFor(() => expect(preverReserva).toHaveBeenCalledTimes(2));
