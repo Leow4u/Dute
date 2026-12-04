@@ -10,6 +10,10 @@ export type ItemDaTabelaForm = {
   descricao: string;
   unidade: string;
   preco: string;
+  /** Opcionais: a callable assume categoria, item e serviço quando não vêm. */
+  categoria: string;
+  item: string;
+  servico: string;
 };
 
 export type FormDaTabela = {
@@ -22,7 +26,21 @@ export type FormDaTabela = {
 };
 
 export function itemDaTabelaVazio(chave: string): ItemDaTabelaForm {
-  return { chave, codigo: "", descricao: "", unidade: "", preco: "" };
+  return { chave, codigo: "", descricao: "", unidade: "", preco: "", categoria: "", item: "", servico: "" };
+}
+
+function semAcento(valor: string): string {
+  return valor.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+}
+
+/** Aviso, sem impedir o salvamento: o catálogo marca o item como não orçável. */
+export function avisoDeItemNaoOrcavel(
+  item: Pick<ItemDaTabelaForm, "categoria" | "item" | "descricao" | "servico">,
+): string | null {
+  const nomes = [item.item, item.descricao, item.categoria, item.servico];
+  return nomes.some((nome) => semAcento(nome ?? "").includes("armazenagem"))
+    ? "Item não orçável: o nome contém armazenagem."
+    : null;
 }
 
 export function formDaTabela(): FormDaTabela {
@@ -65,6 +83,9 @@ export function problemasDaTabela(form: FormDaTabela, inicioDoContrato?: string)
     } else if (item.codigo.trim().length > 40 || item.descricao.trim().length > 500 || item.unidade.trim().length > 20) {
       problemas.push(`${prefixo} use até 40 caracteres no código, 500 na descrição e 20 na unidade.`);
     }
+    if ((item.categoria ?? "").trim().length > 80) problemas.push(`${prefixo} a categoria aceita até 80 caracteres.`);
+    if ((item.item ?? "").trim().length > 200) problemas.push(`${prefixo} o item aceita até 200 caracteres.`);
+    if ((item.servico ?? "").trim().length > 160) problemas.push(`${prefixo} o serviço aceita até 160 caracteres.`);
     if (precoDaEntrada(item.preco) === null) {
       problemas.push(`${prefixo} informe um preço a partir de zero, com até 4 casas decimais.`);
     }
@@ -82,11 +103,19 @@ export function payloadDaTabela(contratoId: string, form: FormDaTabela, chave: s
     variante: form.variante.trim() || "Comercial",
     vigente_de: form.vigenteDe || null,
     vigente_ate: form.vigenteAte || null,
-    itens: form.itens.map((item) => ({
-      codigo: item.codigo.trim(),
-      descricao: item.descricao.trim(),
-      unidade: item.unidade.trim(),
-      preco: precoDaEntrada(item.preco),
-    })),
+    itens: form.itens.map((item) => {
+      const categoria = (item.categoria ?? "").trim();
+      const nome = (item.item ?? "").trim();
+      const servico = (item.servico ?? "").trim();
+      return {
+        codigo: item.codigo.trim(),
+        descricao: item.descricao.trim(),
+        unidade: item.unidade.trim(),
+        preco: precoDaEntrada(item.preco),
+        ...(categoria ? { categoria } : {}),
+        ...(nome ? { item: nome } : {}),
+        ...(servico ? { servico } : {}),
+      };
+    }),
   };
 }
