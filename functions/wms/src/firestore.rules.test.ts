@@ -1296,3 +1296,101 @@ describe("contratos do Comercial (parte 8)", () => {
     }
   });
 });
+
+describe("módulos do cliente e preço fechado ao navegador", () => {
+  const OS = "os-a";
+  const SOLICITACAO = "sol-a";
+  const FATURA = "fat-a";
+  const TABELA = "pt-a";
+
+  beforeEach(async () => {
+    await testEnvironment.withSecurityRulesDisabled(async (context) => {
+      const database = context.firestore();
+      await setDoc(doc(database, "service_orders", OS), {
+        numero: OS,
+        customer_code: CUSTOMER_A,
+        status: "aberta",
+        itens: [],
+      });
+      await setDoc(doc(database, "service_requests", SOLICITACAO), {
+        id: SOLICITACAO,
+        customer_code: CUSTOMER_A,
+        status: "recebida",
+        tipo_servico: "transporte",
+      });
+      await setDoc(doc(database, "faturas", FATURA), {
+        id: FATURA,
+        customer_code: CUSTOMER_A,
+        status: "emitida",
+        valor_cents: 1000,
+      });
+      await setDoc(doc(database, "client_faturas", FATURA), {
+        id: FATURA,
+        customer_code: CUSTOMER_A,
+        status: "emitida",
+        valor_cents: 1000,
+      });
+      await setDoc(doc(database, "price_tables", TABELA), {
+        id: TABELA,
+        customer_code: CUSTOMER_A,
+        nome: "Tabela de teste",
+        precos: { item: { preco: "10.00" } },
+      });
+    });
+  });
+
+  it("cliente sem operacao não lê a própria OS nem a solicitação", async () => {
+    await setClientAccess(CUSTOMER_A, ["wms", "financeiro"]);
+    const database = signedAs("client-a");
+    await assertFails(getDoc(doc(database, "service_orders", OS)));
+    await assertFails(getDoc(doc(database, "service_requests", SOLICITACAO)));
+    await setClientAccess(CUSTOMER_A, ["operacao"]);
+    await assertSucceeds(getDoc(doc(database, "service_orders", OS)));
+    await assertSucceeds(getDoc(doc(database, "service_requests", SOLICITACAO)));
+  });
+
+  it("cliente sem financeiro não lê faturas, nem a projeção do portal", async () => {
+    await setClientAccess(CUSTOMER_A, ["wms", "operacao"]);
+    const database = signedAs("client-a");
+    await assertFails(getDoc(doc(database, "faturas", FATURA)));
+    await assertFails(getDoc(doc(database, "client_faturas", FATURA)));
+    await setClientAccess(CUSTOMER_A, ["financeiro"]);
+    await assertFails(getDoc(doc(database, "faturas", FATURA)));
+    await assertSucceeds(getDoc(doc(database, "client_faturas", FATURA)));
+  });
+
+  it("cliente sem wms não lê estoque, pedidos nem documentos", async () => {
+    await setClientAccess(CUSTOMER_A, ["operacao", "financeiro"]);
+    const database = signedAs("client-a");
+    await assertFails(getDoc(doc(database, "client_inventory", "inventory-a")));
+    await assertFails(getDoc(doc(database, "client_order_tracking", "order-a")));
+    await assertFails(getDoc(doc(database, "orders", "order-a")));
+    await assertFails(getDoc(doc(database, "client_documents", "doc-visivel")));
+    await setClientAccess(CUSTOMER_A, ["wms"]);
+    await assertSucceeds(getDoc(doc(database, "client_inventory", "inventory-a")));
+    await assertSucceeds(getDoc(doc(database, "client_order_tracking", "order-a")));
+    await assertFails(getDoc(doc(database, "orders", "order-a")));
+    await assertSucceeds(getDoc(doc(database, "client_documents", "doc-visivel")));
+  });
+
+  it("interno, campo, suporte e cliente não leem price_tables", async () => {
+    await assertSucceeds(getDoc(doc(signedAs("owner-a"), "price_tables", TABELA)));
+    await assertSucceeds(getDoc(doc(signedAs("comercial-a"), "price_tables", TABELA)));
+    for (const uid of ["ops-a", "campo-a", "support-a", "client-a"]) {
+      await assertFails(getDoc(doc(signedAs(uid), "price_tables", TABELA)));
+      await assertFails(getDocs(collection(signedAs(uid), "price_tables")));
+    }
+  });
+
+  it("client_access não é legível nem gravável pelo navegador", async () => {
+    await setClientAccess(CUSTOMER_A, ["wms"]);
+    for (const uid of ["client-a", "owner-a", "admin-a", "ops-a", "campo-a", "support-a", "comercial-a"]) {
+      const database = signedAs(uid);
+      await assertFails(getDoc(doc(database, "client_access", CUSTOMER_A)));
+      await assertFails(getDocs(collection(database, "client_access")));
+      await assertFails(setDoc(doc(database, "client_access", CUSTOMER_A), { customer_code: CUSTOMER_A, modules: ["wms"] }));
+      await assertFails(updateDoc(doc(database, "client_access", CUSTOMER_A), { modules: ["operacao"] }));
+      await assertFails(deleteDoc(doc(database, "client_access", CUSTOMER_A)));
+    }
+  });
+});
