@@ -437,7 +437,7 @@ describe("a ficha depois do envio (parte 12b)", () => {
 
   it("aguardando cliente, proposta: Fechado, Revisar e Perdido antes do link do orçamento", () => {
     const proposta = enviada("10041", { etapa: "aguardando_cliente" });
-    expect(texts(comAcoes(proposta)).slice(-5)).toEqual(["Fechado", "Revisar", "Perdido", "Abrir orçamento", "PDF"]);
+    expect(texts(comAcoes(proposta)).slice(-5)).toEqual(["Fechado", "Revisar", "Abrir orçamento", "PDF", "Perdido"]);
   });
 
   it("aguardando cliente, RV de execução e aditivo: Validado; só o aditivo se recusa", () => {
@@ -449,7 +449,7 @@ describe("a ficha depois do envio (parte 12b)", () => {
 
   it("para planejar, execução a orçar e perdida", () => {
     const planejar = enviada("10044", { etapa: "para_planejar" });
-    expect(texts(comAcoes(planejar)).slice(-5)).toEqual(["Registrar execução", "Aditivo", "Perdido", "Abrir orçamento", "PDF"]);
+    expect(texts(comAcoes(planejar)).slice(-5)).toEqual(["Registrar execução", "Aditivo", "Abrir orçamento", "PDF", "Perdido"]);
     const orcar = enviada("10046", { etapa: "execucao_a_orcar" });
     expect(texts(comAcoes(orcar)).slice(-4)).toEqual(["Orçar execução", "Validado", "Abrir orçamento", "PDF"]);
     const perdida = enviada("10047", { etapa: "perdida", perda: { motivo: "preco", em: "2026-10-08T12:20:00.000Z" } });
@@ -458,9 +458,9 @@ describe("a ficha depois do envio (parte 12b)", () => {
 
   it("rascunho de RV seguinte: Descartar RV e Continuar montagem; a RV de execução em rascunho também continua a montagem", () => {
     const seguinte = item("10048", { etapa: "em_montagem" }, { rv: 1, revisao_de: { rv: 0, edicao: 3, motivo: "correcao" } });
-    expect(texts(comAcoes(seguinte)).slice(-4)).toEqual(["Descartar RV", "Perdido", "Continuar montagem", "Prévia do PDF"]);
+    expect(texts(comAcoes(seguinte)).slice(-4)).toEqual(["Descartar RV", "Continuar montagem", "Prévia do PDF", "Perdido"]);
     const execucao = item("10049", { etapa: "execucao_a_orcar" }, { rv: 2, tipo_rv: "execucao", revisao_de: { rv: 1, edicao: 5, motivo: "execucao" } });
-    expect(texts(comAcoes(execucao)).slice(-4)).toEqual(["Descartar RV", "Perdido", "Continuar montagem", "Prévia do PDF"]);
+    expect(texts(comAcoes(execucao)).slice(-4)).toEqual(["Descartar RV", "Continuar montagem", "Prévia do PDF", "Perdido"]);
   });
 
   it("nenhum botão da etapa é a ação principal da tela: só Novo orçamento é", () => {
