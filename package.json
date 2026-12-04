@@ -12,9 +12,9 @@
     "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --if-present run typecheck",
     "seed:homolog": "node tools/homolog-demo/semear.mjs",
     "clean:homolog": "node tools/homolog-demo/semear.mjs --apagar",
-    "test:seed-homolog": "pnpm run build:homolog-demo && node --test tools/homolog-demo/seed.test.mjs tools/homolog-demo/fixtures.test.mjs",
+    "test:seed-homolog": "pnpm run build:homolog-demo && node --test tools/homolog-demo/seed.test.mjs tools/homolog-demo/fixtures.test.mjs tools/homolog-demo/catalogo.test.mjs tools/homolog-demo/usuarios.test.mjs",
     "build:homolog-demo": "pnpm --filter @workspace/functions-operacao --filter @workspace/functions-comercial --filter @workspace/functions-financeiro --filter @workspace/functions-wms run build",
-    "test:homolog-demo:emulador": "pnpm run build:homolog-demo && firebase emulators:exec --config firebase.local.json --only firestore --project demo-seed-homolog \"node --test tools/homolog-demo/emulador.test.mjs\""
+    "test:homolog-demo:emulador": "pnpm run build:homolog-demo && firebase emulators:exec --config firebase.local.json --only auth,firestore --project demo-seed-homolog \"node --test --test-concurrency=1 tools/homolog-demo/emulador.test.mjs tools/homolog-demo/emulador-usuarios.test.mjs\""
   },
   "private": true,
   "devDependencies": {

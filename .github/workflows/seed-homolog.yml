@@ -12,6 +12,7 @@ on:
           - simular
           - popular
           - apagar
+          - usuarios
 
 concurrency:
   group: seed-homolog
@@ -49,7 +50,7 @@ jobs:
 
       # Mesma identidade federada usada por banco-rh.yml na homologação.
       - uses: google-github-actions/auth@v2
-        if: inputs.acao == 'popular' || inputs.acao == 'apagar'
+        if: inputs.acao == 'popular' || inputs.acao == 'apagar' || inputs.acao == 'usuarios'
         with:
           project_id: dute-homolog
           workload_identity_provider: projects/368642218894/locations/global/workloadIdentityPools/github-pool/providers/github-provider
@@ -61,3 +62,21 @@ jobs:
       - name: Apagar dados DEMO
         if: inputs.acao == 'apagar'
         run: pnpm clean:homolog --confirmo-homolog --aplicar
+      - name: Provisionar as cinco contas DEMO
+        if: inputs.acao == 'usuarios'
+        run: node tools/homolog-demo/usuarios.mjs --confirmo-homolog --aplicar
+      - name: Verificar o complemento da demo
+        if: inputs.acao == 'popular' || inputs.acao == 'usuarios'
+        env:
+          ETAPA: ${{ inputs.acao }}
+        run: node tools/homolog-demo/verificar.mjs --projeto dute-homolog --etapa "$ETAPA"
+      - name: Diagnóstico geral de homologação
+        if: inputs.acao == 'popular' || inputs.acao == 'usuarios'
+        run: |
+          status=0
+          node tools/homolog-demo/verificar.mjs --projeto dute-homolog || status=$?
+          case "$status" in
+            0) ;;
+            1) echo "::warning::O diagnóstico geral apontou pré-requisitos pendentes nas linhas FALTA acima." ;;
+            *) exit "$status" ;;
+          esac

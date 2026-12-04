@@ -103,6 +103,17 @@ export async function applyFixtures(db, entries, action) {
           demoSeed: marker,
         });
         changed++;
+      } else if (
+        action === "seed" &&
+        doc.ref.path === "customers/DEMO-IRIS" &&
+        doc.get("document") !== byPath.get(doc.ref.path).data.document
+      ) {
+        // A primeira carga da Íris precede o CNPJ de demonstração. Atualize
+        // só o documento fiscal, preservando as edições do cadastro em uso.
+        tx.update(doc.ref, {
+          document: byPath.get(doc.ref.path).data.document,
+        });
+        changed++;
       } else if (action === "clean" && doc.exists) {
         tx.delete(doc.ref);
         changed++;

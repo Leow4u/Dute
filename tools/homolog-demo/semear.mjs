@@ -8,7 +8,7 @@ async function main() {
   if (dryRun) {
     const operacao =
       action === "seed"
-        ? "criação dos ausentes"
+        ? "criação dos ausentes e atualização do CNPJ da Íris"
         : "remoção dos documentos deste seed";
     console.log(
       `Simulação (--dry-run) em ${PROJECT}: ${operacao}. ${entries.length} caminhos previstos:`,
@@ -32,7 +32,7 @@ async function main() {
   const db = new Firestore({ projectId: PROJECT });
   try {
     const changed = await applyFixtures(db, entries, action);
-    const verb = action === "seed" ? "criados" : "apagados";
+    const verb = action === "seed" ? "criados ou atualizados" : "apagados";
     console.log(
       `${PROJECT}: ${changed} documentos DEMO ${verb} (${entries.length} no manifesto).`,
     );

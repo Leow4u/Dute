@@ -32,6 +32,11 @@ function firestore(initialDocuments = []) {
           writes.push(ref.path);
           documents.set(ref.path, data);
         },
+        update(ref, data) {
+          assert.ok(documents.has(ref.path));
+          writes.push(ref.path);
+          documents.set(ref.path, { ...documents.get(ref.path), ...data });
+        },
         delete(ref) {
           writes.push(ref.path);
           documents.delete(ref.path);
@@ -203,3 +208,30 @@ for (const action of ["seed", "clean"]) {
     }
   });
 }
+
+test("popular atualiza apenas o CNPJ da Íris marcada e preserva as edições do cadastro", async () => {
+  const path = "customers/DEMO-IRIS";
+  const entry = {
+    database: "(default)",
+    path,
+    data: { name: "DEMO-Íris", document: "11.222.333/0001-81" },
+  };
+  const cadastro = {
+    demoSeed: marker,
+    name: "DEMO-Íris editada",
+    document: null,
+  };
+  const { db, documents } = firestore([[path, cadastro]]);
+  assert.equal(await applyFixtures(db, [entry], "seed"), 1);
+  assert.deepEqual(documents.get(path), {
+    ...cadastro,
+    document: entry.data.document,
+  });
+  assert.equal(await applyFixtures(db, [entry], "seed"), 0);
+  const outro = firestore([[path, { document: null }]]);
+  await assert.rejects(
+    () => applyFixtures(outro.db, [entry], "seed"),
+    /Colisão/,
+  );
+  assert.deepEqual(outro.writes, []);
+});

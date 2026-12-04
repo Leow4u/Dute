@@ -1,3 +1,4 @@
+import { verificarUsuarios } from "./verificar.mjs";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -53,6 +54,7 @@ function executar(args, ambiente = {}) {
 describe("trava do verificador", () => {
   it.each([
     [[], {}],
+    [["--projeto", projeto, "--etapa", "ignorada"], {}],
     [["--projeto", "projeto-sintetico"], {}],
     [["--projeto", projeto], { GCLOUD_PROJECT: "projeto-sintetico" }],
     [["--projeto", projeto], { GOOGLE_CLOUD_PROJECT: "projeto-sintetico" }],
@@ -68,6 +70,21 @@ describe("trava do verificador", () => {
       expect(resultado.stdout).toBe("");
       expect(resultado.stderr).toContain("--projeto dute-homolog");
       expect(resultado.stderr).not.toContain("projeto-sintetico");
+    },
+  );
+
+  it.each([undefined, "auth.example.invalid:9099"])(
+    "impede misturar um Firestore local com Auth ausente ou externo",
+    (host) => {
+      const resultado = executar(
+        ["--projeto", projeto, "--etapa", "usuarios"],
+        {
+          FIRESTORE_EMULATOR_HOST: "127.0.0.1:1",
+          FIREBASE_AUTH_EMULATOR_HOST: host,
+        },
+      );
+      expect(resultado.status).toBe(2);
+      expect(resultado.stdout).toBe("");
     },
   );
 
@@ -128,6 +145,73 @@ describe("conferência no Firestore emulado", () => {
       itens.map((item) => `${ok.includes(item) ? "OK" : "FALTA"} ${item}`),
     );
   }
+
+  it("confere a carga comercial DEMO sem exigir usuários e detecta preços divergentes", async () => {
+    const { iris } = await import("./comercial-financeiro.mjs");
+    const { catalogoComercial, tabelaIris } = await import("./catalogo.mjs");
+    const { DEMO_SEED } = await import("./perfis.mjs");
+    await preparar(
+      Object.fromEntries(
+        [iris, ...catalogoComercial].map(({ path, data }) => [
+          path,
+          { ...data, demoSeed: DEMO_SEED },
+        ]),
+      ),
+    );
+    const args = ["--projeto", projeto, "--etapa", "popular"];
+    const ok = executar(args);
+    expect(ok.status).toBe(0);
+    expect(ok.stdout).not.toContain(iris.data.document);
+    await db.doc(`price_tables/${tabelaIris.id}`).update({ precos: {} });
+    const divergente = executar(args);
+    expect(divergente.status).toBe(1);
+    expect(divergente.stdout).toContain("FALTA Tabela de preços");
+  });
+
+  it("confere as cinco identidades do Auth junto dos perfis e do vínculo no Firestore", async () => {
+    const { contasDemo } = await import("./usuarios.mjs");
+    const { CAMINHO_LIRA, DEMO_SEED } = await import("./perfis.mjs");
+    const campo = contasDemo.find(({ role }) => role === "campo");
+    const cliente = contasDemo.find(({ role }) => role === "cliente");
+    await preparar({
+      ...Object.fromEntries(
+        contasDemo.map((conta) => [
+          `users/${conta.uid}`,
+          { ...conta, demoSeed: DEMO_SEED, access_disabled: false },
+        ]),
+      ),
+      [CAMINHO_LIRA]: {
+        demoSeed: DEMO_SEED,
+        usuario_uid: campo.uid,
+        usuario_email: campo.email,
+      },
+    });
+    const users = contasDemo.map(({ uid, email }) => ({
+      uid,
+      email,
+      disabled: false,
+      emailVerified: true,
+    }));
+    const auth = { getUsers: vi.fn(async () => ({ users })) };
+    const conferidos = await verificarUsuarios(db, auth);
+    expect(conferidos.every(([, ok]) => ok)).toBe(true);
+    expect(auth.getUsers).toHaveBeenCalledWith(
+      contasDemo.map(({ uid }) => ({ uid })),
+    );
+    users.find(({ uid }) => uid === campo.uid).emailVerified = false;
+    await db
+      .doc(`users/${cliente.uid}`)
+      .update({ customer_code: "DEMO-OUTRO" });
+    await db.doc(CAMINHO_LIRA).update({ usuario_uid: cliente.uid });
+    const falhas = (await verificarUsuarios(db, auth)).filter(([, ok]) => !ok);
+    expect(falhas.map(([rotulo]) => rotulo)).toEqual(
+      expect.arrayContaining([
+        "Conta e perfil DEMO de campo",
+        "Conta e perfil DEMO de cliente",
+        "Colaborador DEMO vinculado à conta de campo",
+      ]),
+    );
+  });
 
   it("enumera todas as pendências no banco vazio", () => {
     conferir([resend], { OMIE_MODO: "   " });

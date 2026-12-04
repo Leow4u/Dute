@@ -29,6 +29,8 @@ function document(path) {
 test("o manifesto tem caminhos únicos e só inclui coleções de dados da demonstração", () => {
   const collections = new Set([
     "customers",
+    "lpu_items",
+    "price_tables",
     "client_profiles",
     "client_access",
     "warehouse_positions",

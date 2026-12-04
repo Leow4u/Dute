@@ -1,6 +1,6 @@
 # Dados de demonstração de dute-homolog
 
-Em **Actions → seed-homolog → Run workflow**, Davi seleciona a branch `main` e a ação. A opção inicial, `simular`, lista os caminhos do manifesto sem consultar o Firestore. As opções `popular` e `apagar` usam a identidade federada de homologação.
+Em **Actions → seed-homolog → Run workflow**, Davi seleciona a branch `main` e a ação. A opção inicial, `simular`, lista os caminhos do manifesto sem consultar o Firestore. As ações `popular`, `usuarios` e `apagar` usam a identidade federada de homologação. Execute `popular` antes de `usuarios`, pois o vínculo de Campo depende do cadastro de Lira.
 
 ## Pela linha de comando
 
@@ -32,7 +32,7 @@ GCLOUD_PROJECT=dute-homolog pnpm clean:homolog --confirmo-homolog --aplicar
 
 ## O que conferir no app
 
-O cliente fictício `DEMO-IRIS` tem acesso a Armazenagem, Operação e Financeiro. O Comercial também exibe dois prospects fictícios.
+O cliente fictício `DEMO-IRIS` tem acesso a Armazenagem, Operação e Financeiro. O cadastro contém o CNPJ sintético `11.222.333/0001-81`, utilizado na emissão simulada da Omie. A tabela Comercial da Íris, vigente desde 01/12/2026, contém quatro serviços da LPU. O Comercial também exibe dois prospects fictícios.
 
 | Demanda | O que conferir                                                                                                                                     |
 | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -44,8 +44,16 @@ Os três colaboradores (motorista, ajudante e montador) aparecem no cadastro com
 
 Os nomes usam `DEMO-`. As fichas que exigem chaves numéricas ou derivadas recebem IDs estáveis no formato do módulo. As demandas ficam abaixo do primeiro número emitido pelo contador. Cada documento recebe o marcador `demoSeed = "DEMO-seed-homolog"`.
 
-A carga e a limpeza conferem os caminhos do manifesto em uma única transação. Repetir a carga cria apenas os documentos ausentes. A limpeza só apaga documentos do manifesto com o marcador deste seed. Se um caminho pertencer a outro registro, a transação inteira é interrompida.
+A carga e a limpeza conferem os caminhos do manifesto em uma única transação. Repetir a carga cria os documentos ausentes e corrige o campo fiscal `document` da Íris já marcada como DEMO. As demais edições no cadastro são preservadas. A limpeza só apaga documentos do manifesto com o marcador deste seed. Se um caminho pertencer a outro registro, a transação inteira é interrompida.
+
+## Contas de demonstração
+
+A ação `usuarios` provisiona cinco contas verificadas no Firebase Auth. Os endereços usam `demo.<papel>@dutelog.com.br`, com os papéis `owner`, `interno`, `financeiro`, `campo` e `cliente`. O cliente acessa `DEMO-IRIS`. Campo entra como Lira de Papel e vê as OS DEMO em que está escalada.
+
+Na primeira execução, o runner gera as senhas e guarda o mapa JSON de e-mail para senha no segredo `DEMO_SENHAS` do Secret Manager de `dute-homolog`. A repetição recupera as mesmas credenciais e completa o que faltar no Auth e no Firestore. A limpeza de dados atua sobre o manifesto do Firestore. As contas de login, seus perfis e o segredo têm ciclo de vida separado.
+
+Ao final de `popular` e de `usuarios`, o workflow roda `node tools/homolog-demo/verificar.mjs --projeto dute-homolog --etapa <ação>` com a credencial federada e exige que as verificações da ação passem. Em seguida, executa o diagnóstico geral com `node tools/homolog-demo/verificar.mjs --projeto dute-homolog`. As linhas `FALTA` desse relatório identificam pré-requisitos gerais pendentes, inclusive os que dependem de outro ambiente de execução.
 
 ## Testes locais
 
-`pnpm test:seed-homolog` compila os domínios e testa as travas, o plano e os vínculos entre os módulos. Com Firebase CLI e Java 21 disponíveis, `pnpm test:homolog-demo:emulador` executa o ciclo de carga e limpeza e testa colisões no Firestore local, no projeto isolado `demo-seed-homolog`.
+`pnpm test:seed-homolog` compila os domínios e testa as travas, o plano e os vínculos entre os módulos. Com Firebase CLI e Java 21 disponíveis, `pnpm test:homolog-demo:emulador` testa a carga, a limpeza e o provisionamento de contas no Firestore e no Auth locais, com um cofre em memória, no projeto isolado `demo-seed-homolog`.
