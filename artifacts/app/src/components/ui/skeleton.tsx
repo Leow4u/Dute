@@ -26,4 +26,18 @@ function Skeleton({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   );
 }
 
-export { Skeleton };
+/** Os cartões e a área de conteúdo da primeira leitura, também durante a navegação. */
+function EsqueletoDoConteudo({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div {...props} className={cn('flex min-h-0 flex-1 flex-col gap-5 overflow-hidden', className)}>
+      <div className="grid shrink-0 gap-4 md:grid-cols-4">
+        {[0, 1, 2, 3].map((item) => (
+          <Skeleton key={item} className="h-32 rounded-lg" />
+        ))}
+      </div>
+      <Skeleton className="h-80 shrink-0 rounded-lg" />
+    </div>
+  );
+}
+
+export { Skeleton, EsqueletoDoConteudo };

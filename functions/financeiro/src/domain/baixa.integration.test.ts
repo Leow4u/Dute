@@ -152,7 +152,7 @@ const estornar = (chave: string, pagamentoId: string) =>
 
 async function rodar(transporte: TransporteDaOmie, depois = 0, projectId = LIBERADO, chaves: typeof CHAVES | null = CHAVES) {
   minutos += depois;
-  return runOmieBaixasFor(db, { projectId, chaves, transporte, agora });
+  return runOmieBaixasFor(db, { projectId, conexao: chaves && { chaves, transporte }, agora });
 }
 
 async function baixa(pagamentoId: string) {
@@ -286,7 +286,7 @@ describe("a baixa na Omie", () => {
     const omie = omieDeMentira({ aoChamar: async () => void (minutos += 5) });
     const primeiro = (await pagar("pag-1", "3000.00")).pagamento_id!;
     const segundo = (await pagar("pag-2", "2000.00")).pagamento_id!;
-    const resumo = await runOmieBaixasFor(db, { projectId: LIBERADO, chaves: CHAVES, transporte: omie.transporte, agora, prazo: new Date(INICIO + 4 * 60_000) });
+    const resumo = await runOmieBaixasFor(db, { projectId: LIBERADO, conexao: { chaves: CHAVES, transporte: omie.transporte }, agora, prazo: new Date(INICIO + 4 * 60_000) });
     assert.deepEqual([resumo.passos, resumo.fora_do_prazo], [1, 1]);
     assert.deepEqual(omie.chamadas, ["PesquisarLancamentos"]);
     // A ordem entre as duas sai do id: a que andou confere o título, a outra espera.

@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
 
-import type { OrderDraft, ShipmentDraft } from "@/lib/agent-draft";
+import { takeDraft, type OrderDraft, type ShipmentDraft } from "@/lib/agent-draft";
 
 /**
  * O cartão do Agent Dute levado à tela ("Abrir no Estoque", "Abrir na tela
@@ -48,6 +48,14 @@ async function mostrar(cartao: React.ReactNode) {
   );
 }
 
+async function digitar(seletor: string, valor: string) {
+  const campo = container!.querySelector<HTMLInputElement>(seletor)!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(campo, valor);
+    campo.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
 async function clicar(texto: string) {
   const botao = [...container!.querySelectorAll("button")].find((item) => item.textContent?.trim() === texto);
   if (!botao) throw new Error(`Sem o botão ${texto}`);
@@ -81,7 +89,12 @@ describe("o cartão do agente levado à tela", () => {
 
   it('"Abrir na tela Envios" leva a mensagem do cartão no rascunho', async () => {
     await mostrar(<ShipmentDraftCard draft={AVISO} messageId="msg_agent_2" />);
+    await digitar('input[placeholder="dd/mm/aaaa"]', "02032028");
+    await digitar('input[aria-label="Quantidade do item 1"]', "1.200");
     await clicar("Abrir na tela Envios");
-    expect(rascunhoGuardado()).toMatchObject({ tipo: "envio", mensagem: "msg_agent_2", fornecedor: "Malharia Sul" });
+    expect(takeDraft("envio")).toMatchObject({
+      tipo: "envio", mensagem: "msg_agent_2", fornecedor: "Malharia Sul", chegada: "2028-03-02",
+      linhas: [{ quantidadeDigitada: "1.200", quantidade: 1200 }],
+    });
   });
 });

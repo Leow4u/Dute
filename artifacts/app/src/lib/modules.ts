@@ -97,6 +97,8 @@ export type ProfileRole = Papel;
 /** Todos os papéis: telas da conta (Configuração) valem para qualquer perfil. */
 export const ALL_ROLES: ProfileRole[] = [...PAPEIS];
 
+export const API_KEY_SETTINGS_ROLES: ProfileRole[] = ALL_ROLES.filter((role) => role !== "cliente");
+
 export type AppRole = "interno" | "cliente";
 export type CurrentAppRole = AppRole;
 
@@ -1002,7 +1004,7 @@ const MERGED_SCREEN_PATHS: Array<{ path: string; roles: ProfileRole[] }> = [
   // Clientes (cadastro, modelo de operação, sigla do SKU). O endereço antigo
   // da tela "Cliente BTG" redireciona.
   { path: "/configuracoes/clientes", roles: ACCESS_ADMIN_ROLES },
-  { path: "/configuracoes/integracoes", roles: ALL_ROLES },
+  { path: "/configuracoes/integracoes", roles: API_KEY_SETTINGS_ROLES },
   { path: "/configuracoes/cliente", roles: ACCESS_ADMIN_ROLES },
   { path: "/configuracoes/sistema", roles: SUPPORT_ROLES },
   { path: "/usuarios", roles: ACCESS_ADMIN_ROLES },

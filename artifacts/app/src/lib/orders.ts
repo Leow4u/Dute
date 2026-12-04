@@ -5,6 +5,7 @@
  * transportadora, entrega).
  */
 
+import { isPortalOrder, portalOrderStatus, portalTrackingRequestId, type OrderStage } from "@workspace/dominio";
 import { parseDate, sortByCreatedDesc } from "./client-home";
 
 type AnyRecord = Record<string, unknown>;
@@ -34,29 +35,17 @@ const dateTime = new Intl.DateTimeFormat("pt-BR", {
   minute: "2-digit",
   timeZone: "America/Sao_Paulo",
 });
+const fullDate = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: "America/Sao_Paulo" });
+const fullDateTime = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" });
 const weekday = new Intl.DateTimeFormat("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" });
 
 export const ORDER_STEPS = ["Pedido feito", "Em separação", "Saiu para entrega", "Entregue"] as const;
 
-export type OrderStage = "placed" | "confirmed" | "picking" | "dispatched" | "delivered" | "rejected" | "cancelled";
-
-export function isOrderRequest(request: AnyRecord) {
-  const type = slug(request.type);
-  return type.includes("retirada") || type.includes("ajuste") || type.includes("pedido");
-}
-
-const PICKING = new Set(["separating", "separated", "checking", "ready_to_dispatch", "picking_planned", "packing_ready"]);
+export type { OrderStage };
+export const isOrderRequest = isPortalOrder;
 
 export function orderStage(request: AnyRecord, tracking?: AnyRecord): OrderStage {
-  const status = slug(request.status);
-  if (status === "cancelled") return "cancelled";
-  if (status === "rejected" || status === "rejeitado") return "rejected";
-  const progress = slug(tracking?.status) || slug(request.operational_status);
-  if (progress === "delivered" || status === "closed") return "delivered";
-  if (progress === "dispatched") return "dispatched";
-  if (PICKING.has(progress)) return "picking";
-  if (status === "approved" || progress === "pending") return "confirmed";
-  return "placed";
+  return portalOrderStatus(request, tracking).stage;
 }
 
 /** O pedido que a Dutelog cancelou (pergunta 59): o cliente vê quem cancelou e a data, sem o motivo. */
@@ -77,6 +66,7 @@ export function orderStepIndex(stage: OrderStage) {
 
 /** Número que as pessoas leem; pedido antigo sem número mostra um curto. */
 export function orderNumber(request: AnyRecord, tracking?: AnyRecord) {
+  if (request.status === "enviando") return "";
   const number = text(request.request_number) || text(tracking?.order_number);
   if (number && !/^creq_|^ord_/i.test(number)) return number;
   const id = text(request.id) || text(tracking?.id);
@@ -108,6 +98,7 @@ export type OrderEvent = { label: string; at: string; date: Date };
 
 /** Linha do tempo, mais recente primeiro. */
 export function orderTimeline(request: AnyRecord, tracking?: AnyRecord): OrderEvent[] {
+  if (request.status === "enviando") return [];
   const events: Array<{ label: string; date: Date | undefined }> = [
     { label: "Pedido feito no portal", date: parseDate(request.created_at) },
   ];
@@ -146,9 +137,12 @@ export type OrderView = {
   number: string;
   title: string;
   stage: OrderStage;
+  overdue: boolean;
   stepDates: string[];
   summary: string;
   destination: string;
+  notes: string;
+  dueDetail: string;
   due: string;
   detail: string;
   delivery: string;
@@ -157,8 +151,8 @@ export type OrderView = {
   timeline: OrderEvent[];
 };
 
-export function orderView(request: AnyRecord, tracking?: AnyRecord): OrderView {
-  const stage = orderStage(request, tracking);
+export function orderView(request: AnyRecord, tracking?: AnyRecord, now = new Date()): OrderView {
+  const { stage, overdue } = portalOrderStatus(request, tracking, now);
   const items = orderItems(request);
   const count = num(request.item_count) || num(tracking?.item_count) || items.length;
   const pieces = num(request.quantity_total) || num(tracking?.quantity_total);
@@ -185,12 +179,20 @@ export function orderView(request: AnyRecord, tracking?: AnyRecord): OrderView {
           : latest
             ? `${latest.label.charAt(0).toLowerCase()}${latest.label.slice(1)} · ${latest.at}`
             : "";
-  const due = parseDate(request.due_at);
+  const destination = text(request.destination) || text(tracking?.destination);
+  const description = text(request.description);
+  // Os dois pontos de entrada do pedido gravam um cabeçalho automático antes da observação.
+  const prefix = [`Pedido montado no estoque para ${destination}`, `Pedido montado com o Agent Dute para ${destination}`]
+    .find((inicio) => description === inicio || description.startsWith(inicio + " | "));
+  const notes = prefix ? description.slice(prefix.length + 3) : description;
+  const dueAt = request.due_at ?? tracking?.due_at;
+  const due = parseDate(typeof dueAt === "string" && /^\d{4}-\d{2}-\d{2}$/.test(dueAt) ? dueAt + "T12:00:00Z" : dueAt);
   return {
     id: text(request.id),
     number: orderNumber(request, tracking),
     title: orderTitle(request),
     stage,
+    overdue,
     stepDates: [
       created ? dateTime.format(created) : "",
       stepDate(tracking, ["separating", "separated", "checking", "ready_to_dispatch"]),
@@ -200,28 +202,31 @@ export function orderView(request: AnyRecord, tracking?: AnyRecord): OrderView {
     summary: [count ? `${integer.format(count)} ${count === 1 ? "item" : "itens"}` : "", pieces ? `${integer.format(pieces)} ${pieces === 1 ? "peça" : "peças"}` : ""]
       .filter(Boolean)
       .join(" · "),
-    destination: text(request.destination) || text(tracking?.destination),
+    destination,
+    notes,
+    dueDetail: due ? (typeof dueAt === "string" && /^\d{4}-\d{2}-\d{2}$/.test(dueAt) ? fullDate : fullDateTime).format(due) : "",
     due: due ? weekday.format(due).replace(".", "") : "",
     detail,
     delivery,
-    canCancel: slug(request.status) === "open",
+    canCancel: stage === "placed" && slug(request.status) === "open",
     items,
     timeline,
   };
 }
 
 /** Em andamento (mais recentes primeiro) e o histórico (entregues, recusados, cancelados). */
-export function splitOrders(requests: AnyRecord[], trackings: AnyRecord[]) {
+export function splitOrders(requests: AnyRecord[], trackings: AnyRecord[], now = new Date()) {
   const trackingByRequest = new Map<string, AnyRecord>();
   for (const tracking of trackings) {
-    const requestId = text(tracking.customer_request_id) || text(tracking.id).replace(/^ord_/, "");
+    const requestId = portalTrackingRequestId(tracking);
     if (requestId) trackingByRequest.set(requestId, tracking);
   }
   const views = sortByCreatedDesc(requests.filter(isOrderRequest)).map((request) =>
-    orderView(request, trackingByRequest.get(text(request.id))),
+    orderView(request, trackingByRequest.get(text(request.id)), now),
   );
   const done = (view: OrderView) => view.stage === "delivered" || view.stage === "rejected" || view.stage === "cancelled";
-  return { active: views.filter((view) => !done(view)), history: views.filter(done) };
+  const active = views.filter((view) => !done(view)).sort((a, b) => Number(b.overdue) - Number(a.overdue));
+  return { active, history: views.filter(done) };
 }
 
 const REJECTED_ON_HOME_DAYS = 7;
@@ -231,7 +236,7 @@ const REJECTED_ON_HOME_DAYS = 7;
  * motivo); entregues e recusados antigos ficam só no histórico de Pedidos.
  */
 export function homeOrderViews(requests: AnyRecord[], trackings: AnyRecord[], now = new Date(), limit = 4) {
-  const { active, history } = splitOrders(requests, trackings);
+  const { active, history } = splitOrders(requests, trackings, now);
   const byId = new Map(requests.map((request) => [text(request.id), request]));
   const since = now.getTime() - REJECTED_ON_HOME_DAYS * 86_400_000;
   const rejected = history.filter((view) => {

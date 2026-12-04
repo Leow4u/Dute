@@ -240,9 +240,9 @@ describe("o nome nas linhas de Seu pedido", () => {
 
   it("cada linha diz o nome e o tamanho depois do ponto, com o código e o disponível embaixo", () => {
     expect(linhas().map((linha) => [...linha.querySelectorAll("span.block")].map((parte) => parte.textContent))).toEqual([
-      ["Polo masculino piquet preto · GG", "A.01.0806.005.GG · 74 disponíveis"],
-      ["Polo masculino piquet preto · XG", "A.01.0806.005.XG · 45 disponíveis"],
-      ["Calça social masculino preta · 42", "A.01.0712.001.42 · 24 disponíveis"],
+      ["Polo masculino piquet preto · GG", "A.01.0806.005.GG · 20 no carrinho · 94 disponíveis"],
+      ["Polo masculino piquet preto · XG", "A.01.0806.005.XG · 15 no carrinho · 60 disponíveis"],
+      ["Calça social masculino preta · 42", "A.01.0712.001.42 · 6 no carrinho · 30 disponíveis"],
     ]);
   });
 
@@ -269,9 +269,9 @@ describe("o nome nas linhas de Seu pedido", () => {
     ]);
     const lista = linhas().map((linha) => linha.outerHTML).join("");
     expect(textosForaDaLista(lista, [
-      "Polo masculino piquet preto · GG", "A.01.0806.005.GG · 74 disponíveis",
-      "Polo masculino piquet preto · XG", "A.01.0806.005.XG · 45 disponíveis",
-      "Calça social masculino preta · 42", "A.01.0712.001.42 · 24 disponíveis",
+      "Polo masculino piquet preto · GG", "A.01.0806.005.GG · 20 no carrinho · 94 disponíveis",
+      "Polo masculino piquet preto · XG", "A.01.0806.005.XG · 15 no carrinho · 60 disponíveis",
+      "Calça social masculino preta · 42", "A.01.0712.001.42 · 6 no carrinho · 30 disponíveis",
     ])).toEqual([]);
     expect(await violacoesDeAcessibilidade(html)).toEqual([]);
   });
@@ -449,7 +449,7 @@ describe("a família que o portal junta sem ser de tamanhos", () => {
     expect(textosDaTela(html)).toEqual([
       "Detalhe do produto", "A.09.0001.003", "Caneca BTG 500 ml", "Caneca",
       "Tamanho", "002", "40 disp.", "003", "25 disp.",
-      "Disponível para pedido", "25", "No pedido", "0",
+      "Disponível em estoque", "25", "No carrinho", "0",
       "Adicionar ao pedido",
     ]);
     expect(await violacoesDeAcessibilidade(html)).toEqual([]);

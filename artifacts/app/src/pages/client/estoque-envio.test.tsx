@@ -43,10 +43,10 @@ const VISAO = { customer: { code: "BTG Pactual", name: "BTG Pactual" }, inventor
 const CHAVE_DO_PEDIDO = cartStorageKey("BTG Pactual", "uid-ana");
 const [PRODUTO] = groupInventoryProducts([ITEM]);
 
-function guardarPedido(quantidade: number) {
+function guardarPedido(quantidade: number, dueAt = "") {
   window.localStorage.setItem(
     CHAVE_DO_PEDIDO,
-    JSON.stringify({ cart: { [PRODUTO!.key]: quantidade }, orderName: "", destination: "Agência Faria Lima", dueAt: "", notes: "" }),
+    JSON.stringify({ cart: { [PRODUTO!.key]: quantidade }, orderName: "", destination: "Agência Faria Lima", dueAt, notes: "" }),
   );
 }
 
@@ -153,9 +153,19 @@ afterEach(() => {
 });
 
 describe("o pedido do portal enviado de novo", () => {
+  it("preserva o horário de São Paulo de um rascunho de carrinho ao enviar", async () => {
+    guardarPedido(2, "2096-03-02T10:00");
+    await abrirATela();
+    expect(document.querySelector<HTMLInputElement>("#cart-due-at")?.value).toBe("02/03/2096");
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="Horário de entrega"]')?.value).toBe("10:00");
+    expect((await enviar()).due_at).toBe("2096-03-02T13:00:00.000Z");
+  });
+
   it("depois da resposta perdida, a nova tentativa repete a chave do envio", async () => {
     await abrirATela();
     const primeiro = await enviar();
+    expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain("Falha interna no servidor.");
+    expect(document.body.textContent).not.toContain("Salvo neste aparelho");
     const segundo = await enviar();
 
     expect(typeof primeiro.idempotency_key).toBe("string");
@@ -163,6 +173,34 @@ describe("o pedido do portal enviado de novo", () => {
     expect(segundo.idempotency_key).toBe(primeiro.idempotency_key);
     // O pedido que deu certo esvazia o carrinho, e o próximo é outro envio.
     expect(JSON.parse(window.localStorage.getItem(CHAVE_DO_PEDIDO) ?? "{}").envio).toBeUndefined();
+  });
+
+  it.each([
+    { error: { message: "Estoque insuficiente." } },
+    { id: "pedido-exemplo", ok: false, message: "Estoque insuficiente." },
+  ])("mantém o pedido e mostra a recusa mesmo quando a API responde com status 200: %j", async (recusa) => {
+    await abrirATela();
+    vi.mocked(fetch).mockResolvedValueOnce(json(recusa));
+    await act(async () => botao("Enviar pedido para a Dutelog")!.click());
+    await esperar(() => document.querySelector('[role="dialog"] [role="alert"]')?.textContent === "Estoque insuficiente.", "a recusa do servidor no pedido");
+    expect(document.body.textContent).not.toContain("Salvo neste aparelho");
+    expect(JSON.parse(window.localStorage.getItem(CHAVE_DO_PEDIDO)!).cart).toEqual({ [PRODUTO!.key]: 2 });
+  });
+
+  it("a falha ao guardar a quantidade substitui Salvo e permite recuperar o pedido desta visita", async () => {
+    await abrirATela();
+    expect(document.body.textContent).toContain("Salvo neste aparelho");
+    const gravar = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("Sem espaço", "QuotaExceededError");
+    });
+    const aumentar = document.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label^="Aumentar quantidade"]')!;
+    await act(async () => aumentar.click());
+    expect(document.body.textContent).not.toContain("Salvo neste aparelho");
+    expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain("Não foi possível salvar neste aparelho");
+    gravar.mockRestore();
+    await act(async () => botao("Tentar salvar de novo")!.click());
+    expect(document.body.textContent).toContain("Salvo neste aparelho");
+    expect(JSON.parse(window.localStorage.getItem(CHAVE_DO_PEDIDO)!).cart).toEqual({ [PRODUTO!.key]: 3 });
   });
 
   it("recarregar a tela não troca a chave do mesmo pedido", async () => {
@@ -214,6 +252,23 @@ describe("o painel do pedido enviando (carregamento v2, parte 13a)", () => {
     expect(document.activeElement).toBe(enviar);
     for (const soltar of estado.envioPreso!.splice(0)) soltar();
     estado.envioPreso = null;
+  });
+
+  it("a resposta do primeiro envio preserva o carrinho que outra aba editou durante o POST", async () => {
+    estado.perdidas = 0;
+    estado.envioPreso = [];
+    await abrirATela();
+    const enviar = botao("Enviar pedido para a Dutelog")!;
+    await act(async () => { enviar.click(); enviar.click(); });
+    await esperar(() => estado.envioPreso!.length === 1, "um único envio");
+    const alterado = JSON.parse(window.localStorage.getItem(CHAVE_DO_PEDIDO)!);
+    alterado.cart[PRODUTO!.key] = 3;
+    alterado.notes = "Editar na segunda aba";
+    window.localStorage.setItem(CHAVE_DO_PEDIDO, JSON.stringify(alterado));
+    await act(async () => estado.envioPreso![0]!());
+    await esperar(() => enviar.getAttribute("aria-disabled") !== "true", "fim do envio");
+    expect(estado.envios).toHaveLength(1);
+    expect(JSON.parse(window.localStorage.getItem(CHAVE_DO_PEDIDO)!)).toMatchObject({ cart: { [PRODUTO!.key]: 1 }, destination: "", notes: "Editar na segunda aba" });
   });
 
   it("o pedido enviado fecha o painel e o foco vai ao título da página, e não ao body: o Pedido · que abriu o painel saiu da tela", async () => {

@@ -9,6 +9,12 @@ import { SERVICO_ROTULO, milesimos } from "./hoje";
  * feito, as fotos, a equipe, os veículos e o histórico). Sem valor.
  */
 
+export const MOTIVO_FOTO_BLOQUEADA = "A OS precisa estar agendada ou em execução para receber foto";
+
+export function aceitaFoto(status: StatusDaOs): boolean {
+  return status === "agendada" || status === "em_execucao";
+}
+
 /** A ordem das etapas, igual a functions/operacao/src/domain/execucao.ts (o teste trava). */
 export const ETAPAS_DA_OS = ["saida_patio", "chegada_origem", "carregamento", "saida_origem", "chegada_destino", "montagem", "fim"] as const;
 export type EtapaDaOs = (typeof ETAPAS_DA_OS)[number];
@@ -188,8 +194,15 @@ function localLido(valor: unknown): LocalLido | null {
   };
 }
 
+/** Antes da frota vir copiada para a OS, o vínculo guardava só o id do veículo. */
+function veiculosDaAgenda(data: Record<string, unknown>): Record<string, unknown>[] {
+  const agenda = data.agenda as Record<string, unknown> | null;
+  const lista = Array.isArray(data.veiculos) ? data.veiculos : [agenda?.veiculo_id];
+  return objetos(lista.map((veiculo) => typeof veiculo === "string" ? { veiculo_id: veiculo } : veiculo));
+}
+
 /** A OS gravada como a ficha usa; null quando não é uma OS legível. */
-export function fichaDaLeitura(id: string, data: Record<string, unknown>): FichaDaOs | null {
+export function fichaDaLeitura(id: string, data: Record<string, unknown>, incluirVeiculosAntigos = false): FichaDaOs | null {
   if (!(STATUS_DA_OS as readonly string[]).includes(texto(data.status))) return null;
   if (typeof data.edicao !== "number" || !texto(data.demanda) || !texto(data.customer_code)) return null;
   const janela = data.janela && typeof data.janela === "object" ? (data.janela as Record<string, unknown>) : null;
@@ -214,7 +227,7 @@ export function fichaDaLeitura(id: string, data: Record<string, unknown>): Ficha
         { id: idDaPessoa, nome: texto(pessoa.nome) || idDaPessoa, papel, vinculo, empresa: textoOuNull(pessoa.empresa), noApp: pessoa.no_app === true, uid: textoOuNull(pessoa.usuario_uid) },
       ];
     }),
-    veiculos: objetos(data.veiculos).flatMap((veiculo): VeiculoLido[] => {
+    veiculos: (incluirVeiculosAntigos ? veiculosDaAgenda(data) : objetos(data.veiculos)).flatMap((veiculo): VeiculoLido[] => {
       const idDoVeiculo = texto(veiculo.veiculo_id);
       if (!idDoVeiculo) return [];
       return [
@@ -723,7 +736,7 @@ export function feitoEm(ficha: FichaDaOs): string | null {
   return horaDe(instantes.reduce((maior, atual) => (atual > maior ? atual : maior)));
 }
 
-export type EntradaDoHistorico = { chave: string; titulo: string; detalhe: string; instante: string };
+export type EntradaDoHistorico = { chave: string; titulo: string; detalhe: string; instante: string; caminhoDaFoto?: string };
 
 /** "14:31" hoje; "25/10 14:31" em outro dia. */
 function quandoNaFicha(instante: string, hoje: string): string {
@@ -731,7 +744,7 @@ function quandoNaFicha(instante: string, hoje: string): string {
 }
 
 /** As etapas, as inclusões, as ocorrências, a conclusão recusada do celular e o cancelamento, da mais nova para a mais antiga. */
-export function historicoDaOs(ficha: FichaDaOs, hoje: string): EntradaDoHistorico[] {
+export function historicoDaOs(ficha: FichaDaOs, hoje: string, incluirFotos = false): EntradaDoHistorico[] {
   const quando = (instante: string) => quandoNaFicha(instante, hoje);
   const recusa = ficha.recusaDoCampo;
   const entradas: EntradaDoHistorico[] = [
@@ -802,6 +815,18 @@ export function historicoDaOs(ficha: FichaDaOs, hoje: string): EntradaDoHistoric
         ]
       : []),
   ];
+  if (incluirFotos) {
+    for (const foto of ficha.fotos) {
+      entradas.push({
+        chave: `foto:${foto.id}`,
+        titulo: foto.legenda ? `Foto · ${foto.legenda}` : "Foto anexada",
+        detalhe: [foto.etapa && ETAPA_ROTULO[foto.etapa], origemEmTexto(ficha, foto), quando(foto.instante)].filter(Boolean).join(" · "),
+        instante: foto.instante,
+        caminhoDaFoto: foto.caminho,
+      });
+    }
+    return entradas.sort((a, b) => Date.parse(b.instante) - Date.parse(a.instante) || a.chave.localeCompare(b.chave));
+  }
   return entradas.sort((a, b) => b.instante.localeCompare(a.instante) || a.chave.localeCompare(b.chave));
 }
 

@@ -227,6 +227,104 @@ describe("OS: leitura", () => {
   });
 });
 
+describe("rastreamento da OS em homologação", () => {
+  const codigo = "DEMO-A";
+  const outraEmpresa = "DEMO-B";
+  const propria = "99000-01";
+  const outraOs = "99001-01";
+  const previsao = "client_os_previsao";
+  const rastreio = "os_rastreio";
+  const instante = "2027-01-05T15:40:00.000Z";
+  // O emulador usa o projeto demo; o token sintético exercita o gate de homologação.
+  const homolog = (uid = "cliente-teste") => testEnvironment.authenticatedContext(uid, { aud: "dute-homolog" }).firestore();
+
+  beforeEach(async () => {
+    await testEnvironment.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, "users", "cliente-teste"), { role: "cliente", customer_code: codigo });
+      await setDoc(doc(db, "client_access", codigo), { modules: ["operacao"] });
+      for (const [numero, customer_code] of [[propria, codigo], [outraOs, outraEmpresa]]) {
+        await setDoc(doc(db, "service_orders", numero), { customer_code, status: "em_execucao" });
+        await setDoc(doc(db, previsao, numero), { customer_code, previsao_chegada: instante });
+        await setDoc(doc(db, rastreio, numero), { customer_code, posicao: { latitude: 0, longitude: 0 } });
+      }
+    });
+  });
+
+  it("reserva posições à coordenação interna e proíbe gravação no navegador", async () => {
+    for (const uid of ["owner-a", "admin-a", "ops-a"]) {
+      const db = homolog(uid);
+      await assertSucceeds(getDoc(doc(db, rastreio, propria)));
+      await assertSucceeds(getDocs(collection(db, rastreio)));
+      await assertFails(setDoc(doc(db, rastreio, propria), { estado: "simulado" }));
+      await assertFails(deleteDoc(doc(db, previsao, propria)));
+    }
+    const semLogin = testEnvironment.unauthenticatedContext().firestore();
+    for (const db of [homolog(), homolog("campo-a"), homolog("support-a"), homolog("ops-off"), semLogin, signedAs("ops-a")]) {
+      await assertFails(getDoc(doc(db, rastreio, propria)));
+      await assertFails(getDocs(query(collection(db, rastreio), where("customer_code", "==", codigo))));
+    }
+    await assertFails(setDoc(doc(homolog(), previsao, propria), { customer_code: codigo, previsao_chegada: null }));
+  });
+
+  it("permite ler a própria OS e escutar somente sua previsão inclusive antes da primeira leitura", async () => {
+    const db = homolog();
+    await assertSucceeds(getDoc(doc(db, "service_orders", propria)));
+    const lista = await assertSucceeds(getDocs(query(collection(db, "service_orders"), where("customer_code", "==", codigo))));
+    assert.deepEqual(lista.docs.map((d) => d.id), [propria]);
+    assert.deepEqual((await assertSucceeds(getDoc(doc(db, previsao, propria)))).data(), { customer_code: codigo, previsao_chegada: instante });
+    await assertFails(getDoc(doc(db, previsao, outraOs)));
+    await assertFails(getDocs(collection(db, previsao)));
+    await testEnvironment.withSecurityRulesDisabled(async (context) => {
+      await deleteDoc(doc(context.firestore(), previsao, propria));
+      await deleteDoc(doc(context.firestore(), previsao, outraOs));
+    });
+    assert.equal((await assertSucceeds(getDoc(doc(db, previsao, propria)))).exists(), false);
+    await assertFails(getDoc(doc(db, previsao, outraOs)));
+  });
+
+  it("nega projeção de outra empresa, encerrada ou com informações além da previsão", async () => {
+    const db = homolog();
+    for (const projecao of [
+      { customer_code: outraEmpresa, previsao_chegada: instante },
+      { customer_code: codigo, previsao_chegada: instante, latitude: 0 },
+      { customer_code: codigo, previsao_chegada: { latitude: 0 } },
+      { customer_code: codigo, previsao_chegada: "0.000, 0.000" },
+    ]) {
+      await testEnvironment.withSecurityRulesDisabled(async (context) => {
+        await setDoc(doc(context.firestore(), previsao, propria), projecao);
+      });
+      await assertFails(getDoc(doc(db, previsao, propria)));
+    }
+    await testEnvironment.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), previsao, propria), { customer_code: codigo, previsao_chegada: null });
+      await updateDoc(doc(context.firestore(), "service_orders", propria), { status: "revisada" });
+    });
+    await assertFails(getDoc(doc(db, previsao, propria)));
+    await testEnvironment.withSecurityRulesDisabled(async (context) => {
+      await updateDoc(doc(context.firestore(), "service_orders", propria), { status: "em_execucao", customer_code: outraEmpresa });
+    });
+    await assertFails(getDoc(doc(db, previsao, propria)));
+  });
+
+  it("exige homologação, login ativo, Operação contratada e portal ligado", async () => {
+    const leitura = (db: ReturnType<typeof homolog>) => getDoc(doc(db, previsao, propria));
+    await assertFails(leitura(testEnvironment.unauthenticatedContext().firestore()));
+    await assertFails(leitura(signedAs("cliente-teste")));
+    for (const acesso of [{ modules: [] }, { modules: ["operacao"], portal_ativo: false }]) {
+      await testEnvironment.withSecurityRulesDisabled(async (context) => {
+        await setDoc(doc(context.firestore(), "client_access", codigo), acesso);
+      });
+      await assertFails(leitura(homolog()));
+    }
+    await testEnvironment.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "client_access", codigo), { modules: ["operacao"] });
+      await updateDoc(doc(context.firestore(), "users", "cliente-teste"), { access_disabled: true });
+    });
+    await assertFails(leitura(homolog()));
+  });
+});
+
 describe("cadastro da Operação: escrita", () => {
   it("nem o owner grava, altera ou apaga pelo navegador", async () => {
     const database = signedAs("owner-a");

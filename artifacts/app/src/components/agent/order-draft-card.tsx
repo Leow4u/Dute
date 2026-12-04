@@ -1,3 +1,5 @@
+import { hojeNoPortal } from "@workspace/dominio";
+import { CampoData } from "@/components/portal/campo-data";
 import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, ClipboardCheck, Minus, Plus, X } from "lucide-react";
@@ -35,7 +37,6 @@ import {
  */
 
 const integer = new Intl.NumberFormat("pt-BR");
-const todayFormat = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" });
 const sentFormat = new Intl.DateTimeFormat("pt-BR", {
   day: "2-digit",
   month: "2-digit",
@@ -61,9 +62,6 @@ function useAvailableBySku() {
 }
 
 /** Dia de hoje em São Paulo, AAAA-MM-DD. */
-export function todaySaoPaulo() {
-  return todayFormat.format(new Date());
-}
 
 /** Cartão depois de enviado: número, quando e o link para acompanhar. */
 export function SentNotice({
@@ -103,7 +101,7 @@ export function OrderDraftCard({ draft, messageId, sent: sentValue }: { draft: O
   const [, navigate] = useLocation();
   const queryClient = useQueryClient();
   const view = withLiveAvailability(form, useAvailableBySku());
-  const problem = orderFormProblem(view, todaySaoPaulo());
+  const problem = orderFormProblem(view, new Date());
   const pieces = view.linhas.reduce((sum, line) => sum + line.quantidade, 0);
 
   const send = useMutation({
@@ -234,7 +232,7 @@ export function OrderDraftCard({ draft, messageId, sent: sentValue }: { draft: O
         </label>
         <label className="flex flex-col gap-1" htmlFor={id("dia")}>
           <span className="text-xs font-semibold text-muted-foreground">Para quando</span>
-          <input id={id("dia")} type="date" value={form.dia} onChange={(event) => update({ dia: event.target.value })} className={field} />
+          <CampoData id={id("dia")} min={hojeNoPortal()} value={form.dia} onChange={(dia) => update({ dia })} className={field} />
         </label>
         <label className="flex flex-col gap-1" htmlFor={id("hora")}>
           <span className="text-xs font-semibold text-muted-foreground">Até que horas</span>

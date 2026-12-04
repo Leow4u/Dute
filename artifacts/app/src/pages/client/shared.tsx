@@ -13,7 +13,7 @@ import {
 import { CarregandoNaRegiao } from "@/components/ui/carregando-na-regiao";
 import { BlocoSemConexao, ErroNaLeitura, useTentandoNoRelogio } from "@/components/ui/erro-na-leitura";
 import { FalhaNaSecao } from "@/components/ui/falha-na-secao";
-import { Skeleton } from "@/components/ui/skeleton";
+import { EsqueletoDoConteudo, Skeleton } from "@/components/ui/skeleton";
 import { useEsperaDaRota } from "@/lib/carregando/espera-da-rota";
 import { relerDoZero } from "@/lib/carregando/reler-do-zero";
 import { useEspera } from "@/lib/carregando/use-espera";
@@ -222,6 +222,11 @@ export type ClientRequestItemObject = {
 export type ClientRequestItem = string | ClientRequestItemObject;
 
 export type ClientRequest = {
+  destination?: string;
+  due_at?: string;
+  cancelamento_pendente?: boolean;
+  /** Ajuste local, descartado quando a projeção do servidor chega. */
+  reserva_no_cache?: "reservar" | "liberar";
   id?: string;
   customer_code?: string;
   supplier?: string;
@@ -393,16 +398,15 @@ export async function fetchJson<T>(
   const payload = text ? safeJsonParse(text) : null;
 
   if (!response.ok) {
-    const message =
-      payload && typeof payload === "object" && "message" in payload
-        ? String(payload.message)
-        : payload && typeof payload === "object" && "error" in payload
-          ? String(payload.error)
-          : text;
-
-    throw new Error(message || `HTTP ${response.status}`);
+    throw new Error(mensagemDaResposta(payload) || `HTTP ${response.status}`);
   }
-
+  if (payload && typeof payload === "object" && (
+    ("ok" in payload && payload.ok === false) ||
+    ("success" in payload && payload.success === false) ||
+    ("error" in payload && payload.error)
+  )) {
+    throw new Error(mensagemDaResposta(payload) || "O servidor recusou a solicitação. Tente de novo.");
+  }
   return (payload ?? undefined) as T;
 }
 
@@ -414,10 +418,68 @@ function safeJsonParse(text: string): unknown {
   }
 }
 
+function mensagemDaResposta(payload: unknown): string {
+  if (typeof payload === "string") return payload.trim();
+  if (!payload || typeof payload !== "object") return "";
+  if ("message" in payload && typeof payload.message === "string" && payload.message.trim()) return payload.message.trim();
+  return "error" in payload ? mensagemDaResposta(payload.error) : "";
+}
+
+/** O saldo publicado fica intacto no cache. Ao retirar uma operação recusada, desaparece exatamente o ajuste dela. */
+export function comSaldoDoPedido(overview: ClientOverview): ClientOverview {
+  const alterados = overview.request_history?.filter((pedido) => pedido.reserva_no_cache);
+  if (!alterados?.length) return overview;
+  const itensDoEstoque = getInventoryItems(overview);
+  const skuPorCodigo = new Map(itensDoEstoque.map((item) => [inventoryItemClientCode(item), inventoryItemSku(item)]));
+  const ajustes = new Map<string, number>();
+  for (const pedido of alterados) {
+    const sinal = pedido.reserva_no_cache === "reservar" ? 1 : -1;
+    for (const item of pedido.items ?? []) {
+      if (typeof item === "string") continue;
+      const codigo = item.sku_code ?? skuPorCodigo.get(item.client_item_code ?? "") ?? item.client_item_code;
+      if (!codigo) continue;
+      const quantidade = Number(item.quantity);
+      if (quantidade > 0 && Number.isFinite(quantidade)) {
+        ajustes.set(codigo, (ajustes.get(codigo) ?? 0) + sinal * quantidade);
+      }
+    }
+  }
+  if (!ajustes.size) return overview;
+  let alteracao = 0;
+  const items = itensDoEstoque.map((item) => {
+    const codigo = inventoryItemSku(item);
+    const ajuste = ajustes.get(codigo) ?? 0;
+    if (!ajuste) return item;
+    const disponivel = inventoryItemAvailable(item);
+    const reservado = inventoryItemReserved(item);
+    const delta = Math.max(-reservado, Math.min(disponivel, ajuste));
+    ajustes.set(codigo, ajuste - delta);
+    alteracao += delta;
+    return { ...item, qty_available: disponivel - delta, qty_reserved: reservado + delta };
+  });
+  const inventory = overview.inventory ?? overview.stock ?? {};
+  return {
+    ...overview,
+    inventory: {
+      ...inventory, items,
+      available_pieces: inventory.available_pieces == null ? undefined : Number(inventory.available_pieces) - alteracao,
+      reserved_pieces: inventory.reserved_pieces == null ? undefined : Number(inventory.reserved_pieces) + alteracao,
+    },
+  };
+}
+
 export function useClientOverview() {
+  const client = useQueryClient();
   return useQuery<ClientOverview, Error>({
     queryKey: clientOverviewQueryKey,
-    queryFn: () => fetchJson<ClientOverview>("/api/client/overview"),
+    queryFn: ({ signal }) => {
+      // Uma releitura em outra aba do portal ou ao voltar à janela não apaga as operações ainda em voo.
+      // Cada uma invalida a consulta ao terminar. A última busca as projeções já gravadas.
+      const atual = client.getQueryData<ClientOverview>(clientOverviewQueryKey);
+      if (atual?.request_history?.some((p) => p.status === "enviando" || p.cancelamento_pendente)) return atual;
+      return fetchJson<ClientOverview>("/api/client/overview", { signal });
+    },
+    select: comSaldoDoPedido,
     staleTime: 60_000,
   });
 }
@@ -463,12 +525,17 @@ export type CreateClientRequestPayload = {
   idempotency_key?: string;
 };
 
-export function createClientRequest(payload: CreateClientRequestPayload) {
-  return fetchJson<ClientRequest>("/api/client/requests", {
+export async function createClientRequest(payload: CreateClientRequestPayload) {
+  const result = await fetchJson<ClientRequest>("/api/client/requests", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(payload),
   });
+  if (typeof result?.id !== "string" || !result.id.trim()) {
+    const message = typeof result === "object" && mensagemDaResposta(result);
+    throw new Error(message || "O servidor não confirmou o registro. Tente de novo.");
+  }
+  return result;
 }
 
 type ClientDataBoundaryProps = {
@@ -650,19 +717,12 @@ export function ClientModuleLoading({
           onTentar={() => void relerDoZero(queryClient, chaves)}
           className="shrink-0"
         />
-        <div
+        <EsqueletoDoConteudo
           aria-busy="true"
           aria-describedby={ID_DA_ESPERA_DO_PORTAL}
           data-blocos-do-portal=""
-          className={cn("flex min-h-0 flex-1 flex-col gap-5 overflow-hidden", entrada)}
-        >
-          <div className="grid shrink-0 gap-4 md:grid-cols-4">
-            {[0, 1, 2, 3].map((item) => (
-              <Skeleton key={item} className="h-32 rounded-lg" />
-            ))}
-          </div>
-          <Skeleton className="h-80 shrink-0 rounded-lg" />
-        </div>
+          className={entrada}
+        />
       </div>
     </main>
   );

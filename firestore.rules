@@ -895,6 +895,32 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
+    // O rastreador e a previsão são escritos pelo servidor de homologação.
+    match /os_rastreio/{numero} {
+      allow read: if canReadOperationalRegistry() && request.auth.token.aud == 'dute-homolog';
+    }
+
+    match /client_os_previsao/{numero} {
+      function osPropriaEmCurso() {
+        let os = get(/databases/$(database)/documents/service_orders/$(numero)).data;
+        return isOwnCustomerCode(os.customer_code) && os.status == 'em_execucao';
+      }
+
+      function previsaoPublicavel() {
+        let dados = resource.data;
+        return dados.keys().hasOnly(['customer_code', 'previsao_chegada'])
+          && (dados.previsao_chegada == null || (dados.previsao_chegada is string
+            && dados.previsao_chegada.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$')));
+      }
+
+      // O primeiro snapshot pode vir vazio enquanto a OS aguarda sua primeira posição.
+      allow get: if signedIn() && request.auth.token.aud == 'dute-homolog'
+        && osPropriaEmCurso()
+        && (resource == null
+          ? portalAtivo() && 'operacao' in contractedModules()
+          : isOwnProjectionWith('operacao') && previsaoPublicavel());
+    }
+
     // Solicitação de OS pelo portal (Fase 4, parte 4.4a): o pedido do
     // cliente, sem preço, em Para planejar. Quem coordena a Operação e o
     // suporte leem; o cliente lê só as próprias, com a Operação no contrato.

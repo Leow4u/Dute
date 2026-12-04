@@ -82,6 +82,13 @@ describe("a foto que sobe é a compactada", () => {
     expect(espia.chamadas).toEqual(["attachPhoto"]);
   });
 
+  it("envia a via assinada recebida como Blob depois do preparo, com o mesmo destino", async () => {
+    const nome = "as_0000000000000001.jpg";
+    await enviarAssinatura("OS-TESTE", { arquivo: new Blob(["via"]), contentType: "image/jpeg", nome });
+    expect(espia.compactadas).toEqual([{ nome, manterTipo: true }]);
+    expect(espia.enviados).toEqual([{ caminho: `os/OS-TESTE/assinatura/${nome}`, dados: COMPACTADA }]);
+  });
+
   it("barra a foto e a assinatura da OS que atingem 8 MiB após a recodificação", async () => {
     preparada = new File([new Uint8Array(8 * 1024 * 1024)], "sanitizada.png", { type: "image/png" });
     const motivo = { code: "invalid-argument", message: "A foto passa de 8 MB." };

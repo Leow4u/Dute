@@ -1,10 +1,12 @@
+import { doc, getDocFromServer } from "firebase/firestore";
 import { ref } from "firebase/storage";
 
 import { enviarComProgresso } from "../envio-de-fotos";
 import { prepararFotoInterna } from "../foto-interna";
-import { firebaseStorage } from "../firebase";
+import { firebaseStorage, firestore } from "../firebase";
 import { instanteDaFoto, nomeDaFoto, problemaDaFoto } from "./andamento";
 import { chamarOperacao } from "./api";
+import { aceitaFoto, MOTIVO_FOTO_BLOQUEADA } from "./ficha-da-os";
 
 /**
  * Sobe a foto ao Storage no caminho da OS e a anexa pela callable
@@ -46,9 +48,12 @@ export async function enviarFoto(
 ): Promise<void> {
   if (!firebaseStorage) throw new Error("Firebase não configurado.");
   const arquivo = await prepararFotoDaOs(foto.arquivo);
-  await enviarComProgresso(ref(firebaseStorage, `os/${numero}/fotos/${foto.nome}`), arquivo, { contentType: arquivo.type }, aoProgredir, sinal).catch((error: unknown) => {
-    // A mesma foto já subiu numa tentativa anterior: o storage.rules não deixa sobrescrever.
-    if ((error as { code?: string })?.code !== "storage/unauthorized") throw error;
+  await enviarComProgresso(ref(firebaseStorage, `os/${numero}/fotos/${foto.nome}`), arquivo, { contentType: arquivo.type }, aoProgredir, sinal).catch(async (error: unknown) => {
+    if ((error as { code?: string })?.code !== "storage/unauthorized" || !firestore) throw error;
+    // A OS pode ter mudado durante o envio. Se ainda aceita foto, a recusa pode ser de uma tentativa anterior com o mesmo arquivo.
+    const os = await getDocFromServer(doc(firestore, "service_orders", numero));
+    if (!os.exists()) throw error;
+    if (!aceitaFoto(os.get("status"))) throw new Error(MOTIVO_FOTO_BLOQUEADA);
   });
   await chamarOperacao("attachPhoto", {
     idempotency_key: contexto.chave,

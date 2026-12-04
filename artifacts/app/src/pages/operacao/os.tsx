@@ -3,10 +3,12 @@ import { Ban, ClipboardCheck, ClipboardPen, ImagePlus, Printer, RotateCcw } from
 import { collection, doc } from "firebase/firestore";
 import { Link, useSearch } from "wouter";
 
+import { PosicaoDosVeiculosDaOs } from "@/components/operacao/posicao-dos-veiculos-da-os";
 import { BotaoDeAcao } from "@/components/ui/botao-de-acao";
 import { Button } from "@/components/ui/button";
 import { ProgressoDasFotos } from "@/components/ui/progresso-das-fotos";
 import { useEnvioDeFotos } from "@/lib/carregando/use-envio-de-fotos";
+import { OS_AO_VIVO_LIBERADA } from "@/lib/liberacao";
 import { useAppUser } from "@/lib/auth";
 import {
   andamentoInicial,
@@ -54,7 +56,11 @@ function arquivoDoCaminho(caminho: string): string {
 
 export default function PaginaOs() {
   const numero = fichaDaBusca(useSearch()) ?? "";
-  const os = useDocumento(numero ? `service_orders/${numero}` : null, (db) => doc(db, "service_orders", numero), fichaDaLeitura);
+  const os = useDocumento(
+    numero ? `service_orders/${numero}` : null,
+    (db) => doc(db, "service_orders", numero),
+    (id, dados) => fichaDaLeitura(id, dados, OS_AO_VIVO_LIBERADA),
+  );
   const demandaNumero = os.item?.demanda ?? null;
   const demanda = useDocumento(demandaNumero ? `demands/${demandaNumero}` : null, (db) => doc(db, "demands", demandaNumero ?? "-"), demandaDoHoje);
   const clientes = useLeitura("customers", (db) => collection(db, "customers"), clienteDaLeitura);
@@ -245,6 +251,12 @@ export default function PaginaOs() {
     <OsView
       estado={estado}
       leitura={novaTentativaDe([os])}
+      linhaDoTempo={OS_AO_VIVO_LIBERADA}
+      rastreamento={
+        OS_AO_VIVO_LIBERADA && coordena && ficha?.status === "em_execucao" ? (
+          <PosicaoDosVeiculosDaOs key={`${user?.uid}:${ficha.numero}`} numero={ficha.numero} veiculos={ficha.veiculos} />
+        ) : null
+      }
       numero={numero}
       ficha={ficha}
       cabecalho={{

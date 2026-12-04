@@ -146,9 +146,11 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
         </nav>
         <div className="mt-3 border-t border-v3-header-foreground/10 pt-3">
           <AccountMenu basePath={basePath} variante="v3" signOut={signOut} user={user} />
-          <div className="px-3 pt-2 text-xs text-v3-header-foreground/55">
-            Dute · versão <span className="font-mono">{BUILD_COMMIT}</span>
-          </div>
+          {role && role !== "cliente" ? (
+            <div className="px-3 pt-2 text-xs text-v3-header-foreground/55">
+              Dute · versão <span className="font-mono">{BUILD_COMMIT}</span>
+            </div>
+          ) : null}
         </div>
       </aside>
 
@@ -171,7 +173,8 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
           <div
             className={cn(
               "mx-auto w-full p-4",
-              larga ? "max-w-[1600px] md:p-8 lg:px-11 lg:py-9" : "max-w-[1040px] md:px-10 md:py-10",
+              role === "cliente" && "max-w-7xl py-5 sm:px-6 lg:px-8",
+              role !== "cliente" && (larga ? "max-w-[1600px] md:p-8 lg:px-11 lg:py-9" : "max-w-[1040px] md:px-10 md:py-10"),
             )}
           >
             {atRoot ? (

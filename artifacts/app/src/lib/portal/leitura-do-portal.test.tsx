@@ -19,7 +19,7 @@ vi.mock("@/lib/firebase", async (original) => ({ ...(await original<object>()), 
 vi.mock("firebase/firestore", async (original) => ({
   ...(await original<object>()),
   collection: (...partes: unknown[]) => partes,
-  doc: (...partes: unknown[]) => partes,
+  doc: vi.fn((...partes: unknown[]) => partes),
   // A escuta pede as mudanças de metadados (as opções antes do próximo, desde a parte 13i).
   onSnapshot: (_alvo: unknown, ...resto: unknown[]) => {
     const [proximo, erro] = (typeof resto[0] === "function" ? resto : resto.slice(1)) as [(instantaneo: unknown) => void, (erro: unknown) => void];
@@ -43,6 +43,7 @@ import { collection, doc } from "firebase/firestore";
 
 import { useUrlsDasFotosComEstado, type UrlsDasFotos } from "@/lib/operacao/use-urls-das-fotos";
 
+import { usePrevisaoDaOs } from "./use-servicos";
 import { useDocumentoDoPortal, useLeituraDoPortal, type DocumentoDoPortal, type LeituraDoPortal } from "./leitura-do-portal";
 
 let raiz: Root | null = null;
@@ -128,6 +129,28 @@ describe("o documento ao vivo do portal (useDocumentoDoPortal)", () => {
     await act(async () => leitura!.tentar());
     await act(async () => ultima().proximo(documento("10045-01")));
     expect(leitura!).toMatchObject({ item: "10045-01", erro: false, tentando: false });
+  });
+});
+
+describe("o horário de chegada do portal", () => {
+  it("assina só a previsão da OS aberta, reage ao snapshot e encerra a escuta ao fechar", async () => {
+    function Tela({ numero }: { numero: string | null }) {
+      const leitura = usePrevisaoDaOs("TESTE", numero);
+      return <output>{leitura.item}</output>;
+    }
+    await act(async () => raiz!.render(<Tela numero="11111-01" />));
+    expect(doc).toHaveBeenLastCalledWith(expect.anything(), "client_os_previsao", "11111-01");
+    const horario = "2027-01-02T15:30:00Z";
+    const informar = (dados: object) => act(async () => ultima().proximo({ id: "11111-01", exists: () => true, data: () => dados }));
+    await informar({ customer_code: "TESTE", previsao_chegada: horario });
+    expect(container.textContent).toBe(horario);
+    await informar({ customer_code: "OUTRO", previsao_chegada: horario });
+    expect(container.textContent).toBe("");
+    await informar({ customer_code: "TESTE", previsao_chegada: { latitude: 1, longitude: 2 } });
+    expect(container.textContent).toBe("");
+    await act(async () => raiz!.render(<Tela numero={null} />));
+    expect(assinaturas).toHaveLength(1);
+    expect(ultima().ativa).toBe(false);
   });
 });
 

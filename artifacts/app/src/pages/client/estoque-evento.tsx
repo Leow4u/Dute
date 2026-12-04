@@ -12,6 +12,8 @@ import { useEffect, useId, useReducer, useRef, useState, type Ref } from "react"
 import { LIMITES, nomeComTamanho, nomeSemTamanho } from "@workspace/dominio";
 import { CalendarDays, Check, Package, Search, X } from "lucide-react";
 
+import { AvisoDaReserva } from "@/features/eventos/aviso-da-reserva";
+import { consultaDoRascunho, RESERVA_POR_PERIODO } from "@/lib/eventos/reserva";
 import { BotaoDeAcao, type EstadoDaAcao } from "@/components/ui/botao-de-acao";
 import { Button } from "@/components/ui/button";
 import { AvisoDaAcaoDoDialogo, CLASSE_DO_ESMAECIDO, CLASSE_DO_TRAVADO, useDialogoEmAcao } from "@/components/ui/dialog";
@@ -502,7 +504,7 @@ function LinhaDoPainel({
           )}
         </span>
         <span className="block truncate text-xs text-muted-foreground">
-          {produto ? `${codigo} · ${textoDoDisponivel(Math.max(0, produto.available))}` : codigo}
+          {produto ? `${codigo} · ${textoDoDisponivel(Math.max(0, produto.available))}${RESERVA_POR_PERIODO ? " hoje" : ""}` : codigo}
         </span>
       </span>
       <QuantityStepper
@@ -589,7 +591,7 @@ export function PainelDoEvento({
   if (!comBusca && busca) setBusca("");
   const encontrados = itensDoPainel(itens, comBusca ? busca : "");
   const vistos = expanded ? encontrados : encontrados.slice(0, ITENS_A_VISTA_NO_PAINEL);
-  const falta = textoDasFaltas(faltasDeSaldo(itens, produtos));
+  const falta = RESERVA_POR_PERIODO ? null : textoDasFaltas(faltasDeSaldo(itens, produtos));
   const pecas = itens.reduce((soma, item) => soma + item.quantity, 0);
   const buscaDoEvento = `Buscar entre os ${itens.length.toLocaleString("pt-BR")} itens do evento`;
   // Na coluna, o painel é a região complementar do catálogo, com o nome do título; na gaveta, o diálogo já tem o nome.
@@ -621,6 +623,7 @@ export function PainelDoEvento({
             Itens do evento
           </h2>
           <p className="text-xs text-muted-foreground">{`${edicao.event_name} · ${resumoDosItens(itens)}`}</p>
+          <AvisoDaReserva consulta={consultaDoRascunho(edicao.cronograma.map((m) => ({ tipo: m.tipo, ...m.previsto })), itens, edicao.customer_code)} />
           {falta ? <p className="mt-1 text-xs font-semibold text-warning-soft-foreground">{falta}</p> : null}
         </div>
         <div className="flex shrink-0 items-center gap-1">

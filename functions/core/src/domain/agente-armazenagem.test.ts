@@ -111,9 +111,27 @@ describe("o que cada uma responde", () => {
     const lista = await rodar("listar_pedidos", escopo("cliente"), { situacao: "recusados" });
     assert.deepEqual(lista.pedidos.map((pedido: Record<string, unknown>) => [pedido.numero, pedido.etapa, pedido.motivo_recusa]), [["PED-0044", "Recusado", "Sem saldo"]]);
     const detalhe = await rodar("ver_pedido", escopo("cliente"));
-    assert.deepEqual([detalhe.encontrado, detalhe.pedido.etapa, detalhe.itens], [true, "Saiu", [{ codigo: "POLO-M", nome: "Camisa polo", quantidade: 3 }]]);
+    assert.deepEqual([detalhe.encontrado, detalhe.pedido.etapa, detalhe.itens], [true, "Saiu para entrega", [{ codigo: "POLO-M", nome: "Camisa polo", quantidade: 3 }]]);
     assert.deepEqual(await rodar("ver_pedido", escopo("cliente"), { referencia: "r9" }), { encontrado: false });
     assert.deepEqual(await rodar("ver_pedido", escopo("cliente"), { referencia: "PED-9999" }), { encontrado: false });
+  });
+
+  it("cita o atraso na etapa publicada e deixa de citá-lo na entrega", async () => {
+    const prazo = "2026-10-23T14:00:00.000Z";
+    const pedido = { ...DADOS.client_request_status.r1, due_at: prazo };
+    const dados = {
+      ...DADOS,
+      client_request_status: { r1: pedido },
+      client_order_tracking: porId({ id: "ord_r1", customer_code: DADOS.client_request_status.r1.customer_code, status: "separating", updated_at: prazo }),
+    };
+    const alvo = escopo("cliente");
+    const lista = await rodar("listar_pedidos", alvo, { situacao: "atrasados" }, dados);
+    const detalhe = await rodar("ver_pedido", alvo, { referencia: "r1" }, dados);
+    assert.equal(lista.atrasados, 1);
+    assert.deepEqual(lista.pedidos[0], detalhe.pedido);
+    assert.deepEqual([detalhe.pedido.etapa, detalhe.pedido.em_atraso], ["Em separação", true]);
+    dados.client_order_tracking.ord_r1.status = "delivered";
+    assert.equal((await rodar("listar_pedidos", alvo, { situacao: "atrasados" }, dados)).total, 0);
   });
 
   it("as movimentações do período, só do cliente e só a entrada e a saída de verdade; o período inválido volta como erro", async () => {

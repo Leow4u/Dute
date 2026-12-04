@@ -105,7 +105,7 @@ describe("rotas do Comercial", () => {
   });
 
   it("o App desenha o Comercial no shell dele, e o WMS no shell de hoje", () => {
-    expect(APP_SOURCE).toMatch(/layout: layoutDaRota\(path\)/);
+    expect(APP_SOURCE).toContain("layout: LAYOUT_DA_ROTA[layoutDaRota(path)]");
     expect(APP_SOURCE).toMatch(/comercial: ComercialLayout/);
     expect(APP_SOURCE).not.toMatch(/layout:\s*isSettingsPath\(path\)\s*\?\s*"settings"\s*:\s*"app"/);
   });

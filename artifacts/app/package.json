@@ -11,7 +11,7 @@
     "serve": "vite preview --config vite.config.ts --host 0.0.0.0",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "lint": "oxlint --deny-warnings src && vitest run src/lib/theme-colors.test.ts src/lib/carregando/trava.test.ts src/lib/customer-literals.test.ts"
+    "lint": "oxlint --deny-warnings src && vitest run src/lib/theme-colors.test.ts src/lib/carregando/trava.test.ts src/lib/customer-literals.test.ts src/lib/cloud-api-indices.test.ts"
   },
   "devDependencies": {
     "@hookform/resolvers": "^3.10.0",
@@ -65,7 +65,6 @@
     "jsdom": "26.1.0",
     "lucide-react": "catalog:",
     "next-themes": "^0.4.6",
-    "oxlint": "1.96.0",
     "pdfjs-dist": "6.4.299",
     "react": "catalog:",
     "react-day-picker": "^9.11.1",

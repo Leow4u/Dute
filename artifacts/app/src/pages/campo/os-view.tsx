@@ -32,7 +32,7 @@ import {
   type ItemNoCampo,
 } from "@/lib/campo/os-no-campo";
 import { buscarNoCatalogo, type ItemDoCatalogo } from "@/lib/operacao/demanda-direta";
-import { ETAPA_ROTULO, horaDe, type EtapaDaOs, type FichaDaOs } from "@/lib/operacao/ficha-da-os";
+import { aceitaFoto, ETAPA_ROTULO, horaDe, MOTIVO_FOTO_BLOQUEADA, type EtapaDaOs, type FichaDaOs } from "@/lib/operacao/ficha-da-os";
 import { cn } from "@/lib/utils";
 import { CarregandoNaRegiao } from "@/components/ui/carregando-na-regiao";
 import { FaixaAoVivo, FalhaAoVivo } from "@/components/ui/erro-na-leitura";
@@ -66,12 +66,14 @@ export function Cartao({ titulo, children, acao }: { titulo: string; children: R
   );
 }
 
-export function BotaoDeFoto({ rotulo, onFotos, variante = "outline" }: { rotulo: string; onFotos: (arquivos: File[]) => void; variante?: "outline" | "primario" }) {
-  return (
+export function BotaoDeFoto({ rotulo, onFotos, bloqueado = false, variante = "outline" }: { rotulo: string; onFotos: (arquivos: File[]) => void; bloqueado?: boolean; variante?: "outline" | "primario" }) {
+  const motivoId = useId();
+  const controle = (
     <label
       className={cn(
         "inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-md px-4 text-sm font-semibold focus-within:outline-hidden focus-within:ring-2 focus-within:ring-foco",
         variante === "primario" ? "bg-primary text-primary-foreground hover:bg-primary-hover" : "border border-border bg-card text-foreground hover:bg-muted",
+        bloqueado && "cursor-not-allowed opacity-50",
       )}
     >
       <Camera aria-hidden="true" className="size-4" />
@@ -81,14 +83,22 @@ export function BotaoDeFoto({ rotulo, onFotos, variante = "outline" }: { rotulo:
         accept="image/jpeg,image/png,image/webp"
         capture="environment"
         multiple
+        disabled={bloqueado}
+        aria-describedby={bloqueado ? motivoId : undefined}
         className="sr-only"
         onChange={(event) => {
-          onFotos(Array.from(event.target.files ?? []));
+          if (!bloqueado) onFotos(Array.from(event.target.files ?? []));
           event.target.value = "";
         }}
       />
     </label>
   );
+  return bloqueado ? (
+    <div className="flex flex-wrap items-center gap-2">
+      {controle}
+      <span id={motivoId} className="text-sm text-muted-foreground">{MOTIVO_FOTO_BLOQUEADA}</span>
+    </div>
+  ) : controle;
 }
 
 /** A origem e o destino, com "Abrir no Maps" e o contato do local com "Ligar" (canvas de 26/10/2026, item 4). */
@@ -357,9 +367,10 @@ export function useUrlsGuardadas(pendentes: readonly RegistroNaFila[], numero: s
   return urls;
 }
 
-function Fotos({ ficha, urls, pendentes, recebe, onFotos }: { ficha: FichaDaOs; urls: Readonly<Record<string, string>>; pendentes: readonly RegistroNaFila[]; recebe: boolean; onFotos: (arquivos: File[]) => void }) {
+function Fotos({ ficha, urls, pendentes, concluidaNaFila, onFotos }: { ficha: FichaDaOs; urls: Readonly<Record<string, string>>; pendentes: readonly RegistroNaFila[]; concluidaNaFila: boolean; onFotos: (arquivos: File[]) => void }) {
   const guardadas = useUrlsGuardadas(pendentes, ficha.numero);
   const gravadas = [...ficha.fotos].sort((a, b) => b.instante.localeCompare(a.instante));
+  const bloqueada = !aceitaFoto(ficha.status);
   return (
     <Cartao titulo={`Fotos · ${gravadas.length + guardadas.length}`}>
       <ul className="grid grid-cols-3 gap-2">
@@ -380,7 +391,7 @@ function Fotos({ ficha, urls, pendentes, recebe, onFotos }: { ficha: FichaDaOs; 
           </li>
         ))}
       </ul>
-      {recebe ? <BotaoDeFoto rotulo="Tirar foto" onFotos={onFotos} /> : null}
+      {bloqueada || !concluidaNaFila ? <BotaoDeFoto rotulo="Tirar foto" bloqueado={bloqueada} onFotos={onFotos} /> : null}
     </Cartao>
   );
 }
@@ -544,13 +555,14 @@ function Ocorrencia({ ficha, onRegistrar, onFotos, onFechar, agora }: { ficha: F
   const [fotos, setFotos] = useState<File[]>([]);
   const [tentou, setTentou] = useState(false);
   const curta = descricao.trim().length < 3;
+  const bloqueada = !aceitaFoto(ficha.status);
   return (
     <form
       className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault();
         setTentou(true);
-        if (curta) return;
+        if (curta || bloqueada) return;
         onRegistrar(registroDeOcorrencia(ficha, descricao, agora()));
         if (fotos.length) onFotos(fotos, { legenda: `Ocorrência: ${descricao.trim()}` });
         onFechar();
@@ -561,7 +573,7 @@ function Ocorrencia({ ficha, onRegistrar, onFotos, onFechar, agora }: { ficha: F
         <textarea id={`${id}-descricao`} rows={4} className="w-full rounded-md border border-input bg-card px-3 py-2 text-base text-foreground" value={descricao} onChange={(event) => setDescricao(event.target.value)} />
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <BotaoDeFoto rotulo={fotos.length ? `Fotos · ${fotos.length}` : "Tirar foto"} onFotos={(novas) => setFotos([...fotos, ...novas])} />
+        <BotaoDeFoto rotulo={fotos.length ? `Fotos · ${fotos.length}` : "Tirar foto"} bloqueado={bloqueada} onFotos={(novas) => setFotos([...fotos, ...novas])} />
       </div>
       {tentou && curta ? (
         <p role="alert" className="text-sm text-destructive">
@@ -572,7 +584,7 @@ function Ocorrencia({ ficha, onRegistrar, onFotos, onFechar, agora }: { ficha: F
         <Button type="button" variant="outline" size="lg" onClick={onFechar}>
           Cancelar
         </Button>
-        <Button type="submit" size="lg">
+        <Button type="submit" size="lg" disabled={bloqueada}>
           Registrar
         </Button>
       </div>
@@ -630,7 +642,7 @@ export function CampoOsView({
   }
   // A conclusão guardada na fila fecha a OS no celular: nada mais se registra nela.
   const concluidaNaFila = Boolean(conclusaoGuardada(ficha, pendentes));
-  const recebe = (ficha.status === "agendada" || ficha.status === "em_execucao") && !concluidaNaFila;
+  const recebe = aceitaFoto(ficha.status) && !concluidaNaFila;
   const podeConcluir = problemaParaConcluir(ficha, pendentes, uid) === null;
   const etapas = etapasNoCampo(ficha, pendentes);
   const emExecucao = ficha.status === "em_execucao" || etapas.etapas.some((etapa) => etapa.estado === "guardada");
@@ -678,7 +690,7 @@ export function CampoOsView({
       <Etapas ficha={ficha} pendentes={pendentes} recebe={recebe} onRegistrar={onRegistrar} agora={agora} />
       <Itens ficha={ficha} itens={itens} guardadas={guardadas} emExecucao={recebe && emExecucao} onRegistrar={onRegistrar} onIncluir={(linha) => setIncluir({ linha })} agora={agora} />
       <Equipe ficha={ficha} pendentes={pendentes} uid={uid} recebe={recebe} onRegistrar={onRegistrar} agora={agora} />
-      <Fotos ficha={ficha} urls={urls} pendentes={pendentes} recebe={recebe} onFotos={(arquivos) => onFotos(arquivos, { etapa: etapaEmCurso })} />
+      <Fotos ficha={ficha} urls={urls} pendentes={pendentes} concluidaNaFila={concluidaNaFila} onFotos={(arquivos) => onFotos(arquivos, { etapa: etapaEmCurso })} />
       {erroDasFotos ? (
         <p role="alert" className="text-sm text-destructive">
           {erroDasFotos}
@@ -709,7 +721,7 @@ export function CampoOsView({
           {incluir ? <IncluirItem ficha={ficha} linhaInicial={incluir.linha} catalogo={catalogo} onRegistrar={onRegistrar} onFechar={() => setIncluir(null)} agora={agora} /> : null}
         </SheetContent>
       </Sheet>
-      <Sheet open={ocorrencia} onOpenChange={setOcorrencia}>
+      <Sheet open={ocorrencia && !concluidaNaFila} onOpenChange={setOcorrencia}>
         <SheetContent side="bottom" className="max-h-[92dvh] overflow-y-auto bg-card">
           <SheetHeader className="mb-4 text-left">
             <SheetTitle>Registrar ocorrência</SheetTitle>

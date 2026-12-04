@@ -1,33 +1,17 @@
 import { initializeApp } from "firebase-admin/app";
-import { getFirestore } from "firebase-admin/firestore";
-import { getStorage } from "firebase-admin/storage";
-import { getAuth } from "firebase-admin/auth";
 import { HttpsError, onCall, onRequest } from "firebase-functions/https";
 import { setGlobalOptions } from "firebase-functions/v2";
+import { onDocumentWritten } from "firebase-functions/v2/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 
 import { REMETENTE_DOS_AVISOS, emailParaQualquerContato, enderecoDoApp, segredosDoResend } from "./domain/avisos.js";
-import { enviarPeloResend, enviarSoAuditoria, markNotificationsReadFor, relatoDosDesistidos, runNotificationsFor, soParaADutelog } from "./domain/avisos-gravacao.js";
-import { completeServiceOrderFor } from "./domain/conclusao-gravacao.js";
-import { sendInviteEmailVerificationFor } from "./domain/confirmacao-email.js";
-import { resolveFieldCompletionFor } from "./domain/conclusao-recusada-gravacao.js";
-import { openStorageDemandFor } from "./domain/demanda-do-armazem-gravacao.js";
-import { openDirectDemandFor } from "./domain/demanda-direta-gravacao.js";
-import { registerItemFor, registerOccurrenceFor, registerPresenceFor, registerStepFor } from "./domain/execucao-gravacao.js";
-import { attachPhotoFor, type ConferirArquivo } from "./domain/fotos-gravacao.js";
-import { saveCollaboratorFor, saveVehicleFor } from "./domain/gravacao.js";
+import type { ConferirArquivo } from "./domain/fotos-gravacao.js";
 import { assertLiberado, operacaoLiberada, retencaoLiberada } from "./domain/liberacao.js";
-import { saveServiceOrderFor } from "./domain/os-gravacao.js";
-import { reopenServiceOrderFor, reviewServiceOrderFor } from "./domain/revisao-gravacao.js";
 import { requireOperacaoCaller } from "./domain/profile.js";
-import { runRetentionFor } from "./domain/retencao-gravacao.js";
-import { runPhotoRetentionFor, type ApagarArquivo } from "./domain/retencao-das-fotos-gravacao.js";
-import { runDailyAlertsFor } from "./domain/rotina-gravacao.js";
-import { declineServiceRequestFor, requestServiceFor } from "./domain/solicitacao-gravacao.js";
-import { getRoomBoardFor } from "./domain/tv-leitura.js";
-import { sendSurveyToCommercialFor } from "./domain/vistoria-gravacao.js";
+import type { ApagarArquivo } from "./domain/retencao-das-fotos-gravacao.js";
 import { PROJECT_ID } from "./project.js";
-import { createApiHandler } from "./api/handler.js";
+import { segredosDaInfleet } from "./infleet-deploy.js";
+import { createApiGateway } from "./api/gateway.js";
 import { apiBrowserOrigins } from "./api/browser.js";
 
 /**
@@ -49,8 +33,12 @@ setGlobalOptions({
   memory: "256MiB",
 });
 
-const db = getFirestore();
-const api = createApiHandler(db, PROJECT_ID, (token) => getAuth().verifyIdToken(token, true));
+const api = createApiGateway(PROJECT_ID);
+
+async function bancoDaOperacao() {
+  const { getFirestore } = await import("firebase-admin/firestore");
+  return getFirestore();
+}
 
 /** API REST externa. IAM permite chegar ao gateway; a aplicação autentica cada ação. */
 export const duteApi = onRequest({ cors: apiBrowserOrigins(PROJECT_ID), invoker: "public", timeoutSeconds: 60 }, async (request, response) => {
@@ -79,6 +67,7 @@ export const duteApi = onRequest({ cors: apiBrowserOrigins(PROJECT_ID), invoker:
 
 /** O tipo e o tamanho do arquivo no bucket padrão do projeto, ou null quando ele não existe. */
 const conferirArquivo: ConferirArquivo = async (caminho) => {
+  const { getStorage } = await import("firebase-admin/storage");
   const arquivo = getStorage().bucket().file(caminho);
   const [existe] = await arquivo.exists();
   if (!existe) return null;
@@ -88,120 +77,159 @@ const conferirArquivo: ConferirArquivo = async (caminho) => {
 
 /** Apaga o arquivo do bucket padrão (a retenção das fotos da OS); o que já não existe conta como apagado. */
 const apagarDoBucket: ApagarArquivo = async (caminho) => {
+  const { getStorage } = await import("firebase-admin/storage");
   await getStorage().bucket().file(caminho).delete({ ignoreNotFound: true });
 };
 
 /** Cria, atualiza, desativa ou reativa um colaborador. */
 export const saveCollaborator = onCall(async (request) => {
+  const db = await bancoDaOperacao();
   const caller = await requireOperacaoCaller(db, request, PROJECT_ID);
+  const { saveCollaboratorFor } = await import("./domain/gravacao.js");
   return saveCollaboratorFor(db, caller, request.data);
 });
 
 /** Cria, atualiza, desativa ou reativa um veículo. */
 export const saveVehicle = onCall(async (request) => {
+  const db = await bancoDaOperacao();
   const caller = await requireOperacaoCaller(db, request, PROJECT_ID);
+  const { saveVehicleFor } = await import("./domain/gravacao.js");
   return saveVehicleFor(db, caller, request.data);
 });
 
 /** Abre (todo o saldo), planeja (várias OS com fatias), abre a vistoria, agenda, muda os itens ou cancela a OS. */
 export const saveServiceOrder = onCall(async (request) => {
+  const db = await bancoDaOperacao();
   const caller = await requireOperacaoCaller(db, request, PROJECT_ID);
+  const { saveServiceOrderFor } = await import("./domain/os-gravacao.js");
   return saveServiceOrderFor(db, caller, request.data);
 });
 
 /** Abre a demanda direta (paraquedas e emergencial), sem orçamento, em Para planejar. */
 export const openDirectDemand = onCall(async (request) => {
+  const db = await bancoDaOperacao();
   const caller = await requireOperacaoCaller(db, request, PROJECT_ID);
+  const { openDirectDemandFor } = await import("./domain/demanda-direta-gravacao.js");
   return openDirectDemandFor(db, caller, request.data);
 });
 
 /** Abre a demanda e as OS da entrega pela Dutelog de um pedido de saída do WMS; a retirada pelo cliente não gera OS. */
 export const openStorageDemand = onCall(async (request) => {
+  const db = await bancoDaOperacao();
   const caller = await requireOperacaoCaller(db, request, PROJECT_ID, { wms: true });
+  const { openStorageDemandFor } = await import("./domain/demanda-do-armazem-gravacao.js");
   return openStorageDemandFor(db, caller, request.data);
 });
 
 /** Registra a etapa da OS com o instante em que aconteceu; a primeira põe a OS Em execução. */
 export const registerStep = onCall(async (request) => {
+  const db = await bancoDaOperacao();
   const caller = await requireOperacaoCaller(db, request, PROJECT_ID, { campo: true });
+  const { registerStepFor } = await import("./domain/execucao-gravacao.js");
   return registerStepFor(db, caller, request.data);
 });
 
 /** Registra uma ocorrência na OS agendada ou em execução. */
 export const registerOccurrence = onCall(async (request) => {
+  const db = await bancoDaOperacao();
   const caller = await requireOperacaoCaller(db, request, PROJECT_ID, { campo: true });
+  const { registerOccurrenceFor } = await import("./domain/execucao-gravacao.js");
   return registerOccurrenceFor(db, caller, request.data);
 });
 
 /** Registra o feito de um item da OS ou o que foi executado além do planejado (incluído em campo). */
 export const registerItem = onCall(async (request) => {
+  const db = await bancoDaOperacao();
   const caller = await requireOperacaoCaller(db, request, PROJECT_ID, { campo: true });
+  const { registerItemFor } = await import("./domain/execucao-gravacao.js");
   return registerItemFor(db, caller, request.data);
 });
 
 /** Anexa à OS a foto que já subiu ao Storage, depois de conferir o arquivo. */
 export const attachPhoto = onCall(async (request) => {
+  const db = await bancoDaOperacao();
   const caller = await requireOperacaoCaller(db, request, PROJECT_ID, { campo: true });
+  const { attachPhotoFor } = await import("./domain/fotos-gravacao.js");
   return attachPhotoFor(db, caller, request.data, conferirArquivo);
 });
 
 /** Marca a entrada ou a saída de alguém da equipe na OS; o líder marca todos, quem tem o app marca a própria. */
 export const registerPresence = onCall(async (request) => {
+  const db = await bancoDaOperacao();
   const caller = await requireOperacaoCaller(db, request, PROJECT_ID, { campo: true });
+  const { registerPresenceFor } = await import("./domain/execucao-gravacao.js");
   return registerPresenceFor(db, caller, request.data);
 });
 
 /** Conclui a OS em execução com a assinatura do responsável ou "sem aceite no local"; a OS vai para Em revisão. */
 export const completeServiceOrder = onCall(async (request) => {
+  const db = await bancoDaOperacao();
   const caller = await requireOperacaoCaller(db, request, PROJECT_ID, { campo: true });
+  const { completeServiceOrderFor } = await import("./domain/conclusao-gravacao.js");
   return completeServiceOrderFor(db, caller, request.data, conferirArquivo);
 });
 
 /** Anexa à conclusão a assinatura da conclusão recusada do celular, ou a dispensa (pergunta 66). */
 export const resolveFieldCompletion = onCall(async (request) => {
+  const db = await bancoDaOperacao();
   const caller = await requireOperacaoCaller(db, request, PROJECT_ID);
+  const { resolveFieldCompletionFor } = await import("./domain/conclusao-recusada-gravacao.js");
   return resolveFieldCompletionFor(db, caller, request.data);
 });
 
 /** Revisa a OS concluída: decide cada divergência; a OS vai para Revisada e a demanda recebe o resumo da Operação. */
 export const reviewServiceOrder = onCall(async (request) => {
+  const db = await bancoDaOperacao();
   const caller = await requireOperacaoCaller(db, request, PROJECT_ID);
+  const { reviewServiceOrderFor } = await import("./domain/revisao-gravacao.js");
   return reviewServiceOrderFor(db, caller, request.data);
 });
 
 /** Reabre a OS revisada (owner e admin): volta a Em execução, com a revisão e a conclusão guardadas no histórico. */
 export const reopenServiceOrder = onCall(async (request) => {
+  const db = await bancoDaOperacao();
   const caller = await requireOperacaoCaller(db, request, PROJECT_ID);
+  const { reopenServiceOrderFor } = await import("./domain/revisao-gravacao.js");
   return reopenServiceOrderFor(db, caller, request.data);
 });
 
 /** Envia a vistoria em execução ao Comercial (ambientes, fotos, itens levantados e medidas): a OS vai para Revisada, sem revisão. */
 export const sendSurveyToCommercial = onCall(async (request) => {
+  const db = await bancoDaOperacao();
   const caller = await requireOperacaoCaller(db, request, PROJECT_ID, { campo: true });
+  const { sendSurveyToCommercialFor } = await import("./domain/vistoria-gravacao.js");
   return sendSurveyToCommercialFor(db, caller, request.data);
 });
 
 /** O cliente pede uma OS pelo portal: a solicitação cai em Para planejar; nunca abre demanda nem OS sozinha. */
 export const requestService = onCall(async (request) => {
+  const db = await bancoDaOperacao();
   const caller = await requireOperacaoCaller(db, request, PROJECT_ID, { portal: true });
+  const { requestServiceFor } = await import("./domain/solicitacao-gravacao.js");
   return requestServiceFor(db, caller, request.data, conferirArquivo);
 });
 
 /** Recusa a solicitação do portal com o motivo, que o cliente lê. */
 export const declineServiceRequest = onCall(async (request) => {
+  const db = await bancoDaOperacao();
   const caller = await requireOperacaoCaller(db, request, PROJECT_ID);
+  const { declineServiceRequestFor } = await import("./domain/solicitacao-gravacao.js");
   return declineServiceRequestFor(db, caller, request.data);
 });
 
 /** O cliente abriu o sino do portal: os avisos até agora ficam vistos para este login. */
 export const markNotificationsRead = onCall(async (request) => {
+  const db = await bancoDaOperacao();
   const caller = await requireOperacaoCaller(db, request, PROJECT_ID, { sino: true });
+  const { markNotificationsReadFor } = await import("./domain/avisos-gravacao.js");
   return markNotificationsReadFor(db, caller, request.data);
 });
 
 /** O quadro do dia para a TV da sala: agendadas, em execução e concluídas, sem valor nem contato. Só lê; o painel não grava nada. */
 export const getRoomBoard = onCall(async (request) => {
+  const db = await bancoDaOperacao();
   const caller = await requireOperacaoCaller(db, request, PROJECT_ID, { painel: true });
+  const { getRoomBoardFor } = await import("./domain/tv-leitura.js");
   return getRoomBoardFor(db, caller);
 });
 
@@ -212,8 +240,26 @@ export const getRoomBoard = onCall(async (request) => {
  */
 export const runDailyAlerts = onSchedule({ schedule: "every day 06:00", timeZone: "America/Sao_Paulo", timeoutSeconds: 300 }, async () => {
   if (!operacaoLiberada(PROJECT_ID)) return;
-  const resultado = await runDailyAlertsFor(db);
+  const { runDailyAlertsFor } = await import("./domain/rotina-gravacao.js");
+  const resultado = await runDailyAlertsFor(await bancoDaOperacao());
   console.info("runDailyAlerts", resultado);
+});
+
+/** Somente veículos vinculados a OS em andamento, em uma execução por vez. */
+export const syncInfleetTracking = onSchedule({ schedule: "every 5 minutes", timeZone: "America/Sao_Paulo", timeoutSeconds: 540, maxInstances: 1, concurrency: 1, omit: PROJECT_ID !== "dute-homolog", secrets: segredosDaInfleet(PROJECT_ID) }, async () => {
+  if (PROJECT_ID !== "dute-homolog" || !operacaoLiberada(PROJECT_ID)) return;
+  const { sincronizarRastreio } = await import("./domain/rastreio-gravacao.js");
+  const { provedorDaHomologacao } = await import("./domain/rastreio.js");
+  await sincronizarRastreio(await bancoDaOperacao(), provedorDaHomologacao(PROJECT_ID, process.env));
+});
+
+export const clearStaleServiceTracking = onDocumentWritten({ document: "service_orders/{numero}", retry: true, omit: PROJECT_ID !== "dute-homolog" }, async (event) => {
+  if (PROJECT_ID !== "dute-homolog" || !operacaoLiberada(PROJECT_ID)) return;
+  const { limparRastreioObsoleto, mudouVinculoDoRastreio } = await import("./domain/rastreio-gravacao.js");
+  const numero = event.params.numero;
+  if (mudouVinculoDoRastreio(numero, event.data?.before.data(), event.data?.after.data())) {
+    await limparRastreioObsoleto(await bancoDaOperacao(), numero);
+  }
 });
 
 /**
@@ -226,6 +272,9 @@ export const runDailyAlerts = onSchedule({ schedule: "every day 06:00", timeZone
  */
 export const runOperacaoRetention = onSchedule({ schedule: "every day 03:20", timeZone: "America/Sao_Paulo", timeoutSeconds: 540, maxInstances: 1 }, async () => {
   if (!retencaoLiberada(PROJECT_ID)) return;
+  const db = await bancoDaOperacao();
+  const { runRetentionFor } = await import("./domain/retencao-gravacao.js");
+  const { runPhotoRetentionFor } = await import("./domain/retencao-das-fotos-gravacao.js");
   const [avisos, fotos] = await Promise.allSettled([runRetentionFor(db), runPhotoRetentionFor(db, apagarDoBucket)]);
   console.info("runOperacaoRetention", {
     avisos: avisos.status === "fulfilled" ? avisos.value : "falhou",
@@ -249,9 +298,10 @@ export const runNotifications = onSchedule({ schedule: "every 5 minutes", timeZo
   const origem = enderecoDoApp(PROJECT_ID);
   if (!origem) return;
   const chave = process.env.RESEND_API_KEY?.trim();
+  const { enviarPeloResend, enviarSoAuditoria, runNotificationsFor, soParaADutelog, relatoDosDesistidos } = await import("./domain/avisos-gravacao.js");
   const pelaApi = chave ? enviarPeloResend(chave) : enviarSoAuditoria;
   const enviar = emailParaQualquerContato(PROJECT_ID) ? pelaApi : soParaADutelog(pelaApi);
-  const resultado = await runNotificationsFor(db, { origem, remetente: REMETENTE_DOS_AVISOS, enviar });
+  const resultado = await runNotificationsFor(await bancoDaOperacao(), { origem, remetente: REMETENTE_DOS_AVISOS, enviar });
   console.info("runNotifications", { ...resultado, desistidos: resultado.desistidos.length });
   // A falha definitiva vai para o log de erro, que o painel do sistema mostra.
   const relato = relatoDosDesistidos(resultado.desistidos);
@@ -263,6 +313,10 @@ export const sendInviteEmailVerification = onCall({ timeoutSeconds: 60, secrets:
   assertLiberado(PROJECT_ID);
   try {
     const chave = process.env.RESEND_API_KEY?.trim();
+    const db = await bancoDaOperacao();
+    const { enviarPeloResend } = await import("./domain/avisos-gravacao.js");
+    const { sendInviteEmailVerificationFor } = await import("./domain/confirmacao-email.js");
+    const { getAuth } = await import("firebase-admin/auth");
     return await sendInviteEmailVerificationFor(db, request.auth, request.data, {
       projectId: PROJECT_ID, auth: getAuth(), enviar: chave ? enviarPeloResend(chave) : null,
     });

@@ -70,7 +70,7 @@ export function ComprovanteView({
   const tentandoOComprovante = useTentandoNoRelogio(Boolean(leitura?.tentando));
   const esperaAsFotos = lendoAsFotos && !desistiu;
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 text-foreground md:px-8">
+    <div className="mx-auto flex w-full flex-col gap-5 px-4 py-6 text-foreground sm:px-6 lg:px-8">
       <div className="no-print flex flex-wrap items-center gap-3">
         <Button asChild variant="ghost" size="sm">
           <Link href={`/portal/servicos?os=${encodeURIComponent(numero)}`}>

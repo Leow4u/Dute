@@ -1,10 +1,12 @@
+import { quantidadeDeEnvioValida } from "@workspace/dominio";
+
 /**
  * "Envios para a Dutelog": mercadoria que um fornecedor da BTG vai entregar
  * no armazém da Dutelog. A BTG avisa para a equipe se programar; a Dutelog
  * confirma e, na chegada, confere. Tudo vem de client_request_status.
  */
 
-import { parseDate, sortByCreatedDesc } from "./client-home";
+import { dataDaChegada, parseDate, sortByCreatedDesc } from "./client-home";
 
 type AnyRecord = Record<string, unknown>;
 
@@ -58,8 +60,8 @@ const shortDate = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-d
 const integer = new Intl.NumberFormat("pt-BR");
 
 export function formatArrival(value: unknown) {
-  const date = parseDate(value);
-  return date ? weekday.format(date).replace(".", "").replace(",", ",") : "";
+  const date = dataDaChegada(value);
+  return date ? weekday.format(date).replace(".", "") : "";
 }
 
 export type ReceivedView = { label: string; tone: "ok" | "short" | "over"; differences: string[] };
@@ -136,8 +138,8 @@ export function splitShipments(requests: AnyRecord[]) {
     .filter(({ view }) => view.stage === "notified" || view.stage === "confirmed")
     .sort(
       (left, right) =>
-        (parseDate(left.request.due_at)?.getTime() ?? Number.MAX_SAFE_INTEGER) -
-        (parseDate(right.request.due_at)?.getTime() ?? Number.MAX_SAFE_INTEGER),
+        (dataDaChegada(left.request.due_at)?.getTime() ?? Number.MAX_SAFE_INTEGER) -
+        (dataDaChegada(right.request.due_at)?.getTime() ?? Number.MAX_SAFE_INTEGER),
     )
     .map(({ view }) => view);
   const history = views.filter(({ view }) => !(view.stage === "notified" || view.stage === "confirmed")).map(({ view }) => view);
@@ -179,7 +181,7 @@ export function parsePastedItems(source: string): { lines: PastedLine[]; ignored
     const parts = row.split(/\t|;|\s{2,}|\s+(?=[\d.,]+\s*$)/).map((part) => part.trim()).filter(Boolean);
     const code = parts[0] ?? "";
     const quantity = quantidadeEscrita(parts[parts.length - 1] ?? "");
-    if (parts.length < 2 || !code || !Number.isFinite(quantity) || quantity <= 0) {
+    if (parts.length < 2 || !code || !quantidadeDeEnvioValida(quantity)) {
       ignored += 1;
       continue;
     }
@@ -246,14 +248,9 @@ export function invoiceDraft(reading: InvoiceReading): InvoiceDraftLine[] {
  * aviso como "código a definir": a Dutelog lê a etiqueta na conferência.
  * Sem código, o nome do produto é obrigatório.
  */
-export function shipmentLineProblem(
-  index: number,
-  line: { code: string; name: string; quantity: number; inStock: boolean },
-) {
-  if (!line.code.trim() && !line.name.trim()) return `Item ${index + 1}: informe o código ou o nome do produto.`;
-  if (line.code.trim() && !line.inStock && !line.name.trim()) return `Item ${index + 1}: produto novo, informe o nome.`;
-  if (line.quantity <= 0) return `Item ${index + 1}: informe quantas peças vêm.`;
-  return null;
+export function shipmentNameProblem(code: string, name: string, inStock: boolean) {
+  if (inStock || name.trim()) return null;
+  return code.trim() ? "Informe o nome do produto novo." : "Informe o código ou o nome do produto.";
 }
 
 /** Linha sem código vira item "código a definir", com o código do fornecedor anotado. */

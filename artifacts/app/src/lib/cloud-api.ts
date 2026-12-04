@@ -1615,6 +1615,7 @@ function laneTask(input: {
   box_lines?: AnyRecord[];
   /** Quando a primeira linha do pedido foi separada (separação com caixas, parte 2). */
   separation_started_at?: unknown;
+  stock_reservation_status?: string;
   /** O lacre do pedido e quantos volumes ele tem (separação com caixas, parte 4d). */
   seal_code?: unknown;
   package_count?: unknown;
@@ -1662,6 +1663,7 @@ function laneTask(input: {
     box: input.box,
     receipt_id: input.receipt_id,
     box_lines: input.box_lines,
+    stock_reservation_status: input.stock_reservation_status,
     separation_started_at: input.separation_started_at === undefined ? undefined : toIso(input.separation_started_at) || undefined,
     seal_code: String(input.seal_code ?? "").trim() || undefined,
     package_count: Number(input.package_count ?? 0) || undefined,
@@ -2140,9 +2142,10 @@ async function getWarehouseOps() {
           location: taskItems[0]?.location ?? undefined,
           due_at: task.due_at,
           separation_started_at: task.separation_started_at,
+          stock_reservation_status: task.stock_reservation_status,
           blocked_reason: exceptions
             ? "Há exceção aberta para este picking."
-            : reserved.length && !taskItems.length
+            : task.stock_reservation_status !== "scheduled" && reserved.length && !taskItems.length
               ? "Reserva existe, mas nenhuma linha de picking foi criada."
               : undefined,
         });
@@ -2287,6 +2290,7 @@ async function getWarehouseOps() {
           order_id: task.order_id,
           // "em separação desde 12/11" (separação com caixas, parte 2).
           separation_started_at: task.separation_started_at,
+          stock_reservation_status: task.stock_reservation_status,
           // "42 volumes · lacre 88231" em Para entregar (separação com caixas, parte 4d).
           seal_code: task.seal_code,
           package_count: task.package_count,

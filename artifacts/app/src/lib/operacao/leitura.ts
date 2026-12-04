@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  getDocFromServer,
+  getDocsFromServer,
   onSnapshot,
   queryEqual,
   refEqual,
@@ -66,6 +68,8 @@ export type AlvoDaEscuta = Query<DocumentData> | DocumentReference<DocumentData>
 export type EscutaAoVivo = {
   alvo: AlvoDaEscuta;
   lida: boolean;
+  /** Esta assinatura já recebeu um snapshot do servidor. */
+  sincronizada: boolean;
   /** Está sem o servidor: só o cache, sem nada lido, ou a vista que deixou de estar em dia. */
   falta: boolean;
   /** Com a falta e o que já foi lido: até quando ela estava em dia com o servidor (`Date.now()`). */
@@ -79,7 +83,7 @@ const escutasAbertas = new Set<EscutaAoVivo>();
 
 /** Abre o registro da escuta; `fecharEscuta` o tira quando ela para. */
 export function abrirEscuta(alvo: AlvoDaEscuta): EscutaAoVivo {
-  const escuta: EscutaAoVivo = { alvo, lida: false, falta: false, lidaEm: null, desde: performance.now() };
+  const escuta: EscutaAoVivo = { alvo, lida: false, sincronizada: false, falta: false, lidaEm: null, desde: performance.now() };
   escutasAbertas.add(escuta);
   return escuta;
 }
@@ -142,16 +146,15 @@ function semOServidor(escuta: EscutaAoVivo, lidaEm: number): RespostaDaEscuta {
  *   dia ("Sem conexão · lista de 10:42");
  * - só do cache, sem nada lido, com outra escuta aberta da mesma consulta que
  *   já leu do servidor: o SDK guarda uma vista por consulta e a entrega à
- *   escuta nova, marcada `fromCache` (a revisão da 13i). É a lista lida, com a
- *   falta. Só a aberta conta: a que fechou leva a vista junto;
+ *   escuta nova, marcada `fromCache`. A falta precisa de confirmação pela
+ *   outra escuta, pelo aparelho ou pelo SDK;
  * - só do cache, o documento que existe no cache, com o SDK sem o servidor (o
  *   aparelho sem rede, ou o SDK que se deu por offline): o cache do app é só
  *   de memória, e o SDK só guarda o documento que uma escuta aberta trouxe do
  *   servidor (a ficha da demanda que a lista do shell já leu). É o documento
  *   lido, com a falta. O que não está no cache não diz que ele não existe;
- * - só do cache, sem nada lido, com o SDK sem o servidor, ou vazio (o SDK só
- *   entrega a primeira resposta vazia do cache quando se dá por offline): a
- *   falta de conexão, nunca a lista vazia;
+ * - só do cache e vazio, sem nada lido: espera o servidor. O Firestore pode
+ *   entregar uma consulta já visitada vazia mesmo online (hasCachedResults).
  * - só do cache, sem nada lido, com o aparelho conectado e o SDK em dia: o
  *   cache que chega antes do servidor, que vem logo depois. Vale como lido.
  *
@@ -160,24 +163,31 @@ function semOServidor(escuta: EscutaAoVivo, lidaEm: number): RespostaDaEscuta {
 export function respostaDaEscuta(escuta: EscutaAoVivo, snapshot: RespostaDoSnapshot, agora: () => number = Date.now): RespostaDaEscuta {
   if (snapshot.metadata?.fromCache !== true) {
     escuta.lida = true;
+    escuta.sincronizada = true;
     escuta.falta = false;
     escuta.lidaEm = null;
     return { mostrar: true, falta: false };
   }
-  if (escuta.lida) return semOServidor(escuta, agora());
-  const outra = outraEscutaQueLeu(escuta);
-  if (outra) return semOServidor(escuta, outra.lidaEm ?? agora());
   const semServidor = aparelhoSemRede() || firestoreSoNoCache();
+  if (escuta.lida) {
+    if (escuta.sincronizada || escuta.falta || semServidor) return semOServidor(escuta, agora());
+    return { mostrar: true, falta: false };
+  }
+  const outra = outraEscutaQueLeu(escuta);
+  if (outra) {
+    escuta.lida = true;
+    if (semServidor || outra.falta) return semOServidor(escuta, outra.lidaEm ?? agora());
+    return { mostrar: true, falta: false };
+  }
   const documento = !Array.isArray(snapshot.docs);
   if (documento && snapshot.exists?.() === true) {
     return semServidor ? semOServidor(escuta, firestoreSoNoCacheDesde() ?? agora()) : { mostrar: true, falta: false };
   }
-  const vazia = documento ? true : snapshot.docs!.length === 0;
-  if (semServidor || vazia) {
+  if (semServidor) {
     escuta.falta = true;
     return { mostrar: false, falta: true };
   }
-  return { mostrar: true, falta: false };
+  return { mostrar: (snapshot.docs?.length ?? 0) > 0, falta: false };
 }
 
 /**
@@ -351,6 +361,7 @@ export function useEscutaAoVivo<R>(
     const escuta = abrirEscuta(alvoDa(firestore));
     const naConexao = leituraDeFora(conexao);
     let ultima: RespostaDoSnapshot | null = null;
+    let pediuConfirmacao = false;
     const responder = (snapshot: RespostaDoSnapshot) => {
       ultima = snapshot;
       const doServidor = snapshot.metadata?.fromCache !== true;
@@ -362,6 +373,22 @@ export function useEscutaAoVivo<R>(
       } else if (resposta.falta) {
         firestoreRespondeu(false);
         naConexao.ficouSemResposta(escuta.desde);
+      }
+      if (!resposta.mostrar && !resposta.falta) {
+        // Sem uma resposta anterior, o cache vazio pode ser uma consulta saudável
+        // reaberta ou o SDK offline. A leitura do servidor usa o mesmo alvo da
+        // escuta e só o `unavailable` confirma a falha. O onSnapshot entrega os dados.
+        if (!pediuConfirmacao) {
+          pediuConfirmacao = true;
+          const alvo = escuta.alvo;
+          const confirmar = tipoDoAlvo(alvo) === "document"
+            ? getDocFromServer(alvo as DocumentReference<DocumentData>)
+            : getDocsFromServer(alvo as Query<DocumentData>);
+          void confirmar.catch((erro: unknown) => {
+            if (ultima?.metadata?.fromCache && !escuta.lida && firestoreSemConexao(erro)) firestoreRespondeu(false);
+          });
+        }
+        return;
       }
       setEstado(
         resposta.mostrar
@@ -383,6 +410,7 @@ export function useEscutaAoVivo<R>(
     const deixarDeOuvir = ouvirRespostasDoFirestore(reavaliar);
     window.addEventListener("offline", reavaliar);
     return () => {
+      ultima = null;
       deixarDeOuvir();
       window.removeEventListener("offline", reavaliar);
       fecharEscuta(escuta);
