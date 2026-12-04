@@ -76,6 +76,7 @@ function cadastro(code, name, campos = {}) {
 const nevoa = cadastro("DEMO-NEVOA", "DEMO-Oficina Névoa de Giz");
 const delta = cadastro("DEMO-DELTA", "DEMO-Estúdio Delta de Feltro");
 export const iris = cadastro("DEMO-IRIS", "DEMO-Ateliê Íris de Papel", {
+  document: "11.222.333/0001-81",
   stage: "cliente",
   modules: ["wms", "operacao", "financeiro"],
   operation_template: "uniformes",
