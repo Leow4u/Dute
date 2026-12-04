@@ -99,17 +99,21 @@ async function main() {
 
     const concluida = await browser.newContext({ viewport: { width: 360, height: 800 }, serviceWorkers: "block" });
     const osConcluida = await concluida.newPage();
-    await osConcluida.goto(base.replace(/\/$/, "") + "/?demo=campo#/demo/campo-concluida", { waitUntil: "domcontentloaded" });
-    await osConcluida.waitForTimeout(600);
+    const concluidaUrl = new URL(base);
+    concluidaUrl.search = "demo=campo";
+    concluidaUrl.hash = "#/demo/campo-concluida";
+    await osConcluida.goto(concluidaUrl.href, { waitUntil: "domcontentloaded" });
+    await osConcluida.getByText("Concluída às").waitFor({ timeout: 15000 });
     const leitura = await osConcluida.evaluate(() => {
       const texto = document.body.innerText;
       return {
         cabe: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
         resumo: texto.includes("Concluída às") && texto.includes("Etapas") && texto.includes("Fotos"),
         frase: texto.includes("Registre a primeira etapa antes dos itens") || texto.includes("A OS precisa estar agendada ou em execução para receber foto"),
+        foto: texto.includes("Tirar foto"),
       };
     });
-    if (!leitura.cabe || !leitura.resumo || leitura.frase) falhas.push(`campo concluída 360 ${JSON.stringify(leitura)}`);
+    if (!leitura.cabe || !leitura.resumo || leitura.frase || leitura.foto) falhas.push(`campo concluída 360 ${JSON.stringify(leitura)}`);
     await osConcluida.screenshot({ path: path.join(saida, "campo-concluida-360.png") });
     await concluida.close();
 
@@ -127,18 +131,23 @@ async function main() {
 
     const wms = await browser.newContext({ viewport: { width: 360, height: 800 }, serviceWorkers: "block" });
     const armazem = await wms.newPage();
-    await entrar(armazem, "Operação Dutelog");
-    await armazem.evaluate(() => { window.location.hash = "#/estoque"; });
-    await armazem.waitForTimeout(900);
+    await entrar(armazem, base, "Operação Dutelog");
+    const estoque = new URL(base);
+    estoque.hash = "#/estoque";
+    await abrir(armazem, estoque.href);
     if (!(await semRolagem(armazem))) falhas.push("360 estoque com rolagem horizontal");
     const trocar = armazem.getByRole("button", { name: /Trocar cliente/ }).last();
     await trocar.click();
-    await armazem.waitForTimeout(400);
-    const abriuCliente = await armazem.locator("[role=dialog]").count();
-    if (!abriuCliente) falhas.push("360 Trocar cliente não abriu");
+    try {
+      await armazem.locator("[role=dialog]").waitFor({ timeout: 15000 });
+    } catch {
+      falhas.push("360 Trocar cliente não abriu");
+    }
     await armazem.keyboard.press("Escape");
-    await armazem.evaluate(() => { window.location.hash = "#/estoque/posicoes"; });
-    await armazem.waitForTimeout(900);
+    const posicoesUrl = new URL(base);
+    posicoesUrl.hash = "#/estoque/posicoes";
+    await abrir(armazem, posicoesUrl.href);
+    await armazem.getByRole("button", { name: "Filtros" }).waitFor({ timeout: 15000 });
     const posicoes = await armazem.evaluate(() => ({
       cabe: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
       filtros: document.body.innerText.includes("Filtros"),
@@ -146,8 +155,11 @@ async function main() {
     }));
     if (!posicoes.cabe || !posicoes.filtros) falhas.push(`360 posições ${JSON.stringify(posicoes)}`);
     await armazem.screenshot({ path: path.join(saida, "posicoes-360.png") });
-    await armazem.goto(base.replace(/\/$/, "") + "/?demo=ficha#/demo/ficha", { waitUntil: "domcontentloaded" });
-    await armazem.waitForTimeout(700);
+    const fichaUrl = new URL(base);
+    fichaUrl.search = "demo=ficha";
+    fichaUrl.hash = "#/demo/ficha";
+    await armazem.goto(fichaUrl.href, { waitUntil: "domcontentloaded" });
+    await armazem.getByText("Foto profissional com Agent Dute").first().waitFor({ timeout: 15000 });
     const ficha = await armazem.evaluate(() => ({
       cabe: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
       botao: document.body.innerText.includes("Foto profissional com Agent Dute"),
