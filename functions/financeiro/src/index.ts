@@ -11,7 +11,7 @@ import { actOnNfSettlementFor, listNfSettlementsFor } from "./domain/baixa-grava
 import { advanceFaturaFor } from "./domain/cobranca-gravacao.js";
 import { actOnNfEmissionFor, emitNfOmieFor, listNfEmissionsFor } from "./domain/emissao-gravacao.js";
 import { omieLiberada, segredosDaOmie } from "./domain/emissao-omie.js";
-import { transportePeloFetch } from "./domain/omie.js";
+import { conexaoDaOmie, omieSimulada } from "./domain/omie.js";
 import { PRAZO_DA_PASSADA_MS, runOmieBaixasFor, runOmieSyncFor } from "./domain/omie-rotina.js";
 import { registerNfFor } from "./domain/fatura-gravacao.js";
 import { requireFinanceiroCaller } from "./domain/profile.js";
@@ -63,7 +63,8 @@ export const actOnNfEmission = onCall(async (request) => {
 /** As emissões mais novas, com a etapa e a mensagem da prefeitura. */
 export const listNfEmissions = onCall(async (request) => {
   const caller = await requireFinanceiroCaller(db, request, PROJECT_ID);
-  return listNfEmissionsFor(db, caller);
+  const lista = await listNfEmissionsFor(db, caller);
+  return { ...lista, omieSimulada: omieSimulada(PROJECT_ID, process.env.OMIE_MODO) };
 });
 
 /** Retoma ou dispensa a baixa parada na Omie (parte 7.4h). */
@@ -83,20 +84,18 @@ export const listNfSettlements = onCall(async (request) => {
  * passo (parte 7.4d), e depois cada baixa de pagamento (parte 7.4g). As
  * chaves da API vêm do Secret Manager (OMIE_APP_KEY e OMIE_APP_SECRET),
  * declaradas só onde a Omie está liberada (segredosDaOmie): a publicação do
- * projeto que as declara falha sem elas. Com a chave vazia, a rotina não
+ * projeto que as declara falha sem elas. No modo HTTP, com a chave vazia, a rotina não
  * chama a Omie, e a emissão e a baixa que é hora de andar param com o motivo
  * `sem_chaves`. Uma passada por vez: uma instância e uma chamada por
  * instância (a concorrência padrão, 80, deixaria a passada seguinte começar
  * com a anterior ainda chamando a Omie). Fora da liberação da Omie, não faz
  * nada.
  */
-export const runOmieSync = onSchedule({ schedule: "every 5 minutes", timeZone: "America/Sao_Paulo", timeoutSeconds: 300, maxInstances: 1, concurrency: 1, secrets: segredosDaOmie(PROJECT_ID) }, async () => {
+export const runOmieSync = onSchedule({ schedule: "every 5 minutes", timeZone: "America/Sao_Paulo", timeoutSeconds: 300, maxInstances: 1, concurrency: 1, secrets: segredosDaOmie(PROJECT_ID, process.env.OMIE_MODO) }, async () => {
   if (!omieLiberada(PROJECT_ID)) return;
-  const app_key = process.env.OMIE_APP_KEY?.trim() ?? "";
-  const app_secret = process.env.OMIE_APP_SECRET?.trim() ?? "";
   // Um prazo só para as emissões e as baixas: nenhuma chamada começa perto do fim do tempo da função.
   const prazo = new Date(Date.now() + PRAZO_DA_PASSADA_MS);
-  const opcoes = { projectId: PROJECT_ID, chaves: app_key && app_secret ? { app_key, app_secret } : null, transporte: transportePeloFetch(), prazo };
+  const opcoes = { projectId: PROJECT_ID, conexao: conexaoDaOmie(PROJECT_ID, process.env), prazo };
   const emissoes = await runOmieSyncFor(db, opcoes);
   // A chave inválida para as baixas também: falhariam igual.
   const baixas = emissoes.parou_pela_chave ? null : await runOmieBaixasFor(db, opcoes);

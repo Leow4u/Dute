@@ -52,6 +52,6 @@ describe("a rotina da Omie", () => {
 
   it("recebe as chaves da API do Secret Manager, declaradas só onde a Omie está liberada", () => {
     const declaracao = index.match(/^export const runOmieSync = onSchedule\(\{([^}]*)\}/m)?.[1] ?? "";
-    assert.match(declaracao, /\bsecrets: segredosDaOmie\(PROJECT_ID\)/);
+    assert.match(declaracao, /\bsecrets: segredosDaOmie\(PROJECT_ID, process\.env\.OMIE_MODO\)/);
   });
 });
