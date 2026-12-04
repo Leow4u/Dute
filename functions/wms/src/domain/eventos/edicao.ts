@@ -451,7 +451,7 @@ export function entradaDe<S extends z.ZodTypeAny>(schema: S, raw: unknown, rotul
   const parsed = schema.safeParse(raw);
   if (parsed.success) return parsed.data as z.output<S>;
   const issue = parsed.error.issues[0];
-  throw new HttpsError("invalid-argument", issue ? mensagemDoCampo(issue, raw, rotulos) : "Entrada inválida");
+  throw new HttpsError("invalid-argument", issue ? mensagemDoCampo(issue, raw, rotulos) : "Entrada inválida", issue ? { campo: issue.path } : undefined);
 }
 
 /** saveEventEdition: com `id` é o patch, sem ele é a criação (um union perderia o campo da recusa). */

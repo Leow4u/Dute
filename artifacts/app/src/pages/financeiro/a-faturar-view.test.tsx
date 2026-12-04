@@ -253,6 +253,13 @@ describe("A faturar", () => {
 });
 
 describe("A faturar com a NFS-e pela Omie (parte 7.4e)", () => {
+  it("mostra o selo de simulação apenas quando o status confirma o modo simulado", () => {
+    const base = { omie: true, linhas: [], painel: FECHADO };
+    expect(textosVisiveis(render({ ...base, omieSimulada: true }))).toContain("Omie simulada");
+    expect(textosVisiveis(render({ ...base, omieSimulada: false }))).not.toContain("Omie simulada");
+    expect(textosVisiveis(render(base))).not.toContain("Omie simulada");
+  });
+
   const reservada = linha("10070", { titulo: "Mudança do 3º andar", emissao_nf: { id: "nfe_0123456789abcdef0123" } }, 80_000);
   const pelaOmie = { ...formInicial(HOJE, null, true), vencimento: "2026-11-20" };
   const omie = (form = pelaOmie, extra: Partial<AFaturarViewProps> = {}) =>

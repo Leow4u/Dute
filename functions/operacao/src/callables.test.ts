@@ -24,7 +24,7 @@ function invokerPattern(): RegExp {
   return new RegExp(literals[0]);
 }
 
-const ENTRADA = /^export const \w+ = onCall(?:<[^>]*>)?\(async \(request\) => \{\s*const caller = await requireOperacaoCaller\(db, request, PROJECT_ID(?:, \{ (?:campo|painel|portal|sino|wms): true \})?\);/;
+const ENTRADA = /^export const \w+ = onCall(?:<[^>]*>)?\(async \(request\) => \{\s*const db = await bancoDaOperacao\(\);\s*const caller = await requireOperacaoCaller\(db, request, PROJECT_ID(?:, \{ (?:campo|painel|portal|sino|wms): true \})?\);/;
 /** As callables da execução também atendem o campo escalado (parte 3.8a); o cadastro e o planejamento, não. */
 const DO_CAMPO = ["registerStep", "registerOccurrence", "registerItem", "attachPhoto", "registerPresence", "completeServiceOrder", "sendSurveyToCommercial"];
 /** O painel (parte 3.12) só chama a leitura da TV. */
@@ -77,6 +77,11 @@ describe("callables da Operação", () => {
       }
       assert.match(index, new RegExp(`export const ${nome} = onSchedule\\(\\{[^}]*timeZone: "America\\/Sao_Paulo"[^}]*\\}, async \\(\\) => \\{\\s*if \\(!${liberacao[nome]}\\(PROJECT_ID\\)\\) return;`), nome);
     }
+  });
+
+  it("a declaração das Functions carrega os módulos do rastreio somente ao executar o gatilho ou a rotina", () => {
+    assert.doesNotMatch(index, /^import .*["']\.\/domain\/rastreio(?:-gravacao)?\.js["']/m);
+    assert.match(index, /clearStaleServiceTracking = onDocumentWritten\(\{[^}]*\{numero\}[^}]*omit: PROJECT_ID !== "dute-homolog" \}, async \(event\) => \{\s*if \(PROJECT_ID !== "dute-homolog" \|\| !operacaoLiberada\(PROJECT_ID\)\) return;/);
   });
 
   it("a rotina da retenção roda uma instância de cada vez, com os avisos e as fotos da OS, uma parte sem segurar a outra", () => {

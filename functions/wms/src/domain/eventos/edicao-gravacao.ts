@@ -3,6 +3,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { FieldValue, type DocumentReference, type Firestore, type Transaction } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/https";
 
+import { editionEventPeriod, eventReservationRef, rescheduleEventReservation, touchEventCalendar } from "../event-calendar.js";
+import { DEFAULT_RETURN_BUFFER_DAYS, eventPeriodsEnabled } from "../event-periods.js";
 import type { OperationalActor } from "../operations.js";
 
 import { ROTULO_DO_MOMENTO, TIPOS_DE_MOMENTO, edicaoAberta, labelPadrao, type MomentoPrevisto, type StatusDaEdicao, type TipoDeMomento } from "./dominio.js";
@@ -498,7 +500,8 @@ async function mudarEdicao(db: Firestore, input: NoCliente<PatchDaEdicao>, actor
     // Lidos aqui, numa leitura só, antes de qualquer escrita, e regravados depois da edição.
     const acompanha =
       data.status !== "rascunho" &&
-      (patch.onde !== undefined || patch.cronograma !== undefined || patch.label !== undefined || patch.evento !== undefined);
+      (patch.onde !== undefined || patch.cronograma !== undefined || patch.label !== undefined || patch.evento !== undefined ||
+        (eventPeriodsEnabled() && patch.separar_ate !== undefined));
     const requestId = acompanha ? texto(registro(data.pedido).request_id) : null;
     const orderId = acompanha ? texto(registro(data.pedido).order_id) : null;
     const referencias = [
@@ -540,6 +543,34 @@ async function mudarEdicao(db: Firestore, input: NoCliente<PatchDaEdicao>, actor
     if (data.status !== "rascunho" && (patch.onde !== undefined || patch.cronograma !== undefined)) {
       const falta = problemaParaEnviar(viewDaEdicao(ref.id, depois));
       if (falta) throw new HttpsError("failed-precondition", falta);
+    }
+    const estadoDaReserva = solicitacoes[0]?.get("stock_reservation_status");
+    if (eventPeriodsEnabled() && requestId && orderId && (estadoDaReserva === "scheduled" || estadoDaReserva === "picking")) {
+      const anterior = viewDaEdicao(ref.id, data);
+      const atual = viewDaEdicao(ref.id, depois);
+      const periodoAnterior = editionEventPeriod(anterior);
+      const periodo = editionEventPeriod(atual);
+      const mudouPeriodo = periodo.separation_date !== periodoAnterior.separation_date || periodo.return_date !== periodoAnterior.return_date;
+      const nome = descricaoDaEdicao(atual.event_name, atual.label);
+      const mudouNome = nome !== descricaoDaEdicao(anterior.event_name, anterior.label);
+      if (mudouPeriodo || mudouNome) {
+        if (mudouPeriodo && estadoDaReserva === "picking") {
+          throw new HttpsError("failed-precondition", "A separação já começou. O período da reserva está fechado.");
+        }
+        const tarefas = mudouPeriodo
+          ? await rescheduleEventReservation(transaction, db, anterior, atual, Number(data.return_buffer_days ?? DEFAULT_RETURN_BUFFER_DAYS))
+          : await transaction.get(db.collection("pick_tasks").where("order_id", "==", orderId));
+        if (!mudouPeriodo) {
+          for (const item of atual.itens) {
+            transaction.update(eventReservationRef(db, requestId, item.sku_code), { event_name: nome, updated_at: FieldValue.serverTimestamp() });
+            touchEventCalendar(transaction, db, customerCode, item.sku_code);
+          }
+        }
+        const metadados = { ...(mudouPeriodo ? periodo : {}), event_name: nome, updated_at: FieldValue.serverTimestamp() };
+        for (const vinculado of [...lidos, ...tarefas.docs]) {
+          if (vinculado.exists) transaction.update(vinculado.ref, metadados);
+        }
+      }
     }
     transaction.update(ref, carimbar(mudancas, agora));
     if (lidos.length) {

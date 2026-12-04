@@ -1,3 +1,4 @@
+import { AvisoDaEdicao } from "@/features/eventos/aviso-da-reserva";
 import { useState, type ReactNode } from "react";
 import { ArrowLeft, Check, Copy, Printer, Search } from "lucide-react";
 import { Link } from "wouter";
@@ -187,6 +188,7 @@ export function EventoRegistradoView(props: Props) {
             </div>
             <p className="mt-1 text-sm font-semibold text-muted-foreground">{resumoDaCapa(edicao)}</p>
           </header>
+          <AvisoDaEdicao edicao={edicao} />
           <div className="grid grid-cols-2 gap-3 md:grid-flow-col md:auto-cols-fr md:grid-cols-none">
             <Indicador rotulo="Foi" valor={totais.foi} detalhe={totais.detalheDoEnvio} />
             <Indicador rotulo="Voltou" valor={totais.voltou} detalhe={totais.detalheDoRetorno} />

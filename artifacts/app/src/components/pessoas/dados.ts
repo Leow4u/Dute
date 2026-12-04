@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { collection } from "firebase/firestore";
 import { useEffect, useMemo, useRef } from "react";
 
+import { releituraDePainel } from "@/lib/carregando/releitura-de-painel";
 import { relerDoZero } from "@/lib/carregando/reler-do-zero";
 import { useLeituraComFalha } from "@/lib/carregando/use-leitura-com-falha";
 import { lerDocsDoServidor } from "@/lib/cloud-api";
@@ -20,7 +21,7 @@ import { buildPeople, type Invite, type Person } from "@/lib/pessoas";
  * parte 13e; diagnóstico, 9.4): sem rede, a leitura que só achou o cache é
  * falta de conexão, e não a lista velha ou vazia, e o app relê sozinho (parte
  * 7a). A falha só toma o lugar da lista quando não há nada lido; com a lista
- * na tela, a releitura que falha (os convites a cada 30 s) não a apaga: a
+ * na tela, a releitura que falha não a apaga: a
  * falta de conexão fica na faixa com a hora da leitura (`falta`), e a outra
  * falha, escrita em cima da lista (`falhaNaReleitura`), sem falar.
  */
@@ -34,7 +35,8 @@ export function usePessoas({ convites = true }: { convites?: boolean } = {}) {
     queryKey: INVITES_QUERY_KEY,
     // A galeria de Clientes só conta quem entra; os convites, só na página do cliente.
     enabled: convites,
-    refetchInterval: (query) => (query.state.data?.some((invite) => invite.status === "pending") ? 30_000 : false),
+    ...releituraDePainel,
+    refetchInterval: (query) => (query.state.data?.some((invite) => invite.status === "pending") ? releituraDePainel.refetchInterval : false),
     queryFn: async (): Promise<Invite[]> => {
       if (!firestore) return [];
       const snapshot = await lerDocsDoServidor(collection(firestore, "invites"));

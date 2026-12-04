@@ -3,7 +3,7 @@ import { collection, doc, query, where } from "firebase/firestore";
 import { useLocation, useSearch } from "wouter";
 
 import { chamarOperacao, mensagemDoErro, novaChave } from "@/lib/operacao/api";
-import { escopoComSaldo } from "@/lib/operacao/demandas";
+import { escopoComSaldo, mostraProximoPassoComercial } from "@/lib/operacao/demandas";
 import { fichaDaLeitura, servicosEmTexto } from "@/lib/operacao/ficha-da-os";
 import { clienteDaLeitura, hojeIso, nomesPorCodigo, osDaLeitura } from "@/lib/operacao/fila";
 import { demandaDoHoje } from "@/lib/operacao/hoje";
@@ -29,11 +29,23 @@ export default function PaginaRevisao() {
   const cartoes = useMemo(() => paraRevisar(emRevisao.itens ?? [], nomes, servicosEmTexto), [emRevisao.itens, nomes]);
   // A OS da vez não troca sozinha quando chega outra que espera há mais tempo.
   const [naTela, setNaTela] = useState<string | null>(null);
+  const [ultimaQueSaiuDaFila, setUltimaQueSaiuDaFila] = useState<string | null>(null);
   const numero = osDaVezNaRevisao(cartoes, pedida, naTela);
   useEffect(() => {
-    if (numero !== naTela) setNaTela(numero);
-  }, [numero, naTela]);
+    if (!emRevisao.itens || numero === naTela) return;
+    if (naTela && !cartoes.some((os) => os.numero === naTela)) setUltimaQueSaiuDaFila(naTela);
+    setNaTela(numero);
+  }, [numero, naTela, cartoes, emRevisao.itens]);
   const ficha = (emRevisao.itens ?? []).find((item) => item.numero === numero) ?? null;
+
+  // Ao concluir, a OS sai da fila. O aviso acompanha a demanda dela mesmo com outra OS na tela.
+  const demandaDoAviso = /^(\d{5,8})-\d{2}$/.exec(pedida ?? ultimaQueSaiuDaFila ?? "")?.[1];
+  const lerAviso = import.meta.env.VITE_FIREBASE_PROJECT_ID === "dute-homolog" && demandaDoAviso && demandaDoAviso !== ficha?.demanda;
+  const aviso = useDocumento(
+    lerAviso ? `demands/${demandaDoAviso}` : null,
+    (db) => doc(db, "demands", demandaDoAviso ?? "-"),
+    (_id, dados) => mostraProximoPassoComercial(dados),
+  );
 
   const demanda = useDocumento(ficha ? `demands/${ficha.demanda}` : null, (db) => doc(db, "demands", ficha?.demanda ?? "-"), demandaDoHoje);
   const ordens = useLeitura(
@@ -84,6 +96,7 @@ export default function PaginaRevisao() {
   return (
     <RevisaoView
       estado={estado}
+      demandaParaOComercial={aviso.item ? demandaDoAviso : null}
       leitura={novaTentativaDe([emRevisao])}
       cartoes={cartoes}
       selecionada={numero}

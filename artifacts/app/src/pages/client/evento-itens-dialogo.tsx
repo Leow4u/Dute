@@ -11,6 +11,8 @@ import { useState } from "react";
 import { LIMITES } from "@workspace/dominio";
 import { Check, Package, Plus, Search, X } from "lucide-react";
 
+import { AvisoDaReserva } from "@/features/eventos/aviso-da-reserva";
+import { consultaDoRascunho, RESERVA_POR_PERIODO } from "@/lib/eventos/reserva";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -141,7 +143,7 @@ export function ItensDoEventoDialogo({
   const familias = ordenarFamilias(filtrarFamilias(familiasDaEdicao(itens), { busca, categoria }), ordem, doEstoque);
   const total = familias.reduce((soma, familia) => soma + familia.tamanhos.length, 0);
   const janela = janelaDeFamilias(familias, aVista);
-  const faltas = produtos ? faltasDeSaldo(itens, produtos) : [];
+  const faltas = produtos && !RESERVA_POR_PERIODO ? faltasDeSaldo(itens, produtos) : [];
   const comFalta = new Set(faltas.map((falta) => falta.item.sku_code));
   const textoDaFalta = textoDasFaltas(faltas);
   const filtrar = (nova: string | null) => {
@@ -155,6 +157,7 @@ export function ItensDoEventoDialogo({
         <DialogHeader className="border-b border-border px-5 pb-3.5 pt-4 pr-14">
           <DialogTitle>Itens do evento · {edicao.event_name}</DialogTitle>
           <DialogDescription>{resumoComValor(itens, doEstoque)}</DialogDescription>
+          <AvisoDaReserva consulta={consultaDoRascunho(edicao.cronograma.map((m) => ({ tipo: m.tipo, ...m.previsto })), itens, edicao.customer_code)} />
           {textoDaFalta ? <p className="text-sm font-semibold text-warning-soft-foreground">{textoDaFalta}</p> : null}
         </DialogHeader>
 

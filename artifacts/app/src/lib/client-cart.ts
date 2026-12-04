@@ -26,6 +26,13 @@ export type CartStorage = Pick<Storage, "getItem" | "setItem">;
 
 // Sem storage (aba privada, bloqueado ou cheio), o pedido vale só nesta visita.
 const visit = new Map<string, string>();
+const cartWriteListeners = new Set<() => void>();
+
+/** O evento storage só chega às outras abas. O painel também acompanha as gravações desta aba. */
+export function subscribeCartWrites(listener: () => void) {
+  cartWriteListeners.add(listener);
+  return () => { cartWriteListeners.delete(listener); };
+}
 
 export function emptyStoredCart(): StoredCart {
   return { cart: {}, orderName: "", destination: "", dueAt: "", notes: "" };
@@ -92,7 +99,12 @@ export function readStoredCart(storage: Pick<Storage, "getItem"> | null, key: st
 
 /** O pedido está gravado no storage, e não só na cópia desta visita. */
 export function isStoredCartSaved(storage: CartStorage | null, key: string) {
-  return Boolean(key && storage) && !visit.has(key);
+  if (!key || !storage || visit.has(key)) return false;
+  try {
+    return storage.getItem(key) !== null;
+  } catch {
+    return false;
+  }
 }
 
 export function writeStoredCart(storage: Pick<Storage, "setItem"> | null, key: string, draft: StoredCart) {
@@ -105,6 +117,8 @@ export function writeStoredCart(storage: Pick<Storage, "setItem"> | null, key: s
     visit.delete(key);
   } catch {
     // Storage bloqueado ou cheio: fica a cópia desta visita.
+  } finally {
+    for (const listener of cartWriteListeners) listener();
   }
 }
 
@@ -118,6 +132,22 @@ export function patchStoredCart(storage: CartStorage | null, key: string, patch:
   }
   writeStoredCart(storage, key, next);
   return next;
+}
+
+/** Ao confirmar, consome só as peças enviadas e conserva as edições feitas por outra aba durante o POST. */
+export function consumirEnvioGuardado(storage: CartStorage | null, key: string, enviado: StoredCart): StoredCart {
+  const atual = readStoredCart(storage, key);
+  if (!key || atual.envio?.chave !== enviado.envio?.chave || atual.mensagemDoAgente !== enviado.mensagemDoAgente) return atual;
+  const restante = emptyStoredCart();
+  for (const [produto, quantidade] of Object.entries(atual.cart)) {
+    const sobra = quantidade - (enviado.cart[produto] ?? 0);
+    if (sobra > 0) restante.cart[produto] = sobra;
+  }
+  for (const campo of ["orderName", "destination", "dueAt", "notes"] as const) {
+    if (atual[campo] !== enviado[campo]) restante[campo] = atual[campo];
+  }
+  writeStoredCart(storage, key, restante);
+  return restante;
 }
 
 /** O envio guardado, se o pedido é o mesmo; senão, um envio novo com outra chave. */

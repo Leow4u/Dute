@@ -78,6 +78,7 @@ describe("a linha de estado, parada em cada estado", () => {
   it("reconectando, com a lista lida: os arcos do Wi-Fi em tinta, a hora da lista e Tentar de novo (absorve a faixa)", async () => {
     const html = naConexao("reconectando", <LinhaDeEstado leitura={leitura(FALTA)} objeto="pedidos" />);
     expect(textosDaTela(html)).toEqual(["Reconectando…", "· lista de 10:42", "Tentar de novo"]);
+    expect(html).toContain('data-reconectando=""');
     expect(html).toContain("data-arcos");
     expect(html).not.toContain("linha-de-estado-pilula");
     expect(html).not.toContain("Sem conexão");

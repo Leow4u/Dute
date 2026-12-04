@@ -84,9 +84,10 @@ describe("os produtos recebidos e guardados", () => {
       assert.deepEqual(aviso, {
         modelo: "estoque_disponivel", customer_code: "ITAU", titulo: "Produtos disponíveis em estoque",
         texto: "71 un. recebidas e guardadas · POLO-XG (41 un.) e ITAU-000002 (30 un.). Consulte o saldo atual no estoque.",
+        texto_portal: "71 unidades recebidas e guardadas · Polo XG (41 un.)",
         link: "/portal/estoque", entidade: "inb_itau",
       });
-      assert.doesNotMatch(JSON.stringify(aviso), /CX-001|A-01|55555|location|box_code|valor|Polo/);
+      assert.doesNotMatch(JSON.stringify(aviso), /CX-001|A-01|55555|location|box_code|valor/);
     }
   });
 
@@ -264,6 +265,7 @@ describe("o texto de cada modelo", () => {
       customer_code: "ITAU",
       titulo: "2 itens parados no estoque",
       texto: "Sem movimento há 90 dias ou mais · POLO-M e ITAU-000002",
+      texto_portal: "Sem movimento há 90 dias ou mais",
       link: "/portal/estoque",
       entidade: ALERTA.id,
     });

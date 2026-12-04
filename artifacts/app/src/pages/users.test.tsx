@@ -726,7 +726,7 @@ describe("o envio do convite pendente", () => {
       { id: "paula", nome: "Paula Souza", email: "paula@dutelog.com.br", role: "interno" },
     ];
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(30_000);
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
     });
     await esperar(
       () => linhas("Equipe Dutelog").some((linha) => linha.includes("Paula Souza") && linha.includes("Ativo")),

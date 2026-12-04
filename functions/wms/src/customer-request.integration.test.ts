@@ -53,6 +53,24 @@ describe("limites do pedido do portal", () => {
     assert.equal((await db.collection("customer_requests").get()).size, 0);
   });
 
+  it("só registra o aviso com quantidade inteira no limite e chegada válida", async () => {
+    const aviso = (quantidade: number, chegada: string) => pedir({
+      type: "recebimento", idempotency_key: "limite-do-aviso", due_at: chegada,
+      items: [{ ...item(1), quantity: quantidade }],
+    });
+    for (const quantidade of [-5, 0, 1.5, 1_000_001]) {
+      await assert.rejects(aviso(quantidade, "2099-01-12"), { code: "invalid-argument" });
+    }
+    for (const data of ["2000-01-12", "2099-02-31"]) {
+      await assert.rejects(aviso(12, data), { code: "invalid-argument" });
+    }
+    assert.equal((await db.collection("client_request_status").get()).size, 0);
+    const hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+    const resposta = await aviso(1_000_000, hoje);
+    assert.deepEqual(await aviso(1_000_000, hoje), resposta);
+    assert.equal((await db.collection("client_request_status").get()).size, 1);
+  });
+
   it("acima de 8 anexos, recusa com a mensagem do limite", async () => {
     const anexo = (indice: number) => ({
       file_name: `nota-${indice}.pdf`,

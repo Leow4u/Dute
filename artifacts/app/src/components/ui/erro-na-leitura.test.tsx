@@ -186,6 +186,30 @@ describe("a faixa da lista ao vivo (revisão da 13j)", () => {
   const faixaNaTela = () => container!.querySelector("[data-falta]:not([data-falha-na-leitura])");
   const ao = (leitura: Partial<LeituraAoVivoNaTela>): LeituraAoVivoNaTela => ({ tentando: false, tentar: noop, falta: null, lidaEm: null, ...leitura });
 
+  it("empilha duas falhas, preserva seus botões e libera o espaço quando uma sai", () => {
+    const altura = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 280, 52));
+    const primeira = vi.fn();
+    const segunda = vi.fn();
+    const tela = (duas: boolean) => <>
+      {duas && <BlocoSemConexao key="nf" tentando={false} onTentar={primeira} />}
+      <BlocoSemConexao key="solicitacao" tentando={false} onTentar={segunda} />
+    </>;
+    try {
+      montar(tela(true));
+      const [a, b] = container!.querySelectorAll<HTMLElement>('[data-falta="reconectando"]');
+      expect(a!.style.getPropertyValue("--avisos-abaixo")).toBe("0px");
+      expect(b!.style.getPropertyValue("--avisos-abaixo")).toBe("60px");
+      act(() => a!.querySelector("button")!.click());
+      act(() => b!.querySelector("button")!.click());
+      expect(primeira).toHaveBeenCalledTimes(1);
+      expect(segunda).toHaveBeenCalledTimes(1);
+      act(() => raiz!.render(tela(false)));
+      expect(b!.style.getPropertyValue("--avisos-abaixo")).toBe("0px");
+    } finally {
+      altura.mockRestore();
+    }
+  });
+
   it("fica pelo menos 2 s: o soluço do servidor não a pisca", () => {
     const conexao = conexaoEm("reconectando");
     const tela = (leitura: LeituraAoVivoNaTela) => (
