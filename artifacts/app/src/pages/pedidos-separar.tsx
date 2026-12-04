@@ -15,6 +15,8 @@ import { useAppUser } from "@/lib/auth";
 import type { EstadoDaAcao } from "@/components/ui/botao-de-acao";
 import { relerDoZero } from "@/lib/carregando/reler-do-zero";
 import { CARREGANDO } from "@/lib/carregando/tempo";
+import { AvisoDaReserva } from "@/features/eventos/aviso-da-reserva";
+import { RESERVA_POR_PERIODO } from "@/lib/eventos/reserva";
 import { prazoEsgotado } from "@/lib/conexao";
 import { juntarTentativas, novaTentativaDe, useDocumento, useLeitura } from "@/lib/operacao/leitura";
 import { faltaDaConsulta, useLeituraComFalha } from "@/lib/carregando/use-leitura-com-falha";
@@ -142,6 +144,7 @@ export default function PaginaPedidosSeparar() {
     (db) => doc(db, "pick_tasks", pickTaskId ?? "-"),
     (_id, data) => ({
       status: String(data.status ?? ""),
+      stock_reservation_status: String(data.stock_reservation_status ?? ""),
       separation_started_at: data.separation_started_at ? String(data.separation_started_at) : null,
       volumes: volumesDaTarefa(data.volumes),
     }),
@@ -151,7 +154,8 @@ export default function PaginaPedidosSeparar() {
   // cadastro é o mesmo que as fotos dos itens já leram. A linha e o volume saem com ele.
   const tamanhos = useTamanhosDoCatalogo(Boolean(pickTaskId));
   const itens = useMemo(() => comTamanhoDoCatalogo(linhasDaTarefa, tamanhos), [linhasDaTarefa, tamanhos]);
-  const situacao = tarefaAoVivo.item ?? (tarefa ? { status: String(tarefa.status ?? ""), separation_started_at: tarefa.separation_started_at ?? null } : undefined);
+  const situacao = tarefaAoVivo.item ?? tarefa;
+  const aguardaSeparacao = RESERVA_POR_PERIODO && situacao?.status === "planned" && situacao.stock_reservation_status === "scheduled";
   const lista = useLeituraDaLista(itens, codigoDoCliente);
   const progresso = useMemo(() => progressoDoPedido(itens), [itens]);
   // Os volumes só com a tarefa lida ao vivo: é nela que eles moram.
@@ -208,12 +212,12 @@ export default function PaginaPedidosSeparar() {
   const solicitacao = useDocumento(
     solicitacaoId ? `customer_requests/${solicitacaoId}:bancada` : null,
     (db) => doc(db, "customer_requests", solicitacaoId ?? "-"),
-    (_id, data) => ({ paraQuando: data.due_at as unknown }),
+    (_id, data) => ({ paraQuando: data.due_at as unknown, edicaoId: String(data.event_edition_id ?? "") }),
   );
   const paraQuando = solicitacao.item ? textoDoParaQuando(solicitacao.item.paraQuando) : "";
   const resumo = [
     clientes.find((cliente) => cliente.code === codigoDoCliente)?.name || codigoDoCliente,
-    resumoDoGrupo({ itens: progresso.itens, unidades: progresso.unidades }),
+    aguardaSeparacao ? null : resumoDoGrupo({ itens: progresso.itens, unidades: progresso.unidades }),
     paraQuando ? `Para quando ${paraQuando}` : null,
   ]
     .filter(Boolean)
@@ -262,6 +266,16 @@ export default function PaginaPedidosSeparar() {
   };
 
   const erro = (titulo: string) => (falha: Error) => toast({ title: titulo, description: falha.message, variant: "destructive" });
+
+  const iniciar = useMutation({
+    mutationFn: (tarefaUid: string) => fetchJson(`/api/warehouse/tasks/${encodeURIComponent(tarefaUid)}/advance`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ expected_status: "planned", idempotency_key: `${tarefaUid}:planned` }),
+    }),
+    // As linhas chegam pela escuta de pick_lines; a fila também precisa do novo estado e dos endereços.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["warehouse-ops"] }),
+  });
 
   const gravar = useMutation({
     mutationFn: async (acao: Acao) => {
@@ -468,6 +482,12 @@ export default function PaginaPedidosSeparar() {
         apoio={apoioNaTela}
         numero={pedido?.orderNumber ?? ""}
         resumo={resumo}
+        inicioAgendado={aguardaSeparacao && tarefa ? {
+          aviso: solicitacao.item?.edicaoId && codigoDoCliente ? <AvisoDaReserva consulta={{ edition_id: solicitacao.item.edicaoId, customer_code: codigoDoCliente }} /> : null,
+          pendente: iniciar.isPending && iniciar.variables === tarefa.id,
+          erro: iniciar.variables === tarefa.id ? iniciar.error?.message : undefined,
+          iniciar: () => iniciar.mutate(tarefa.id),
+        } : undefined}
         comecouEm={situacao?.separation_started_at}
         comecou={separacaoComecou(situacao, itens)}
         progresso={progresso}

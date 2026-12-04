@@ -34,6 +34,19 @@ const TIPOS_DO_PERIODO: readonly TipoDeMomento[] = ["entrega_no_local", "montage
 
 const DIA = /^(\d{4})-(\d{2})-(\d{2})$/;
 
+/** O campo exibe a data civil brasileira. Durante a digitação mantém o trecho incompleto. */
+export function dataDoCampo(valor: string): string {
+  return valor.replace(DIA, "$3/$2/$1");
+}
+
+export function lerDataDigitada(valor: string): string {
+  const digitos = dataDoCampo(valor).replace(/[^0-9]/g, "").slice(0, 8);
+  const dia = digitos.slice(0, 2);
+  const mes = digitos.slice(2, 4);
+  const ano = digitos.slice(4);
+  return ano.length === 4 ? `${ano}-${mes}-${dia}` : [dia, mes, ano].filter(Boolean).join("/");
+}
+
 function linhaVazia(tipo: TipoDeMomento): LinhaDoCronograma {
   return { id: null, tipo, rotulo: "", data: "", hora: "", ate: "", local: "", observacao: "" };
 }

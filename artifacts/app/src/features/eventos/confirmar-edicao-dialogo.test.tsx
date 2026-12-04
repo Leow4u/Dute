@@ -86,10 +86,7 @@ describe("Confirmar a edição", () => {
     const html = dialogo().outerHTML;
     expect(textosForaDaLista(html, TEXTOS)).toEqual([]);
     expect(await violacoesDeAcessibilidade(html)).toEqual([]);
-    const campo = dialogo().querySelector<HTMLInputElement>('input[type="date"]')!;
-    expect(campo.value).toBe("2027-01-27");
-    // O campo tem o rótulo que a pessoa lê.
-    expect(dialogo().querySelector(`label[for="${campo.id}"]`)?.textContent).toBe("Separar até");
+    expect(campo("Separar até").value).toBe("27/01/2027");
     expect(botaoPeloRotulo(dialogo(), "Confirmar")).toBeTruthy();
     expect(botaoPeloRotulo(dialogo(), "Voltar")).toBeTruthy();
   });
@@ -98,14 +95,26 @@ describe("Confirmar a edição", () => {
     await abrir();
     await clicar(botaoPeloRotulo(dialogo(), "Confirmar"));
     expect(chamadas.confirmou).toBe(1);
-    const campo = dialogo().querySelector<HTMLInputElement>('input[type="date"]')!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(campo, "2027-01-25");
-      campo.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    await digitar(campo("Separar até"), "25/01/2027");
     expect(chamadas.separarAte).toEqual(["2027-01-25"]);
     await clicar(botaoPeloRotulo(dialogo(), "Voltar"));
     expect(chamadas.fechou).toBe(1);
+  });
+
+  it.each(["2027-02-31", "31/01/20"])("uma data inválida ou incompleta (%s) impede a confirmação", async (separarAte) => {
+    await abrir({ separarAte });
+    await clicar(botaoPeloRotulo(dialogo(), "Confirmar"));
+    expect(chamadas.confirmou).toBe(0);
+    expect(campo("Separar até").getAttribute("aria-invalid")).toBe("true");
+    expect(dialogo().querySelector('[role="alert"]')?.textContent).toContain("dd/mm/aaaa");
+  });
+
+  it("a data vazia permite confirmar com a data padrão", async () => {
+    await abrir({ separarAte: "" });
+    expect(campo("Separar até").value).toBe("");
+    await clicar(botaoPeloRotulo(dialogo(), "Confirmar"));
+    expect(chamadas.confirmou).toBe(1);
+    expect(dialogo().querySelector('[role="alert"]')).toBeNull();
   });
 
   it("a recusa do servidor fica no diálogo, como alerta, com o Confirmar de volta; depois de um resultado incerto, o botão diz Tentar de novo", async () => {

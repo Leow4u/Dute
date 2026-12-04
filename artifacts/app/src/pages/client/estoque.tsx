@@ -69,6 +69,7 @@ import {
   type EnvioDoPedido,
   type StoredCart,
 } from "@/lib/client-cart";
+import { RESERVA_POR_PERIODO } from "@/lib/eventos/reserva";
 import { comQuantidade, resumoDosItens } from "@/lib/eventos/itens";
 import { itensComProduto, limiteDosItensAtingido, quantidadesNoEvento } from "@/lib/eventos/itens-do-estoque";
 import { eventoDaBusca, hrefDaEdicao } from "@/lib/eventos/navegacao";
@@ -2132,7 +2133,7 @@ export function StockList({
             {/* No evento, 20 px a menos: com a pilha, a tabela cabe em 1366 px também com a barra de rolagem do
                 Windows e um código XGG. */}
             <TableHead className={evento ? "min-w-[280px]" : "min-w-[300px]"}>Produto</TableHead>
-            <TableHead className="text-right">Disponível</TableHead>
+            <TableHead className="text-right">{evento && RESERVA_POR_PERIODO ? "Disponível hoje" : "Disponível"}</TableHead>
             <TableHead className="text-right">Em recebimento</TableHead>
             <TableHead className="text-right">Reservado</TableHead>
             <TableHead className="w-[270px] text-right">{evento ? "Evento" : "Pedido"}</TableHead>
@@ -2197,7 +2198,7 @@ export function StockList({
                 <TableCell>
                   <div className={cn("flex justify-end gap-2", evento && "items-center")}>
                     {/* O zerado que está no evento muda no evento como os outros; o zerado fora dele, a reposição. */}
-                    {product.available > 0 || noEvento > 0 ? (
+                    {product.available > 0 || noEvento > 0 || (evento && RESERVA_POR_PERIODO && !product.archived) ? (
                       <AcoesDaLinhaDaLista empilhadas={Boolean(evento)}>
                         <QuantityStepper
                           // No evento, o compacto, em cima da ação.
@@ -2574,7 +2575,7 @@ export function FamilyCard({
           {product.available > 0 ? (
             <>
               <span className="text-base font-semibold text-foreground">{formatNumber(liveAvailable)}</span>
-              {` ${textoDoDisponivelNoCartao(liveAvailable, showVariants)}${quantosNoEvento(noEventoDoTamanho)}`}
+              {` ${textoDoDisponivelNoCartao(liveAvailable, showVariants)}${evento && RESERVA_POR_PERIODO ? " hoje" : ""}${quantosNoEvento(noEventoDoTamanho)}`}
             </>
           ) : (
             `Sem saldo no momento${quantosNoEvento(noEventoDoTamanho)}`
@@ -2594,7 +2595,7 @@ export function FamilyCard({
             evento…" (~190px): lado a lado a partir de 330px. O zerado que está no
             evento muda no evento como os outros; o zerado fora dele, a reposição. */}
         <div className="@container mt-auto pt-1">
-          {product.available > 0 || noEventoDoTamanho > 0 ? (
+          {product.available > 0 || noEventoDoTamanho > 0 || (evento && RESERVA_POR_PERIODO && !product.archived) ? (
             evento ? (
               <div className="flex flex-col items-start gap-2 @min-[330px]:flex-row @min-[330px]:items-center">
                 <QuantityStepper
@@ -3108,7 +3109,7 @@ export function ProductDetailPanel({
   // Montando o evento, o zerado que está no evento muda no evento, sem a reposição nem o arquivar no rodapé: o aviso
   // de sem saldo, que manda usar os dois, não aparece. O de "em recebimento" fica.
   const avisoDoProduto = avisoDoDetalhe(product, liveAvailable);
-  const aviso = evento && noEventoDoTamanho > 0 && avisoDoProduto?.tom === "semSaldo" ? null : avisoDoProduto;
+  const aviso = evento && (noEventoDoTamanho > 0 || RESERVA_POR_PERIODO) && avisoDoProduto?.tom === "semSaldo" ? null : avisoDoProduto;
   const variants = family && family.variants.length > 1 ? family.variants : null;
   // Com os botões de tamanho, o nome da família (o escolhido está nos botões); senão, o da variação escolhida.
   const title = tituloDaFamilia(product, variants);
@@ -3171,7 +3172,7 @@ export function ProductDetailPanel({
 
         <div className="grid grid-cols-2 gap-3">
           <StockFact
-            label="Disponível para pedido"
+            label={evento && RESERVA_POR_PERIODO ? "Disponível hoje" : "Disponível para pedido"}
             value={formatNumber(liveAvailable)}
           />
           <StockFact
@@ -3242,7 +3243,7 @@ export function ProductDetailPanel({
           ) : null}
         </div>
         {/* O zerado que está no evento muda no evento como os outros; o zerado fora dele, a reposição. */}
-        {product.available > 0 || noEventoDoTamanho > 0 ? (
+        {product.available > 0 || noEventoDoTamanho > 0 || (evento && RESERVA_POR_PERIODO && !product.archived) ? (
           <div className="flex items-center gap-3">
             <QuantityStepper
               label={productTitleWithSize(product)}
