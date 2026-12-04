@@ -66,6 +66,6 @@ describe("o convite passa pela regra no backend", () => {
     const body = source.slice(start, source.indexOf("\nexport const ", start + 1));
     const check = body.indexOf("await assertInviteCustomerAllowed(transaction, db,");
     assert.ok(check > 0, "o convite não chama assertInviteCustomerAllowed");
-    assert.ok(check < body.indexOf("transaction.create(targetRef, payload)"), "a conferência vem antes da escrita");
+    assert.ok(check < body.indexOf("transaction.create(targetRef, gravacao)"), "a conferência vem antes da escrita");
   });
 });
