@@ -44,4 +44,6 @@ fictícios. [Capturas da agenda, retorno e portal](../mockups/eventos-adocao/REA
    voltou**. Os momentos, fotos, equipe, preço e fechamento seguem as etapas
    da ficha à medida que a operação tem os respectivos registros.
 
-O registro em produção depende da publicação única aprovada pelo Leonardo.
+Os Eventos estão em produção desde 03/12/2026. O vínculo da Necton
+continua pendente até a identificação do pedido de 24/11 e do recebimento
+correspondente em Devoluções. [Registro da publicação](../deploy-functions-manual.md#publicação-dos-eventos-em-03122026)

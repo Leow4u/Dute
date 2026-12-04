@@ -634,8 +634,11 @@ documentação de produto e operação está em `docs/`.
     a publicação única em 03/12/2026. O app mantém o espelho dessa lista em
     `EVENTOS_AMBIENTES_LIBERADOS`. O acesso às telas segue os papéis da
     Armazenagem e o modelo Uniformes do cliente. O `dute-btg` fica fora da
-    liberação. Antes da publicação, retire manualmente as três callables dos
-    modelos antigos no projeto da janela. [Function removida do código](docs/deploy-functions-manual.md#function-removida-do-código)
+    liberação. A publicação de produção terminou em 03/12/2026 às 21:52 UTC
+    no commit `05b8adf9`. O legado tinha zero modelos ativos. As três
+    callables antigas foram retiradas e as 15 das edições estão ativas.
+    O vínculo da Necton aguarda a identificação do pedido e da devolução.
+    [Registro da publicação](docs/deploy-functions-manual.md#publicação-dos-eventos-em-03122026)
 
 - **`pnpm` não está no PATH.** Use `corepack pnpm`. Os diretórios
   `functions/wms/` e `functions/comercial/` usam **npm** (cada um tem
