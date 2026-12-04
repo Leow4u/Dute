@@ -368,7 +368,7 @@ export function LinhaDeEstado({
   return (
     <div ref={raiz} id={id} tabIndex={-1} data-linha-de-estado="" data-estado={estado.tipo} className={cn("linha-de-estado", className)}>
       {camadas.map(({ chave: camada, conteudo: dentro, sai, entra }) => (
-        <p key={camada} data-camada="" data-sai={sai} data-entra={entra} aria-hidden={sai === undefined ? undefined : true} inert={sai !== undefined}>
+        <p key={camada} data-camada="" data-reconectando={camada.startsWith("reconectando:") ? "" : undefined} data-sai={sai} data-entra={entra} aria-hidden={sai === undefined ? undefined : true} inert={sai !== undefined}>
           {dentro}
         </p>
       ))}

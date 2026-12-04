@@ -173,12 +173,12 @@ describe("telasDoPapel", () => {
     profileRoles: getRouteProfileRoles(path),
   });
   const ROTAS = [
-    rota("/pedidos", "pages/pedidos"),
+    { ...rota("/pedidos", "pages/pedidos"), layout: { arquivo: "components/layout/app-layout" } },
     rota("/estoque", "pages/estoque"),
     rota("/wms/receber", "pages/receber"),
     rota("/faturamento", "pages/billing-hub"),
     rota("/faturamento/tabela", "pages/billing-hub"),
-    rota("/configuracoes/pessoas", "pages/users"),
+    { ...rota("/configuracoes/pessoas", "pages/users"), layout: { arquivo: "components/layout/settings-layout" } },
     rota("/portal", "pages/client"),
     rota("/portal/estoque", "pages/client"),
     // A rota que só redireciona não tem o que guardar.
@@ -191,11 +191,14 @@ describe("telasDoPapel", () => {
     expect(daOperacao).toEqual(expect.arrayContaining(["pages/pedidos", "pages/estoque", "pages/receber"]));
     expect(daOperacao).not.toContain("pages/client");
     expect(daOperacao).not.toContain("pages/users");
+    expect(daOperacao).toContain("components/layout/app-layout");
+    expect(daOperacao).not.toContain("components/layout/settings-layout");
   });
 
   it("o owner guarda também o Faturamento (uma vez) e as Pessoas; as telas sem rota entram como extras", () => {
     const doOwner = telasDoPapel(ROTAS, "owner", [entrada]);
     expect(doOwner).toEqual(expect.arrayContaining(["pages/pedidos", "pages/billing-hub", "pages/users", "pages/entrada"]));
+    expect(doOwner).toContain("components/layout/settings-layout");
     expect(doOwner.filter((arquivo) => arquivo === "pages/billing-hub")).toHaveLength(1);
     expect(doOwner).not.toContain("pages/client");
   });
@@ -418,6 +421,15 @@ describe("no código", () => {
       .filter((arquivo) => !/[\\/]telas-no-aparelho(?:-no-build)?\.ts$/.test(arquivo))
       .reduce((total, arquivo) => total + (readFileSync(arquivo, "utf8").match(/\btelaSobDemanda\(/g) ?? []).length, 0);
     expect(todas).toBe(declaracoes.length);
+  });
+
+  it("o portal carrega a tela escolhida sem importar o índice que reúne todas", () => {
+    expect(APP).not.toContain('import("./pages/client")');
+    const inicio = readFileSync(resolve(SRC, "pages/client/inicio.tsx"), "utf8");
+    expect(inicio).not.toContain('from "./estoque"');
+    for (const pagina of ["inicio", "estoque", "envios", "pedidos"]) {
+      expect(APP).toContain(`import("./pages/client/${pagina}")`);
+    }
   });
 
   it("a guarda fica montada no App, dentro do AuthProvider, com as rotas deste ambiente e a Entrada", () => {

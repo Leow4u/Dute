@@ -19,8 +19,6 @@ import { onSchedule } from "firebase-functions/v2/scheduler";
 import { genkit, tool, z } from "genkit";
 import { vertexAI } from "@genkit-ai/google-genai";
 import { createHash, randomUUID } from "node:crypto";
-import mammoth from "mammoth";
-import { PDFParse } from "pdf-parse";
 
 import {
   advanceWarehouseTaskTransaction,
@@ -1355,6 +1353,7 @@ async function extractTextFromDocumentBuffer(
   }
 
   if (isPdfDocument(contentType, fileName)) {
+    const { PDFParse } = await import("pdf-parse");
     const parser = new PDFParse({ data: buffer });
     try {
       const result = await parser.getText();
@@ -1403,6 +1402,7 @@ async function extractTextFromDocumentBuffer(
   }
 
   if (isDocxDocument(contentType, fileName)) {
+    const { default: mammoth } = await import("mammoth");
     const result = await mammoth.extractRawText({ buffer });
     const text = normalizeExtractedText(result.value ?? "");
     return {

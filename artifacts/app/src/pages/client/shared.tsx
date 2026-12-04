@@ -13,7 +13,7 @@ import {
 import { CarregandoNaRegiao } from "@/components/ui/carregando-na-regiao";
 import { BlocoSemConexao, ErroNaLeitura, useTentandoNoRelogio } from "@/components/ui/erro-na-leitura";
 import { FalhaNaSecao } from "@/components/ui/falha-na-secao";
-import { Skeleton } from "@/components/ui/skeleton";
+import { EsqueletoDoConteudo, Skeleton } from "@/components/ui/skeleton";
 import { useEsperaDaRota } from "@/lib/carregando/espera-da-rota";
 import { relerDoZero } from "@/lib/carregando/reler-do-zero";
 import { useEspera } from "@/lib/carregando/use-espera";
@@ -717,19 +717,12 @@ export function ClientModuleLoading({
           onTentar={() => void relerDoZero(queryClient, chaves)}
           className="shrink-0"
         />
-        <div
+        <EsqueletoDoConteudo
           aria-busy="true"
           aria-describedby={ID_DA_ESPERA_DO_PORTAL}
           data-blocos-do-portal=""
-          className={cn("flex min-h-0 flex-1 flex-col gap-5 overflow-hidden", entrada)}
-        >
-          <div className="grid shrink-0 gap-4 md:grid-cols-4">
-            {[0, 1, 2, 3].map((item) => (
-              <Skeleton key={item} className="h-32 rounded-lg" />
-            ))}
-          </div>
-          <Skeleton className="h-80 shrink-0 rounded-lg" />
-        </div>
+          className={entrada}
+        />
       </div>
     </main>
   );

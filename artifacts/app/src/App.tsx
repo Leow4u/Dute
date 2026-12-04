@@ -12,19 +12,10 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { ChunkErrorBoundary } from "@/components/chunk-error-boundary";
 import { CarregandoTela } from "@/components/ui/carregando-tela";
 import PortalDesligadoPage from "@/pages/portal-desligado";
-import ConvitePage from "@/pages/convite";
 import SignInPage from "@/pages/entrar";
 
 import { DocumentTitle } from "./components/document-title";
-import AppLayout from "./components/layout/app-layout";
-import ComercialLayout from "./components/layout/comercial-layout";
-import OperacaoLayout from "./components/layout/operacao-layout";
-import CampoLayout from "./components/layout/campo-layout";
-import TvLayout from "./components/layout/tv-layout";
-import FinanceiroLayout from "./components/layout/financeiro-layout";
-import RhLayout from "./components/layout/rh-layout";
 import { AppThemeProvider } from "./components/theme/theme-provider";
-import SettingsLayout from "./components/layout/settings-layout";
 import { Anunciador } from "./lib/carregando/anunciador";
 import type { WarehouseOpsModuleKey } from "./lib/warehouse-ops/model";
 import NotFound from "./pages/not-found";
@@ -34,6 +25,15 @@ import { telaSobDemanda } from "./lib/telas-no-aparelho";
 // depois de entrar (lib/telas-no-aparelho.ts): abrem sem sinal. O primeiro
 // argumento é o arquivo do import, a partir de src: a chave da tela no mapa
 // do build.
+const AppLayout = telaSobDemanda("components/layout/app-layout", () => import("./components/layout/app-layout"));
+const ComercialLayout = telaSobDemanda("components/layout/comercial-layout", () => import("./components/layout/comercial-layout"));
+const OperacaoLayout = telaSobDemanda("components/layout/operacao-layout", () => import("./components/layout/operacao-layout"));
+const CampoLayout = telaSobDemanda("components/layout/campo-layout", () => import("./components/layout/campo-layout"));
+const TvLayout = telaSobDemanda("components/layout/tv-layout", () => import("./components/layout/tv-layout"));
+const FinanceiroLayout = telaSobDemanda("components/layout/financeiro-layout", () => import("./components/layout/financeiro-layout"));
+const RhLayout = telaSobDemanda("components/layout/rh-layout", () => import("./components/layout/rh-layout"));
+const SettingsLayout = telaSobDemanda("components/layout/settings-layout", () => import("./components/layout/settings-layout"));
+const ConvitePage = telaSobDemanda("pages/convite", () => import("./pages/convite"));
 const Home = telaSobDemanda("pages/home", () => import("./pages/home"));
 const EntradaPage = telaSobDemanda("pages/entrada", () => import("./pages/entrada"));
 const Catalog = telaSobDemanda("pages/catalog", () => import("./pages/catalog"));
@@ -90,50 +90,50 @@ const PedidosRomaneio = telaSobDemanda("pages/pedidos-romaneio", () => import(".
 const PedidosSeparar = telaSobDemanda("pages/pedidos-separar", () => import("./pages/pedidos-separar"));
 const Estoque = telaSobDemanda("pages/estoque", () => import("./pages/estoque"));
 const WmsReturnsPage = telaSobDemanda("pages/wms-returns", () => import("./pages/wms-returns"));
-const ClienteAssistente = telaSobDemanda("pages/client", () =>
-  import("./pages/client").then((m) => ({ default: m.ClienteAssistente })),
+const ClienteAssistente = telaSobDemanda("pages/client/assistente", () =>
+  import("./pages/client/assistente").then((m) => ({ default: m.ClienteAssistente })),
 );
-const ClienteDocumentos = telaSobDemanda("pages/client", () =>
-  import("./pages/client").then((m) => ({ default: m.ClienteDocumentos })),
+const ClienteDocumentos = telaSobDemanda("pages/client/documentos", () =>
+  import("./pages/client/documentos").then((m) => ({ default: m.ClienteDocumentos })),
 );
-const ClienteEstoque = telaSobDemanda("pages/client", () =>
-  import("./pages/client").then((m) => ({ default: m.ClienteEstoque })),
+const ClienteEstoque = telaSobDemanda("pages/client/estoque", () =>
+  import("./pages/client/estoque").then((m) => ({ default: m.ClienteEstoque })),
 );
-const ClienteEventos = telaSobDemanda("pages/client", () =>
-  import("./pages/client").then((m) => ({ default: m.ClienteEventos })),
+const ClienteEventos = telaSobDemanda("pages/client/eventos", () =>
+  import("./pages/client/eventos").then((m) => ({ default: m.ClienteEventos })),
 );
-const ClienteEventoNovo = telaSobDemanda("pages/client", () =>
-  import("./pages/client").then((m) => ({ default: m.ClienteEventoNovo })),
+const ClienteEventoNovo = telaSobDemanda("pages/client/evento-formulario", () =>
+  import("./pages/client/evento-formulario").then((m) => ({ default: m.ClienteEventoNovo })),
 );
-const ClienteEventoEdicao = telaSobDemanda("pages/client", () =>
-  import("./pages/client").then((m) => ({ default: m.ClienteEventoEdicao })),
+const ClienteEventoEdicao = telaSobDemanda("pages/client/evento-formulario", () =>
+  import("./pages/client/evento-formulario").then((m) => ({ default: m.ClienteEventoEdicao })),
 );
-const ClienteEventoRomaneio = telaSobDemanda("pages/client", () =>
-  import("./pages/client").then((m) => ({ default: m.ClienteEventoRomaneio })),
+const ClienteEventoRomaneio = telaSobDemanda("pages/client/evento-romaneio", () =>
+  import("./pages/client/evento-romaneio").then((m) => ({ default: m.ClienteEventoRomaneio })),
 );
-const ClienteServicos = telaSobDemanda("pages/client", () =>
-  import("./pages/client").then((m) => ({ default: m.ClienteServicos })),
+const ClienteServicos = telaSobDemanda("pages/client/servicos", () =>
+  import("./pages/client/servicos").then((m) => ({ default: m.ClienteServicos })),
 );
-const ClienteComprovante = telaSobDemanda("pages/client", () =>
-  import("./pages/client").then((m) => ({ default: m.ClienteComprovante })),
+const ClienteComprovante = telaSobDemanda("pages/client/comprovante", () =>
+  import("./pages/client/comprovante").then((m) => ({ default: m.ClienteComprovante })),
 );
-const ClienteFaturas = telaSobDemanda("pages/client", () =>
-  import("./pages/client").then((m) => ({ default: m.ClienteFaturas })),
+const ClienteFaturas = telaSobDemanda("pages/client/faturas", () =>
+  import("./pages/client/faturas").then((m) => ({ default: m.ClienteFaturas })),
 );
-const ClienteFatura = telaSobDemanda("pages/client", () =>
-  import("./pages/client").then((m) => ({ default: m.ClienteFatura })),
+const ClienteFatura = telaSobDemanda("pages/client/fatura", () =>
+  import("./pages/client/fatura").then((m) => ({ default: m.ClienteFatura })),
 );
-const ClienteRelatorio = telaSobDemanda("pages/client", () =>
-  import("./pages/client").then((m) => ({ default: m.ClienteRelatorio })),
+const ClienteRelatorio = telaSobDemanda("pages/client/relatorio", () =>
+  import("./pages/client/relatorio").then((m) => ({ default: m.ClienteRelatorio })),
 );
-const ClienteInicio = telaSobDemanda("pages/client", () =>
-  import("./pages/client").then((m) => ({ default: m.ClienteInicio })),
+const ClienteInicio = telaSobDemanda("pages/client/inicio", () =>
+  import("./pages/client/inicio").then((m) => ({ default: m.ClienteInicio })),
 );
-const ClientePedidos = telaSobDemanda("pages/client", () =>
-  import("./pages/client").then((m) => ({ default: m.ClientePedidos })),
+const ClientePedidos = telaSobDemanda("pages/client/pedidos", () =>
+  import("./pages/client/pedidos").then((m) => ({ default: m.ClientePedidos })),
 );
-const ClienteEnvios = telaSobDemanda("pages/client", () =>
-  import("./pages/client").then((m) => ({ default: m.ClienteEnvios })),
+const ClienteEnvios = telaSobDemanda("pages/client/envios", () =>
+  import("./pages/client/envios").then((m) => ({ default: m.ClienteEnvios })),
 );
 const ComercialClientes = telaSobDemanda("pages/comercial/clientes", () => import("./pages/comercial/clientes"));
 const ComercialInicio = telaSobDemanda("pages/comercial/inicio", () => import("./pages/comercial/inicio"));
@@ -318,7 +318,7 @@ type ProtectedRouteConfig = {
   component: React.ComponentType<any>;
   appRoles: AppRole[];
   profileRoles: ProfileRole[];
-  layout: LayoutDaRota;
+  layout: (typeof LAYOUT_DA_ROTA)[LayoutDaRota];
 };
 
 /** "app" é o shell do WMS. Configuração e cada módulo novo têm o deles. */
@@ -342,7 +342,7 @@ function protectedRoute(
     component,
     appRoles: getRouteAppRoles(path),
     profileRoles: getRouteProfileRoles(path),
-    layout: layoutDaRota(path),
+    layout: LAYOUT_DA_ROTA[layoutDaRota(path)],
   };
 }
 
@@ -540,10 +540,9 @@ function ProtectedRoute({
   component: Component,
   appRoles,
   profileRoles,
-  layout,
+  layout: Layout,
   ...rest
-}: any) {
-  const Layout = LAYOUT_DA_ROTA[layout as LayoutDaRota] ?? AppLayout;
+}: ProtectedRouteConfig) {
   const { user, isLoaded } = useAppUser();
   const titulo = nomeDaTela(rest.path);
 
@@ -554,13 +553,15 @@ function ProtectedRoute({
         if (!user) return <Redirect to="/sign-in" />;
         return (
           <RoleGate appRoles={appRoles} profileRoles={profileRoles} path={rest.path}>
-            <Layout>
-              <ChunkErrorBoundary titulo={titulo}>
-                <Suspense fallback={<CarregandoTela titulo={titulo} />}>
-                  <Component params={params} />
-                </Suspense>
-              </ChunkErrorBoundary>
-            </Layout>
+            <Suspense fallback={<CarregandoTela titulo={titulo} />}>
+              <Layout>
+                <ChunkErrorBoundary titulo={titulo}>
+                  <Suspense fallback={<CarregandoTela titulo={titulo} />}>
+                    <Component params={params} />
+                  </Suspense>
+                </ChunkErrorBoundary>
+              </Layout>
+            </Suspense>
           </RoleGate>
         );
       }}

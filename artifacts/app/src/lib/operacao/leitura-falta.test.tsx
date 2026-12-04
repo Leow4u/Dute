@@ -27,11 +27,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Assinatura = { alvo: unknown; proximo: (snapshot: unknown) => void; falha: (erro: Error) => void; ativa: boolean };
 
-const estado = vi.hoisted(() => ({ assinaturas: [] as Assinatura[] }));
+const estado = vi.hoisted(() => ({ assinaturas: [] as Assinatura[], confirmar: vi.fn<() => Promise<unknown>>() }));
 
 vi.mock("../firebase", () => ({ firestore: {}, firebaseAuth: null }));
 vi.mock("../auth", () => ({ useAppUser: () => ({ user: null, isLoaded: true }) }));
 vi.mock("firebase/firestore", () => ({
+  getDocsFromServer: estado.confirmar,
+  getDocFromServer: estado.confirmar,
   onSnapshot: (alvo: unknown, ...resto: unknown[]) => {
     const [proximo, falha] = (typeof resto[0] === "function" ? resto : resto.slice(1)) as [Assinatura["proximo"], Assinatura["falha"]];
     const assinatura: Assinatura = { alvo, proximo, falha, ativa: true };
@@ -77,6 +79,7 @@ beforeEach(() => {
   semRede = false;
   vi.spyOn(navigator, "onLine", "get").mockImplementation(() => !semRede);
   estado.assinaturas = [];
+  estado.confirmar.mockReset().mockResolvedValue(undefined);
   container = document.createElement("div");
   document.body.append(container);
   raiz = createRoot(container);
@@ -216,11 +219,58 @@ describe("com o aparelho conectado e o SDK do Firestore que se deu por offline",
     expect(forma(vistos.ordens!)).toEqual({ itens: ["OS-1", "OS-2"], erro: false, falta: null, lidaEm: null });
   });
 
-  it("a primeira resposta vazia do cache é a falta: o SDK só a entrega quando se dá por offline", async () => {
+  it("o cache vazio ao reabrir uma consulta online espera o servidor sem anunciar reconexão", async () => {
     const m = await carregar();
-    const { vistos } = montarListas(m, ["ordens"]);
+    const conexao = m.conexao.criarConexao();
+    const mudou = vi.fn();
+    conexao.assinar(mudou);
+    const { vistos } = montarListas(m, ["ordens"], (filhos) => <m.conexao.ProvedorDaConexao value={conexao}>{filhos}</m.conexao.ProvedorDaConexao>);
+    await act(async () => daChave("ordens")[0]!.proximo(lista([], true)));
+    expect(forma(vistos.ordens!)).toEqual({ itens: null, erro: false, falta: null, lidaEm: null });
+    expect(estado.confirmar).toHaveBeenCalledTimes(1);
+    act(() => daChave("ordens")[0]!.proximo(lista([], false)));
+    expect(forma(vistos.ordens!)).toEqual({ itens: [], erro: false, falta: null, lidaEm: null });
+    expect(mudou).not.toHaveBeenCalled();
+    conexao.fechar();
+  });
+
+  it("a segunda escuta de uma consulta em dia recebe o cache sem derrubar a conexão", async () => {
+    const m = await carregar();
+    // Duas chaves de tela distintas, com a mesma consulta no SDK.
+    let vista!: Vista;
+    function Lista({ nome }: { nome: string }) {
+      const leitura = m.leitura.useLeitura(nome, consulta("ordens"), (id) => id);
+      if (nome === "pagina") vista = leitura;
+      return null;
+    }
+    function Duas({ shell }: { shell: boolean }) {
+      return <>{shell && <Lista key="shell" nome="shell" />}<Lista key="pagina" nome="pagina" /></>;
+    }
+    act(() => raiz!.render(<Duas shell />));
+    const [primeira, segunda] = daChave("ordens");
+    act(() => primeira!.proximo(lista(["OS-1"], false)));
+    act(() => segunda!.proximo(lista(["OS-1"], true)));
+    expect(forma(vista)).toEqual({ itens: ["OS-1"], erro: false, falta: null, lidaEm: null });
+
+    act(() => raiz!.render(<Duas shell={false} />));
+    act(() => segunda!.proximo(lista(["OS-1"], true)));
+    expect(vista.falta).toBeNull();
+    semRede = true;
+    act(() => window.dispatchEvent(new Event("offline")));
+    expect(forma(vista)).toMatchObject({ itens: ["OS-1"], erro: false, falta: "conexao", lidaEm: expect.any(Number) });
+    expect(estado.confirmar).not.toHaveBeenCalled();
+  });
+
+  it("ao sair da tela a confirmação atrasada não derruba a próxima consulta", async () => {
+    let recusar!: (erro: Error) => void;
+    estado.confirmar.mockImplementation(() => new Promise((_, rejeitar) => { recusar = rejeitar; }));
+    const m = await carregar();
+    const { vistos, trocar } = montarListas(m, ["ordens"]);
     act(() => daChave("ordens")[0]!.proximo(lista([], true)));
-    expect(forma(vistos.ordens!)).toEqual({ itens: null, erro: true, falta: "conexao", lidaEm: null });
+    trocar(["pessoas"]);
+    await act(async () => recusar(Object.assign(new Error(), { code: "unavailable" })));
+    act(() => daChave("pessoas")[0]!.proximo(lista(["P-1"], true)));
+    expect(forma(vistos.pessoas!)).toEqual({ itens: ["P-1"], erro: false, falta: null, lidaEm: null });
   });
 
   it("o cache que valeu antes do servidor vira a falta quando o SDK se dá por offline depois", async () => {
@@ -400,8 +450,9 @@ describe("a escuta e o estado único da conexão, juntos (revisão da 13j)", () 
     const conexao = m.conexao.criarConexao({ temRede: () => !semRede });
     const desligar = m.conexao.ligarConexaoDoApp(new QueryClient(), conexao, window, undefined, { acordar: () => Promise.resolve() });
     const { vistos } = montarListas(m, ["ordens"], (filhos) => <m.conexao.ProvedorDaConexao value={conexao}>{filhos}</m.conexao.ProvedorDaConexao>);
-    // A primeira visita com o SDK offline: a resposta vazia do cache é a falta.
-    act(() => daChave("ordens")[0]!.proximo(lista([], true)));
+    // O cache vazio é ambíguo. O SDK confirma que não alcançou o servidor.
+    estado.confirmar.mockRejectedValue(Object.assign(new Error(), { code: "unavailable" }));
+    await act(async () => daChave("ordens")[0]!.proximo(lista([], true)));
     expect(vistos.ordens!.falta).toBe("conexao");
     expect(conexao.estado()).toBe("reconectando");
     await act(async () => {
@@ -644,7 +695,8 @@ describe("a última escuta que sai da tela com a falta (parte 13l)", () => {
   it("a troca de assinatura do Tentar de novo não passa pelo conectado", async () => {
     const { m, conexao, estados, provedor, fim } = await comConexao();
     const { vistos } = montarListas(m, ["ordens"], provedor);
-    act(() => daChave("ordens")[0]!.proximo(lista([], true)));
+    estado.confirmar.mockRejectedValue(Object.assign(new Error(), { code: "unavailable" }));
+    await act(async () => daChave("ordens")[0]!.proximo(lista([], true)));
     await passar(5_000);
     expect(conexao.estado()).toBe("reconectando");
     await act(async () => {

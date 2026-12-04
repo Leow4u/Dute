@@ -138,7 +138,7 @@ describe("o Início do WMS com o armazém que falhou sem nada lido", () => {
     expect(container.textContent).not.toContain("Carregando o que precisa de você");
   });
 
-  it("a releitura de cada minuto não tira o aviso, não mexe no foco nem no botão, e não fala", async () => {
+  it("a releitura automática não tira o aviso, não mexe no foco nem no botão, e não fala", async () => {
     await abrir();
     await ate(() => aviso());
     const avisoDaFalha = aviso();

@@ -92,6 +92,7 @@ export function guardavel(componente: unknown): componente is Guardavel {
 export interface RotaGuardavel {
   path: string;
   component: unknown;
+  layout?: Guardavel;
   appRoles: readonly AppRole[];
   profileRoles: readonly ProfileRole[];
 }
@@ -111,6 +112,7 @@ export function telasDoPapel(
   for (const rota of rotas) {
     if (!rota.appRoles.includes("interno")) continue;
     if (!canAccessModule(papel, [...rota.profileRoles])) continue;
+    if (rota.layout) telas.add(rota.layout.arquivo);
     if (guardavel(rota.component)) telas.add(rota.component.arquivo);
   }
   for (const extra of extras) telas.add(extra.arquivo);

@@ -19,7 +19,7 @@ import { ORDER_STEPS, homeOrderViews, orderStepIndex, type OrderView } from "@/l
 import { availableStockLine, stockOverview } from "@/lib/portal-stock";
 import { splitShipments } from "@/lib/shipments";
 import { cn } from "@/lib/utils";
-import { groupInventoryProducts } from "./estoque";
+import { groupInventoryProducts } from "./produtos-do-estoque";
 import {
   ClientDataBoundary,
   firstNumber,
