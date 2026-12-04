@@ -111,7 +111,7 @@ function focarOCampo() {
 
 /** No celular a conversa abre sem foco no campo, e o título fica abaixo do cabeçalho. */
 function abreComFocoNoCampo(): boolean {
-  if (typeof window.matchMedia !== "function") return true;
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return true;
   return !window.matchMedia("(max-width: 767px)").matches;
 }
 
