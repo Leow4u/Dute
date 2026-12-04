@@ -1,3 +1,6 @@
+import { hojeNoPortal, erroQuantidadeDeEnvio, quantidadeDeEnvioValida } from "@workspace/dominio";
+import { quantidadeEscrita } from "@/lib/shipments";
+import { CampoData } from "@/components/portal/campo-data";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { FileText, PackagePlus, X } from "lucide-react";
@@ -19,7 +22,7 @@ import {
 import { cn } from "@/lib/utils";
 import { clientOverviewQueryKey, createClientRequest } from "@/pages/client/shared";
 
-import { SentNotice, field, todaySaoPaulo } from "./order-draft-card";
+import { SentNotice, field } from "./order-draft-card";
 
 /**
  * Aviso de envio que o Agent Dute montou (muitas vezes a partir da NF anexada
@@ -41,7 +44,7 @@ export function ShipmentDraftCard({ draft, messageId, sent: sentValue }: { draft
   const [sent, setSent] = useState<DraftSent | null>(() => parseDraftSent(sentValue));
   const [, navigate] = useLocation();
   const queryClient = useQueryClient();
-  const problem = shipmentFormProblem(form, todaySaoPaulo());
+  const problem = shipmentFormProblem(form, hojeNoPortal());
   const pieces = form.linhas.reduce((sum, line) => sum + line.quantidade, 0);
 
   const send = useMutation({
@@ -101,7 +104,7 @@ export function ShipmentDraftCard({ draft, messageId, sent: sentValue }: { draft
         </label>
         <label className="flex flex-col gap-1" htmlFor={id("chegada")}>
           <span className="text-xs font-semibold text-muted-foreground">Chega em</span>
-          <input id={id("chegada")} type="date" value={form.chegada} onChange={(event) => update({ chegada: event.target.value })} className={field} />
+          <CampoData id={id("chegada")} min={hojeNoPortal()} value={form.chegada} onChange={(chegada) => update({ chegada })} className={field} />
         </label>
       </fieldset>
 
@@ -140,11 +143,14 @@ export function ShipmentDraftCard({ draft, messageId, sent: sentValue }: { draft
               <input
                 aria-label={`Quantidade do item ${index + 1}`}
                 inputMode="numeric"
-                value={line.quantidade}
+                value={line.quantidadeDigitada ?? line.quantidade}
+                aria-invalid={!quantidadeDeEnvioValida(line.quantidade) || undefined}
+                aria-describedby={!quantidadeDeEnvioValida(line.quantidade) ? id("quantidade-" + index) : undefined}
                 disabled={send.isPending}
-                onChange={(event) => updateLine(index, { quantidade: Math.floor(Number(event.target.value.replace(/\D/g, "")) || 0) })}
+                onChange={(event) => updateLine(index, { quantidadeDigitada: event.target.value, quantidade: quantidadeEscrita(event.target.value) || 0 })}
                 className="h-8 w-16 rounded-lg border border-border bg-card text-center tabular-nums focus-visible:outline-hidden focus-visible:border-primary"
               />
+              {!quantidadeDeEnvioValida(line.quantidade) && <span id={id("quantidade-" + index)} className="text-xs text-destructive">{erroQuantidadeDeEnvio}</span>}
               <button
                 type="button"
                 aria-label={`Tirar item ${index + 1}`}
@@ -204,7 +210,7 @@ export function ShipmentDraftCard({ draft, messageId, sent: sentValue }: { draft
           type="button"
           onClick={() => {
             // Ligado à mensagem: o aviso enviado pela tela Envios marca este cartão como enviado.
-            const next = messageId ? { ...draft, mensagem: messageId } : draft;
+            const next: ShipmentDraft = { tipo: "envio", ...form, mensagem: messageId ?? draft.mensagem };
             saveDraft(next);
             navigate(draftHref(next));
           }}

@@ -1,6 +1,7 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/https";
 
+import { erroQuantidadeDeEnvio, quantidadeDeEnvioValida } from "../api/shared/aviso-de-envio.js";
 import { normalize, type AgentScope } from "./agent-dute.js";
 
 /**
@@ -157,6 +158,9 @@ export type ShipmentDraftInput = {
 };
 
 export async function buildShipmentDraft(db: Firestore, scope: AgentScope, input: ShipmentDraftInput) {
+  if (input.itens.some((item) => !quantidadeDeEnvioValida(item.quantidade))) {
+    throw new HttpsError("invalid-argument", erroQuantidadeDeEnvio);
+  }
   const items = await inventory(db, scope);
   const byCode = new Map<string, Row>();
   for (const item of items) {
@@ -166,8 +170,6 @@ export async function buildShipmentDraft(db: Firestore, scope: AgentScope, input
     }
   }
   const linhas = input.itens.slice(0, MAX_LINES).flatMap((requested) => {
-    const quantity = Math.floor(num(requested.quantidade));
-    if (quantity <= 0) return [];
     const code = text(requested.codigo);
     const known = code ? byCode.get(normalize(code)) : undefined;
     const name = text(requested.nome) || (known ? text(known.product_name) : "");
@@ -177,7 +179,7 @@ export async function buildShipmentDraft(db: Firestore, scope: AgentScope, input
         sku_code: known ? text(known.sku_code) || undefined : undefined,
         codigo: known ? codeOf(known) : code || undefined,
         nome: name.slice(0, 200) || undefined,
-        quantidade: quantity,
+        quantidade: requested.quantidade,
         // Produto já no estoque, novo (código desconhecido) ou com código a definir.
         situacao: known ? ("no_estoque" as const) : code ? ("novo" as const) : ("codigo_a_definir" as const),
       },

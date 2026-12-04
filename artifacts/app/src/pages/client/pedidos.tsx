@@ -1,20 +1,23 @@
 import { useState, type ReactNode } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { nomeSemTamanho, tamanhoDoProduto } from "@workspace/dominio";
 import { ArrowLeft, Check, ChevronRight, PackageOpen, Truck } from "lucide-react";
 import { Link } from "wouter";
 
 import { Button } from "@/components/ui/button";
+import { StatusDoPedido } from "@/components/portal/status-do-pedido";
 import { PageHeader } from "@/components/ui/page-header";
 import { useToast } from "@/hooks/use-toast";
 import { ORDER_STEPS, orderStepIndex, splitOrders, type OrderView } from "@/lib/orders";
+import { useAgoraDoPortal } from "@/lib/portal/use-agora";
 import { orderProofs, type PortalDocument } from "@/lib/portal-documents";
 import { variantLabel } from "@/lib/stock-variants";
 import { cn } from "@/lib/utils";
 
+import { atualizarHistorico } from "./cache-do-pedido";
 import { ConfirmacaoNaLinha } from "./confirmacao-na-linha";
 import { DocumentList } from "./documentos";
-import { ClientDataBoundary, clientOverviewQueryKey, getOrders, getRequests } from "./shared";
+import { ClientDataBoundary, clientOverviewQueryKey, fetchJson, getOrders, getRequests, type ClientOverview } from "./shared";
 
 /**
  * Pedidos do portal: o que a BTG pediu do estoque e onde está cada entrega.
@@ -28,13 +31,17 @@ import { ClientDataBoundary, clientOverviewQueryKey, getOrders, getRequests } fr
 const integer = new Intl.NumberFormat("pt-BR");
 
 export function ClientePedidos() {
+  const now = useAgoraDoPortal();
   const [selected, setSelected] = useState<string | null>(null);
   return (
-    <ClientDataBoundary titulo="Pedidos" largura="max-w-6xl">
+    <ClientDataBoundary titulo="Pedidos">
       {(overview) => {
+        const pedidos = overview.request_history ?? getRequests(overview);
         const { active, history } = splitOrders(
-          (overview.request_history ?? getRequests(overview)) as Record<string, unknown>[],
+          // Mantém o botão que disparou o cancelamento na linha, com foco e indicador, até a resposta.
+          pedidos.map((pedido) => pedido.cancelamento_pendente ? { ...pedido, status: "open" } : pedido),
           (overview.order_tracking ?? getOrders(overview)) as Record<string, unknown>[],
+          now,
         );
         const current = [...active, ...history].find((view) => view.id === selected);
         if (current) {
@@ -50,7 +57,7 @@ export function ClientePedidos() {
 function Page({ children }: { children: ReactNode }) {
   return (
     <main className="h-full min-h-0 w-full overflow-y-auto px-4 py-5 sm:px-6 lg:px-8">
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 pb-8">{children}</div>
+      <div className="mx-auto flex w-full flex-col gap-4 pb-8">{children}</div>
     </main>
   );
 }
@@ -110,7 +117,7 @@ function OrderList({ active, history, onOpen }: { active: OrderView[]; history: 
                       {view.detail}
                     </span>
                   </span>
-                  <HistoryBadge view={view} />
+                  <StatusDoPedido stage={view.stage} overdue={view.overdue} />
                 </button>
               </li>
             ))}
@@ -121,13 +128,8 @@ function OrderList({ active, history, onOpen }: { active: OrderView[]; history: 
   );
 }
 
-function HistoryBadge({ view }: { view: OrderView }) {
-  if (view.stage === "rejected") return <span className="shrink-0 rounded-full bg-destructive-soft px-2.5 py-0.5 text-xs font-semibold text-destructive-soft-foreground">Recusado</span>;
-  if (view.stage === "cancelled") return <span className="shrink-0 rounded-full bg-muted px-2.5 py-0.5 text-xs text-muted-foreground">Cancelado</span>;
-  return <span className="shrink-0 rounded-full bg-success-soft px-2.5 py-0.5 text-xs font-semibold text-success-soft-foreground">Entregue</span>;
-}
-
 function Steps({ view, withDates = false }: { view: OrderView; withDates?: boolean }) {
+  if (view.stage === "sending") return null;
   const step = orderStepIndex(view.stage);
   const delivered = view.stage === "delivered";
   return (
@@ -174,7 +176,7 @@ function Steps({ view, withDates = false }: { view: OrderView; withDates?: boole
 
 function ActiveCard({ view, onOpen }: { view: OrderView; onOpen: () => void }) {
   return (
-    <article className="rounded-lg border border-border bg-card px-5 py-4">
+    <article className={cn("rounded-lg border bg-card px-5 py-4", view.overdue ? "border-destructive-soft-border" : "border-border")}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <button type="button" data-pedido={view.id} className="group text-left" onClick={onOpen}>
           <span className="font-semibold group-hover:underline">{view.number}</span>
@@ -197,6 +199,7 @@ function ActiveCard({ view, onOpen }: { view: OrderView; onOpen: () => void }) {
         <Steps view={view} />
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        <StatusDoPedido stage={view.stage} overdue={view.overdue} />
         <span>{view.detail}</span>
         {view.delivery ? (
           <span className="inline-flex items-center gap-1">
@@ -220,39 +223,51 @@ function CancelOrder({ view }: { view: OrderView }) {
   const [confirming, setConfirming] = useState(false);
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const chave = ["cancelar-pedido-do-portal", view.id];
+  const cancelando = useIsMutating({ mutationKey: chave }) > 0;
   const cancel = useMutation({
-    mutationFn: async () => {
-      const response = await fetch(`/api/client/orders/${encodeURIComponent(view.id)}/cancel`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: "{}",
-      });
-      if (!response.ok) {
-        const payload = (await response.json().catch(() => null)) as { message?: string } | null;
-        throw new Error(payload?.message || "Não foi possível cancelar o pedido.");
-      }
+    mutationKey: chave,
+    onMutate: async () => {
+      const cliente = queryClient.getQueryData<ClientOverview>(clientOverviewQueryKey)?.customer?.code;
+      await queryClient.cancelQueries({ queryKey: clientOverviewQueryKey });
+      atualizarHistorico(queryClient, cliente, (pedidos) => pedidos.map((pedido) =>
+        pedido.id === view.id ? { ...pedido, status: "cancelled", reserva_no_cache: pedido.reserva_no_cache === "reservar" ? undefined : "liberar", cancelamento_pendente: true } : pedido,
+      ));
+      return { cliente };
     },
-    onSuccess: () => {
+    mutationFn: () => fetchJson(`/api/client/orders/${encodeURIComponent(view.id)}/cancel`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    }),
+    onSuccess: (_resposta, _variaveis, contexto) => {
+      atualizarHistorico(queryClient, contexto?.cliente, (pedidos) => pedidos.map((pedido) =>
+        pedido.id === view.id ? { ...pedido, status: "cancelled", updated_at: new Date().toISOString(), cancelamento_pendente: false } : pedido,
+      ));
       setConfirming(false);
       toast({ title: `${view.number} cancelado`, description: "As peças reservadas voltaram para o seu estoque." });
       void queryClient.invalidateQueries({ queryKey: clientOverviewQueryKey });
     },
-    onError: (error) => {
+    onError: (error, _variaveis, contexto) => {
+      atualizarHistorico(queryClient, contexto?.cliente, (pedidos) => pedidos.map((pedido) =>
+        pedido.id === view.id && pedido.cancelamento_pendente ? { ...pedido, status: "open", reserva_no_cache: pedido.reserva_no_cache === "liberar" ? undefined : "reservar", cancelamento_pendente: false } : pedido,
+      ));
+      void queryClient.invalidateQueries({ queryKey: clientOverviewQueryKey });
       toast({ title: "Não foi possível cancelar", description: error instanceof Error ? error.message : "", variant: "destructive" });
     },
   });
   // A pergunta na linha, com o foco que nunca cai no body (parte 13f): no fim, o pedido no lugar novo dele.
   return (
     <ConfirmacaoNaLinha
-      aberta={confirming}
-      ocupada={cancel.isPending}
+      aberta={confirming || cancelando}
+      ocupada={cancelando || cancel.isPending}
       gatilho="Cancelar pedido"
       pergunta={`Cancelar ${view.number}?`}
       confirmar="Cancelar pedido"
       andamento="Cancelando…"
       onAbrir={() => setConfirming(true)}
       onManter={() => setConfirming(false)}
-      onConfirmar={() => cancel.mutate()}
+      onConfirmar={() => { if (!queryClient.isMutating({ mutationKey: chave })) cancel.mutate(); }}
       classeDoGatilho="font-medium text-muted-foreground hover:text-destructive-soft-foreground hover:underline"
       lugarDepois={() => abrirDoPedido(view.id)}
     />
@@ -267,7 +282,7 @@ function abrirDoPedido(id: string): HTMLElement | null {
 // ------------------------------------------------------------------ detalhe
 
 function OrderDetail({ view, proofs, onBack }: { view: OrderView; proofs: PortalDocument[]; onBack: () => void }) {
-  const closed = view.stage === "cancelled" || view.stage === "rejected";
+  const closed = view.stage === "cancelled" || view.stage === "rejected" || view.stage === "sending";
   const pieces = view.items.reduce((sum, item) => sum + item.quantity, 0);
   return (
     <Page>
@@ -278,15 +293,15 @@ function OrderDetail({ view, proofs, onBack }: { view: OrderView; proofs: Portal
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">
-            {view.number} <span className="text-lg font-normal text-muted-foreground">· {view.title}</span>
+            {view.number ? <>{view.number} <span className="text-lg font-normal text-muted-foreground">· {view.title}</span></> : view.title}
           </h1>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            {[view.detail, view.destination ? `para ${view.destination}` : "", view.due ? `até ${view.due}` : ""].filter(Boolean).join(" · ")}
+            {[view.detail, view.destination ? `para ${view.destination}` : ""].filter(Boolean).join(" · ")}
           </p>
         </div>
         <span className="inline-flex items-center gap-3">
           {view.canCancel ? <span className="text-xs"><CancelOrder view={view} /></span> : null}
-          {closed ? <HistoryBadge view={view} /> : null}
+          <StatusDoPedido stage={view.stage} overdue={view.overdue} />
         </span>
       </header>
 
@@ -300,6 +315,13 @@ function OrderDetail({ view, proofs, onBack }: { view: OrderView; proofs: Portal
             </p>
           ) : null}
         </section>
+      ) : null}
+
+      {view.dueDetail || view.notes ? (
+        <dl className="grid gap-3 rounded-lg border border-border bg-card px-5 py-4 text-sm sm:grid-cols-[auto_1fr] sm:gap-x-6">
+          {view.dueDetail ? <div><dt className="font-semibold">Para quando</dt><dd>{view.dueDetail}</dd></div> : null}
+          {view.notes ? <div className="min-w-0"><dt className="font-semibold">Observações</dt><dd className="whitespace-pre-wrap break-words">{view.notes}</dd></div> : null}
+        </dl>
       ) : null}
 
       {proofs.length ? (

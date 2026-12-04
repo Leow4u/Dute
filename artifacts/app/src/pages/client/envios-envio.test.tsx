@@ -135,6 +135,7 @@ beforeEach(async () => {
   await esperar(() => botao("Avisar um envio") !== null, "a lista de envios");
   await act(async () => botao("Avisar um envio")!.click());
   await esperar(() => botao("Enviar aviso") !== null, "o formulário do aviso");
+  expect(botao("Enviar aviso")?.getAttribute("aria-disabled")).toBe("true");
   await digitar(document.querySelector<HTMLInputElement>('input[placeholder="Quem vai entregar"]'), "Malharia Sul");
   await digitar(document.querySelector<HTMLInputElement>('input[aria-label="Código do item"]'), "A.01.0805.002.PP");
   await digitar(document.querySelector<HTMLInputElement>('input[aria-label="Peças"]'), "50");
@@ -160,12 +161,41 @@ describe("o aviso de envio enviado de novo", () => {
     await esperar(() => !document.body.textContent?.includes("Lendo a nota…"), "o fim da leitura da nota");
 
     const primeiro = await enviarAviso();
+    expect(document.querySelector('aside [role="alert"]')?.textContent).toContain("Falha interna no servidor.");
     const segundo = await enviarAviso();
 
     expect(typeof primeiro.idempotency_key).toBe("string");
     expect(segundo.idempotency_key).toBe(primeiro.idempotency_key);
     expect(segundo.attachments).toEqual(primeiro.attachments);
     expect(estado.anexos).toEqual(["nota.pdf", "romaneio.pdf"]);
+  });
+
+  it("mostra a quantidade inválida no campo e mantém o sinal digitado", async () => {
+    const campo = document.querySelector<HTMLInputElement>('input[aria-label="Peças"]')!;
+    for (const quantidade of ["-5", "2,5", "0", "1.000.001"]) {
+      await digitar(campo, quantidade);
+      expect(campo.value).toBe(quantidade);
+      expect(campo.getAttribute("aria-invalid")).toBe("true");
+      expect(document.getElementById(campo.getAttribute("aria-describedby")!)?.textContent).toContain("1.000.000");
+    }
+    await act(async () => botao("Enviar aviso")!.click());
+    expect(estado.avisos).toHaveLength(0);
+    await digitar(campo, "1.000.000");
+    expect(campo.hasAttribute("aria-invalid")).toBe(false);
+  });
+
+  it("valida o dia de chegada no campo e envia a data brasileira como meio-dia em São Paulo", async () => {
+    const campo = document.querySelector<HTMLInputElement>("#aviso-chegada")!;
+    for (const invalida of ["31/02/2096", "01012000"]) {
+      await digitar(campo, invalida);
+      expect(campo.getAttribute("aria-invalid")).toBe("true");
+      expect(document.getElementById(campo.getAttribute("aria-describedby")!)?.textContent).toBeTruthy();
+    }
+    await digitar(campo, "29022096");
+    expect(campo.value).toBe("29/02/2096");
+    expect(campo.hasAttribute("aria-invalid")).toBe(false);
+    const aviso = await enviarAviso();
+    expect(aviso.due_at).toBe("2096-02-29T15:00:00.000Z");
   });
 
   it("\"1.200\" peças vão como mil e duzentas", async () => {

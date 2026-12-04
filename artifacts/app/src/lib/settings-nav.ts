@@ -12,7 +12,7 @@ import { PLATAFORMA_LIBERADA } from "./liberacao";
 import {
   ACCESS_ADMIN_ROLES,
   ALL_ROLES,
-  INTERNAL_ROLES,
+  API_KEY_SETTINGS_ROLES,
   SUPPORT_ROLES,
   canAccessModule,
   getHomePathForProfile,
@@ -80,7 +80,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     href: "/configuracoes/integracoes",
     icon: Plug,
     group: "conta",
-    roles: EVERYONE,
+    roles: API_KEY_SETTINGS_ROLES,
   },
   {
     id: "sistema",

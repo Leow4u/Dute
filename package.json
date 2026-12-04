@@ -5,6 +5,8 @@
   "scripts": {
     "preinstall": "node -e \"const ua=process.env.npm_config_user_agent||'';if(!ua.startsWith('pnpm/')){console.error('Use pnpm instead');process.exit(1)}\"",
     "build": "pnpm run typecheck && pnpm -r --if-present run build",
+    "test": "pnpm -r --workspace-concurrency=2 --if-present run test",
+    "lint": "pnpm --filter @workspace/app exec vitest run src/lib/theme-colors.test.ts src/lib/carregando/trava.test.ts src/lib/customer-literals.test.ts src/lib/cloud-api-indices.test.ts",
     "typecheck:libs": "tsc --build",
     "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --if-present run typecheck",
     "test": "pnpm run test:seed-homolog && cross-env TZ=UTC pnpm -r --filter \"./artifacts/**\" --workspace-concurrency=2 --if-present run test",

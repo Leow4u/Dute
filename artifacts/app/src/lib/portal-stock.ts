@@ -141,6 +141,7 @@ export function stockOverview(products: StockLike[]) {
   const active = products.filter((product) => !product.archived);
   return {
     items: active.length,
+    available: active.reduce((sum, product) => sum + Math.max(0, product.available), 0),
     pieces: active.reduce((sum, product) => sum + Math.max(0, product.total ?? product.available), 0),
     receiving: active.reduce((sum, product) => sum + Math.max(0, product.receiving ?? 0), 0),
     withStock: active.filter((product) => product.available > 0).length,
@@ -152,9 +153,13 @@ export function stockOverview(products: StockLike[]) {
 
 const integer = new Intl.NumberFormat("pt-BR");
 
-export function overviewLine(overview: ReturnType<typeof stockOverview>) {
+export function availableStockLine(pieces: number, items: number) {
+  return `${integer.format(pieces)} ${pieces === 1 ? "peça disponível" : "peças disponíveis"} em ${integer.format(items)} ${items === 1 ? "item" : "itens"}`;
+}
+
+export function overviewLine(overview: ReturnType<typeof stockOverview>, somenteDisponiveis = false) {
   return [
-    `${integer.format(overview.pieces)} ${overview.pieces === 1 ? "peça" : "peças"} em ${integer.format(overview.items)} ${overview.items === 1 ? "item" : "itens"}`,
+    somenteDisponiveis ? availableStockLine(overview.available, overview.withStock) : `${integer.format(overview.pieces)} ${overview.pieces === 1 ? "peça" : "peças"} em ${integer.format(overview.items)} ${overview.items === 1 ? "item" : "itens"}`,
     overview.receiving ? `${integer.format(overview.receiving)} em recebimento` : "",
     overview.low ? `${integer.format(overview.low)} abaixo do mínimo` : "",
     overview.zero ? `${integer.format(overview.zero)} sem saldo` : "",

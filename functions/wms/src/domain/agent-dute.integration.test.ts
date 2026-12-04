@@ -11,7 +11,7 @@ import {
   movementSummary,
   orderDetails,
   recentHistory,
-  requestStage,
+  nonOrderRequestStage,
   searchItems,
   stockSummary,
   type AgentScope,
@@ -158,11 +158,54 @@ describe("pedidos", () => {
     const result = await listOrders(db, cliente);
     assert.deepEqual(
       result.pedidos.map((order) => [order.id, order.etapa]),
-      [["req-faria", "Separando"], ["req-evento", "Entregue"], ["req-recusado", "Recusado"]],
+      [["req-faria", "Em separação"], ["req-evento", "Entregue"], ["req-recusado", "Recusado"]],
     );
     assert.equal(result.pedidos[2].motivo_recusa, "saldo insuficiente");
     const active = await listOrders(db, cliente, { situacao: "andamento" });
     assert.deepEqual(active.pedidos.map((order) => order.id), ["req-faria"]);
+  });
+
+  it("usa o acompanhamento publicado na lista e no detalhe e filtra atrasos antes do limite", async () => {
+    const requests = db.collection("client_request_status");
+    const tracking = db.collection("client_order_tracking");
+    const old = at("2000-01-01T12:00:00Z");
+    const updated_at = at("2026-10-01T11:00:00Z");
+    await Promise.all([
+      requests.doc("req-faria").update({ due_at: old }),
+      tracking.doc("entrega-teste").set({ customer_code: cliente.customerCode, customer_request_id: "req-faria", status: "dispatched", updated_at }),
+      requests.doc("pendente-teste").set({ type: "retirada", customer_code: cliente.customerCode, status: "open", updated_at }),
+      tracking.doc("ord_pendente-teste").set({ customer_code: cliente.customerCode, status: "delivered", updated_at }),
+      tracking.doc("ord_req-faria").set({ customer_code: "Outro", customer_request_id: "req-faria", status: "cancelled", updated_at: old }),
+      requests.doc("aviso-teste").set({ type: "recebimento", customer_code: cliente.customerCode, operational_status: "received", due_at: old, updated_at }),
+    ]);
+    const active = await listOrders(db, cliente, { situacao: "atrasados", limite: 1 });
+    assert.equal(active.atrasados, 1);
+    assert.deepEqual(active.pedidos.map((o) => [o.id, o.etapa, o.em_atraso]), [["req-faria", "Saiu para entrega", true]]);
+    const detail = await orderDetails(db, cliente, "req-faria");
+    assert.deepEqual([detail.pedido?.etapa, detail.pedido?.em_atraso], ["Saiu para entrega", true]);
+    const done = await listOrders(db, cliente, { situacao: "concluidos" });
+    assert.equal(done.pedidos.find((o) => o.id === "pendente-teste")?.etapa, "Entregue");
+    assert.equal(done.pedidos.find((o) => o.id === "aviso-teste")?.etapa, "Recebido");
+    assert.equal(done.atrasados, 0);
+  });
+
+  it("conta atrasos em até 500 solicitações do portal antes de devolver as 40 primeiras", async () => {
+    const requests = db.collection("client_request_status");
+    const batch = db.batch();
+    for (let index = 0; index < 500; index++) {
+      batch.set(requests.doc(`janela-${index}`), {
+        customer_code: cliente.customerCode, type: "retirada", status: "open",
+        updated_at: Timestamp.fromMillis(Date.UTC(2030, 0, 1) - index * 1000),
+        due_at: index === 499 ? "2000-01-01" : null,
+      });
+    }
+    await batch.commit();
+    await requests.doc("req-faria").update({ due_at: "1999-01-01" });
+    const summary = await listOrders(db, cliente, { limite: 100 });
+    assert.deepEqual([summary.total, summary.atrasados, summary.pedidos.length], [500, 1, 40]);
+    assert.equal(summary.pedidos.some((order) => order.em_atraso), false);
+    const overdue = await listOrders(db, cliente, { situacao: "atrasados" });
+    assert.deepEqual(overdue.pedidos.map((order) => order.id), ["janela-499"]);
   });
 
   it("detalhe por palavras do título traz os itens; id de outro cliente não é encontrado", async () => {
@@ -176,8 +219,8 @@ describe("pedidos", () => {
 
 describe("etapa de aviso cancelado", () => {
   it("cancelado pelo cliente não aparece como recusado", () => {
-    assert.equal(requestStage({ status: "cancelled", operational_status: "cancelled" }), "Cancelado");
-    assert.equal(requestStage({ status: "rejected" }), "Recusado");
+    assert.equal(nonOrderRequestStage({ status: "cancelled", operational_status: "cancelled" }), "Cancelado");
+    assert.equal(nonOrderRequestStage({ status: "rejected" }), "Recusado");
   });
 });
 
@@ -249,9 +292,21 @@ describe("faturas e documentos", () => {
   it("faturas do cliente, da mais recente para a mais antiga", async () => {
     const result = await invoices(db, cliente);
     assert.deepEqual(result.faturas.map((invoice) => [invoice.competencia, invoice.situacao]), [
-      ["2026-08", "emitida"],
-      ["2026-07", "paga"],
+      ["2026-08", "A pagar"],
+      ["2026-07", "Paga"],
     ]);
+  });
+
+  it("cita o vencimento e só mostra a cobrança depois da emissão", async () => {
+    const collection = db.collection("client_invoices");
+    await Promise.all([
+      collection.doc("vencida-teste").set({ customer_code: cliente.customerCode, competencia: "2000-02", status: "emitida", due_at: "2000-03-10" }),
+      collection.doc("rascunho-teste").set({ customer_code: cliente.customerCode, competencia: "2000-03", status: "rascunho" }),
+    ]);
+    const result = await invoices(db, cliente);
+    const overdue = result.faturas.find((invoice) => invoice.competencia === "2000-02");
+    assert.deepEqual([overdue?.situacao, overdue?.vencimento], ["Vencida", "2000-03-10"]);
+    assert.equal(result.faturas.some((invoice) => invoice.competencia === "2000-03"), false);
   });
 
   it("cliente não vê documento oculto; equipe interna vê", async () => {

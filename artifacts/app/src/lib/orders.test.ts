@@ -154,3 +154,42 @@ describe("pedidos no Início", () => {
     expect(views[1]?.detail).toContain("saldo insuficiente");
   });
 });
+
+
+describe("atraso do pedido", () => {
+  const now = new Date("2026-10-02T01:00:00Z"); // 22h de 01/10 em São Paulo
+  const base = { id: "antigo", type: "retirada", status: "approved", created_at: "2026-09-01" };
+
+  it("respeita hora de entrega, dia civil legado e a etapa mais recente do acompanhamento", () => {
+    expect(orderView({ ...base, due_at: now.toISOString() }, undefined, now).overdue).toBe(false);
+    expect(orderView({ ...base, due_at: { seconds: now.getTime() / 1000 - 1 } }, undefined, now).overdue).toBe(true);
+    expect(orderView({ ...base, due_at: "2026-10-01" }, undefined, now).overdue).toBe(false);
+    for (const status of ["cancelled", "rejected", "delivered"]) {
+      expect(orderView({ ...base, due_at: "2026-09-30" }, { status }, now).overdue).toBe(false);
+    }
+  });
+
+  it("destaca o vencido no Início mesmo que outros pedidos sejam mais recentes", () => {
+    const requests = [{ ...base, due_at: "2026-09-30" }, { ...base, id: "novo", created_at: "2026-10-01" }];
+    const tracking = [{ id: "ord_antigo", status: "dispatched" }];
+    const home = homeOrderViews(requests, tracking, now, 1)[0];
+    expect(home).toMatchObject({ id: "antigo", stage: "dispatched", overdue: true });
+    expect(splitOrders(requests, tracking, now).active[0]).toEqual(home);
+  });
+});
+
+describe("o que foi pedido no carrinho", () => {
+  it("preserva o texto da observação e mostra a data e a hora pedidas, inclusive em pedidos antigos", () => {
+    const pedido = {
+      destination: "Loja de teste",
+      description: "Pedido montado no estoque para Loja de teste | Interfone 2 | doca 1",
+      due_at: "2026-12-10T15:45:00Z",
+    };
+    expect(orderView(pedido)).toMatchObject({ notes: "Interfone 2 | doca 1", dueDetail: "10/12/2026, 12:45" });
+    expect(orderView({ ...pedido, description: "Pedido montado no estoque para Loja de teste" }).notes).toBe("");
+    expect(orderView({ ...pedido, description: "Pedido montado com o Agent Dute para Loja de teste | Usar doca 2" }).notes).toBe("Usar doca 2");
+    expect(orderView({ ...pedido, description: "Pedido montado com o Agent Dute para Loja de teste" }).notes).toBe("");
+    expect(orderView({ description: "Manter as caixas juntas", due_at: "2026-12-10" }))
+      .toMatchObject({ notes: "Manter as caixas juntas", dueDetail: "10/12/2026" });
+  });
+});

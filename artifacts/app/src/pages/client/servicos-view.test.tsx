@@ -256,8 +256,8 @@ describe("Solicitar OS (parte 4.4b)", () => {
     expect(principais(html).map(camadaNaTela)).toEqual(["Enviar solicitação"]);
     // O painel da OS aberta dá lugar ao formulário.
     expect(html).not.toContain('aria-label="OS 10045-01"');
-    expect(html).toContain('min="2026-10-23"');
-    expect(html).toContain('value="2026-10-24"');
+    expect(html).toContain('placeholder="dd/mm/aaaa"');
+    expect(html).toContain('value="24/10/2026"');
   });
 
   it("o que falta aparece no campo, os anexos se tiram, o erro da callable e o enviando dizem o que é", () => {

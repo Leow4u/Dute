@@ -21,7 +21,7 @@ export function ClienteFatura() {
       {(overview) => {
         const invoice = findInvoice(overview, competencia);
         return (
-          <div className="space-y-4">
+          <div className="space-y-4 px-4 py-5 sm:px-6 lg:px-8 print:p-0">
             <Link href="/portal/faturas" className="no-print inline-flex items-center gap-2 text-sm text-primary-texto">
               <ArrowLeft className="h-4 w-4" />
               Faturas

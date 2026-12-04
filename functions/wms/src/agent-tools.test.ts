@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import type { Firestore } from "firebase-admin/firestore";
+
+import { buildShipmentDraft } from "./domain/agent-drafts.js";
 import { agentToolsForRole } from "./domain/agent-dute.js";
 
 const PORTAL = [
@@ -61,4 +64,17 @@ describe("consultas do Agent Dute por papel", () => {
   it("papel desconhecido não consulta nada", () => {
     assert.deepEqual(agentToolsForRole("visitante"), []);
   });
+});
+
+it("o rascunho de envio do WMS recusa a linha inválida inteira e aceita o teto", async () => {
+  const consulta = { where: () => consulta, limit: () => consulta, get: async () => ({ docs: [] }) };
+  const db = { collection: () => consulta } as unknown as Firestore;
+  const cliente = { audience: "customer" as const, customerCode: "CLIENTE-TESTE" };
+  for (const quantidade of [-5, 0, 2.5, 1_000_001]) {
+    await assert.rejects(buildShipmentDraft(db, cliente, {
+      itens: [{ nome: "Item A", quantidade: 1 }, { nome: "Item B", quantidade }],
+    }), /inteiro entre 1 e 1.000.000/);
+  }
+  const envio = await buildShipmentDraft(db, cliente, { itens: [{ nome: "Item A", quantidade: 1_000_000 }] });
+  assert.equal(envio.linhas[0]?.quantidade, 1_000_000);
 });
