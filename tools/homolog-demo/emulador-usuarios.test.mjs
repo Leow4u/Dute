@@ -24,8 +24,9 @@ test("provisiona e recupera as cinco contas DEMO em Auth e Firestore locais", as
   const { Firestore } = await import("firebase-admin/firestore");
   const app = initializeApp({ projectId: projeto }, "usuarios-demo");
   const auth = getAuth(app);
+  // O namespace de perfis é isolado do ciclo de dados da outra suíte.
   const db = new Firestore({
-    projectId: projeto,
+    projectId: "demo-seed-usuarios",
     host: firestoreHost,
     ssl: false,
   });
