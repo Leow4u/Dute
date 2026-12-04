@@ -100,9 +100,10 @@ const DA_LISTA = new Set(["/api/warehouse/ops", "/api/customer-requests", "/api/
 
 async function servir(entrada: RequestInfo | URL) {
   const url = new URL(String(entrada), "http://localhost");
+  const caminho = url.pathname === "/api/warehouse/receber" ? "/api/warehouse/ops" : url.pathname;
   await new Promise((pronto) => setTimeout(pronto, 30));
-  const falhou = estado.falha && DA_LISTA.has(url.pathname);
-  const corpo = falhou ? { message: "Falha interna no servidor." } : dados(url.pathname);
+  const falhou = estado.falha && DA_LISTA.has(caminho);
+  const corpo = falhou ? { message: "Falha interna no servidor." } : dados(caminho);
   const status = falhou ? 500 : 200;
   return { ok: status === 200, status, json: async () => corpo, text: async () => JSON.stringify(corpo) };
 }

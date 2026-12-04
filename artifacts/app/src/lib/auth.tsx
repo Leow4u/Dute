@@ -260,8 +260,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // As rotas param de esperar quando a sessão e o perfil chegam: a abertura
-  // do index.html sai e mostra o app (carregamento v2, momento 5).
+  // A entrada ("/") fecha a abertura quando a sessão chega. A rota que a
+  // pessoa já pediu fecha antes (ProtectedRoute), para o esqueleto não ficar
+  // atrás do preto enquanto as escutas demoram.
   useEffect(() => {
     if (state.isLoaded) fecharAbertura();
   }, [state.isLoaded]);

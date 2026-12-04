@@ -124,12 +124,13 @@ function dados(caminho: string): unknown {
 
 async function servir(entrada: RequestInfo | URL) {
   const url = new URL(String(entrada), "http://localhost");
-  await new Promise((pronto) => setTimeout(pronto, estado.atrasoPorCaminho[url.pathname] ?? estado.atrasoMs));
-  if (estado.falhaPorCaminho[url.pathname]) {
+  const caminho = url.pathname === "/api/warehouse/receber" ? "/api/warehouse/ops" : url.pathname;
+  await new Promise((pronto) => setTimeout(pronto, estado.atrasoPorCaminho[caminho] ?? estado.atrasoMs));
+  if (estado.falhaPorCaminho[caminho]) {
     const erro = { error: "Falha no servidor" };
     return { ok: false, status: 500, json: async () => erro, text: async () => JSON.stringify(erro) };
   }
-  const corpo = dados(url.pathname);
+  const corpo = dados(caminho);
   return { ok: true, status: 200, json: async () => corpo, text: async () => JSON.stringify(corpo) };
 }
 

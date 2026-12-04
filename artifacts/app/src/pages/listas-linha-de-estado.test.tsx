@@ -103,9 +103,10 @@ function dados(caminho: string): unknown {
 
 async function servir(entrada: RequestInfo | URL) {
   const url = new URL(String(entrada), "http://localhost");
-  estado.leituras.push(url.pathname);
+  const caminho = url.pathname === "/api/warehouse/receber" ? "/api/warehouse/ops" : url.pathname;
+  estado.leituras.push(caminho);
   await new Promise((pronto) => setTimeout(pronto, estado.atrasoMs));
-  const corpo = estado.falha ? { message: "Sem resposta do servidor.", code: "sem_resposta" } : dados(url.pathname);
+  const corpo = estado.falha ? { message: "Sem resposta do servidor.", code: "sem_resposta" } : dados(caminho);
   const status = estado.falha ? 503 : 200;
   return { ok: status === 200, status, json: async () => corpo, text: async () => JSON.stringify(corpo) };
 }
