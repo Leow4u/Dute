@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { ErroDaOmie, OMIE_API, chamarOmie, classificarResposta, corpoDaChamada, semChaves, type TransporteDaOmie } from "./omie.js";
+import { AMBIENTE_DA_OMIE, segredosDaOmie } from "./emissao-omie.js";
+import { ErroDaOmie, OMIE_API, conexaoDaOmie, chamarOmie, classificarResposta, corpoDaChamada, semChaves, transporteSimulado, type TransporteDaOmie } from "./omie.js";
 
 /**
  * O cliente da API da Omie (parte 7.4a): o corpo da chamada, a falha de cada
@@ -11,6 +12,47 @@ import { ErroDaOmie, OMIE_API, chamarOmie, classificarResposta, corpoDaChamada, 
  */
 
 const CHAVES = { app_key: "1234567890", app_secret: "segredo-abc" };
+
+describe("o transporte simulado", () => {
+  it("só simula com o modo explícito no projeto de homologação", () => {
+    for (const modo of [undefined, "Simulado", "simulado "]) {
+      assert.equal(conexaoDaOmie("dute-homolog", { OMIE_MODO: modo }), null);
+    }
+    const conexao = conexaoDaOmie("dute-homolog", { OMIE_MODO: "simulado" });
+    assert.ok(conexao);
+    assert.equal(conexao.chaves, null);
+    assert.deepEqual(segredosDaOmie("dute-homolog", "simulado"), []);
+    assert.deepEqual(JSON.parse(corpoDaChamada(conexao.chaves, "StatusOS", {})), { call: "StatusOS", param: [{}] });
+  });
+
+  it("mantém o fetch em produção mesmo com o modo ligado e em homologação com ele desligado", async (t) => {
+    const producao = Object.keys(AMBIENTE_DA_OMIE).find((id) => AMBIENTE_DA_OMIE[id] === "P");
+    assert.ok(producao);
+    const buscar = t.mock.method(globalThis, "fetch", async () => new Response('{"origem":"fetch"}'));
+    for (const [projeto, modo] of [[producao, "simulado"], ["dute-homolog", undefined]] as const) {
+      const conexao = conexaoDaOmie(projeto, { OMIE_MODO: modo, OMIE_APP_KEY: CHAVES.app_key, OMIE_APP_SECRET: CHAVES.app_secret });
+      assert.ok(conexao);
+      assert.deepEqual(conexao.chaves, CHAVES);
+      assert.deepEqual(await chamarOmie(conexao.transporte, conexao.chaves, "servicos/os", "StatusOS", {}), { origem: "fetch" });
+    }
+    assert.equal(buscar.mock.callCount(), 2);
+  });
+
+  it("repete os códigos entre passadas e distingue emissões e pagamentos diferentes", async () => {
+    const incluir = (id: string) => chamarOmie(transporteSimulado(), null, "servicos/os", "IncluirOS", { Cabecalho: { cCodIntOS: id } });
+    const receber = (id: string) => chamarOmie(transporteSimulado(), null, "financas/contareceber", "LancarRecebimento", { codigo_baixa_integracao: id, codigo_lancamento: 42, valor: 10 });
+    const id = "nfe_00000000000000000001";
+    const primeira = await incluir(id);
+    assert.deepEqual(await incluir(id), primeira);
+    assert.notEqual((await incluir("nfe_00000000000000000002")).nCodOS, primeira.nCodOS);
+    const status = await chamarOmie(transporteSimulado(), null, "servicos/os", "StatusOS", { cCodIntOS: id, nCodOS: primeira.nCodOS, lMsg: true });
+    assert.equal(status.nCodOS, primeira.nCodOS);
+    const baixa = await receber("DUTE0000000000000001");
+    assert.ok(Number.isSafeInteger(baixa.codigo_baixa));
+    assert.deepEqual(await receber("DUTE0000000000000001"), baixa);
+    assert.notEqual((await receber("DUTE0000000000000002")).codigo_baixa, baixa.codigo_baixa);
+  });
+});
 
 describe("a resposta da Omie", () => {
   it("o 200 sem faultstring é sucesso", () => {

@@ -18,6 +18,7 @@ import {
 } from "@/lib/financeiro/a-faturar";
 import { chamarFinanceiro, novaChave } from "@/lib/financeiro/api";
 import { useFilaDoFinanceiro } from "@/lib/financeiro/use-a-faturar";
+import { useEmissoesDoFinanceiro } from "@/lib/financeiro/use-emissoes";
 import { firestore } from "@/lib/firebase";
 import { OMIE_LIBERADA } from "@/lib/liberacao";
 import { hojeIso } from "@/lib/operacao/fila";
@@ -43,7 +44,9 @@ export default function FinanceiroAFaturarPage() {
   const { user } = useAppUser();
   const agora = new Date();
   const hoje = hojeIso(agora);
-  const fila = useFilaDoFinanceiro(user?.publicMetadata.role);
+  const role = user?.publicMetadata.role;
+  const fila = useFilaDoFinanceiro(role);
+  const { omieSimulada } = useEmissoesDoFinanceiro(role);
   const [busca, setBusca] = useState("");
   const [aberto, setAberto] = useState(false);
   const [marcadas, setMarcadas] = useState<string[]>([]);
@@ -123,6 +126,7 @@ export default function FinanceiroAFaturarPage() {
       agora={agora}
       ocupado={ocupado}
       omie={OMIE_LIBERADA}
+      omieSimulada={omieSimulada}
       acoes={{
         buscar: setBusca,
         abrirPainel: () => {
