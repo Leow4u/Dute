@@ -84,6 +84,11 @@ describe("callables da Operação", () => {
     assert.match(index, /clearStaleServiceTracking = onDocumentWritten\(\{[^}]*\{numero\}[^}]*omit: PROJECT_ID !== "dute-homolog" \}, async \(event\) => \{\s*if \(PROJECT_ID !== "dute-homolog" \|\| !operacaoLiberada\(PROJECT_ID\)\) return;/);
   });
 
+  it("o manifesto publica a limpeza de rastreio sem exigir confirmação de retries do Firebase", async () => {
+    const { clearStaleServiceTracking } = await import("./index.js");
+    assert.equal(clearStaleServiceTracking.__endpoint.eventTrigger?.retry, false);
+  });
+
   it("a rotina da retenção roda uma instância de cada vez, com os avisos e as fotos da OS, uma parte sem segurar a outra", () => {
     assert.match(index, /export const runOperacaoRetention = onSchedule\(\{[^}]*maxInstances: 1[^}]*\}/);
     assert.match(index, /await Promise\.allSettled\(\[runRetentionFor\(db\), runPhotoRetentionFor\(db, apagarDoBucket\)\]\)/);

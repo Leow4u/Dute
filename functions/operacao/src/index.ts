@@ -253,7 +253,8 @@ export const syncInfleetTracking = onSchedule({ schedule: "every 5 minutes", tim
   await sincronizarRastreio(await bancoDaOperacao(), provedorDaHomologacao(PROJECT_ID, process.env));
 });
 
-export const clearStaleServiceTracking = onDocumentWritten({ document: "service_orders/{numero}", retry: true, omit: PROJECT_ID !== "dute-homolog" }, async (event) => {
+/** A rotina de cinco minutos também limpa projeções quando a entrega do evento falha. */
+export const clearStaleServiceTracking = onDocumentWritten({ document: "service_orders/{numero}", omit: PROJECT_ID !== "dute-homolog" }, async (event) => {
   if (PROJECT_ID !== "dute-homolog" || !operacaoLiberada(PROJECT_ID)) return;
   const { limparRastreioObsoleto, mudouVinculoDoRastreio } = await import("./domain/rastreio-gravacao.js");
   const numero = event.params.numero;
