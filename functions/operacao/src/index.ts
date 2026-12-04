@@ -249,12 +249,12 @@ export const runDailyAlerts = onSchedule({ schedule: "every day 06:00", timeZone
 export const syncInfleetTracking = onSchedule({ schedule: "every 5 minutes", timeZone: "America/Sao_Paulo", timeoutSeconds: 540, maxInstances: 1, concurrency: 1, omit: PROJECT_ID !== "dute-homolog", secrets: segredosDaInfleet(PROJECT_ID) }, async () => {
   if (PROJECT_ID !== "dute-homolog" || !operacaoLiberada(PROJECT_ID)) return;
   const { sincronizarRastreio } = await import("./domain/rastreio-gravacao.js");
-  const { provedorDaHomologacao } = await import("./domain/rastreio.js");
-  await sincronizarRastreio(await bancoDaOperacao(), provedorDaHomologacao(PROJECT_ID, process.env));
+  const { rastreioSimulado } = await import("./domain/rastreio.js");
+  await sincronizarRastreio(await bancoDaOperacao(), rastreioSimulado);
 });
 
-/** A rotina de cinco minutos também limpa projeções quando a entrega do evento falha. */
-export const clearStaleServiceTracking = onDocumentWritten({ document: "service_orders/{numero}", omit: PROJECT_ID !== "dute-homolog" }, async (event) => {
+/** Até a liberação do Eventarc em homologação, a agenda de cinco minutos faz a limpeza. */
+export const clearStaleServiceTracking = onDocumentWritten({ document: "service_orders/{numero}", omit: true }, async (event) => {
   if (PROJECT_ID !== "dute-homolog" || !operacaoLiberada(PROJECT_ID)) return;
   const { limparRastreioObsoleto, mudouVinculoDoRastreio } = await import("./domain/rastreio-gravacao.js");
   const numero = event.params.numero;

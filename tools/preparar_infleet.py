@@ -8,11 +8,14 @@ HOMOLOGACAO = "dute-homolog"
 SEGREDO = "INFLEET_API_TOKEN"
 
 
-def preparar(projeto, pasta, executar=subprocess.run):
+def preparar(projeto, pasta, executar=subprocess.run, *, consultar_token=False):
     if projeto != HOMOLOGACAO:
         return
     marcador = Path(pasta) / "lib" / "infleet-token-disponivel"
     marcador.unlink(missing_ok=True)
+    if not consultar_token:
+        print("Infleet simulada na homologação.")
+        return
     resposta = executar(
         [shutil.which("gcloud") or "gcloud", "secrets", "versions", "describe", "latest",
          "--secret", SEGREDO, "--project", HOMOLOGACAO, "--format=value(state)", "--quiet"],
