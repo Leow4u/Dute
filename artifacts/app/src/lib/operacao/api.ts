@@ -43,9 +43,10 @@ export function novaChave(): string {
 
 export function mensagemDoErro(error: unknown): string {
   if (prazoEsgotado(error)) return PRAZO_ESGOTADO;
-  const code = String((error as { code?: unknown })?.code ?? "").replace(/^functions\//, "");
-  const message = error instanceof Error ? error.message : "";
-  if (!message || message === "INTERNAL" || code === "internal") {
+  const erro = error as { code?: unknown; message?: unknown } | null;
+  const code = String(erro?.code ?? "").replace(/^functions\//, "");
+  const message = error instanceof Error || code === "failed-precondition" ? erro?.message : undefined;
+  if (typeof message !== "string" || !message.trim() || message === "INTERNAL" || code === "internal") {
     return "Falha interna no servidor. Tente novamente ou avise o time técnico.";
   }
   return message;
