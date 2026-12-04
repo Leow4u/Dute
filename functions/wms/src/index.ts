@@ -195,6 +195,8 @@ import {
   removeEventPhotoTransaction,
   type BucketDosEventos,
 } from "./domain/eventos/arquivos.js";
+import { PreviewEventReservationSchema, previewEditionReservation } from "./domain/eventos/preview-reservation.js";
+import { eventPeriodsEnabled } from "./domain/event-periods.js";
 import { assertEventosLiberado } from "./domain/eventos/liberacao.js";
 import { ROTULOS_DO_REGISTRO, RegistrarMomentoSchema, registerEventMomentTransaction } from "./domain/eventos/momentos.js";
 import { SalvarEquipeSchema, saveEventEditionTeamTransaction } from "./domain/eventos/equipe.js";
@@ -7306,6 +7308,19 @@ export const saveEventEdition = onCall(async (request) => {
   const input = entradaDoSalvar(request.data ?? {});
   const customer_code = requireCustomerScope(profile, input.customer_code);
   return saveEventEditionTransaction(db, { ...input, customer_code }, { ...profile, customer_code });
+});
+
+/** A disponibilidade prevista para os itens da própria edição ou do rascunho em digitação. */
+export const previewEventReservation = onCall(async (request) => {
+  const profile = await getProfile(request);
+  if (!["owner", "admin", "interno", "wms", "suporte", "cliente"].includes(profile.role)) {
+    throw new HttpsError("permission-denied", "Reservas visíveis somente para a operação ou o cliente.");
+  }
+  assertEventosLiberado(PROJECT_ID);
+  if (!eventPeriodsEnabled(PROJECT_ID)) throw new HttpsError("failed-precondition", "Reserva por período disponível na homologação.");
+  const parsed = PreviewEventReservationSchema.safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Confira a edição, as datas e as quantidades da reserva.");
+  return previewEditionReservation(db, requireCustomerScope(profile, parsed.data.customer_code), parsed.data);
 });
 
 /** Envia o rascunho à Dutelog (rascunho → enviado); com itens, a solicitação nasce na mesma transação. Recibo e evento. */

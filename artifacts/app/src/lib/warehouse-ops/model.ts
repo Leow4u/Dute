@@ -136,6 +136,7 @@ export type WarehouseTask = {
   blocked_reason?: string | null;
   /** Quando a primeira linha do pedido foi separada ("em separação desde 10/11"). */
   separation_started_at?: string | null;
+  stock_reservation_status?: string | null;
   exception_count?: number | null;
   items?: WarehouseTaskItem[];
   timeline?: WarehouseTaskTimelineEvent[];

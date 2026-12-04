@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ArrowLeft, ChevronDown, ChevronRight, MoreHorizontal, Package, Printer } from "lucide-react";
 import { Link } from "wouter";
 
@@ -131,6 +131,7 @@ export function PedidosSepararView({
   numero: pedido,
   resumo,
   comecouEm,
+  inicioAgendado,
   comecou,
   progresso,
   grupos,
@@ -168,6 +169,7 @@ export function PedidosSepararView({
   resumo: string;
   /** Quando a primeira linha foi separada. */
   comecouEm?: string | null;
+  inicioAgendado?: { aviso?: ReactNode; pendente: boolean; erro?: string; iniciar: () => void };
   comecou: boolean;
   progresso: ProgressoDoPedido;
   grupos: GrupoDaLista[];
@@ -278,7 +280,7 @@ export function PedidosSepararView({
             {estado === "pronto" && resumo ? <p className="mt-0.5 text-sm text-muted-foreground">{resumo}</p> : null}
           </div>
         </div>
-        {estado === "pronto" ? (
+        {estado === "pronto" && !inicioAgendado ? (
           <div className="flex flex-wrap items-center gap-2">
             {falta ? <span className="text-sm font-semibold text-muted-foreground">{falta}</span> : null}
             {listaHref ? (
@@ -309,6 +311,12 @@ export function PedidosSepararView({
         <p role={estado === "erro" ? "alert" : undefined} className="rounded-lg border border-border bg-card px-5 py-7 text-center text-sm font-semibold text-muted-foreground">
           {mensagem}
         </p>
+      ) : inicioAgendado ? (
+        <section className="space-y-3 rounded-lg border border-border bg-card p-4">
+          <p className="text-sm">Os endereços dos itens serão definidos ao iniciar a separação.</p>
+          {inicioAgendado.erro ? <p role="alert" className="text-sm font-semibold text-destructive">{inicioAgendado.erro}</p> : inicioAgendado.aviso}
+          {operador ? <BotaoDeAcao rotulo="Iniciar separação" andamento="Iniciando…" estado={inicioAgendado.pendente ? "andamento" : "repouso"} onClick={inicioAgendado.iniciar} /> : null}
+        </section>
       ) : (
         <>
           {/* Sem conexão: o pedido fica, com a hora; o que não chegou sem hora, o aviso da conexão (parte 13l). */}

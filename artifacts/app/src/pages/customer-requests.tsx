@@ -41,6 +41,8 @@ import { useLeituraComFalha } from "@/lib/carregando/use-leitura-com-falha";
 import { useChegada } from "@/lib/carregando/use-chegada";
 import { useEspera } from "@/lib/carregando/use-espera";
 import { SaiComOFoco } from "@/lib/carregando/use-foco-que-segue";
+import { AvisoDaReserva } from "@/features/eventos/aviso-da-reserva";
+import { RESERVA_POR_PERIODO } from "@/lib/eventos/reserva";
 import { hrefDaFicha } from "@/lib/eventos/ficha";
 import { EVENTOS_LIBERADO } from "@/lib/liberacao";
 
@@ -547,6 +549,18 @@ export function buildBalanceValidation(
               message: "Aguardando correção dos demais itens.",
             },
       ),
+    };
+  }
+
+  if (RESERVA_POR_PERIODO && request.event_edition_id) {
+    return {
+      status: "not-required",
+      title: "Reserva por período",
+      detail: "A aprovação confere as quantidades entre a separação e a volta do evento.",
+      canApprove: true,
+      requestedTotal,
+      issueCount: 0,
+      lines: [],
     };
   }
 
@@ -1572,6 +1586,9 @@ function RequestDetail({
         </dl>
       </header>
 
+      {request.event_edition_id && (openStatuses.has(status) || request.stock_reservation_status === "scheduled") ? (
+        <AvisoDaReserva consulta={{ edition_id: request.event_edition_id, customer_code: recordCustomerCode(request) }} />
+      ) : null}
       <div className={cn("mx-5 mt-4 flex gap-3 rounded-2xl border p-4 md:mx-6", style.box)}>
         <div className={cn("flex size-9 shrink-0 items-center justify-center rounded-xl", style.icon)}>
           {/* Conferindo o saldo: a caixa do carregamento, no lugar do ícone girando (carregamento v2, parte 13c). */}

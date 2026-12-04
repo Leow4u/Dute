@@ -309,14 +309,14 @@ describe("o nascimento a partir da edição anterior", () => {
     const nova = { ...origem, id: "ced_000000000000ab11", status: "rascunho" as const, edicao: 1, cronograma: [], origem_edicao_id: origem.id };
     await responder(estado.salvar[0], { id: nova.id, edicao: 1, created: true, edition: nova });
     expect(memoria.history).toEqual([`/portal/eventos/edicao?id=${nova.id}`]);
-    const datas = [...container!.querySelectorAll<HTMLInputElement>('input[type="date"]')];
+    const datas = [...container!.querySelectorAll<HTMLInputElement>('input[placeholder="dd/mm/aaaa"]')];
     expect(datas).toHaveLength(7);
     expect(datas.every((data) => data.value === "")).toBe(true);
     const horas = [...container!.querySelectorAll<HTMLInputElement>('input[type="time"]')];
     expect(horas.some((hora) => hora.value === origem.cronograma[0].previsto.hora)).toBe(true);
     await avancar(1_001);
     expect(estado.salvar).toHaveLength(1);
-    await digitar('input[type="date"]', "2028-01-05");
+    await digitar('input[placeholder="dd/mm/aaaa"]', "2028-01-05");
     await avancar(1_001);
     expect(ultimoPatch()).toMatchObject({ id: nova.id, expected_edicao: 1, patch: { cronograma: [{ data: "2028-01-05", hora: origem.cronograma[0].previsto.hora }] } });
     const [momento] = ultimoPatch().patch.cronograma as object[];
@@ -481,6 +481,44 @@ describe("o salvamento automático", () => {
     expect(ultimoPatch().expected_edicao).toBe(4);
   });
 
+  it.each(["29/02/2028", "29022028", "290220289"])("exibe %s com quatro dígitos no ano e grava a data civil", async (digitada) => {
+    await abrirANecton();
+    const seletor = '[aria-label="Data do evento"]';
+    await digitar(seletor, digitada);
+    expect(campo(seletor).value).toBe("29/02/2028");
+    await clicar("Salvar rascunho");
+    expect(textoDe("header")).toContain("Salvando…");
+    expect(ultimoPatch().patch.cronograma).toContainEqual(expect.objectContaining({ tipo: "evento", data: "2028-02-29" }));
+    await responder(estado.salvar[0], salvo(NECTON, { edicao: 4 }));
+    expect(textoDe("header")).toMatch(/Salvo \d{2}:\d{2}/);
+  });
+
+  it.each(["automático", "manual"])("salvamento %s mostra o erro 400 junto à data sem manter o sucesso anterior", async (modo) => {
+    await abrirANecton();
+    await digitar("#evento-local", "Salão de teste");
+    await clicar("Salvar rascunho");
+    await responder(estado.salvar[0], salvo(NECTON, { edicao: 4 }));
+    const seletor = '[aria-label="Data do evento"]';
+    await digitar(seletor, "03052028");
+    if (modo === "manual") await clicar("Salvar rascunho");
+    else await avancar(1_000);
+    await recusar(estado.salvar[1], "invalid-argument", "Data inválida");
+    expect(campo(seletor).getAttribute("aria-invalid")).toBe("true");
+    expect(textoDe(`#${campo(seletor).getAttribute("aria-describedby")}`)).toBe("Data inválida");
+    expect(textoDe("header")).not.toContain("Salvo");
+  });
+
+  it("mantém a data incompleta ou impossível junto ao campo para correção", async () => {
+    await abrirANecton();
+    const seletor = '[aria-label="Data do evento"]';
+    for (const valor of ["2802", "31022028"]) {
+      await digitar(seletor, valor);
+      await clicar("Salvar rascunho");
+      expect(estado.salvar).toHaveLength(0);
+      expect(campo(seletor).getAttribute("aria-invalid")).toBe("true");
+    }
+  });
+
   it("a mudança nos itens pelo diálogo grava aos 1 000 ms os itens só com as seis chaves de entrada; Escolher mais no Estoque leva ao Estoque montando o evento", async () => {
     await abrirANecton();
     await clicar("Ver os 100 itens");
@@ -545,7 +583,7 @@ describe("o salvamento automático", () => {
     await recusar(estado.salvar[0], "failed-precondition", "Montagem já tem registro e não sai do cronograma");
     expect(textoDe("#evento-cronograma-problema")).toBe("Montagem já tem registro e não sai do cronograma");
     expect(estado.toasts).toEqual([]);
-    expect(campo('[aria-label="Data da montagem"]').value).toBe("2027-01-28");
+    expect(campo('[aria-label="Data da montagem"]').value).toBe("28/01/2027");
     await digitar("#evento-local", "Hotel Unique Jardins");
     await avancar(1_000);
     expect((ultimoPatch().patch.cronograma as Array<{ id?: string; tipo: string }>).find((momento) => momento.tipo === "montagem")).toMatchObject({ id: "mo_00000003", data: "2027-01-28" });
@@ -691,7 +729,7 @@ describe("os achados da revisão final", () => {
     await digitar('[aria-label="Data da montagem"]', "");
     await avancar(1_000);
     await recusar(estado.salvar.at(-1), "failed-precondition", "Montagem já tem registro e não sai do cronograma");
-    expect(campo('[aria-label="Data da montagem"]').value).toBe("2027-01-28");
+    expect(campo('[aria-label="Data da montagem"]').value).toBe("28/01/2027");
   });
 
   it("sair do /novo enquanto a edição nasce não puxa de volta ao formulário: a lista fica", async () => {

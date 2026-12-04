@@ -1,11 +1,11 @@
 import { diaIsoValido } from "@workspace/dominio";
 
 export function dataParaExibir(valor: string): string {
-  return diaIsoValido(valor) ? valor.split("-").reverse().join("/") : valor;
+  return valor.replace(/^(\d{4})-(\d{2})-(\d{2})$/, "$3/$2/$1");
 }
 
 export function lerDataDigitada(texto: string): string {
-  const numeros = texto.replace(/\D/g, "").slice(0, 8);
+  const numeros = dataParaExibir(texto).replace(/\D/g, "").slice(0, 8);
   const partes = [numeros.slice(0, 2), numeros.slice(2, 4), numeros.slice(4)];
   const iso = [...partes].reverse().join("-");
   return diaIsoValido(iso) ? iso : partes.filter(Boolean).join("/");

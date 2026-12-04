@@ -4,7 +4,7 @@ import { dataParaExibir, lerDataDigitada, prazoDoPedidoEmIso, problemaDaData, pr
 
 describe("data do portal", () => {
   it("aceita digitação e colagem com e sem barras, limitando o ano a quatro dígitos", () => {
-    for (const entrada of ["29022028", "29/02/2028", "29/02/20289"]) {
+    for (const entrada of ["29022028", "29/02/2028", "29/02/20289", "2028-02-29"]) {
       const valor = lerDataDigitada(entrada);
       expect(valor).toBe("2028-02-29");
       expect(dataParaExibir(valor)).toBe("29/02/2028");
@@ -18,6 +18,7 @@ describe("data do portal", () => {
       expect(problemaDaData(valor)).toBeTruthy();
     }
     expect(problemaDaData("")).toBeUndefined();
+    expect(lerDataDigitada("2027-02-29")).toBe("29/02/2027");
   });
 
   it("o prazo de um carrinho já guardado e o digitado agora valem na hora de São Paulo", () => {

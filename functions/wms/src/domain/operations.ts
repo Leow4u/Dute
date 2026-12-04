@@ -7,6 +7,10 @@ import {
 } from "./request-numbers.js";
 
 import { PROJECT_ID } from "../project.js";
+import { DEFAULT_RETURN_BUFFER_DAYS, eventPeriodsEnabled, eventToday } from "./event-periods.js";
+import { assertEventAvailable, editionEventPeriod, eventReservationRef, expeditionFree, readEventAvailability, touchEventCalendar } from "./event-calendar.js";
+import { descricaoDaEdicao } from "./eventos/edicao.js";
+import { prepareLegacyEventConversion } from "./event-reservation-migration.js";
 import { abreAvisoNaCaixaAntiga } from "./caixa-do-agente.js";
 import { erroQuantidadeDeEnvio, hojeNoPortal, problemaDaChegadaDoAviso, quantidadeDeEnvioValida } from "../api/shared/aviso-de-envio.js";
 import { receivedSummary } from "./client-shipments.js";
@@ -276,7 +280,7 @@ export type DecideOperationalRequestInput = {
  * edição na mesma transação, com o motivo da decisão, sem opção nenhuma.
  */
 export type DecideCustomerRequestOptions = {
-  eventEdition?: { edition_id: string; expected_edicao?: number; separar_ate?: string | null; conteudo?: string } & DepsDaConfirmacao;
+  eventEdition?: { edition_id: string; expected_edicao?: number; separar_ate?: string | null; return_buffer_days?: number; conteudo?: string } & DepsDaConfirmacao;
 };
 
 export type AdvanceOperationalTaskInput = {
@@ -1492,6 +1496,11 @@ export async function createInventoryMovementTransaction(
         "failed-precondition",
         `Saldo disponível insuficiente para ${skuCode}: ${available}.`,
       );
+    }
+
+    const sourceArea = areaDePassagem(locationId);
+    if (input.type === "SAIDA" && eventPeriodsEnabled() && sourceArea !== "RECEBIMENTO") {
+      await checkPermanentAvailability(transaction, db, customerCode, skuCode, quantity, skuRows, sourceArea === "EXPEDICAO" ? quantity : 0);
     }
 
     const catalogTargets = await resolveCatalogAggregateTargets(
@@ -4038,6 +4047,15 @@ export async function setReturnDispositionTransaction(
     let beforeOnHand = 0;
     let afterOnHand = 0;
 
+    const periodRequestId = eventPeriodsEnabled() ? text(item.event_period_request_id) : "";
+    const commitment = periodRequestId
+      ? await transaction.get(eventReservationRef(db, periodRequestId, skuCode))
+      : null;
+    if (commitment && (!commitment.exists || commitment.get("customer_code") !== customerCode ||
+      number(commitment.get("pending_disposition_qty")) < quantity)) {
+      throw new HttpsError("failed-precondition", `O retorno de ${skuCode} diverge da reserva do evento.`);
+    }
+
     if (disposition === "available") {
       const balanceRows = await readRows(
         transaction,
@@ -4138,6 +4156,16 @@ export async function setReturnDispositionTransaction(
       });
     }
 
+    if (commitment) {
+      const date = eventToday(new Date(text(item.received_at)));
+      transaction.update(commitment.ref, {
+        pending_disposition_qty: FieldValue.increment(-quantity),
+        ...(disposition === "available"
+          ? { returns: [...(commitment.get("returns") ?? []), { date, quantity }] }
+          : { written_off_qty: FieldValue.increment(quantity) }),
+      });
+      touchEventCalendar(transaction, db, customerCode, skuCode);
+    }
     transaction.update(returnItemRef, compact({
       disposition,
       status: "disposition_set",
@@ -4263,6 +4291,295 @@ export async function emitImmutableEvent(
   });
 }
 
+type ReservedBalances = Map<string, { row: Row; quantity: number; qtyOnHand: number; qtyReserved: number }>;
+
+function itemsBySku(items: OperationalRequestItem[]) {
+  const reservedBySku = new Map<
+    string,
+    OperationalRequestItem & { quantity: number }
+  >();
+  for (const item of items) {
+    const skuCode = text(item.sku_code);
+    const current = reservedBySku.get(skuCode);
+    reservedBySku.set(skuCode, {
+      ...(current ?? item),
+      quantity: number(current?.quantity) + number(item.quantity),
+    });
+  }
+  return reservedBySku;
+}
+
+async function readOrderBalances(transaction: Transaction, db: Firestore, customerCode: string, skuCode: string) {
+  const rows = await readRows(
+    transaction,
+    skuBalancesQuery(db, customerCode, skuCode),
+  );
+  const locationIds = rows.map((row) => text(row.data.location_id));
+  if (locationIds.some((locationId) => !locationId)) {
+    throw new HttpsError(
+      "failed-precondition",
+      `Há saldo interno do SKU ${skuCode} sem localização física.`,
+    );
+  }
+  if (new Set(locationIds).size !== locationIds.length) {
+    throw new HttpsError(
+      "failed-precondition",
+      `Há saldos físicos duplicados para o SKU ${skuCode}.`,
+    );
+  }
+  return rows.sort((a, b) => text(a.data.location_id).localeCompare(text(b.data.location_id)));
+}
+
+async function checkPermanentAvailability(
+  transaction: Transaction, db: Firestore, customerCode: string, skuCode: string, quantity: number, rows: Row[],
+  expeditionWithdrawal = 0,
+) {
+  const availability = await readEventAvailability(transaction, db, {
+    customerCode, skuCode, quantity, freeStock: clientSplit(rows).qty_available, freeInExpedition: expeditionFree(rows), expeditionWithdrawal,
+    period: { separation_date: eventToday(), return_date: "9999-12-31" }, returnBufferDays: 0,
+  });
+  // A falta física sem evento conserva a explicação do alocador (inclusive o local solicitado).
+  if (availability.conflicts.length) assertEventAvailable(skuCode, quantity, availability);
+}
+
+async function allocatePhysicalStock(
+  transaction: Transaction, db: Firestore, customerCode: string, items: OperationalRequestItem[],
+  balanceRowsBySku: Map<string, Row[]>, reservedBalances: ReservedBalances, allocations: StockAllocation[],
+) {
+  const ledgerEntries = await ledgerEntriesForOrder(
+    transaction,
+    db,
+    customerCode,
+    balanceRowsBySku,
+    items,
+  );
+
+  items.forEach((item, itemIndex) => {
+    const skuCode = text(item.sku_code);
+    const requestedLocation = text(item.location_id);
+    const candidateRows = byOldestFreeDate(
+      orderableBalanceRows(
+        balanceRowsBySku.get(skuCode) ?? [],
+        requestedLocation,
+      ),
+      ledgerEntries.get(skuCode),
+      (locationId) =>
+        reservedBalances.get(
+          balanceKey(customerCode, skuCode, locationId),
+        )?.quantity ?? 0,
+    );
+    let remaining = number(item.quantity);
+    let availableTotal = 0;
+
+    for (const row of candidateRows) {
+      const locationId = text(row.data.location_id);
+      const key = balanceKey(customerCode, skuCode, locationId);
+      const existing = reservedBalances.get(key);
+      const qtyOnHand = existing?.qtyOnHand ?? number(row.data.qty_on_hand);
+      const qtyReserved =
+        existing?.qtyReserved ?? number(row.data.qty_reserved);
+      const alreadyAllocated = existing?.quantity ?? 0;
+      const available = qtyOnHand - qtyReserved - alreadyAllocated;
+      if (qtyOnHand < 0 || qtyReserved < 0 || qtyReserved > qtyOnHand) {
+        throw new HttpsError(
+          "failed-precondition",
+          `Saldo interno inconsistente para o SKU ${skuCode}.`,
+        );
+      }
+      availableTotal += Math.max(0, available);
+      if (remaining <= 0 || available <= 0) continue;
+      const allocated = Math.min(remaining, available);
+      reservedBalances.set(key, {
+        row,
+        quantity: alreadyAllocated + allocated,
+        qtyOnHand,
+        qtyReserved,
+      });
+      allocations.push({
+        item,
+        clientLineNumber: number(item.line_number) || itemIndex + 1,
+        row,
+        locationId,
+        quantity: allocated,
+      });
+      remaining -= allocated;
+    }
+
+    if (remaining > 0) {
+      throw new HttpsError(
+        "failed-precondition",
+        `Saldo insuficiente para o SKU ${skuCode}. Disponível: ${availableTotal}; solicitado: ${item.quantity}.`,
+      );
+    }
+  });
+}
+
+function commitPhysicalStock(
+  transaction: Transaction, db: Firestore, customerCode: string, items: OperationalRequestItem[],
+  balanceRowsBySku: Map<string, Row[]>, reservedBalances: ReservedBalances, catalogTargets: Map<string, CatalogAggregateTarget>,
+) {
+  for (const balance of reservedBalances.values()) {
+    const nextReserved = balance.qtyReserved + balance.quantity;
+    transaction.update(balance.row.ref, {
+      qty_reserved: nextReserved,
+      qty_available: balance.qtyOnHand - nextReserved,
+      updated_at: FieldValue.serverTimestamp(),
+    });
+  }
+  const reservedAfter = [...reservedBalances.values()].map((balance) => ({
+    row: balance.row,
+    reservedAfter: balance.qtyReserved + balance.quantity,
+  }));
+
+  for (const [skuCode, item] of itemsBySku(items)) {
+    const skuRows = balanceRowsBySku.get(skuCode) ?? [];
+    const after = balancesAfter(skuRows, reservationWrites(skuRows, reservedAfter));
+    const qtyOnHand = skuRows.reduce((sum, row) => sum + number(row.data.qty_on_hand), 0);
+    const qtyReserved = after.reduce((sum, row) => sum + number(row.data.qty_reserved), 0);
+    const source = skuRows[0]?.data ?? {};
+    setClientInventorySnapshot(transaction, db, {
+      customerCode,
+      skuCode,
+      clientItemCode:
+        item.client_item_code ?? text(source.client_item_code) ?? undefined,
+      productName:
+        item.product_name ?? text(source.product_name) ?? undefined,
+      category: text(source.category) || undefined,
+      unitCost: number(item.unit_cost) || number(source.unit_cost),
+      qtyOnHand,
+      qtyReserved,
+      split: clientSplit(after),
+    });
+    // A aprovação que reaproveita reservas físicas do envio não soma as peças outra vez.
+    if (reservedBalances.size) applyCatalogStockAggregates(transaction, catalogTargets.get(skuCode) ?? {}, { reserved: item.quantity });
+  }
+}
+
+function createPickLines(
+  transaction: Transaction, db: Firestore,
+  { customerCode, orderId, orderNumber, pickTaskId, requestId }: {
+    customerCode: string; orderId: string; orderNumber: string; pickTaskId: string; requestId: string;
+  },
+  allocations: StockAllocation[],
+) {
+  allocations.forEach((allocation, index) => {
+    const item = allocation.item;
+    const lineNumber = index + 1;
+    const lineId = `${safeDocId(orderId)}_${String(lineNumber).padStart(2, "0")}`;
+    const common = compact({
+      customer_code: customerCode,
+      order_id: orderId,
+      order_number: orderNumber,
+      line_number: lineNumber,
+      sku_code: item.sku_code,
+      client_item_code: item.client_item_code,
+      product_name: item.product_name ?? item.sku_code,
+      unit_cost: item.unit_cost,
+      location_id: allocation.locationId,
+      client_line_number: allocation.clientLineNumber,
+      requested_qty: allocation.quantity,
+      allocated_qty: allocation.quantity,
+      picked_qty: 0,
+      status: "open",
+      source: "customer_request",
+      customer_request_id: requestId,
+      created_at: FieldValue.serverTimestamp(),
+      updated_at: FieldValue.serverTimestamp(),
+    });
+    transaction.create(
+      db.collection(collections.orderItems).doc(`oit_${lineId}`),
+      { id: `oit_${lineId}`, ...common },
+    );
+    if (allocation.reservationRow) {
+      transaction.update(allocation.reservationRow.ref, {
+        ...common,
+        reserved_qty: allocation.quantity,
+        status: "reserved",
+        updated_at: FieldValue.serverTimestamp(),
+      });
+    } else {
+      transaction.create(
+        db.collection(collections.stockReservations).doc(`res_${lineId}`),
+        {
+          id: `res_${lineId}`,
+          ...common,
+          reserved_qty: allocation.quantity,
+          status: "reserved",
+        },
+      );
+    }
+    transaction.create(
+      db.collection(collections.pickLines).doc(`pli_${lineId}`),
+      compact({
+        id: `pli_${lineId}`,
+        customer_code: customerCode,
+        pick_task_id: pickTaskId,
+        order_id: orderId,
+        order_number: orderNumber,
+        line_number: lineNumber,
+        sku_code: item.sku_code,
+        client_item_code: item.client_item_code,
+        product_name: item.product_name ?? item.sku_code,
+        location_id: allocation.locationId,
+        client_line_number: allocation.clientLineNumber,
+        qty_to_pick: allocation.quantity,
+        qty_picked: 0,
+        status: "open",
+        created_at: FieldValue.serverTimestamp(),
+        updated_at: FieldValue.serverTimestamp(),
+      }),
+    );
+  });
+}
+
+/** Endereçar na transição planned → in_progress: as prateleiras podem mudar até este instante. */
+async function startScheduledPick(
+  transaction: Transaction, db: Firestore, request: Row,
+  ids: { customerCode: string; orderId: string; orderNumber: string; pickTaskId: string; requestId: string },
+) {
+  // A preferência de local de um pedido antigo adotado não fixa a peça na prateleira.
+  const items = normalizeStoredItems(request.data).map(({ location_id: _previousLocation, ...item }) => item);
+  const grouped = itemsBySku(items);
+  const balances = new Map<string, Row[]>();
+  const targets = new Map<string, CatalogAggregateTarget>();
+  const calendar = [];
+  const today = eventToday();
+  for (const [skuCode, item] of grouped) {
+    const ref = eventReservationRef(db, request.id, skuCode);
+    const stored = (await transaction.get(ref)).data();
+    if (!stored || stored.status !== "scheduled" || stored.quantity !== item.quantity || stored.customer_code !== ids.customerCode) {
+      throw new HttpsError("failed-precondition", `A reserva do evento para ${skuCode} não confere com o pedido.`);
+    }
+    // Antecipar o início também antecipa o compromisso. Nunca ocupe uma data de outro evento.
+    const separationDate = today < stored.separation_date ? today : stored.separation_date;
+    const rows = await readOrderBalances(transaction, db, ids.customerCode, skuCode);
+    const availability = await readEventAvailability(transaction, db, {
+      customerCode: ids.customerCode, skuCode, quantity: item.quantity, freeStock: clientSplit(rows).qty_available,
+      freeInExpedition: expeditionFree(rows),
+      period: { separation_date: separationDate, return_date: today > stored.return_date ? today : stored.return_date },
+      returnBufferDays: stored.return_buffer_days, excludeRequestId: request.id, today,
+    });
+    assertEventAvailable(skuCode, item.quantity, availability);
+    balances.set(skuCode, rows);
+    targets.set(skuCode, await resolveCatalogAggregateTargets(transaction, db, skuCode, item.client_item_code));
+    calendar.push({ ref, skuCode, quantity: item.quantity, separationDate });
+  }
+  const reserved: ReservedBalances = new Map();
+  const allocations: StockAllocation[] = [];
+  await allocatePhysicalStock(transaction, db, ids.customerCode, items, balances, reserved, allocations);
+  commitPhysicalStock(transaction, db, ids.customerCode, items, balances, reserved, targets);
+  createPickLines(transaction, db, ids, allocations);
+  for (const entry of calendar) {
+    transaction.update(entry.ref, {
+      separation_date: entry.separationDate, physical_qty: entry.quantity, status: "picking", updated_at: FieldValue.serverTimestamp(),
+    });
+    touchEventCalendar(transaction, db, ids.customerCode, entry.skuCode);
+  }
+  transaction.update(request.ref, { stock_reservation_status: "picking", updated_at: FieldValue.serverTimestamp() });
+  transaction.set(db.collection(collections.clientRequestStatus).doc(request.id), { stock_reservation_status: "picking" }, { merge: true });
+  return allocations.length;
+}
+
 export async function createCustomerRequestTransaction(
   db: Firestore,
   pedido: CreateOperationalRequestInput,
@@ -4294,6 +4611,9 @@ export async function createCustomerRequestInTransaction(
   const input: CreateOperationalRequestInput = kind.outbound
     ? { ...pedido, items: pedido.items.map(({ unit_cost: _custo, ...item }) => item) }
     : pedido;
+  // A edição enviada fica em revisão. O compromisso nasce na confirmação.
+  const awaitsEventConfirmation = kind.outbound && !!input.event_edition_id && eventPeriodsEnabled();
+  const reserveNow = kind.outbound && !awaitsEventConfirmation;
   const nonce = input.idempotency_key;
   const requestId = `creq_${digest({ customer: input.customer_code, nonce })}`;
   const operationId = `op_request_${digest({ customer: input.customer_code, nonce })}`;
@@ -4325,10 +4645,7 @@ export async function createCustomerRequestInTransaction(
   const numberPrefix = requestNumberPrefix(input.type);
   const requestNumber = await reserveRequestNumber(transaction, db, input.customer_code, numberPrefix);
 
-  const reservedBalances = new Map<
-    string,
-    { row: Row; quantity: number; qtyOnHand: number; qtyReserved: number }
-  >();
+  const reservedBalances: ReservedBalances = new Map();
   const allocations: StockAllocation[] = [];
   const balanceRowsBySku = new Map<string, Row[]>();
   const requestCatalogTargets = new Map<string, CatalogAggregateTarget>();
@@ -4379,123 +4696,38 @@ export async function createCustomerRequestInTransaction(
         "Cada item do pedido deve informar sku_code.",
       );
     }
+  }
 
-    for (const skuCode of uniqueSkus) {
-      const rows = await readRows(
-        transaction,
-        skuBalancesQuery(db, input.customer_code, skuCode),
-      );
-      const locationIds = rows.map((row) => text(row.data.location_id));
-      if (locationIds.some((locationId) => !locationId)) {
-        throw new HttpsError(
-          "failed-precondition",
-          `Há saldo interno do SKU ${skuCode} sem localização física.`,
-        );
-      }
-      if (new Set(locationIds).size !== locationIds.length) {
-        throw new HttpsError(
-          "failed-precondition",
-          `Há saldos físicos duplicados para o SKU ${skuCode}.`,
-        );
-      }
-      balanceRowsBySku.set(
-        skuCode,
-        rows.sort((left, right) =>
-          text(left.data.location_id).localeCompare(
-            text(right.data.location_id),
-          ),
-        ),
-      );
+  if (reserveNow) {
+    const grouped = itemsBySku(input.items);
+    for (const skuCode of grouped.keys()) {
+      balanceRowsBySku.set(skuCode, await readOrderBalances(transaction, db, input.customer_code, skuCode));
     }
 
-    for (const skuCode of uniqueSkus) {
-      const sourceItem = input.items.find(
-        (item) => text(item.sku_code) === skuCode,
-      );
-      const sourceRow = balanceRowsBySku.get(skuCode)?.[0];
+    for (const [skuCode, item] of grouped) {
+      const rows = balanceRowsBySku.get(skuCode) ?? [];
+      const sourceRow = rows[0];
+      if (eventPeriodsEnabled()) {
+        await checkPermanentAvailability(transaction, db, input.customer_code, skuCode, item.quantity, rows);
+      }
       requestCatalogTargets.set(
         skuCode,
         await resolveCatalogAggregateTargets(
           transaction,
           db,
           skuCode,
-          text(sourceItem?.client_item_code) ||
+          text(item.client_item_code) ||
             text(sourceRow?.data.client_item_code) ||
             undefined,
         ),
       );
     }
-    const ledgerEntries = await ledgerEntriesForOrder(
-      transaction,
-      db,
-      input.customer_code,
-      balanceRowsBySku,
-      input.items,
-    );
-
-    input.items.forEach((item, itemIndex) => {
-      const skuCode = text(item.sku_code);
-      const requestedLocation = text(item.location_id);
-      const candidateRows = byOldestFreeDate(
-        orderableBalanceRows(
-          balanceRowsBySku.get(skuCode) ?? [],
-          requestedLocation,
-        ),
-        ledgerEntries.get(skuCode),
-        (locationId) =>
-          reservedBalances.get(
-            balanceKey(input.customer_code, skuCode, locationId),
-          )?.quantity ?? 0,
-      );
-      let remaining = number(item.quantity);
-      let availableTotal = 0;
-
-      for (const row of candidateRows) {
-        const locationId = text(row.data.location_id);
-        const key = balanceKey(input.customer_code, skuCode, locationId);
-        const existing = reservedBalances.get(key);
-        const qtyOnHand = existing?.qtyOnHand ?? number(row.data.qty_on_hand);
-        const qtyReserved =
-          existing?.qtyReserved ?? number(row.data.qty_reserved);
-        const alreadyAllocated = existing?.quantity ?? 0;
-        const available = qtyOnHand - qtyReserved - alreadyAllocated;
-        if (qtyOnHand < 0 || qtyReserved < 0 || qtyReserved > qtyOnHand) {
-          throw new HttpsError(
-            "failed-precondition",
-            `Saldo interno inconsistente para o SKU ${skuCode}.`,
-          );
-        }
-        availableTotal += Math.max(0, available);
-        if (remaining <= 0 || available <= 0) continue;
-        const allocated = Math.min(remaining, available);
-        reservedBalances.set(key, {
-          row,
-          quantity: alreadyAllocated + allocated,
-          qtyOnHand,
-          qtyReserved,
-        });
-        allocations.push({
-          item,
-          clientLineNumber: number(item.line_number) || itemIndex + 1,
-          row,
-          locationId,
-          quantity: allocated,
-        });
-        remaining -= allocated;
-      }
-
-      if (remaining > 0) {
-        throw new HttpsError(
-          "failed-precondition",
-          `Saldo insuficiente para o SKU ${skuCode}. Disponível: ${availableTotal}; solicitado: ${item.quantity}.`,
-        );
-      }
-    });
+    await allocatePhysicalStock(transaction, db, input.customer_code, input.items, balanceRowsBySku, reservedBalances, allocations);
   }
 
   const event = eventSummary(eventId, {
     type: "portal.request_created",
-    title: kind.outbound
+    title: reserveNow
       ? "Pedido criado no portal com estoque reservado"
       : "Solicitação criada no portal",
     description:
@@ -4516,70 +4748,12 @@ export async function createCustomerRequestInTransaction(
     status: "open",
     item_count: input.items.length,
     quantity_total: total,
-    reserved_quantity: kind.outbound ? total : 0,
+    reserved_quantity: reserveNow ? total : 0,
     events: [event],
   };
 
-  if (kind.outbound) {
-    for (const balance of reservedBalances.values()) {
-      const nextReserved = balance.qtyReserved + balance.quantity;
-      transaction.update(balance.row.ref, {
-        qty_reserved: nextReserved,
-        qty_available: balance.qtyOnHand - nextReserved,
-        updated_at: FieldValue.serverTimestamp(),
-      });
-    }
-    const reservedAfter = [...reservedBalances.values()].map((balance) => ({
-      row: balance.row,
-      reservedAfter: balance.qtyReserved + balance.quantity,
-    }));
-
-    const reservedBySku = new Map<
-      string,
-      OperationalRequestItem & { quantity: number }
-    >();
-    for (const item of input.items) {
-      const skuCode = text(item.sku_code);
-      const current = reservedBySku.get(skuCode);
-      reservedBySku.set(skuCode, {
-        ...(current ?? item),
-        quantity: number(current?.quantity) + number(item.quantity),
-      });
-    }
-    for (const [skuCode, item] of reservedBySku) {
-      const skuRows = balanceRowsBySku.get(skuCode) ?? [];
-      const qtyOnHand = skuRows.reduce(
-        (sum, row) => sum + number(row.data.qty_on_hand),
-        0,
-      );
-      const qtyReserved =
-        skuRows.reduce((sum, row) => sum + number(row.data.qty_reserved), 0) +
-        item.quantity;
-      const source = skuRows[0]?.data ?? {};
-      setClientInventorySnapshot(transaction, db, {
-        customerCode: input.customer_code,
-        skuCode,
-        clientItemCode:
-          item.client_item_code ?? text(source.client_item_code) ?? undefined,
-        productName:
-          item.product_name ?? text(source.product_name) ?? undefined,
-        category: text(source.category) || undefined,
-        unitCost: number(item.unit_cost) || number(source.unit_cost),
-        qtyOnHand,
-        qtyReserved,
-        split: clientSplit(
-          balancesAfter(
-            balanceRowsBySku.get(skuCode) ?? [],
-            reservationWrites(balanceRowsBySku.get(skuCode) ?? [], reservedAfter),
-          ),
-        ),
-      });
-      applyCatalogStockAggregates(
-        transaction,
-        requestCatalogTargets.get(skuCode) ?? {},
-        { reserved: item.quantity },
-      );
-    }
+  if (reserveNow) {
+    commitPhysicalStock(transaction, db, input.customer_code, input.items, balanceRowsBySku, reservedBalances, requestCatalogTargets);
 
     allocations.forEach((allocation, index) => {
       const item = allocation.item;
@@ -4633,8 +4807,8 @@ export async function createCustomerRequestInTransaction(
       item_count: input.items.length,
       quantity_total: total,
       status: "open",
-      stock_reservation_status: kind.outbound ? "reserved" : undefined,
-      reserved_quantity_total: kind.outbound ? total : undefined,
+      stock_reservation_status: awaitsEventConfirmation ? "awaiting_confirmation" : reserveNow ? "reserved" : undefined,
+      reserved_quantity_total: awaitsEventConfirmation ? 0 : reserveNow ? total : undefined,
       requested_by: actorPayload(actor),
       source: "firebase_functions",
       idempotency_hash: digest(input.idempotency_key),
@@ -4663,10 +4837,10 @@ export async function createCustomerRequestInTransaction(
       item_count: input.items.length,
       quantity_total: total,
       status: "open",
-      operational_status: kind.outbound
+      operational_status: reserveNow
         ? "reserved_awaiting_review"
         : "awaiting_review",
-      reserved_quantity_total: kind.outbound ? total : undefined,
+      reserved_quantity_total: awaitsEventConfirmation ? 0 : reserveNow ? total : undefined,
       requested_by_name: actor.name ?? actor.email,
       published_at: FieldValue.serverTimestamp(),
       created_at: FieldValue.serverTimestamp(),
@@ -4689,7 +4863,7 @@ export async function createCustomerRequestInTransaction(
       payload: {
         item_count: input.items.length,
         quantity_total: total,
-        reserved_quantity_total: kind.outbound ? total : undefined,
+        reserved_quantity_total: awaitsEventConfirmation ? 0 : reserveNow ? total : undefined,
         request_type: input.type,
         supplier: input.supplier,
         invoice_number: input.invoice_number,
@@ -5732,6 +5906,7 @@ export async function decideCustomerRequestTransaction(
               edition_id: eventEdition.edition_id,
               expected_edicao: eventEdition.expected_edicao ?? null,
               separar_ate: eventEdition.separar_ate ?? null,
+              ...(eventEdition.return_buffer_days === undefined ? {} : { return_buffer_days: eventEdition.return_buffer_days }),
               ...(eventEdition.conteudo ? { conteudo: eventEdition.conteudo } : {}),
             },
           }
@@ -5828,18 +6003,24 @@ export async function decideCustomerRequestTransaction(
     }
     const description = text(request.description || request.title || requestId);
     const created: Record<string, unknown> = {};
-    const reservedBalances = new Map<
-      string,
-      { row: Row; quantity: number; qtyOnHand: number; qtyReserved: number }
-    >();
+    const reservedBalances: ReservedBalances = new Map();
     const allocations: StockAllocation[] = [];
     const balanceRowsBySku = new Map<string, Row[]>();
     const decisionCatalogTargets = new Map<string, CatalogAggregateTarget>();
     let preReservedRows: Row[] = [];
+    let legacyConversion: { releasedBySku: Map<string, number>; commit(): void } | undefined;
     let releaseReservationRows: Row[] = [];
     const releaseBalancesBySku = new Map<string, Row[]>();
     let inboundSkuAllocator: SkuAllocator | undefined;
     let linkedReceipt: Row | undefined;
+
+    const scheduledEvent = eventPeriodsEnabled() && edicaoDoEvento && input.action === "approve" && kind.outbound
+      ? {
+          ...editionEventPeriod(edicaoDoEvento.view, eventEdition?.separar_ate),
+          event_name: descricaoDaEdicao(edicaoDoEvento.view.event_name, edicaoDoEvento.view.label),
+          return_buffer_days: eventEdition?.return_buffer_days ?? DEFAULT_RETURN_BUFFER_DAYS,
+        }
+      : null;
 
     if (input.action === "approve" && kind.outbound) {
       preReservedRows = await readRows(
@@ -5849,6 +6030,17 @@ export async function decideCustomerRequestTransaction(
           .where("customer_request_id", "==", requestId)
           .where("status", "==", "reserved"),
       );
+
+      if (scheduledEvent && edicaoDoEvento && preReservedRows.length) {
+        const plan = await prepareLegacyEventConversion(
+          transaction, db, edicaoDoEvento.view, edicaoDoEvento.data.return_buffer_days, "vinculada",
+        );
+        if (plan.status !== "pronta_para_liberar") {
+          throw new HttpsError("failed-precondition", "Confira a reserva anterior e o início da separação antes de confirmar esta edição.");
+        }
+        legacyConversion = plan;
+        preReservedRows = [];
+      }
 
       if (!items.length) {
         throw new HttpsError(
@@ -5874,34 +6066,20 @@ export async function decideCustomerRequestTransaction(
           ]
         : uniqueSkus;
       for (const skuCode of skusToLoad) {
-        const rows = await readRows(
-          transaction,
-          skuBalancesQuery(db, customerCode, skuCode),
-        );
-        const locationIds = rows.map((row) => text(row.data.location_id));
-        if (locationIds.some((locationId) => !locationId)) {
-          throw new HttpsError(
-            "failed-precondition",
-            `Há saldo interno do SKU ${skuCode} sem localização física.`,
-          );
-        }
-        if (new Set(locationIds).size !== locationIds.length) {
-          throw new HttpsError(
-            "failed-precondition",
-            `Há saldos físicos duplicados para o SKU ${skuCode}.`,
-          );
-        }
-        balanceRowsBySku.set(
-          skuCode,
-          rows.sort((left, right) =>
-            text(left.data.location_id).localeCompare(
-              text(right.data.location_id),
-            ),
-          ),
-        );
+        balanceRowsBySku.set(skuCode, await readOrderBalances(transaction, db, customerCode, skuCode));
       }
 
-      if (!preReservedRows.length) {
+      if (scheduledEvent) {
+        for (const [skuCode, item] of itemsBySku(items)) {
+          const rows = balanceRowsBySku.get(skuCode) ?? [];
+          const availability = await readEventAvailability(transaction, db, {
+            customerCode, skuCode, quantity: item.quantity, period: scheduledEvent, returnBufferDays: scheduledEvent.return_buffer_days,
+            freeStock: clientSplit(rows).qty_available + (legacyConversion?.releasedBySku.get(skuCode) ?? 0),
+            freeInExpedition: expeditionFree(rows), excludeRequestId: requestId,
+          });
+          assertEventAvailable(skuCode, item.quantity, availability);
+        }
+      } else if (!preReservedRows.length) {
         for (const skuCode of skusToLoad) {
           const sourceItem = items.find(
             (item) => text(item.sku_code) === skuCode,
@@ -5975,72 +6153,13 @@ export async function decideCustomerRequestTransaction(
             `Reserva insuficiente para a solicitação. Reservado: ${reservedTotal}; solicitado: ${total}.`,
           );
         }
-      } else {
-        const ledgerEntries = await ledgerEntriesForOrder(
-          transaction,
-          db,
-          customerCode,
-          balanceRowsBySku,
-          items,
-        );
-        items.forEach((item, itemIndex) => {
-          const skuCode = text(item.sku_code);
-          const requestedLocation = text(item.location_id);
-          const candidateRows = byOldestFreeDate(
-            orderableBalanceRows(
-              balanceRowsBySku.get(skuCode) ?? [],
-              requestedLocation,
-            ),
-            ledgerEntries.get(skuCode),
-            (locationId) =>
-              reservedBalances.get(balanceKey(customerCode, skuCode, locationId))
-                ?.quantity ?? 0,
-          );
-          let remaining = item.quantity;
-          let availableTotal = 0;
-
-          for (const row of candidateRows) {
-            const locationId = text(row.data.location_id);
-            const key = balanceKey(customerCode, skuCode, locationId);
-            const existing = reservedBalances.get(key);
-            const qtyOnHand =
-              existing?.qtyOnHand ?? number(row.data.qty_on_hand);
-            const qtyReserved =
-              existing?.qtyReserved ?? number(row.data.qty_reserved);
-            const alreadyAllocated = existing?.quantity ?? 0;
-            const available = qtyOnHand - qtyReserved - alreadyAllocated;
-            if (qtyOnHand < 0 || qtyReserved < 0 || qtyReserved > qtyOnHand) {
-              throw new HttpsError(
-                "failed-precondition",
-                `Saldo interno inconsistente para o SKU ${skuCode}.`,
-              );
-            }
-            availableTotal += Math.max(0, available);
-            if (remaining <= 0 || available <= 0) continue;
-            const allocated = Math.min(remaining, available);
-            reservedBalances.set(key, {
-              row,
-              quantity: alreadyAllocated + allocated,
-              qtyOnHand,
-              qtyReserved,
-            });
-            allocations.push({
-              item,
-              clientLineNumber: number(item.line_number) || itemIndex + 1,
-              row,
-              locationId,
-              quantity: allocated,
-            });
-            remaining -= allocated;
+      } else if (!scheduledEvent) {
+        if (eventPeriodsEnabled()) {
+          for (const [skuCode, item] of itemsBySku(items)) {
+            await checkPermanentAvailability(transaction, db, customerCode, skuCode, item.quantity, balanceRowsBySku.get(skuCode) ?? []);
           }
-
-          if (remaining > 0) {
-            throw new HttpsError(
-              "failed-precondition",
-              `Saldo insuficiente para o SKU ${skuCode}. Disponível: ${availableTotal}; solicitado: ${item.quantity}.`,
-            );
-          }
-        });
+        }
+        await allocatePhysicalStock(transaction, db, customerCode, items, balanceRowsBySku, reservedBalances, allocations);
       }
     }
 
@@ -6204,7 +6323,8 @@ export async function decideCustomerRequestTransaction(
         .where("status", "==", "open"),
     );
 
-    // Primeira escrita: o contador dos SKUs gerados para o envio.
+    // As liberações de reservas antigas e os contadores só são escritos depois de validar a decisão inteira.
+    legacyConversion?.commit();
     inboundSkuAllocator?.commit();
 
     const events: OperationalEventSummary[] = [];
@@ -6222,65 +6342,24 @@ export async function decideCustomerRequestTransaction(
       // fica sem o campo, nem null.
       const eventEditionId = text(request.event_edition_id) || undefined;
 
-      for (const balance of reservedBalances.values()) {
-        const nextReserved = balance.qtyReserved + balance.quantity;
-        transaction.update(balance.row.ref, {
-          qty_reserved: nextReserved,
-          qty_available: balance.qtyOnHand - nextReserved,
-          updated_at: FieldValue.serverTimestamp(),
-        });
-      }
-      const reservedAfter = [...reservedBalances.values()].map((balance) => ({
-        row: balance.row,
-        reservedAfter: balance.qtyReserved + balance.quantity,
-      }));
-      const reservedBySku = new Map<
-        string,
-        OperationalRequestItem & { quantity: number }
-      >();
-      for (const item of items) {
-        const skuCode = text(item.sku_code);
-        const current = reservedBySku.get(skuCode);
-        reservedBySku.set(skuCode, {
-          ...(current ?? item),
-          quantity: number(current?.quantity) + item.quantity,
-        });
-      }
-      for (const [skuCode, item] of reservedBySku) {
-        const skuRows = balanceRowsBySku.get(skuCode) ?? [];
-        const qtyOnHand = skuRows.reduce(
-          (sum, row) => sum + number(row.data.qty_on_hand),
-          0,
-        );
-        const qtyReserved =
-          skuRows.reduce((sum, row) => sum + number(row.data.qty_reserved), 0) +
-          (preReservedRows.length ? 0 : item.quantity);
-        const source = skuRows[0]?.data ?? {};
-        setClientInventorySnapshot(transaction, db, {
-          customerCode,
-          skuCode,
-          clientItemCode:
-            item.client_item_code ?? text(source.client_item_code) ?? undefined,
-          productName:
-            item.product_name ?? text(source.product_name) ?? undefined,
-          category: text(source.category) || undefined,
-          unitCost: number(item.unit_cost) || number(source.unit_cost),
-          qtyOnHand,
-          qtyReserved,
-          split: clientSplit(
-            balancesAfter(
-              balanceRowsBySku.get(skuCode) ?? [],
-              reservationWrites(balanceRowsBySku.get(skuCode) ?? [], reservedAfter),
-            ),
-          ),
-        });
-        if (!preReservedRows.length) {
-          applyCatalogStockAggregates(
-            transaction,
-            decisionCatalogTargets.get(skuCode) ?? {},
-            { reserved: item.quantity },
-          );
+      if (scheduledEvent) {
+        for (const [skuCode, item] of itemsBySku(items)) {
+          transaction.create(eventReservationRef(db, requestId, skuCode), {
+            ...scheduledEvent,
+            event_id: requestId,
+            event_edition_id: eventEditionId,
+            customer_code: customerCode,
+            sku_code: skuCode,
+            order_id: orderId,
+            quantity: item.quantity,
+            physical_qty: 0,
+            status: "scheduled",
+            updated_at: FieldValue.serverTimestamp(),
+          });
+          touchEventCalendar(transaction, db, customerCode, skuCode);
         }
+      } else {
+        commitPhysicalStock(transaction, db, customerCode, items, balanceRowsBySku, reservedBalances, decisionCatalogTargets);
       }
 
       transaction.create(db.collection(collections.orders).doc(orderId), {
@@ -6297,6 +6376,7 @@ export async function decideCustomerRequestTransaction(
         item_count: items.length,
         customer_request_id: requestId,
         ...(eventEditionId ? { event_edition_id: eventEditionId } : {}),
+        ...scheduledEvent,
         destination: request.destination ?? null,
         source: "customer_request",
         created_at: FieldValue.serverTimestamp(),
@@ -6309,7 +6389,8 @@ export async function decideCustomerRequestTransaction(
         order_number: orderNumber,
         status: "planned",
         priority: request.priority ?? "normal",
-        total_lines: allocations.length,
+        total_lines: scheduledEvent ? items.length : allocations.length,
+        ...(scheduledEvent ? { stock_reservation_status: "scheduled" } : {}),
         total_units: total,
         picked_units: 0,
         source: "customer_request",
@@ -6318,74 +6399,7 @@ export async function decideCustomerRequestTransaction(
         updated_at: FieldValue.serverTimestamp(),
       });
 
-      allocations.forEach((allocation, index) => {
-        const item = allocation.item;
-        const lineNumber = index + 1;
-        const lineId = `${safeDocId(orderId)}_${String(lineNumber).padStart(2, "0")}`;
-        const common = compact({
-          customer_code: customerCode,
-          order_id: orderId,
-          order_number: orderNumber,
-          line_number: lineNumber,
-          sku_code: item.sku_code,
-          client_item_code: item.client_item_code,
-          product_name: item.product_name ?? item.sku_code,
-          unit_cost: item.unit_cost,
-          location_id: allocation.locationId,
-          client_line_number: allocation.clientLineNumber,
-          requested_qty: allocation.quantity,
-          allocated_qty: allocation.quantity,
-          picked_qty: 0,
-          status: "open",
-          source: "customer_request",
-          customer_request_id: requestId,
-          created_at: FieldValue.serverTimestamp(),
-          updated_at: FieldValue.serverTimestamp(),
-        });
-        transaction.create(
-          db.collection(collections.orderItems).doc(`oit_${lineId}`),
-          { id: `oit_${lineId}`, ...common },
-        );
-        if (allocation.reservationRow) {
-          transaction.update(allocation.reservationRow.ref, {
-            ...common,
-            reserved_qty: allocation.quantity,
-            status: "reserved",
-            updated_at: FieldValue.serverTimestamp(),
-          });
-        } else {
-          transaction.create(
-            db.collection(collections.stockReservations).doc(`res_${lineId}`),
-            {
-              id: `res_${lineId}`,
-              ...common,
-              reserved_qty: allocation.quantity,
-              status: "reserved",
-            },
-          );
-        }
-        transaction.create(
-          db.collection(collections.pickLines).doc(`pli_${lineId}`),
-          compact({
-            id: `pli_${lineId}`,
-            customer_code: customerCode,
-            pick_task_id: pickTaskId,
-            order_id: orderId,
-            order_number: orderNumber,
-            line_number: lineNumber,
-            sku_code: item.sku_code,
-            client_item_code: item.client_item_code,
-            product_name: item.product_name ?? item.sku_code,
-            location_id: allocation.locationId,
-            client_line_number: allocation.clientLineNumber,
-            qty_to_pick: allocation.quantity,
-            qty_picked: 0,
-            status: "open",
-            created_at: FieldValue.serverTimestamp(),
-            updated_at: FieldValue.serverTimestamp(),
-          }),
-        );
-      });
+      createPickLines(transaction, db, { customerCode, orderId, orderNumber, pickTaskId, requestId }, allocations);
       Object.assign(created, {
         order_id: orderId,
         order_number: orderNumber,
@@ -6830,6 +6844,7 @@ export async function decideCustomerRequestTransaction(
       );
       if (cancelada) events.push(cancelada);
     }
+    const cancelledBeforeConfirmation = releasesRequest && request.stock_reservation_status === "awaiting_confirmation";
     transaction.update(
       requestRef,
       compact({
@@ -6840,7 +6855,8 @@ export async function decideCustomerRequestTransaction(
         updated_at: FieldValue.serverTimestamp(),
         created_entities: Object.keys(created).length ? created : undefined,
         stock_reservation_status:
-          releasedQtyTotal > 0 ? "released" : undefined,
+          scheduledEvent ? "scheduled" : releasedQtyTotal > 0 || cancelledBeforeConfirmation ? "released" : undefined,
+        ...(scheduledEvent ? { ...scheduledEvent, reserved_quantity_total: total } : {}),
         released_quantity_total: releasedQtyTotal || undefined,
         operational_status: created.pick_task_id
           ? "picking_planned"
@@ -6853,6 +6869,8 @@ export async function decideCustomerRequestTransaction(
       db.collection(collections.clientRequestStatus).doc(requestId),
       compact({
         customer_code: customerCode,
+        ...(scheduledEvent ? { ...scheduledEvent, stock_reservation_status: "scheduled", reserved_quantity_total: total } : {}),
+        ...(cancelledBeforeConfirmation ? { stock_reservation_status: "released", reserved_quantity_total: 0 } : {}),
         status: linkedReceived ? "closed" : nextStatus,
         operational_status: created.pick_task_id
           ? "picking_planned"
@@ -7298,6 +7316,17 @@ export async function cancelWarehouseOrderTransaction(
       if (text(row.data.status) !== "cancelled") transaction.update(row.ref, cancelled);
     }
 
+    const reservationStatus = requestSnapshot?.get("stock_reservation_status");
+    const cancelsEvent = eventPeriodsEnabled() && (reservationStatus === "scheduled" || reservationStatus === "picking");
+    if (cancelsEvent) {
+      const items = normalizeStoredItems(requestSnapshot!.data()!);
+      for (const skuCode of itemsBySku(items).keys()) {
+        transaction.update(eventReservationRef(db, requestId, skuCode), {
+          status: "cancelled", physical_qty: 0, updated_at: FieldValue.serverTimestamp(),
+        });
+        touchEventCalendar(transaction, db, customerCode, skuCode);
+      }
+    }
     transaction.update(orderRef, {
       status: "CANCELADO",
       status_before_cancel: statusBefore,
@@ -7317,8 +7346,9 @@ export async function cancelWarehouseOrderTransaction(
           cancel_reason: input.reason,
           cancelled_at: occurredAt,
           cancelled_by: actorPayload(actor),
-          stock_reservation_status: releasedTotal > 0 ? "released" : undefined,
-          released_quantity_total: releasedTotal || undefined,
+          stock_reservation_status: cancelsEvent || releasedTotal > 0 ? "released" : undefined,
+          ...(cancelsEvent ? { reserved_quantity_total: 0 } : {}),
+          released_quantity_total: reservationStatus === "scheduled" ? number(requestSnapshot.get("reserved_quantity_total")) : releasedTotal || undefined,
           updated_at: FieldValue.serverTimestamp(),
         }),
       );
@@ -7329,6 +7359,7 @@ export async function cancelWarehouseOrderTransaction(
           customer_code: customerCode,
           status: "cancelled",
           operational_status: "cancelled",
+          ...(cancelsEvent ? { stock_reservation_status: "released", reserved_quantity_total: 0 } : {}),
           cancel_origin: "dutelog",
           cancelled_at: occurredAt,
           published_at: FieldValue.serverTimestamp(),
@@ -8308,6 +8339,14 @@ export async function advanceWarehouseTaskTransaction(
     const events: OperationalEventSummary[] = [];
     let storedArrival: { ref: DocumentReference<DocumentData>; payload: StoredArrivalPayload } | undefined;
 
+    if (type === "picking" && targetStatus === "in_progress" && eventPeriodsEnabled() && requestRow?.data.stock_reservation_status === "scheduled") {
+      if (!orderRow || !edicaoDoEvento) throw new HttpsError("failed-precondition", "A tarefa não está vinculada ao pedido da edição.");
+      taskUpdate.total_lines = await startScheduledPick(transaction, db, requestRow, {
+        customerCode, orderId, orderNumber: text(orderRow.data.order_number), pickTaskId: id, requestId,
+      });
+      taskUpdate.stock_reservation_status = "picking";
+    }
+
     if (type === "putaway" && targetStatus === "completed") {
       const skuCode = text(task.sku_code || task.sku);
       const sourceLocationId =
@@ -8450,6 +8489,13 @@ export async function advanceWarehouseTaskTransaction(
         ...publishedMoneyDeletes(),
         updated_at: FieldValue.serverTimestamp(),
       });
+      if (eventPeriodsEnabled() && task.event_period_request_id) {
+        // Ao encerrar a guarda, só o que realmente chegou à prateleira repõe o saldo livre.
+        transaction.update(eventReservationRef(db, text(task.event_period_request_id), skuCode), {
+          pending_putaway_qty: 0,
+        });
+        touchEventCalendar(transaction, db, customerCode, skuCode);
+      }
       rememberCatalogPrice(transaction, db, {
         customerCode,
         skuCode,
@@ -9101,6 +9147,13 @@ export async function advanceWarehouseTaskTransaction(
       }
       for (const [key, entry] of releasedBySku) {
         const skuCode = key.split("\u0000")[0]!;
+        if (eventPeriodsEnabled() && requestRow?.data.stock_reservation_status === "picking") {
+          transaction.update(eventReservationRef(db, requestId, skuCode), {
+            physical_qty: FieldValue.increment(-entry.released), quantity: FieldValue.increment(-entry.released),
+            updated_at: FieldValue.serverTimestamp(),
+          });
+          touchEventCalendar(transaction, db, customerCode, skuCode);
+        }
         const writes = [...shortBalances.values()]
           .filter((balance) => balance.skuCode === skuCode)
           .map((balance) => ({
@@ -9580,6 +9633,7 @@ export async function advanceWarehouseTaskTransaction(
 
     if (type === "shipping" && targetStatus === "delivered") {
       const proofReference = text(operation.proof_reference || task.proof_reference);
+      const hasEventCommitment = eventPeriodsEnabled() && edicaoDoEvento !== null && requestRow?.data.stock_reservation_status === "picking";
       const deliveryNotes = text(operation.delivery_notes || task.delivery_notes);
       const reservationTotal = reservations.reduce(
         (sum, row) =>
@@ -9690,6 +9744,16 @@ export async function advanceWarehouseTaskTransaction(
         });
       }
       for (const [skuCode, projected] of consumedBySku) {
+        if (hasEventCommitment) {
+          transaction.update(eventReservationRef(db, requestId, skuCode), {
+            status: "dispatched",
+            physical_qty: 0,
+            outstanding_qty: projected.quantity,
+            returns: [],
+            updated_at: FieldValue.serverTimestamp(),
+          });
+          touchEventCalendar(transaction, db, customerCode, skuCode);
+        }
         updateClientInventory(transaction, db, {
           customerCode,
           skuCode,
@@ -9738,6 +9802,7 @@ export async function advanceWarehouseTaskTransaction(
       if (orderRow) {
         transaction.update(orderRow.ref, {
           status: "ENTREGUE",
+          ...(hasEventCommitment ? { event_period_dispatched: true } : {}),
           delivered_at: FieldValue.serverTimestamp(),
           updated_at: FieldValue.serverTimestamp(),
         });
@@ -9759,6 +9824,7 @@ export async function advanceWarehouseTaskTransaction(
       if (requestRow) {
         transaction.update(requestRow.ref, {
           operational_status: "delivered",
+          ...(hasEventCommitment ? { stock_reservation_status: "dispatched" } : {}),
           fulfillment_status: "completed",
           fulfillment_updated_at: FieldValue.serverTimestamp(),
           updated_at: FieldValue.serverTimestamp(),
@@ -9768,6 +9834,7 @@ export async function advanceWarehouseTaskTransaction(
           {
             customer_code: customerCode,
             operational_status: "delivered",
+            ...(hasEventCommitment ? { stock_reservation_status: "dispatched" } : {}),
             status: "closed",
             published_at: FieldValue.serverTimestamp(),
             updated_at: FieldValue.serverTimestamp(),

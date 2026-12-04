@@ -1,3 +1,4 @@
+import { AvisoDaEdicao } from "@/features/eventos/aviso-da-reserva";
 import { useState, type ReactNode } from "react";
 import { ArrowLeft, Camera, Check, FileText, Paperclip, Trash2 } from "lucide-react";
 import { Link } from "wouter";
@@ -343,6 +344,7 @@ function Pronta({ props, estado }: { props: PropsDaFicha; estado: Extract<Estado
           ) : undefined
         }
       />
+      <AvisoDaEdicao edicao={edicao} />
       <FaixaAoVivo leitura={leitura} />
       {envio}
 

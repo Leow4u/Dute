@@ -6,9 +6,11 @@ type Props = Omit<ComponentProps<"input">, "type" | "value" | "onChange" | "min"
   value: string;
   onChange: (valor: string) => void;
   min?: string;
+  /** O formulário pode fornecer a mensagem do salvamento. null adia o erro até a validação dele. */
+  erro?: string | null;
 };
 
-export function CampoData({ value, onChange, onBlur, min, ...props }: Props) {
+export function CampoData({ value, onChange, onBlur, min, erro: erroDoFormulario, ...props }: Props) {
   const idDoErro = useId();
   const [visitado, setVisitado] = useState(false);
   const campo = useRef<HTMLInputElement>(null);
@@ -21,7 +23,7 @@ export function CampoData({ value, onChange, onBlur, min, ...props }: Props) {
     campo.current?.setSelectionRange(cursor.current, cursor.current);
     cursor.current = null;
   });
-  const erro = (visitado || completo) && problemaDaData(value, min);
+  const erro = erroDoFormulario === undefined ? (visitado || completo) && problemaDaData(value, min) : erroDoFormulario;
   return (
     <>
       <Input
@@ -45,7 +47,7 @@ export function CampoData({ value, onChange, onBlur, min, ...props }: Props) {
           onChange(valor);
         }}
       />
-      {erro && <span id={idDoErro} className="text-xs text-destructive">{erro}</span>}
+      {erro && <span id={idDoErro} role={erroDoFormulario ? "alert" : undefined} className="text-xs text-destructive">{erro}</span>}
     </>
   );
 }

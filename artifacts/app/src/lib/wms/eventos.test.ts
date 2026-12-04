@@ -23,6 +23,7 @@ import {
   enviarEdicao,
   fecharEdicao,
   fecharPreco,
+  preverReserva,
   receberRetorno,
   registrarMomento,
   retirarFoto,
@@ -257,6 +258,7 @@ describe("as chamadas correspondem às callables da lista", () => {
       removeEventDocument: () => tirarDocumento({ edition_id: EDICAO, documento_id: "dc_0123456789abcdef", idempotency_key: "tirar-0002" }),
       attachEventPhoto: () => anexarFoto({ edition_id: EDICAO, arquivo: "ft_0123456789abcdef.webp", momento_id: "mo_0a1b2c3d", idempotency_key: "foto-0002" }),
       removeEventPhoto: () => retirarFoto({ edition_id: EDICAO, foto_id: "ft_0123456789abcdef", idempotency_key: "retirar-foto-0002" }),
+      previewEventReservation: () => preverReserva({ edition_id: EDICAO, customer_code: "CLIENTE-TESTE" }),
       confirmEventEdition: () => confirmarEdicao({ id: EDICAO, expected_edicao: 3, separar_ate: null, idempotency_key: "confirmar-0001" }),
       registerEventMoment: () => registrarMomento({ edition_id: EDICAO, momento_id: "mo_0a1b2c3d", inicio: "2027-01-28T10:05:00-03:00", idempotency_key: "registro-0002" }),
       saveEventEditionTeam: () => salvarEquipe({ edition_id: EDICAO, expected_edicao: 5, observacoes_dutelog: "Levar a escada" }),
@@ -268,7 +270,7 @@ describe("as chamadas correspondem às callables da lista", () => {
       archiveClientEvent: () => arquivarEvento({ event_id: "cve_fedcba9876543210", idempotency_key: "arquivar-0001" }),
     };
     expect(Object.keys(chamadas).sort()).toEqual([...CALLABLES_DOS_EVENTOS].sort());
-    expect(CALLABLES_DOS_EVENTOS).toHaveLength(15);
+    expect(CALLABLES_DOS_EVENTOS).toHaveLength(16);
     for (const [callable, chamar] of Object.entries(chamadas)) {
       await chamar();
       expect(nome.atual).toBe(callable);
