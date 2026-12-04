@@ -371,7 +371,7 @@ export function useUrlsGuardadas(pendentes: readonly RegistroNaFila[], numero: s
 function Fotos({ ficha, urls, pendentes, concluidaNaFila, soLeitura, onFotos }: { ficha: FichaDaOs; urls: Readonly<Record<string, string>>; pendentes: readonly RegistroNaFila[]; concluidaNaFila: boolean; soLeitura: boolean; onFotos: (arquivos: File[]) => void }) {
   const guardadas = useUrlsGuardadas(pendentes, ficha.numero);
   const gravadas = [...ficha.fotos].sort((a, b) => b.instante.localeCompare(a.instante));
-  const bloqueada = !aceitaFoto(ficha.status) && !soLeitura;
+  const bloqueada = !aceitaFoto(ficha.status);
   return (
     <Cartao titulo={`Fotos · ${gravadas.length + guardadas.length}`}>
       <ul className="grid grid-cols-3 gap-2">
@@ -392,7 +392,7 @@ function Fotos({ ficha, urls, pendentes, concluidaNaFila, soLeitura, onFotos }: 
           </li>
         ))}
       </ul>
-      {bloqueada || !concluidaNaFila ? <BotaoDeFoto rotulo="Tirar foto" bloqueado={bloqueada} onFotos={onFotos} /> : null}
+      {!soLeitura && !concluidaNaFila ? <BotaoDeFoto rotulo="Tirar foto" bloqueado={bloqueada} onFotos={onFotos} /> : null}
     </Cartao>
   );
 }

@@ -207,6 +207,7 @@ describe("OS em execução no celular", () => {
     expect(textos).toContain("Fotos");
     expect(textos).toContain("Concluída às");
     expect(textos).toContain("15:40");
+    expect(textos).not.toContain("Tirar foto");
     expect(textos).not.toContain("Registre a primeira etapa antes dos itens.");
     expect(textos).not.toContain("A OS precisa estar agendada ou em execução para receber foto");
   });

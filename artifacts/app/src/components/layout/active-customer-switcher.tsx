@@ -176,6 +176,16 @@ export function ActiveCustomerSwitcher({
               <SheetDescription className="sr-only">Clientes da operação</SheetDescription>
             </SheetHeader>
             <div className="mt-4 flex flex-col gap-1">{lista}</div>
+            {canManageCustomers ? (
+              <Link
+                href="/configuracoes/clientes"
+                className="mt-3 flex min-h-11 items-center gap-2 rounded-md px-2 text-sm font-semibold text-foreground"
+                onClick={() => setAberto(false)}
+              >
+                <Plus className="size-4" aria-hidden="true" />
+                Cadastrar ou editar clientes
+              </Link>
+            ) : null}
           </SheetContent>
         </Sheet>
       </>

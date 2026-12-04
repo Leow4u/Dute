@@ -147,6 +147,13 @@ describe("o seletor do cliente ativo enquanto a lista dos clientes lê", () => {
     expect(gatilho().getAttribute("aria-expanded")).toBe("true");
   });
 
+  it("no cabeçalho do celular, a folha traz Cadastrar ou editar clientes", async () => {
+    await montar("v3-cabecalho");
+    await act(async () => gatilho().click());
+    const link = document.querySelector<HTMLAnchorElement>('a[href="/configuracoes/clientes"]');
+    expect(link?.textContent).toContain("Cadastrar ou editar clientes");
+  });
+
   it("só rótulos e passa no axe, lendo e com a falta", async () => {
     for (const extra of [{ isLoading: true }, { falhou: true, erro: new Error("Falhou.") }]) {
       estado.cliente = cliente(extra);
