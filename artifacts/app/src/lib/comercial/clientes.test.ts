@@ -92,6 +92,16 @@ describe("cadastro lido do Firestore", () => {
     expect(cadastroDoDocumento("b", { customer_code: LEGACY_CUSTOMER_CODE, name: "B" })?.armazenagem).toBe(true);
   });
 
+  it("selo de armazenagem: módulo wms explícito ou cadastro legado da BTG, sem olhar a sigla", () => {
+    const selo = (data: Record<string, unknown>) => cadastroDoDocumento("x", { name: "X", ...data })?.moduloArmazenagem;
+    expect(selo({ code: "ALFA", sku_prefix: "ALFA", modules: ["operacao"] })).toBe(false);
+    expect(selo({ code: "ALFA", modules: ["wms", "financeiro"] })).toBe(true);
+    expect(selo({ code: "ALFA", sku_prefix: "ALFA" })).toBe(false);
+    expect(selo({ customer_code: LEGACY_CUSTOMER_CODE })).toBe(true);
+    expect(selo({ customer_code: LEGACY_CUSTOMER_CODE, modules: ["operacao"] })).toBe(false);
+    expect(cadastroDoDocumento("x", { code: "ALFA", name: "X", sku_prefix: "ALFA", modules: ["operacao"] })?.armazenagem).toBe(true);
+  });
+
   it("dados comerciais vêm do mapa comercial; o código, de customer_code e depois code", () => {
     const itau = CADASTROS.find((cadastro) => cadastro.id === "ITAU-UNIBANCO")!;
     expect(itau).toMatchObject({
