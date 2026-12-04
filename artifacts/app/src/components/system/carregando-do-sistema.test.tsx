@@ -158,7 +158,7 @@ describe("Sistema na primeira leitura", () => {
     expect(container.querySelector(".animate-spin")).toBeNull();
     expect(
       textosForaDaLista(container.innerHTML, [
-        "Sistema", "O sistema está no ar e com a versão certa?", "Verificar agora", "Verificando…", "Verificando o sistema…", "Conferir",
+        "Sistema", "Verificar agora", "Verificando…", "Verificando o sistema…", "Conferir",
         "Servidor", "Versão publicada", /^build de /, BUILD_COMMIT, "Último registro de operação",
         "Incidentes", "Registrar incidente", "Carregando incidentes…",
       ]),

@@ -1,3 +1,4 @@
+import { formatarDataInterna, inicioDoDiaCivil } from "@/lib/data-interna";
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -168,10 +169,6 @@ const openStatuses = new Set<RequestStatus>(["open", "submitted", "pending"]);
 
 
 const numberFormatter = new Intl.NumberFormat("pt-BR");
-const dateFormatter = new Intl.DateTimeFormat("pt-BR", {
-  dateStyle: "short",
-  timeStyle: "short",
-});
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init);
@@ -811,12 +808,11 @@ export function solicitacaoDoDetalhe<T extends { id: string }>(
  * objeto dava "Sem data" em toda solicitação.
  */
 function formatRequestDate(value: unknown) {
-  const date = parseRequestDate(value);
-  return date ? dateFormatter.format(date) : undefined;
+  return formatarDataInterna(typeof value === "string" ? value : parseRequestDate(value), "data-hora") ?? undefined;
 }
 
 export function formatRequestAge(value: unknown, now = Date.now()) {
-  const date = parseRequestDate(value);
+  const date = parseRequestDate(inicioDoDiaCivil(value) ?? value);
   if (!date) return undefined;
   const minutes = Math.max(0, Math.round((now - date.getTime()) / 60_000));
   if (minutes < 1) return "agora";
@@ -826,7 +822,7 @@ export function formatRequestAge(value: unknown, now = Date.now()) {
   const days = Math.round(hours / 24);
   if (days === 1) return "ontem";
   if (days < 7) return `há ${days} dias`;
-  return dateFormatter.format(date).split(" ")[0];
+  return formatarDataInterna(typeof value === "string" ? value : date) ?? undefined;
 }
 
 export type VerdictTone =

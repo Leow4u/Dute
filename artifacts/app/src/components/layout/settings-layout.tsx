@@ -106,7 +106,7 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
   const returnPath = useMemo(() => getReturnPath(role), [role]);
 
   return (
-    <div className={cn("flex h-[100dvh] min-h-0 w-full overflow-hidden bg-background font-sans text-foreground", conteudoV3 && "v3")}>
+    <div data-interface-interna={role && role !== "cliente" ? "equipe" : undefined} className={cn("flex h-[100dvh] min-h-0 w-full overflow-hidden bg-background font-sans text-foreground", conteudoV3 && "v3")}>
       <aside
         aria-label="Configuração"
         className="v3 hidden min-h-0 w-62 shrink-0 flex-col bg-v3-header px-3.5 pb-4 pt-6 font-sans text-v3-header-foreground md:flex"

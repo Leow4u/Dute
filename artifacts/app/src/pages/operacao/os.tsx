@@ -389,7 +389,7 @@ export default function PaginaOs() {
               />
             ) : null}
             {acoesDaRecusa(ficha).includes("concluir") && !form ? (
-              <Button type="button" onClick={concluirComDados} disabled={ocupado}>
+              <Button feedbackDeAcao type="button" onClick={concluirComDados} disabled={ocupado}>
                 Concluir com estes dados
               </Button>
             ) : null}

@@ -46,7 +46,7 @@ export default function BillingHub() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Faturamento" description="Fechamento do mês e tabela de preços do cliente ativo">
+      <PageHeader title="Faturamento">
         <Tabs
           value={tab}
           onValueChange={(value) => {

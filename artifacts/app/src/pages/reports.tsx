@@ -69,8 +69,6 @@ const REPORTS: Array<{
   id: ReportId;
   group: "Estoque" | "Operação";
   title: string;
-  hint: string;
-  description: string;
   /** O que a linha de estado diz que lê: "Carregando a posição de estoque…" (carregamento v2, parte 13d). */
   objeto: string;
   icon: LucideIcon;
@@ -82,9 +80,7 @@ const REPORTS: Array<{
     id: "position",
     group: "Estoque",
     title: "Posição de estoque",
-    hint: "Saldo e valor de cada item",
     objeto: "a posição de estoque",
-    description: "Saldo de cada item, onde está e quanto vale. Os mesmos números da tela Estoque.",
     icon: Boxes,
     roles: OPERATIONS_READERS,
     preview: ["code", "name", "locations", "onHand", "reserved", "value"],
@@ -93,10 +89,8 @@ const REPORTS: Array<{
   {
     id: "below-minimum",
     group: "Estoque",
-    title: "Abaixo do mínimo",
-    hint: "Itens para repor",
+    title: "No mínimo ou abaixo",
     objeto: "itens abaixo do mínimo",
-    description: "Itens com saldo igual ou abaixo do mínimo cadastrado na ficha. Item sem mínimo não entra.",
     icon: AlertTriangle,
     roles: OPERATIONS_READERS,
     preview: ["code", "name", "locations", "onHand", "minimum", "missing"],
@@ -106,10 +100,7 @@ const REPORTS: Array<{
     id: "idle",
     group: "Estoque",
     title: "Itens parados",
-    hint: "Sem entrada nem saída",
     objeto: "itens parados",
-    description:
-      "Itens com saldo que não entram nem saem há muito tempo. Ocupam posição e pesam no Ad Valorem: bom assunto para conversar com o cliente.",
     icon: Clock3,
     roles: OPERATIONS_READERS,
     preview: ["code", "name", "onHand", "value", "lastMove", "idleDays"],
@@ -119,9 +110,7 @@ const REPORTS: Array<{
     id: "movements",
     group: "Operação",
     title: "Movimentações",
-    hint: "Entradas, saídas e ajustes",
     objeto: "movimentações",
-    description: "Tudo que entrou, saiu ou foi ajustado no estoque, com o saldo antes e depois e quem fez.",
     icon: ArrowLeftRight,
     roles: LEDGER_READERS,
     preview: ["date", "kind", "name", "quantity", "origin", "who"],
@@ -130,10 +119,8 @@ const REPORTS: Array<{
   {
     id: "requests",
     group: "Operação",
-    title: "Pedidos",
-    hint: "Pedidos e avisos",
+    title: "Pedidos e avisos",
     objeto: "pedidos",
-    description: "O que os clientes pediram no período: quem pediu, o que aconteceu e quem decidiu.",
     icon: Truck,
     roles: OPERATIONS_READERS,
     preview: ["created", "type", "requestedBy", "lines", "units", "status", "decidedBy"],
@@ -443,7 +430,6 @@ export default function Reports() {
     <div className="space-y-5">
       <PageHeader
         title="Relatórios"
-        description="Escolha um relatório, confira a prévia e baixe a planilha. Ela abre direto no Excel."
         // A casa do estado da prévia, sob o título, sem empurrar a prévia: "Carregando a posição de estoque…" na
         // primeira leitura, com a forma final da prévia no lugar dela (carregamento v2, parte 13d).
         estado={<LinhaDeEstado id={idDaLinha} leitura={leiturasDaPrevia} objeto={selected.objeto} />}
@@ -479,10 +465,7 @@ export default function Reports() {
                     >
                       <Icon className="h-4 w-4" />
                     </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-semibold">{item.title}</span>
-                      <span className="block truncate text-xs text-muted-foreground">{item.hint}</span>
-                    </span>
+                    <span className="min-w-0 flex-1 text-sm font-semibold">{item.title}</span>
                     {count === "lendo" ? (
                       <span aria-hidden="true" className="inline-flex h-5 items-center rounded-full bg-muted px-2">
                         <Esqueleto forma="contagem" />
@@ -509,10 +492,7 @@ export default function Reports() {
         <section className="relative flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card">
           <BarraDaLista ativa={trocando} />
           <div className="flex flex-wrap items-start justify-between gap-3 px-5 pb-3 pt-5">
-            <div className="min-w-0 max-w-2xl">
-              <h2 className="text-lg font-semibold">{selected.title}</h2>
-              <p className="mt-0.5 text-sm text-muted-foreground">{selected.description}</p>
-            </div>
+            <h2 className="min-w-0 text-lg font-semibold">{selected.title}</h2>
             <Button onClick={handleDownload} disabled={!report} aria-disabled={trocando || undefined}>
               <Download className="mr-2 h-4 w-4" />
               Baixar planilha

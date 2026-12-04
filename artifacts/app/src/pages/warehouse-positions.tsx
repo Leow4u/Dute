@@ -428,7 +428,6 @@ export default function WarehousePositionsPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Posições"
-        description="Prateleiras do galpão com medidas úteis, sequência de caminhada e zona por cliente. É a base do mapa e do endereçamento dirigido."
         estado={<LinhaDeEstado id={ID_DA_LINHA} leitura={[leitura]} objeto="posições" />}
         actions={
           <>
@@ -624,35 +623,20 @@ export default function WarehousePositionsPage() {
             </div>
           </section>
 
-          <aside className="flex flex-col gap-4">
-            <section className="rounded-lg border border-border bg-card p-4">
-              <h2 className="text-sm font-semibold">Zonas por cliente</h2>
-              <ul className="mt-3 flex flex-col gap-2">
-                {zones.map((zone) => (
-                  <li key={zone.customer_code ?? NO_CUSTOMER} className="flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2 text-sm">
-                    <span className={cn("min-w-0 truncate", !zone.customer_code && "text-muted-foreground")}>
-                      {zone.customer_code ?? "Sem cliente (livres)"}
-                    </span>
-                    <span className="shrink-0 text-xs text-muted-foreground">
-                      {zone.positions} prat. · rua {zone.aisles.join(", ")}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-3 text-xs text-muted-foreground">
-                Quando a zona de um cliente encher, a guarda para e avisa. Coordenação amplia a zona atribuindo prateleiras livres.
-                Nunca transborda sozinho para outra zona.
-              </p>
-            </section>
-            <section className="rounded-lg border border-border bg-card p-4">
-              <h2 className="text-sm font-semibold">Como ler as medidas</h2>
-              <p className="mt-2 text-xs text-muted-foreground">
-                Comprimento é a frente da prateleira, ocupada caixa a caixa. Largura é a profundidade. Altura é o vão livre: caixa em
-                cima de caixa só quando ela permite. Com a caixa de referência de {formatCentimeters(REFERENCE_BOX.length_m)} ×{" "}
-                {formatCentimeters(REFERENCE_BOX.width_m)} × {formatCentimeters(REFERENCE_BOX.height_m)} cm, uma prateleira de 1,80 ×
-                0,75 × 0,65 m recebe 3 caixas.
-              </p>
-            </section>
+          <aside className="h-fit rounded-lg border border-border bg-card p-4">
+            <h2 className="text-sm font-semibold">Zonas por cliente</h2>
+            <ul className="mt-3 flex flex-col gap-2">
+              {zones.map((zone) => (
+                <li key={zone.customer_code ?? NO_CUSTOMER} className="flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2 text-sm">
+                  <span className={cn("min-w-0 truncate", !zone.customer_code && "text-muted-foreground")}>
+                    {zone.customer_code ?? "Sem cliente (livres)"}
+                  </span>
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    {zone.positions} prat. · rua {zone.aisles.join(", ")}
+                  </span>
+                </li>
+              ))}
+            </ul>
           </aside>
         </div>
       ) : null}
@@ -746,9 +730,6 @@ export default function WarehousePositionsPage() {
           <form onSubmit={submitAisle} className="flex flex-col gap-4">
             <DialogHeader>
               <DialogTitle>Nova rua</DialogTitle>
-              <p className="text-sm text-muted-foreground">
-                Cadastra todas as prateleiras da rua de uma vez, com as mesmas medidas. Depois ajuste as que forem diferentes.
-              </p>
             </DialogHeader>
             <div className="grid grid-cols-2 gap-3">
               <div className="flex flex-col gap-1">
@@ -798,7 +779,6 @@ export default function WarehousePositionsPage() {
           <form onSubmit={submitZone} className="flex flex-col gap-4">
             <DialogHeader>
               <DialogTitle>Zona da rua</DialogTitle>
-              <p className="text-sm text-muted-foreground">Atribui todas as prateleiras de uma rua a um cliente, ou as deixa livres.</p>
             </DialogHeader>
             <div className="flex flex-col gap-1">
               <Label htmlFor="zone-aisle">Rua</Label>
@@ -816,7 +796,7 @@ export default function WarehousePositionsPage() {
               </Select>
             </div>
             <div className="flex flex-col gap-1">
-              <Label htmlFor="zone-customer">Cliente</Label>
+              <Label htmlFor="zone-customer">Cliente de todas as prateleiras da rua</Label>
               <CustomerSelect id="zone-customer" value={zoneCustomer} onChange={setZoneCustomer} customers={customers} />
             </div>
             <DialogFooter>

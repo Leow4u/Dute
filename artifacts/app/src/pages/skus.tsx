@@ -219,7 +219,6 @@ export default function Skus() {
 
   return (
     <StockPageShell
-      eyebrow="Estoque"
       title="SKUs e saldos"
       icon={<Layers className="h-6 w-6" />}
       actions={catalogWriter ? <SkuModal /> : undefined}

@@ -1,3 +1,4 @@
+import { formatarDataInterna } from "@/lib/data-interna";
 import { useEffect, useId, useMemo, useState } from "react";
 import { type Order, useListOrders, useUpdateOrder, getListOrdersQueryKey } from "@workspace/api-client-react";
 import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
@@ -83,7 +84,6 @@ export default function Orders() {
 
   return (
     <StockPageShell
-      eyebrow="Estoque"
       title="Pedidos"
       icon={<Truck className="h-6 w-6" />}
       // A casa do estado da lista, sob o título, sem empurrar a lista: "Carregando pedidos…" na primeira leitura, com as
@@ -190,7 +190,7 @@ export default function Orders() {
                       <tr key={order.id} className="hover:bg-muted/80 transition-colors">
                         <td className="px-5 py-3 font-mono text-xs text-primary font-bold">#{order.num_pedido}</td>
                         <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">
-                          {order.data_solic ? new Date(order.data_solic).toLocaleDateString('pt-BR') : "-"}
+                          {formatarDataInterna(order.data_solic) ?? "—"}
                         </td>
                         <td className="px-4 py-3">
                           <div className="font-medium">{order.cod_cliente}</div>

@@ -4,6 +4,8 @@
  * "Envios para a Dutelog" (gravados no próprio `customer_requests.attachments`).
  */
 
+import { inicioDoDiaCivil } from "./data-interna";
+
 type AnyRecord = Record<string, unknown>;
 
 /**
@@ -86,6 +88,12 @@ export function parseDocumentDate(value: unknown): Date | undefined {
   return undefined;
 }
 
+// O dia sem hora entra no início do dia de São Paulo, inclusive na ordenação
+// entre lançamentos. O portal usa o leitor de instantes diretamente.
+function dataDaLinha(valor: unknown): Date | undefined {
+  return parseDocumentDate(inicioDoDiaCivil(valor) ?? valor);
+}
+
 export function documentKind(type: string): DocumentKind {
   if (type === "nf_entrada" || type === "aviso_recebimento") return "nf";
   if (type === "comprovante_entrega") return "comprovante";
@@ -140,7 +148,7 @@ export function buildDocumentRows(documents: AnyRecord[], requests: AnyRecord[])
       kind: documentKind(type),
       linkedTo,
       audience: audienceOf(document),
-      date: parseDocumentDate(document.created_at) ?? parseDocumentDate(document.updated_at),
+      date: dataDaLinha(document.created_at) ?? dataDaLinha(document.updated_at),
       href: text(document.file_url) || text(document.external_url),
       knowledge: knowledgeStateOf(document),
       searchText: [title, fileName, linkedTo, text(document.notes)].join(" ").toLowerCase(),
@@ -169,7 +177,7 @@ export function buildDocumentRows(documents: AnyRecord[], requests: AnyRecord[])
         kind: "nf",
         linkedTo,
         audience: "btg",
-        date: parseDocumentDate(request.created_at),
+        date: dataDaLinha(request.created_at),
         href: text(attachment.file_url),
         knowledge: "none",
         searchText: [title, linkedTo, who].join(" ").toLowerCase(),

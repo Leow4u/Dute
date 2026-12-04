@@ -1,3 +1,4 @@
+import { formatarDataInterna } from "@/lib/data-interna";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -104,11 +105,6 @@ const unitMoneyFormatter = new Intl.NumberFormat("pt-BR", {
   style: "currency",
   currency: "BRL",
 });
-const dateFormatter = new Intl.DateTimeFormat("pt-BR", {
-  dateStyle: "short",
-  timeStyle: "short",
-});
-
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init);
   if (!response.ok) throw erroDaResposta(response.status, await response.text().catch(() => ""));
@@ -740,8 +736,8 @@ function movementDate(value: unknown) {
   if (!value) return "";
   const seconds =
     typeof value === "object" ? Number((value as { seconds?: unknown }).seconds) : NaN;
-  const date = Number.isFinite(seconds) ? new Date(seconds * 1000) : new Date(String(value));
-  return Number.isNaN(date.getTime()) ? "" : dateFormatter.format(date);
+  const date = Number.isFinite(seconds) ? new Date(seconds * 1000) : String(value);
+  return formatarDataInterna(date, "data-hora") ?? "";
 }
 
 /**

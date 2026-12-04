@@ -1,3 +1,4 @@
+import { formatarDataInterna } from "@/lib/data-interna";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   type Movement,
@@ -293,10 +294,7 @@ export default function Movements({ embedded = false }: { embedded?: boolean } =
                     return (
                       <tr key={mov.id} className="border-b border-border/40 last:border-0 hover:bg-muted/60">
                         <td className="whitespace-nowrap px-5 py-3 text-muted-foreground">
-                          {new Date(mov.data).toLocaleString("pt-BR", {
-                            dateStyle: "short",
-                            timeStyle: "short",
-                          })}
+                          {formatarDataInterna(mov.data, "data-hora") ?? "—"}
                         </td>
                         <td className="whitespace-nowrap px-3 py-3">
                           <span className="inline-flex items-center gap-1.5 text-muted-foreground">
@@ -382,7 +380,7 @@ export default function Movements({ embedded = false }: { embedded?: boolean } =
 function MovementCard({ movement: mov }: { movement: Movement }) {
   const isPositive = mov.sinal > 0;
   const Arrow = isPositive ? ArrowDownRight : ArrowUpRight;
-  const when = new Date(mov.data).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+  const when = formatarDataInterna(mov.data, "data-hora") ?? "—";
   const produto = produtoDoMovimento(mov);
   const details = [
     mov.origem || mov.destino ? `${mov.origem || "-"} → ${mov.destino || "-"}` : null,

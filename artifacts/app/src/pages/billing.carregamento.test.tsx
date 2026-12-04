@@ -339,7 +339,7 @@ describe("a fatura", () => {
 /** Os textos do mês aberto com alterações e de cada estado das ações (a trava contra legenda, também nos estados da ação). */
 const TEXTOS_DO_MES = [
   "Outubro de 2026", "Novembro de 2026", "Setembro de 2026", "Agosto de 2026", "Outro mês", /^Atualizado às \d{2}:\d{2}$/, "Cobrado automaticamente",
-  "calculado pelo sistema", "Posição palete", /^120 posição × R\$/, /^R\$/, "Serviços do mês", "quantidade lançada por você", "quantidades congeladas",
+  "Posição palete", /^120 posição × R\$/, /^R\$/, "Serviços do mês", "quantidade lançada por você", "quantidades congeladas",
   "Serviço", "Qtde", "Valor unit.", "Total", "Observação", "Etiquetagem", "peça", /total previsto$/, /· total$/, "Em aberto", "Emitida", "Paga",
   /^Pago|^Emitid/, "Inclui alterações ainda não salvas.", "Mesmo cálculo que será congelado na emissão.", "Valores congelados na emissão.",
   "Alterações não salvas", "Salve antes de emitir.", "Quantidades salvas", /encerrado$|ainda não terminou$/, "Pronto para emitir.",

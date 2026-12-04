@@ -189,7 +189,7 @@ function Etapas({ ficha, pendentes, recebe, onRegistrar, agora }: { ficha: Ficha
       </ol>
       {recebe && proxima ? (
         <div className="flex flex-col gap-2">
-          <Button type="button" size="lg" className="w-full" onClick={() => tocar("etapa", () => onRegistrar(registroDeEtapa(ficha, proxima, agora())))}>
+          <Button feedbackDeAcao type="button" size="lg" className="w-full" onClick={() => tocar("etapa", () => onRegistrar(registroDeEtapa(ficha, proxima, agora())))}>
             {acaoDaEtapa(proxima)}
           </Button>
           {restantes.length ? (
@@ -203,6 +203,7 @@ function Etapas({ ficha, pendentes, recebe, onRegistrar, agora }: { ficha: Ficha
                   {restantes.map((etapa) => (
                     <Button
                       key={etapa}
+                      feedbackDeAcao
                       type="button"
                       variant="outline"
                       onClick={() =>

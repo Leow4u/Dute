@@ -149,7 +149,7 @@ describe("Produtos, antes de ler", () => {
     expect(container.querySelector('tbody[aria-busy="true"]')?.getAttribute("aria-describedby")).toBe(linha()?.id);
     expect(
       textosForaDaLista(semAnunciador(), [
-        "Estoque", "Produtos", "Carregando produtos…", "Adicionar Produto", "Produtos cadastrados", "Valor carregado", "Sem custo válido",
+        "Produtos", "Carregando produtos…", "Adicionar Produto", "Produtos cadastrados", "Valor carregado", "Sem custo válido",
         "Buscar por cod. cliente, produto, categoria, cor ou tamanho", "Filtros", "Mostrar", "Todas categorias", "Cod. cliente", "Produto",
         "Gênero", "Categoria / Grupo", "Cor / Tamanho", "Preço Unit.", "Saldo físico", "Custo Total", "Ações", "Anterior", "Próximo",
       ]),

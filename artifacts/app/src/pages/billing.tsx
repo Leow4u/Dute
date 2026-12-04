@@ -1,3 +1,4 @@
+import { formatarDataInterna } from "@/lib/data-interna";
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   useGetBillingPeriod,
@@ -77,15 +78,6 @@ type Period = {
 };
 
 const cents = (value: number) => Math.round(value * 100);
-
-function brDate(value?: string | null) {
-  if (!value) return "";
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value.split("-").reverse().join("/");
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? ""
-    : date.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
-}
 
 function previousCompetencia(competencia: string) {
   const [year, month] = competencia.split("-").map(Number);
@@ -434,9 +426,8 @@ export default function Billing() {
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px]" {...troca.props} {...(chegando ? { "data-chegada": "" } : {})}>
           <section className="relative overflow-hidden rounded-lg border border-border bg-card">
             <BarraDaLista ativa={lista.trocando} />
-            <div className="flex items-baseline justify-between px-5 pb-2 pt-4">
+            <div className="px-5 pb-2 pt-4">
               <h2 className="text-sm font-semibold">Cobrado automaticamente</h2>
-              <span className="text-xs text-muted-foreground">calculado pelo sistema</span>
             </div>
             <div className="space-y-2 px-5 pb-4">
               {autoLines.length ? (
@@ -588,7 +579,7 @@ export default function Billing() {
                       detail={
                         data.emission?.can_emit
                           ? "Pronto para emitir."
-                          : `Emissão liberada a partir de ${brDate(data.emission?.available_from)}.`
+                          : `Emissão liberada a partir de ${formatarDataInterna(data.emission?.available_from) ?? ""}.`
                       }
                     />
                   </>
@@ -596,14 +587,14 @@ export default function Billing() {
                   <>
                     <Check
                       tone="ok"
-                      title={`Emitida${data.emitido_em ? ` em ${brDate(data.emitido_em)}` : ""}`}
+                      title={`Emitida${data.emitido_em ? ` em ${formatarDataInterna(data.emitido_em) ?? ""}` : ""}`}
                       detail="Disponível para a cliente em Faturas."
                     />
                     <Check
                       tone={status === "pago" ? "ok" : "wait"}
                       title={
                         status === "pago"
-                          ? `Paga${data.pago_em ? ` em ${brDate(data.pago_em)}` : ""}`
+                          ? `Paga${data.pago_em ? ` em ${formatarDataInterna(data.pago_em) ?? ""}` : ""}`
                           : "Aguardando pagamento"
                       }
                     />

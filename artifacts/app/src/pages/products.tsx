@@ -141,7 +141,6 @@ export default function Products() {
 
   return (
     <StockPageShell
-      eyebrow="Estoque"
       title="Produtos"
       icon={<PackageSearch className="h-6 w-6" />}
       actions={catalogWriter ? <ProductModal showPrice={showPrice} /> : undefined}

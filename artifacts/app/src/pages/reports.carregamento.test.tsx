@@ -120,7 +120,7 @@ describe("Relatórios, antes de ler", () => {
     expect(texto()).not.toContain("Carregando...");
     // A casa do número na lateral desde o começo: o número entra sem mexer o item.
     expect(itemDaLateral("Posição de estoque")?.querySelector("[data-esqueleto]")).not.toBeNull();
-    expect(itemDaLateral("Abaixo do mínimo")?.querySelector("[data-esqueleto]")).not.toBeNull();
+    expect(itemDaLateral("No mínimo ou abaixo")?.querySelector("[data-esqueleto]")).not.toBeNull();
     expect(container.querySelector("[data-fantasmas][data-visivel]")).toBeNull();
     await passar(350);
     expect(linha()?.textContent).toContain("Carregando a posição de estoque…");
@@ -129,11 +129,8 @@ describe("Relatórios, antes de ler", () => {
     expect(ocupada?.getAttribute("aria-describedby")).toBe(linha()?.id);
     expect(
       textosForaDaLista(semAnunciador(), [
-        "Relatórios", "Escolha um relatório, confira a prévia e baixe a planilha. Ela abre direto no Excel.",
-        "Carregando a posição de estoque…", "Estoque", "Posição de estoque", "Saldo e valor de cada item", "Abaixo do mínimo",
-        "Itens para repor", "Itens parados", "Sem entrada nem saída", "Operação", "Movimentações", "Entradas, saídas e ajustes",
-        "Pedidos", "Pedidos e avisos", "Saldo de cada item, onde está e quanto vale. Os mesmos números da tela Estoque.",
-        "Baixar planilha",
+        "Relatórios", "Carregando a posição de estoque…", "Estoque", "Posição de estoque", "No mínimo ou abaixo",
+        "Itens parados", "Operação", "Movimentações", "Pedidos e avisos", "Baixar planilha",
       ]),
     ).toEqual([]);
     paraOAxe.push(semAnunciador());

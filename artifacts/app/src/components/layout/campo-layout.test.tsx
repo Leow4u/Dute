@@ -22,6 +22,7 @@ vi.mock("@/lib/auth", () => ({
 vi.mock("@/components/layout/account-menu", () => ({ AccountMenu: () => null }));
 vi.mock("@/lib/firebase", () => ({ firebaseApp: {}, firebaseStorage: {} }));
 vi.mock("firebase/storage", () => ({ ref: vi.fn() }));
+vi.mock("@/lib/foto-interna", () => ({ prepararFotoInterna: async (arquivo: File) => arquivo }));
 vi.mock("@/lib/envio-de-fotos", () => ({ enviarComProgresso: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("firebase/functions", () => ({
   getFunctions: vi.fn(),
