@@ -44,7 +44,7 @@ const NOV_02 = instante("2026-11-02T15:00:00.000Z");
 /** 03/11/2026: enviada, contestada, reaberta e aprovada. */
 const NOV_03 = instante("2026-11-03T15:00:00.000Z");
 
-const MEDICAO = "safra-2026_2026-10";
+const MEDICAO = "horizonte-2026_2026-10";
 
 let db: Firestore;
 let app: ReturnType<typeof initializeApp>;
@@ -72,10 +72,10 @@ beforeEach(async () => {
   set("users/owner-1", { role: "owner", nome: "Leonardo" });
   set("users/com-1", { role: "comercial", nome: "Guilherme" });
 
-  set("customers/SAFRA", { code: "SAFRA", customer_code: "SAFRA", name: "Safra", stage: "cliente", status: "active" });
-  set("customers/ITAU", { code: "ITAU", customer_code: "ITAU", name: "Itaú Unibanco", stage: "cliente", status: "active" });
-  set("contracts/safra-2026", {
-    id: "safra-2026",
+  set("customers/SAFRA", { code: "SAFRA", customer_code: "SAFRA", name: "DEMO-Banco Horizonte", stage: "cliente", status: "active" });
+  set("customers/ITAU", { code: "ITAU", customer_code: "ITAU", name: "DEMO-Banco Aurora", stage: "cliente", status: "active" });
+  set("contracts/horizonte-2026", {
+    id: "horizonte-2026",
     customer_code: "SAFRA",
     regime_padrao: "medicao_mensal",
     regimes: [],
@@ -85,8 +85,8 @@ beforeEach(async () => {
     status: "vigente",
     edicao: 1,
   });
-  set("contracts/itau-2026", {
-    id: "itau-2026",
+  set("contracts/aurora-2026", {
+    id: "aurora-2026",
     customer_code: "ITAU",
     regime_padrao: "por_demanda",
     regimes: [],
@@ -112,7 +112,7 @@ beforeEach(async () => {
     id: "pt_safra_v1",
     nome: "LPU de teste v1",
     customer_code: "SAFRA",
-    contract_id: "safra-2026",
+    contract_id: "horizonte-2026",
     variante: "Comercial",
     vigente_de: "2026-01-01",
     vigente_ate: null,
@@ -140,7 +140,7 @@ async function carregarV2() {
     id: "pt_safra_v2",
     nome: "LPU de teste v2",
     customer_code: "SAFRA",
-    contract_id: "safra-2026",
+    contract_id: "horizonte-2026",
     variante: "Comercial",
     vigente_de: "2026-10-15",
     vigente_ate: null,
@@ -183,7 +183,7 @@ async function eventos(): Promise<Array<Record<string, unknown>>> {
 
 type Linha = Record<string, unknown>;
 
-// --- Demandas do Safra pelo caminho do orçamento ---------------------------------------
+// --- Demandas do DEMO-Banco Horizonte pelo caminho do orçamento ---------------------------------------
 
 async function orcamento(caller: ComercialProfile, action: string, numero: string, agora = OUT_01) {
   const quote = await doc(`quotes/${numero}`);
@@ -195,7 +195,7 @@ async function demanda(action: string, numero: string, extra: Record<string, unk
   return advanceDemandFor(db, comercial, { action, request_id: key(), numero, expected_etapa: dem.etapa, expected_rv: quote.rv, ...extra }, { agora });
 }
 
-/** Proposta do Safra montada, aprovada pelo owner e enviada: aguardando o cliente. */
+/** Proposta do DEMO-Banco Horizonte montada, aprovada pelo owner e enviada: aguardando o cliente. */
 async function propostaEnviada(customer = "SAFRA"): Promise<string> {
   const { numero } = await saveQuoteFor(
     db,
@@ -204,7 +204,7 @@ async function propostaEnviada(customer = "SAFRA"): Promise<string> {
       action: "create",
       request_id: key(),
       customer_code: customer,
-      contrato_id: customer === "SAFRA" ? "safra-2026" : "itau-2026",
+      contrato_id: customer === "SAFRA" ? "horizonte-2026" : "aurora-2026",
       contato_id: customer === "SAFRA" ? "ct_safra" : "ct_renata",
       canal: "email",
       tipo: "planejada",
@@ -228,7 +228,7 @@ async function fechada(): Promise<string> {
 
 // --- Medição -------------------------------------------------------------------------------
 
-async function abrir(contratoId = "safra-2026", competencia = "2026-10", caller = comercial, request_id = key()) {
+async function abrir(contratoId = "horizonte-2026", competencia = "2026-10", caller = comercial, request_id = key()) {
   return saveMedicaoFor(db, caller, { action: "create", request_id, contrato_id: contratoId, competencia }, { agora: OUT_20 });
 }
 
@@ -297,15 +297,15 @@ function semDinheiroNemPessoa(events: Array<Record<string, unknown>>): void {
   for (const event of events) {
     assert.deepEqual(chavesDeDinheiro(event.payload), [], String(event.type));
     const texto = `${JSON.stringify(event.payload)} ${event.title} ${event.description}`;
-    assert.doesNotMatch(texto, /\d[.,]\d|R\$|Lúcia|Safra|OS 900|Facilities|Agência|caixas|Jundiaí|cobrado|@/, String(event.type));
+    assert.doesNotMatch(texto, /\d[.,]\d|R\$|Lúcia|DEMO-Banco Horizonte|OS 900|Facilities|Agência|caixas|Jundiaí|cobrado|@/, String(event.type));
   }
 }
 
 describe("abrir a medição", () => {
   it("só de contrato com regime medicao_mensal; o contrato por demanda é recusado", async () => {
-    await rejeita(abrir("itau-2026"), "failed-precondition", /não cobra por medição mensal/);
+    await rejeita(abrir("aurora-2026"), "failed-precondition", /não cobra por medição mensal/);
     await rejeita(abrir("nao-existe"), "not-found");
-    assert.equal(await existe("medicoes/itau-2026_2026-10"), false);
+    assert.equal(await existe("medicoes/aurora-2026_2026-10"), false);
   });
 
   it("uma por contrato e competência: a competência repetida é recusada; a futura também", async () => {
@@ -314,48 +314,48 @@ describe("abrir a medição", () => {
     const medicao = await doc(`medicoes/${MEDICAO}`);
     assert.deepEqual(
       [medicao.customer_code, medicao.contrato_id, medicao.competencia, medicao.variante, medicao.status],
-      ["SAFRA", "safra-2026", "2026-10", "Comercial", "rascunho"],
+      ["SAFRA", "horizonte-2026", "2026-10", "Comercial", "rascunho"],
     );
     await rejeita(abrir(), "already-exists", /outubro\/2026/);
-    await rejeita(abrir("safra-2026", "2026-11"), "failed-precondition", /ainda não começou/);
-    await rejeita(abrir("safra-2026", "2025-12"), "failed-precondition", /fora da vigência/);
+    await rejeita(abrir("horizonte-2026", "2026-11"), "failed-precondition", /ainda não começou/);
+    await rejeita(abrir("horizonte-2026", "2025-12"), "failed-precondition", /fora da vigência/);
     // A mesma chave repete a resposta, sem gravar de novo.
     const chaveRepetida = key();
-    await abrir("safra-2026", "2026-09", comercial, chaveRepetida);
-    const repetida = await abrir("safra-2026", "2026-09", comercial, chaveRepetida);
+    await abrir("horizonte-2026", "2026-09", comercial, chaveRepetida);
+    const repetida = await abrir("horizonte-2026", "2026-09", comercial, chaveRepetida);
     assert.equal(repetida.replayed, true);
     const criados = (await eventos()).filter((event) => event.type === "medicao.created");
     assert.equal(criados.length, 2);
     assert.deepEqual(criados.find((event) => event.entity_id === MEDICAO)?.payload, {
       medicao_id: MEDICAO,
-      contrato_id: "safra-2026",
+      contrato_id: "horizonte-2026",
       competencia: "2026-10",
       demandas: 0,
     });
   });
 
   it("depois do aditivo de prorrogação, a medição do último mês do período anterior ainda abre", async () => {
-    await db.doc("contracts/safra-2026").update({ vigente_de: "2025-11-01", vigente_ate: "2026-10-31" });
+    await db.doc("contracts/horizonte-2026").update({ vigente_de: "2025-11-01", vigente_ate: "2026-10-31" });
     const aditivo = await registrarAditivo(db, actorOf(comercial), {
       idempotency_key: key(),
-      contrato_id: "safra-2026",
+      contrato_id: "horizonte-2026",
       aditivo: { numero: 1, tipo: "prorrogacao", vigente_de: "2026-11-01", vigente_ate: "2027-10-31", documento: null },
     });
     assert.equal(aditivo.vigencia_alterada, true);
-    const contrato = await doc("contracts/safra-2026");
+    const contrato = await doc("contracts/horizonte-2026");
     assert.deepEqual([contrato.vigente_de, contrato.vigente_ate], ["2026-11-01", "2027-10-31"]);
     const abrirEm = (competencia: string) =>
-      saveMedicaoFor(db, comercial, { action: "create", request_id: key(), contrato_id: "safra-2026", competencia }, { agora: NOV_02 });
+      saveMedicaoFor(db, comercial, { action: "create", request_id: key(), contrato_id: "horizonte-2026", competencia }, { agora: NOV_02 });
     assert.equal((await abrirEm("2026-10")).medicao_id, MEDICAO, "o mês da renovação");
     assert.equal((await abrirEm("2026-11")).status, "rascunho");
     await rejeita(abrirEm("2025-10"), "failed-precondition", /fora da vigência/);
   });
 
   it("owner, admin e comercial; os outros papéis, não", async () => {
-    await rejeita(abrir("safra-2026", "2026-10", wms), "permission-denied");
-    await rejeita(abrir("safra-2026", "2026-10", financeiro), "permission-denied");
-    assert.equal((await abrir("safra-2026", "2026-10", admin)).status, "rascunho");
-    assert.equal((await abrir("safra-2026", "2026-09", owner)).status, "rascunho");
+    await rejeita(abrir("horizonte-2026", "2026-10", wms), "permission-denied");
+    await rejeita(abrir("horizonte-2026", "2026-10", financeiro), "permission-denied");
+    assert.equal((await abrir("horizonte-2026", "2026-10", admin)).status, "rascunho");
+    assert.equal((await abrir("horizonte-2026", "2026-09", owner)).status, "rascunho");
   });
 });
 
@@ -419,7 +419,7 @@ describe("linhas da medição", () => {
     await rejeita(salvar({ total_cents: 1 }), "invalid-argument");
     await rejeita(salvar({ executada_em: "2026-09-30", solicitada_em: "2026-09-29" }), "invalid-argument", /setembro\/2026/);
     await rejeita(salvar({ executada_em: "2026-10-21" }), "invalid-argument", /depois de hoje/);
-    await rejeita(salvar({ area_solicitante: "lucia@safra.com" }), "invalid-argument", /só a área/);
+    await rejeita(salvar({ area_solicitante: "lucia@horizonte.com" }), "invalid-argument", /só a área/);
     await rejeita(salvar({ area_solicitante: "Lúcia 11 98765-4321" }), "invalid-argument", /só a área/);
   });
 
@@ -493,16 +493,16 @@ describe("linhas da medição", () => {
 
   it("a demanda entra só numa medição, do mesmo contrato", async () => {
     const numero = await fechada();
-    const itau = await propostaEnviada("ITAU");
+    const aurora = await propostaEnviada("ITAU");
     await abrir();
-    await abrir("safra-2026", "2026-09");
+    await abrir("horizonte-2026", "2026-09");
     await salvar({ demanda_numero: numero });
     await rejeita(
-      salvar({ demanda_numero: numero, executada_em: "2026-09-29", solicitada_em: "2026-09-28" }, OUT_20, comercial, "safra-2026_2026-09"),
+      salvar({ demanda_numero: numero, executada_em: "2026-09-29", solicitada_em: "2026-09-28" }, OUT_20, comercial, "horizonte-2026_2026-09"),
       "failed-precondition",
-      /já está na medição safra-2026_2026-10/,
+      /já está na medição horizonte-2026_2026-10/,
     );
-    await rejeita(salvar({ demanda_numero: itau }), "failed-precondition", /outro cliente/);
+    await rejeita(salvar({ demanda_numero: aurora }), "failed-precondition", /outro cliente/);
     await rejeita(salvar({ demanda_numero: "99999" }), "not-found");
     // A mesma demanda em duas linhas da mesma medição (duas OS da mesma demanda).
     await salvar({ demanda_numero: numero, os: "OS 9001-B", executada_em: "2026-10-06" });
@@ -513,7 +513,7 @@ describe("linhas da medição", () => {
 describe("demandas de outro regime ou de outro contrato", () => {
   it("no contrato misto, a demanda cobrada por demanda não entra na medição; a linha sem demanda entra", async () => {
     // O regime padrão é por demanda (pedido e aceite); só a equipe fixa é por medição mensal.
-    await db.doc("contracts/safra-2026").update({
+    await db.doc("contracts/horizonte-2026").update({
       regime_padrao: "por_demanda",
       regimes: [{ servico: "Equipe fixa", regime: "medicao_mensal" }],
       autorizacao: { tipo: "pedido_aceite", prazo_perda_dias: null },
@@ -527,8 +527,8 @@ describe("demandas de outro regime ou de outro contrato", () => {
   });
 
   it("a demanda presa à medição não troca de contrato; a que mudou por fora fica pendente na aprovação, sem ser tocada", async () => {
-    await db.doc("contracts/safra-eventos").set({
-      id: "safra-eventos",
+    await db.doc("contracts/horizonte-eventos").set({
+      id: "horizonte-eventos",
       customer_code: "SAFRA",
       regime_padrao: "por_demanda",
       regimes: [],
@@ -546,7 +546,7 @@ describe("demandas de outro regime ou de outro contrato", () => {
         action: "create",
         request_id: key(),
         customer_code: "SAFRA",
-        contrato_id: "safra-2026",
+        contrato_id: "horizonte-2026",
         contato_id: "ct_safra",
         canal: "email",
         tipo: "planejada",
@@ -566,14 +566,14 @@ describe("demandas de outro regime ou de outro contrato", () => {
 
     const quote = await doc(`quotes/${montagem}`);
     await rejeita(
-      saveQuoteFor(db, comercial, { action: "update", request_id: key(), numero: montagem, expected_edicao: quote.edicao, contrato_id: "safra-eventos" }, { agora: OUT_20 }),
+      saveQuoteFor(db, comercial, { action: "update", request_id: key(), numero: montagem, expected_edicao: quote.edicao, contrato_id: "horizonte-eventos" }, { agora: OUT_20 }),
       "failed-precondition",
-      /está na medição safra-2026_2026-10: retire a linha dela da medição antes de trocar o contrato/,
+      /está na medição horizonte-2026_2026-10: retire a linha dela da medição antes de trocar o contrato/,
     );
-    assert.equal((await doc(`demands/${montagem}`)).contrato_id, "safra-2026");
+    assert.equal((await doc(`demands/${montagem}`)).contrato_id, "horizonte-2026");
 
     // Por fora (dado antigo ou escrita fora das callables): a validada passou a outro contrato, por demanda.
-    await db.doc(`demands/${validada}`).update({ contrato_id: "safra-eventos", cobranca: "por_demanda" });
+    await db.doc(`demands/${validada}`).update({ contrato_id: "horizonte-eventos", cobranca: "por_demanda" });
     const antes = await doc(`demands/${validada}`);
     await avancar("send", {}, NOV_02);
     const aprovada = await avancar("approve");
@@ -689,7 +689,7 @@ describe("enviar, contestar, reabrir e aprovar", () => {
     const autorizacao = await doc(`client_authorizations/${autorizacaoId}`);
     assert.equal(autorizacao.tipo, "medicao_aprovada");
     assert.equal(autorizacao.customer_code, "SAFRA");
-    assert.equal(autorizacao.contrato_id, "safra-2026");
+    assert.equal(autorizacao.contrato_id, "horizonte-2026");
     assert.equal(autorizacao.medicao_id, MEDICAO);
     // O mesmo formato da autorização registrada à mão: situação registrada, valor_cents, demanda_numeros.
     assert.equal(autorizacao.status, "registrada");
@@ -748,7 +748,7 @@ describe("enviar, contestar, reabrir e aprovar", () => {
     assert.deepEqual(registrada?.payload, {
       autorizacao_id: autorizacaoId,
       tipo: "medicao_aprovada",
-      contrato_id: "safra-2026",
+      contrato_id: "horizonte-2026",
       demandas: [d1, d2, d3].sort(),
       a_faturar: [d1, d2, d3].sort(),
       marcas: [],
@@ -844,7 +844,7 @@ describe("cancelar a autorização da medição aprovada (o mesmo recordAuthoriz
     assert.deepEqual(evento?.payload, {
       autorizacao_id: id,
       tipo: "medicao_aprovada",
-      contrato_id: "safra-2026",
+      contrato_id: "horizonte-2026",
       demandas: [d1, d2].sort(),
       devolvidas: [d1, d2].sort(),
       marcas: [],
@@ -915,7 +915,7 @@ describe("cancelar a autorização da medição aprovada (o mesmo recordAuthoriz
       origem: "medicao",
       status: "a_faturar",
       customer_code: "SAFRA",
-      contrato_id: "safra-2026",
+      contrato_id: "horizonte-2026",
       medicao_id: MEDICAO,
       demandas: [d1],
       demandas_a_faturar: [d1],

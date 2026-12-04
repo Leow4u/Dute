@@ -15,7 +15,7 @@ import { advanceQuoteFor, saveQuoteFor } from "./quotes.js";
  * mesmas linhas, data-base e tabela; o fechamento grava o escopo sem preço e
  * converte o prospect; perda e reabertura; execução e validação até a
  * autorização; a aprovação dispensada na RV de execução; a demanda direta; e
- * o caso real do Itaú de ponta a ponta. Dados sintéticos.
+ * o caso real do DEMO-Banco Aurora de ponta a ponta. Dados sintéticos.
  */
 
 const PROJECT_ID = "demo-dute-comercial";
@@ -25,7 +25,7 @@ const owner: ComercialProfile = { uid: "owner-1", role: "owner", name: "Leonardo
 const admin: ComercialProfile = { uid: "admin-1", role: "admin", name: "Admin" };
 const wms: ComercialProfile = { uid: "wms-1", role: "wms", name: "Operador" };
 
-/** 20/06/2026, meio-dia em São Paulo: a v1 da LPU do Itaú vale. */
+/** 20/06/2026, meio-dia em São Paulo: a v1 da LPU do DEMO-Banco Aurora vale. */
 const JUNHO = () => new Date("2026-06-20T15:00:00.000Z");
 /** 22/06/2026: o cliente responde. */
 const JUNHO_22 = () => new Date("2026-06-22T15:00:00.000Z");
@@ -62,7 +62,7 @@ beforeEach(async () => {
   set("users/admin-1", { role: "admin", nome: "Admin" });
   set("users/com-1", { role: "comercial", nome: "Guilherme" });
 
-  set("customers/ITAU", { code: "ITAU", customer_code: "ITAU", name: "Itaú Unibanco", stage: "cliente", status: "active" });
+  set("customers/ITAU", { code: "ITAU", customer_code: "ITAU", name: "DEMO-Banco Aurora", stage: "cliente", status: "active" });
   set("customers/PROSP", {
     code: "PROSP",
     customer_code: "PROSP",
@@ -72,19 +72,19 @@ beforeEach(async () => {
     portal_status: "inactive",
     archived: false,
   });
-  set("customers/SAFRA", { code: "SAFRA", customer_code: "SAFRA", name: "Safra", stage: "cliente", status: "active" });
+  set("customers/SAFRA", { code: "SAFRA", customer_code: "SAFRA", name: "DEMO-Banco Horizonte", stage: "cliente", status: "active" });
 
-  // O Itaú autoriza o faturamento depois da execução (pedido e aceite); o Safra fatura por medição mensal.
-  set("contracts/itau-2026", {
-    id: "itau-2026",
+  // O DEMO-Banco Aurora autoriza o faturamento depois da execução (pedido e aceite); o DEMO-Banco Horizonte fatura por medição mensal.
+  set("contracts/aurora-2026", {
+    id: "aurora-2026",
     customer_code: "ITAU",
     regime_padrao: "por_demanda",
     autorizacao: { tipo: "pedido_aceite", prazo_perda_dias: null },
     status: "vigente",
     edicao: 1,
   });
-  set("contracts/safra-2026", {
-    id: "safra-2026",
+  set("contracts/horizonte-2026", {
+    id: "horizonte-2026",
     customer_code: "SAFRA",
     regime_padrao: "medicao_mensal",
     autorizacao: { tipo: "medicao_aprovada", prazo_perda_dias: null },
@@ -106,14 +106,14 @@ beforeEach(async () => {
 
   set("price_tables/pt_itau_v1", {
     id: "pt_itau_v1",
-    nome: "LPU Itaú v1",
+    nome: "LPU DEMO-Banco Aurora v1",
     customer_code: "ITAU",
-    contract_id: "itau-2026",
+    contract_id: "aurora-2026",
     variante: "Comercial",
     vigente_de: "2025-07-01",
     vigente_ate: null,
     status: "ativa",
-    condicoes: "Condições da LPU do Itaú.",
+    condicoes: "Condições da LPU do DEMO-Banco Aurora.",
     validade_dias: null,
     precos: precos("40.00", "18.50"),
   });
@@ -138,9 +138,9 @@ async function carregarV2() {
   await db.doc("price_tables/pt_itau_v1").update({ status: "encerrada", vigente_ate: "2026-06-29", encerrada_por: "pt_itau_v2" });
   await db.doc("price_tables/pt_itau_v2").set({
     id: "pt_itau_v2",
-    nome: "LPU Itaú v2.0",
+    nome: "LPU DEMO-Banco Aurora v2.0",
     customer_code: "ITAU",
-    contract_id: "itau-2026",
+    contract_id: "aurora-2026",
     variante: "Comercial",
     vigente_de: "2026-06-30",
     vigente_ate: null,
@@ -156,9 +156,9 @@ function key(): string {
 }
 
 const CLIENTES: Record<string, { contrato_id: string | null; contato_id: string }> = {
-  ITAU: { contrato_id: "itau-2026", contato_id: "ct_renata" },
+  ITAU: { contrato_id: "aurora-2026", contato_id: "ct_renata" },
   PROSP: { contrato_id: null, contato_id: "ct_prosp" },
-  SAFRA: { contrato_id: "safra-2026", contato_id: "ct_safra" },
+  SAFRA: { contrato_id: "horizonte-2026", contato_id: "ct_safra" },
 };
 
 function proposta(customer: keyof typeof CLIENTES = "ITAU", overrides: Record<string, unknown> = {}) {
@@ -271,8 +271,8 @@ const DINHEIRO = /valor|preco|preço|price|total|cents|centavo|amount|desconto|s
 function semDinheiroNemPessoa(events: Array<Record<string, unknown>>): void {
   for (const event of events) {
     assert.deepEqual(chavesDeDinheiro(event.payload), [], String(event.type));
-    assert.doesNotMatch(JSON.stringify(event.payload), /\d[.,]\d|Renata|Rodrigo|Lúcia|Souza|CE8977|Itaú|Prospect Novo|@/, String(event.type));
-    assert.doesNotMatch(`${event.title} ${event.description}`, /R\$|\d[.,]\d|Renata|Rodrigo|Itaú|Prospect Novo/, String(event.type));
+    assert.doesNotMatch(JSON.stringify(event.payload), /\d[.,]\d|Renata|Rodrigo|Lúcia|Souza|CE8977|DEMO-Banco Aurora|Prospect Novo|@/, String(event.type));
+    assert.doesNotMatch(`${event.title} ${event.description}`, /R\$|\d[.,]\d|Renata|Rodrigo|DEMO-Banco Aurora|Prospect Novo/, String(event.type));
   }
 }
 
@@ -713,13 +713,13 @@ describe("execução, validação e a aprovação dispensada", () => {
     assert.equal((await doc(`demands/${semContrato}`)).medicao_pendente, false);
     await rejeita(demanda(comercial, "lose", semContrato, { motivo: "cancelado_cliente" }, JULHO), "failed-precondition", /antes de faturar/);
 
-    const safra = await demandaExecutada("SAFRA");
-    const medicao = await demanda(comercial, "validate", safra, {}, JULHO);
+    const horizonte = await demandaExecutada("SAFRA");
+    const medicao = await demanda(comercial, "validate", horizonte, {}, JULHO);
     assert.equal(medicao.etapa, "a_faturar");
-    const dem = await doc(`demands/${safra}`);
+    const dem = await doc(`demands/${horizonte}`);
     assert.equal(dem.medicao_pendente, true);
     assert.equal((dem.validacao as Linha).etapa, "a_faturar");
-    const evento = (await eventos(safra)).find((event) => event.type === "quote.validated")?.payload as Linha;
+    const evento = (await eventos(horizonte)).find((event) => event.type === "quote.validated")?.payload as Linha;
     assert.deepEqual([evento.autorizacao_exigida, evento.medicao_pendente], [false, true]);
   });
 
@@ -823,7 +823,7 @@ describe("execução, validação e a aprovação dispensada", () => {
     );
     const quote = await doc(`quotes/${numero}`);
     assert.equal(quote.data_base, "2026-06-20");
-    assert.deepEqual(quote.tabela, { id: "pt_itau_v1", nome: "LPU Itaú v1", variante: "Comercial" });
+    assert.deepEqual(quote.tabela, { id: "pt_itau_v1", nome: "LPU DEMO-Banco Aurora v1", variante: "Comercial" });
     assert.deepEqual(linhasDe(quote).map((linha) => linha.preco), ["40.00", "18.50"]);
     assert.equal(quote.total_cents, 20 * 4000 + 40 * 1850);
     // A v1 foi encerrada pela v2, mas cobre a data-base: sem marca, e a dispensa vale.
@@ -837,7 +837,7 @@ describe("execução, validação e a aprovação dispensada", () => {
     const entrada = {
       action: "create_execution",
       customer_code: "ITAU",
-      contrato_id: "itau-2026",
+      contrato_id: "aurora-2026",
       contato_id: "ct_renata",
       canal: "telefone",
       titulo: "Transporte de 60 monitores para o CAT",
@@ -1200,7 +1200,7 @@ describe("revisão da parte 10: aditivo em negociação, recusa, descarte, dispe
   });
 });
 
-describe("o caso real do Itaú, de ponta a ponta", () => {
+describe("o caso real do DEMO-Banco Aurora, de ponta a ponta", () => {
   it("proposta enviada, fechada, executada, RV de execução enviada, validada e aguardando a autorização", async () => {
     // O Guilherme monta; o Leonardo aprova; o Guilherme envia.
     const { numero } = await saveQuoteFor(
@@ -1237,7 +1237,7 @@ describe("o caso real do Itaú, de ponta a ponta", () => {
     );
     // Só quantidades, abaixo do fechado: vai sem nova aprovação.
     await orcamento(comercial, "send", numero, {}, JULHO);
-    // A Renata valida a RV01; o Itaú autoriza o faturamento depois (pedido e aceite, parte 15).
+    // A Renata valida a RV01; o DEMO-Banco Aurora autoriza o faturamento depois (pedido e aceite, parte 15).
     const final = await demanda(comercial, "validate", numero, { contato_id: "ct_renata" }, JULHO);
     assert.deepEqual([final.etapa, final.rv, final.rotulo], ["aguardando_autorizacao", 1, `${numero} – RV01`]);
 
@@ -1319,7 +1319,7 @@ describe("orçar a execução da direta aberta pela Operação (parte 3.10d)", (
     await db.doc(`demands/${numero}`).set({
       numero,
       customer_code: customer,
-      customer_name: customer === "ITAU" ? "Itaú Unibanco" : customer,
+      customer_name: customer === "ITAU" ? "DEMO-Banco Aurora" : customer,
       contrato_id: null,
       cobranca: "por_demanda",
       entrada: "direta",
@@ -1369,7 +1369,7 @@ describe("orçar a execução da direta aberta pela Operação (parte 3.10d)", (
 
   it("o orçamento nasce com o que a Operação manda cobrar, pela tabela do contrato escolhido; o resto volta para lançar", async () => {
     await diretaDaOperacao("10301");
-    const entrada = orcar("10301", { contrato_id: "itau-2026" });
+    const entrada = orcar("10301", { contrato_id: "aurora-2026" });
     const criado = await saveQuoteFor(db, comercial, entrada, { agora: JULHO });
     assert.deepEqual([criado.rv, criado.status, criado.etapa, criado.rotulo], [0, "rascunho", "execucao_a_orcar", "10301"]);
     assert.deepEqual(criado.fora_da_tabela, [
@@ -1390,7 +1390,7 @@ describe("orçar a execução da direta aberta pela Operação (parte 3.10d)", (
 
     // A demanda passa a ter o contrato; a etapa, a execução e o resumo da Operação ficam como estavam.
     const dem = await doc("demands/10301");
-    assert.deepEqual([dem.contrato_id, dem.cobranca, dem.etapa, dem.executado_de, dem.executado_ate], ["itau-2026", "por_demanda", "execucao_a_orcar", "2026-07-11", "2026-07-12"]);
+    assert.deepEqual([dem.contrato_id, dem.cobranca, dem.etapa, dem.executado_de, dem.executado_ate], ["aurora-2026", "por_demanda", "execucao_a_orcar", "2026-07-11", "2026-07-12"]);
     assert.equal((dem.operacao as Linha).atualizado_em, "2026-07-12T21:00:00.000Z");
 
     const daDemanda = await eventos("10301");
@@ -1429,10 +1429,10 @@ describe("orçar a execução da direta aberta pela Operação (parte 3.10d)", (
     assert.deepEqual(linhasDe(padrao).map((linha) => linha.preco), ["50.00", "20.00"]);
 
     // O contrato de medição mensal: a cobrança da demanda passa a ser a dele.
-    await diretaDaOperacao("10308", "SAFRA", { customer_name: "Safra" });
-    await saveQuoteFor(db, comercial, orcar("10308", { contrato_id: "safra-2026" }), { agora: JULHO });
+    await diretaDaOperacao("10308", "SAFRA", { customer_name: "DEMO-Banco Horizonte" });
+    await saveQuoteFor(db, comercial, orcar("10308", { contrato_id: "horizonte-2026" }), { agora: JULHO });
     const dem = await doc("demands/10308");
-    assert.deepEqual([dem.contrato_id, dem.cobranca], ["safra-2026", "medicao_mensal"]);
+    assert.deepEqual([dem.contrato_id, dem.cobranca], ["horizonte-2026", "medicao_mensal"]);
   });
 
   it("só a direta aberta pela Operação, já executada, sem orçamento e com contrato do próprio cliente", async () => {
@@ -1444,7 +1444,7 @@ describe("orçar a execução da direta aberta pela Operação (parte 3.10d)", (
     await diretaDaOperacao("10306", "ITAU", { cancelamento: { motivo: "cliente" } });
     await rejeita(saveQuoteFor(db, comercial, orcar("10306"), { agora: JULHO }), "failed-precondition", /cancelada/);
     await diretaDaOperacao("10307");
-    await rejeita(saveQuoteFor(db, comercial, orcar("10307", { contrato_id: "safra-2026" }), { agora: JULHO }), "failed-precondition", /outro cliente/);
+    await rejeita(saveQuoteFor(db, comercial, orcar("10307", { contrato_id: "horizonte-2026" }), { agora: JULHO }), "failed-precondition", /outro cliente/);
     await rejeita(saveQuoteFor(db, wms, orcar("10307"), { agora: JULHO }), "permission-denied");
     await rejeita(saveQuoteFor(db, comercial, orcar("10307", { linhas: [] }), { agora: JULHO }), "invalid-argument", /linhas/);
     assert.equal(await count("quotes"), 0);
@@ -1461,7 +1461,7 @@ describe("a perda por prazo de faturamento (Fase 7, parte 7.5a, pergunta 22)", (
   async function aFaturar(): Promise<string> {
     const numero = await demandaExecutada();
     await db.doc(`demands/${numero}`).update({ etapa: "a_faturar", validacao: { rv: 0, etapa: "a_faturar", autorizacao: "nenhuma", em: "2026-06-26T12:00:00.000Z" } });
-    await db.doc("contracts/itau-2026").update({ "autorizacao.prazo_perda_dias": 90 });
+    await db.doc("contracts/aurora-2026").update({ "autorizacao.prazo_perda_dias": 90 });
     return numero;
   }
 
@@ -1495,7 +1495,7 @@ describe("a perda por prazo de faturamento (Fase 7, parte 7.5a, pergunta 22)", (
 
   it("o contrato sem prazo de perda não deixa perder por prazo", async () => {
     const numero = await aFaturar();
-    await db.doc("contracts/itau-2026").update({ "autorizacao.prazo_perda_dias": null });
+    await db.doc("contracts/aurora-2026").update({ "autorizacao.prazo_perda_dias": null });
     await rejeita(demanda(comercial, "lose", numero, { motivo: "prazo_faturamento" }, OUTUBRO), "failed-precondition", /prazo do contrato vencido/);
     assert.equal((await doc(`demands/${numero}`)).etapa, "a_faturar");
   });

@@ -105,13 +105,13 @@ describe("o e-mail do convite de acesso", () => {
   it("confere o cadastro atual do cliente antes de enviar", async () => {
     await db.collection("invites").doc(TOKEN).update({ customer_code: "ITAU" });
     await db.collection("client_access").doc("ITAU").set({ portal_ativo: true });
-    await db.collection("customers").doc("itau").set({ code: "ITAU", sku_prefix: "ITAU", portal_status: "inactive" });
+    await db.collection("customers").doc("aurora").set({ code: "ITAU", sku_prefix: "ITAU", portal_status: "inactive" });
     let chamadas = 0;
     const enviar: EnviarEmail = async () => { chamadas += 1; return { status: "sent" }; };
     await rodar(enviar);
     assert.equal(chamadas, 0);
     assert.equal((await email()).status, "cancelled");
-    await db.collection("customers").doc("itau").update({ portal_status: "active" });
+    await db.collection("customers").doc("aurora").update({ portal_status: "active" });
     await db.collection("email_outbox").doc(MAIL_ID).update({ status: "pending" });
     await rodar(enviar);
     assert.equal(chamadas, 1);

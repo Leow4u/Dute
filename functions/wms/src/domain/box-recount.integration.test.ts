@@ -534,7 +534,7 @@ describe("Recontar a caixa: as recusas", () => {
     assert.equal(erro.message, "A caixa CX-000012 está em A-03, não em A-04.");
     // A prateleira em minúsculas é a mesma.
     assert.equal((await recontar({ box_code: "CX-000012", location_id: "a-03", lines: [{ sku_code: POLO_M, counted_qty: 60 }] })).difference_units, 0);
-    await db.collection("warehouse_boxes").doc("CX-000050").set({ code: "CX-000050", customer_code: "Itau", status: "stored", location_id: "A-03" });
+    await db.collection("warehouse_boxes").doc("CX-000050").set({ code: "CX-000050", customer_code: "DEMO-Banco Aurora", status: "stored", location_id: "A-03" });
     erro = await recusa(recontar({ box_code: "CX-000050", lines: [] }));
     assert.deepEqual([erro.code, erro.message], ["permission-denied", "A caixa pertence a outro cliente."]);
     await db.collection("warehouse_boxes").doc("CX-000051").set({ code: "CX-000051", customer_code: BTG, status: "reviewed", location_id: "" });
@@ -564,7 +564,7 @@ describe("Recontar a caixa: as recusas", () => {
     let erro = await recusa(recontar({ box_code: "CX-000012", lines: [{ sku_code: POLO_M, counted_qty: 60 }], extra_lines: [{ sku_code: "BTG-999999", counted_qty: 1 }] }));
     assert.equal(codigoDa(erro), "BOX_RECOUNT_PRODUCT_NOT_FOUND");
     assert.match(erro.message, /entra pelo Receber/);
-    await db.collection("skus").doc("ITAU-000001").set({ id: "ITAU-000001", customer_code: "Itau", cod_btg: "ITAU-000001", sku_code: "ITAU-000001", sku_code_key: "ITAU-000001", status: "active" });
+    await db.collection("skus").doc("ITAU-000001").set({ id: "ITAU-000001", customer_code: "DEMO-Banco Aurora", cod_btg: "ITAU-000001", sku_code: "ITAU-000001", sku_code_key: "ITAU-000001", status: "active" });
     erro = await recusa(recontar({ box_code: "CX-000012", lines: [{ sku_code: POLO_M, counted_qty: 60 }], extra_lines: [{ sku_code: "ITAU-000001", counted_qty: 1 }] }));
     assert.equal(codigoDa(erro), "CATALOG_OWNED_BY_OTHER_CUSTOMER");
     assert.deepEqual([(await todos("cycle_counts")).length, (await todos("events")).length], [0, 0]);

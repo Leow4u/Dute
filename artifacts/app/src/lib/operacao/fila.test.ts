@@ -41,7 +41,7 @@ describe("leitura da fila", () => {
       os_numeros: ["10045-01"],
     })).toMatchObject({ titulo: "Montagem", os_numeros: ["10045-01"] });
     expect(demandaParaAbrir("10046", { etapa: "em_montagem", customer_code: "ITAU" })).toBeNull();
-    expect(clienteDaLeitura("cli", { customer_code: "ITAU", name: "Itaú" })).toEqual({ code: "ITAU", nome: "Itaú" });
+    expect(clienteDaLeitura("cli", { customer_code: "ITAU", name: "DEMO-Banco Aurora" })).toEqual({ code: "ITAU", nome: "DEMO-Banco Aurora" });
     expect(equipeDe(["col_a", "col_b"], { col_a: "Ana Souza" })).toBe("Ana Souza +1");
     expect(agendaDaOs(aberta, "2026-10-22")).toMatchObject({ data: "2026-10-22", equipe: [], veiculoId: "" });
   });

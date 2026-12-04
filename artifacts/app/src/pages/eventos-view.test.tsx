@@ -13,7 +13,7 @@ import {
   ENCONTRO_RETORNADO,
   FEIRA_EM_RASCUNHO,
   HOJE_DA_AGENDA,
-  NECTON_ENVIADA_COM_PEDIDO,
+  DEMO_CERRADO_ENVIADA_COM_PEDIDO,
   WORKSHOP_NO_EVENTO,
   pedidoDaEdicao,
 } from "@/test/eventos-agenda";
@@ -33,13 +33,13 @@ import { EventosView } from "./eventos-view";
  * (src/test/eventos-agenda.ts).
  */
 
-const NOMES: Record<string, string> = { BTG: "BTG Pactual", Itau: "Itaú" };
+const NOMES: Record<string, string> = { BTG: "BTG Pactual", "DEMO-Banco Aurora": "DEMO-Banco Aurora" };
 const linha = (view: EdicaoView): LinhaDaAgenda => linhaDaAgenda(view, NOMES[view.customer_code] ?? "", HOJE_DA_AGENDA);
 
 const SEM_LINHAS = Object.fromEntries(GRUPOS_DA_AGENDA.map((grupo) => [grupo, { linhas: [] as LinhaDaAgenda[] }])) as Record<GrupoDaAgenda, { linhas: LinhaDaAgenda[] }>;
 
 const GRUPOS: Record<GrupoDaAgenda, { linhas: LinhaDaAgenda[] }> = {
-  para_confirmar: { linhas: [linha(NECTON_ENVIADA_COM_PEDIDO)] },
+  para_confirmar: { linhas: [linha(DEMO_CERRADO_ENVIADA_COM_PEDIDO)] },
   proximos: { linhas: [linha(CONVENCAO_CONFIRMADA)] },
   rascunhos: { linhas: [linha(FEIRA_EM_RASCUNHO)] },
   em_andamento: { linhas: [linha(WORKSHOP_NO_EVENTO)] },
@@ -50,7 +50,7 @@ const GRUPOS: Record<GrupoDaAgenda, { linhas: LinhaDaAgenda[] }> = {
 type Props = Parameters<typeof EventosView>[0];
 
 it("só a coordenação pode adotar na linha enviada sem pedido", () => {
-  const semPedido = linha({ ...NECTON_ENVIADA_COM_PEDIDO, pedido: null });
+  const semPedido = linha({ ...DEMO_CERRADO_ENVIADA_COM_PEDIDO, pedido: null });
   const grupos = { ...GRUPOS, para_confirmar: { linhas: [semPedido] } };
   expect(tela({ grupos, papel: "admin" })).toContain("Adotar pedido");
   expect(tela({ grupos, papel: "wms" })).not.toContain("Adotar pedido");
@@ -116,7 +116,7 @@ describe("Armazenagem › Eventos, a agenda", () => {
     expect(
       textosForaDaLista(html, [
         ...CABECALHO,
-        "B2B Conference Necton",
+        "B2B Conference DEMO-Banco Cerrado",
         "BTG Pactual · Hotel Unique",
         "28 e 29/01/2027",
         "Montagem 28/01 10:00 · Desmontagem 29/01 20:00",
@@ -126,7 +126,7 @@ describe("Armazenagem › Eventos, a agenda", () => {
         "Confirmar",
         "Próximos",
         "Convenção regional",
-        "Itaú · Centro de convenções Rebouças",
+        "DEMO-Banco Aurora · Centro de convenções Rebouças",
         "11 e 12/03/2027",
         "Montagem 11/03 14:00",
         "Confirmado",
@@ -158,7 +158,7 @@ describe("Armazenagem › Eventos, a agenda", () => {
     expect(
       textosForaDaLista(andamento, [
         ...CABECALHO,
-        "B2B Conference Necton",
+        "B2B Conference DEMO-Banco Cerrado",
         "BTG Pactual · Hotel Unique",
         "28 e 29/01/2027",
         "Montagem 28/01 10:00 · Desmontagem 29/01 20:00",
@@ -194,14 +194,14 @@ describe("Armazenagem › Eventos, a agenda", () => {
     const html = tela({ podeConfirmar: false, papel: "wms" });
     expect(html).not.toContain(">Confirmar<");
     expect(html).not.toContain("Ver pedido");
-    expect(linhaNoHtml(html, "B2B Conference Necton")).toContain('href="/eventos/edicao?id=ced_0123456789abcdef"');
-    expect(linhaNoHtml(html, "B2B Conference Necton")).toContain(">Abrir<");
+    expect(linhaNoHtml(html, "B2B Conference DEMO-Banco Cerrado")).toContain('href="/eventos/edicao?id=ced_0123456789abcdef"');
+    expect(linhaNoHtml(html, "B2B Conference DEMO-Banco Cerrado")).toContain(">Abrir<");
     expect(linhaNoHtml(html, "Feira de Investimentos")).toContain('href="/eventos/edicao?id=ced_00000000000000a8"');
     expect(linhaNoHtml(html, "Feira de Investimentos")).toContain(">Abrir<");
     expect(linhaNoHtml(html, "Convenção regional")).toContain('href="/eventos/edicao?id=ced_00000000000000a7"');
     const coordenacao = tela();
-    expect(linhaNoHtml(coordenacao, "B2B Conference Necton")).toContain(">Confirmar<");
-    expect(linhaNoHtml(coordenacao, "B2B Conference Necton")).toContain(">Abrir<");
+    expect(linhaNoHtml(coordenacao, "B2B Conference DEMO-Banco Cerrado")).toContain(">Confirmar<");
+    expect(linhaNoHtml(coordenacao, "B2B Conference DEMO-Banco Cerrado")).toContain(">Abrir<");
     const andamento = linhaNoHtml(tela({ filtro: "em_andamento" }), "Workshop de líderes");
     expect(andamento).toContain(">Registrar<");
     expect(andamento).toContain('href="/eventos/edicao?id=ced_00000000000000a9"');
@@ -217,7 +217,7 @@ describe("Armazenagem › Eventos, a agenda", () => {
     expect(html).not.toContain('<div aria-hidden="true" class="max-lg:hidden"></div>');
     expect(html).toContain("lg:grid-cols-2 xl:grid-cols-");
     expect(html).toContain("_10rem_minmax(0,1.5fr)_17rem]");
-    expect(linhaNoHtml(html, "B2B Conference Necton")).toContain("flex flex-wrap");
+    expect(linhaNoHtml(html, "B2B Conference DEMO-Banco Cerrado")).toContain("flex flex-wrap");
     expect(html).not.toContain("_auto]");
     expect(html).toMatch(/role="group" aria-label="Situação" class="[^"]*max-sm:grid-cols-2/);
   });
@@ -233,14 +233,14 @@ describe("Armazenagem › Eventos, a agenda", () => {
 
   it("quem escreve valores (parte 10): a ação de Para confirmar diz Confirmar e fechar preço; sem escrever valores, Confirmar; passa no axe", async () => {
     const comPreco = tela({ escreveValores: true });
-    expect(linhaNoHtml(comPreco, "B2B Conference Necton")).toContain(">Confirmar e fechar preço<");
-    expect(linhaNoHtml(comPreco, "B2B Conference Necton")).not.toContain(">Confirmar<");
+    expect(linhaNoHtml(comPreco, "B2B Conference DEMO-Banco Cerrado")).toContain(">Confirmar e fechar preço<");
+    expect(linhaNoHtml(comPreco, "B2B Conference DEMO-Banco Cerrado")).not.toContain(">Confirmar<");
     expect(await violacoesDeAcessibilidade(comPreco)).toEqual([]);
     const semPreco = tela({ escreveValores: false });
-    expect(linhaNoHtml(semPreco, "B2B Conference Necton")).toContain(">Confirmar<");
+    expect(linhaNoHtml(semPreco, "B2B Conference DEMO-Banco Cerrado")).toContain(">Confirmar<");
     expect(semPreco).not.toContain("fechar preço");
     // Sem a prop, o rótulo da parte 7.
-    expect(linhaNoHtml(tela(), "B2B Conference Necton")).toContain(">Confirmar<");
+    expect(linhaNoHtml(tela(), "B2B Conference DEMO-Banco Cerrado")).toContain(">Confirmar<");
   });
 
   it("o Confirmar da linha abre o diálogo dela", async () => {
@@ -258,7 +258,7 @@ describe("Armazenagem › Eventos, a agenda", () => {
     );
     const confirmar = [...container.querySelectorAll("button")].find((botao) => botao.textContent === "Confirmar");
     await act(async () => confirmar?.click());
-    expect(abertas.map((aberta) => aberta.id)).toEqual([NECTON_ENVIADA_COM_PEDIDO.id]);
+    expect(abertas.map((aberta) => aberta.id)).toEqual([DEMO_CERRADO_ENVIADA_COM_PEDIDO.id]);
     act(() => raiz.unmount());
   });
 
@@ -270,9 +270,9 @@ describe("Armazenagem › Eventos, a agenda", () => {
     expect(tela({ grupos: SEM_LINHAS, filtro: "em_andamento" })).toContain("Nenhuma edição no evento.");
     expect(tela({ grupos: SEM_LINHAS, filtro: "para_fechar" })).toContain("Nenhuma edição retornada.");
     expect(tela({ grupos: SEM_LINHAS, filtro: "fechados" })).toContain("Nenhuma edição fechada ou cancelada.");
-    const buscando = tela({ busca: "itau" });
+    const buscando = tela({ busca: "aurora" });
     expect(buscando).toContain("Convenção regional");
-    expect(buscando).not.toContain("B2B Conference Necton");
+    expect(buscando).not.toContain("B2B Conference DEMO-Banco Cerrado");
     expect(buscando).not.toContain("Feira de Investimentos");
     expect(buscando).toContain("Nenhuma edição encontrada.");
     expect(buscando).not.toContain("Nenhuma edição enviada pelo cliente.");

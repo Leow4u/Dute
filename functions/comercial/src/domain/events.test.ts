@@ -31,7 +31,7 @@ const EXEMPLOS: Record<ComercialEventType, Record<string, unknown>> = {
     canal: "email",
     tipo: "planejada",
     cobranca: "por_demanda",
-    contrato_id: "itau-2026",
+    contrato_id: "aurora-2026",
     duplicado_de: "10012",
   },
   "demand.stage_changed": {
@@ -138,10 +138,10 @@ const EXEMPLOS: Record<ComercialEventType, Record<string, unknown>> = {
   "commercial_customer.archived": {},
   "customer_contact.saved": { contato_id: "ct_0001", novo: true },
   "customer_location.saved": { local_id: "loc_ceic", novo: false },
-  "contract.created": { contrato_id: "itau-2026", regime: "por_demanda", vigente_de: "2026-07-01", vigente_ate: "2027-06-30" },
-  "contract.updated": { contrato_id: "itau-2026", campos: ["vigente_ate", "status"], edicao: 2, status: "encerrado" },
+  "contract.created": { contrato_id: "aurora-2026", regime: "por_demanda", vigente_de: "2026-07-01", vigente_ate: "2027-06-30" },
+  "contract.updated": { contrato_id: "aurora-2026", campos: ["vigente_ate", "status"], edicao: 2, status: "encerrado" },
   "contract.amendment_added": {
-    contrato_id: "itau-2026",
+    contrato_id: "aurora-2026",
     aditivo_id: "4",
     tipo: "preco",
     vigencia_alterada: true,
@@ -150,21 +150,21 @@ const EXEMPLOS: Record<ComercialEventType, Record<string, unknown>> = {
     documento_localizado: false,
   },
   "price_table.imported": {
-    tabela_id: "itau-v2-comercial",
+    tabela_id: "aurora-v2-comercial",
     variante: "comercial",
     linhas: 312,
     itens_novos: 12,
     vigencia_inicio: "2026-01-01",
     vigencia_fim: "2026-12-31",
-    contrato_id: "itau-2026",
-    substitui: "itau-v1-comercial",
+    contrato_id: "aurora-2026",
+    substitui: "aurora-v1-comercial",
   },
   "price_table.closed": {
-    tabela_id: "itau-v1-comercial",
+    tabela_id: "aurora-v1-comercial",
     variante: "fim_de_semana",
     vigencia_fim: "2025-12-31",
-    substituida_por: "itau-v2-comercial",
-    contrato_id: "itau-2026",
+    substituida_por: "aurora-v2-comercial",
+    contrato_id: "aurora-2026",
   },
   "price_table.wms_linked": {
     tabela_id: "btg-armazenagem-2026",
@@ -174,7 +174,7 @@ const EXEMPLOS: Record<ComercialEventType, Record<string, unknown>> = {
   "client_authorization.recorded": {
     autorizacao_id: "aut_0001",
     tipo: "pedido_aceite",
-    contrato_id: "itau-2026",
+    contrato_id: "aurora-2026",
     demandas: ["10045", "10046"],
     a_faturar: ["10045"],
     marcas: ["valor_diverge"],
@@ -182,14 +182,14 @@ const EXEMPLOS: Record<ComercialEventType, Record<string, unknown>> = {
   "client_authorization.cancelled": {
     autorizacao_id: "aut_0001",
     tipo: "pedido_aceite",
-    contrato_id: "itau-2026",
+    contrato_id: "aurora-2026",
     demandas: ["10045", "10046"],
     devolvidas: ["10045"],
     marcas: ["valor_diverge"],
   },
-  "medicao.created": { medicao_id: "safra-2026-10", contrato_id: "safra-2026", competencia: "2026-10", demandas: 7 },
+  "medicao.created": { medicao_id: "horizonte-2026-10", contrato_id: "horizonte-2026", competencia: "2026-10", demandas: 7 },
   "medicao.line_saved": {
-    medicao_id: "safra-2026_2026-10",
+    medicao_id: "horizonte-2026_2026-10",
     competencia: "2026-10",
     linha_id: "ml_0123abcd",
     nova: true,
@@ -202,17 +202,17 @@ const EXEMPLOS: Record<ComercialEventType, Record<string, unknown>> = {
     linhas_reprecificadas: 1,
   },
   "medicao.line_removed": {
-    medicao_id: "safra-2026_2026-10",
+    medicao_id: "horizonte-2026_2026-10",
     competencia: "2026-10",
     linha_id: "ml_0123abcd",
     edicao: 4,
     demanda: "10034",
     linhas_reprecificadas: 0,
   },
-  "medicao.sent": { medicao_id: "safra-2026-10", competencia: "2026-10" },
-  "medicao.approved": { medicao_id: "safra-2026-10", competencia: "2026-10" },
-  "medicao.contested": { medicao_id: "safra-2026_2026-10", competencia: "2026-10", edicao: 6, segundos_desde_anterior: 86_400 },
-  "medicao.reopened": { medicao_id: "safra-2026_2026-10", competencia: "2026-10", edicao: 7 },
+  "medicao.sent": { medicao_id: "horizonte-2026-10", competencia: "2026-10" },
+  "medicao.approved": { medicao_id: "horizonte-2026-10", competencia: "2026-10" },
+  "medicao.contested": { medicao_id: "horizonte-2026_2026-10", competencia: "2026-10", edicao: 6, segundos_desde_anterior: 86_400 },
+  "medicao.reopened": { medicao_id: "horizonte-2026_2026-10", competencia: "2026-10", edicao: 7 },
   "demand_counter.set": { anterior: 10050, ultimo: 10500, maior_demanda: 10049 },
 };
 
@@ -546,8 +546,8 @@ describe("evento gravado", () => {
     // Tabela com contrato é de um cliente.
     const doContrato = {
       ...padrao,
-      entity_id: "itau-v2-comercial",
-      payload: { ...padrao.payload, tabela_id: "itau-v2-comercial", contrato_id: "itau-2026" },
+      entity_id: "aurora-v2-comercial",
+      payload: { ...padrao.payload, tabela_id: "aurora-v2-comercial", contrato_id: "aurora-2026" },
     };
     assert.throws(
       () => buildComercialEvent(doContrato),
@@ -590,7 +590,7 @@ describe("evento gravado", () => {
     assert.equal(event.title, "Tabela de preço encerrada");
     assert.match(event.description, /29\/06\/2026/);
     assert.throws(
-      () => buildComercialEvent({ ...encerrada, payload: { ...encerrada.payload, contrato_id: "itau-2026" } }),
+      () => buildComercialEvent({ ...encerrada, payload: { ...encerrada.payload, contrato_id: "aurora-2026" } }),
       (error: unknown) => error instanceof HttpsError && /sem customer_code/.test(error.message),
     );
   });
@@ -719,7 +719,7 @@ describe("evento gravado", () => {
     assert.equal(cancelled.safeParse(semContratoNemMarcas).success, false, "cancelamento sem contrato nem marcas");
     assert.equal(cancelled.safeParse({ ...EXEMPLOS["client_authorization.cancelled"], contrato_id: null, marcas: [] }).success, true);
     // A medição aprovada (parte 15b) cancela com a medição e pode não ter demanda.
-    const daMedicao = { autorizacao_id: "aut_safra-2026_2026-10", tipo: "medicao_aprovada", contrato_id: "safra-2026", demandas: [], devolvidas: [], marcas: [], medicao_id: "safra-2026_2026-10" };
+    const daMedicao = { autorizacao_id: "aut_safra-2026_2026-10", tipo: "medicao_aprovada", contrato_id: "horizonte-2026", demandas: [], devolvidas: [], marcas: [], medicao_id: "horizonte-2026_2026-10" };
     assert.equal(cancelled.safeParse(daMedicao).success, true);
     const semDemanda = buildComercialEvent({
       ...base,
@@ -772,7 +772,7 @@ describe("evento gravado", () => {
     const linha = buildComercialEvent({
       ...base,
       type: "medicao.line_saved",
-      entity_id: "safra-2026_2026-10",
+      entity_id: "horizonte-2026_2026-10",
       payload: EXEMPLOS["medicao.line_saved"] as never,
     });
     assert.equal(linha.entity_type, "medicao");
@@ -795,8 +795,8 @@ describe("evento gravado", () => {
     const aprovada = buildComercialEvent({
       ...base,
       type: "medicao.approved",
-      entity_id: "safra-2026_2026-10",
-      payload: { medicao_id: "safra-2026_2026-10", competencia: "2026-10", demandas: 3, demandas_a_faturar: 2, demandas_pendentes: 1 },
+      entity_id: "horizonte-2026_2026-10",
+      payload: { medicao_id: "horizonte-2026_2026-10", competencia: "2026-10", demandas: 3, demandas_a_faturar: 2, demandas_pendentes: 1 },
     });
     assert.equal(aprovada.description, "Medição aprovada; 2 de 3 demandas a faturar.");
     const autorizacao = buildComercialEvent({
@@ -806,11 +806,11 @@ describe("evento gravado", () => {
       payload: {
         autorizacao_id: "aut_safra-2026_2026-10",
         tipo: "medicao_aprovada",
-        contrato_id: "safra-2026",
+        contrato_id: "horizonte-2026",
         demandas: [],
         a_faturar: [],
         marcas: [],
-        medicao_id: "safra-2026_2026-10",
+        medicao_id: "horizonte-2026_2026-10",
       },
     });
     assert.equal(autorizacao.entity_type, "client_authorization");

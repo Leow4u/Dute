@@ -43,7 +43,7 @@ after(async () => {
 const demanda = (numero: string, extra: Record<string, unknown> = {}) => ({
   numero,
   customer_code: "ITAU",
-  customer_name: "Itaú Unibanco",
+  customer_name: "DEMO-Banco Aurora",
   entrada: "comercial",
   cobranca: "por_demanda",
   etapa: "a_faturar",
@@ -79,11 +79,11 @@ beforeEach(async () => {
     demanda_numeros: ["10045", "10046"],
     nf_ids: [],
   });
-  // A medição mensal do Safra: as demandas vêm da medição aprovada, sem RV, e a equipe fixa entra sem demanda.
+  // A medição mensal do DEMO-Banco Horizonte: as demandas vêm da medição aprovada, sem RV, e a equipe fixa entra sem demanda.
   const daMedicao = (numero: string) =>
     demanda(numero, {
       customer_code: "SAFRA",
-      customer_name: "Banco Safra",
+      customer_name: "DEMO-Banco Horizonte",
       cobranca: "medicao_mensal",
       medicao_id: "ctr_safra_2026-10",
       validacao: { etapa: "a_faturar", autorizacao: "medicao_aprovada", medicao_id: "ctr_safra_2026-10" },
@@ -123,7 +123,7 @@ beforeEach(async () => {
   await batch.commit();
 });
 
-/** A medição aprovada de outubro do Safra: duas demandas, a equipe fixa e um item avulso sem serviço. Total R$ 2.665,00. */
+/** A medição aprovada de outubro do DEMO-Banco Horizonte: duas demandas, a equipe fixa e um item avulso sem serviço. Total R$ 2.665,00. */
 const MEDICAO = {
   id: "ctr_safra_2026-10",
   customer_code: "SAFRA",
@@ -145,7 +145,7 @@ const MEDICAO = {
 const MEDICAO_10051 = {
   numero: "10051",
   customer_code: "SAFRA",
-  customer_name: "Banco Safra",
+  customer_name: "DEMO-Banco Horizonte",
   entrada: "comercial",
   cobranca: "medicao_mensal",
   etapa: "a_faturar",
@@ -429,7 +429,7 @@ describe("a medição aprovada na NF (pergunta 64)", () => {
 
     const fatura = (await db.collection(FATURAS_COLLECTION).doc(id).get()).data() ?? {};
     assert.equal(fatura.valor_cents, 266_500);
-    assert.deepEqual([fatura.customer_code, fatura.customer_name], ["SAFRA", "Banco Safra"]);
+    assert.deepEqual([fatura.customer_code, fatura.customer_name], ["SAFRA", "DEMO-Banco Horizonte"]);
     assert.deepEqual(fatura.demandas, [
       { numero: "10050", rv: null, medicao_id: "ctr_safra_2026-10", autorizacao_ids: ["aut_ctr_safra_2026-10"], valor_cents: 42_500 },
       { numero: "10051", rv: null, medicao_id: "ctr_safra_2026-10", autorizacao_ids: ["aut_ctr_safra_2026-10"], valor_cents: 99_000 },

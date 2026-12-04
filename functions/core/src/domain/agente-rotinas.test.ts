@@ -52,7 +52,7 @@ describe("a pergunta da rotina ao modelo", () => {
 });
 
 describe("a entrada da rotina", () => {
-  const cliente: CoreProfile = { uid: "cli-itau", role: "cliente", customerCode: "ITAU" };
+  const cliente: CoreProfile = { uid: "cli-aurora", role: "cliente", customerCode: "ITAU" };
   // A entrada recusa antes de ler o escopo; o banco falso está vazio e recusa gravação.
   const { db } = bancoFalso({});
   const base = { modulo: "wms", name: "Saldo", prompt: "Quanto tenho de polo M?", frequency: "daily", time: "08:00" };

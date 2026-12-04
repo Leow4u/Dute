@@ -18,7 +18,7 @@ import { MARCAS_AUTORIZACAO, TIPOS_AUTORIZACAO_CLIENTE } from "./events.js";
  * puras: a callable fica em autorizacoes.ts.
  *
  * - `client_authorizations/{id}` é o "pode faturar" do cliente: pedido e
- *   aceite (o Itaú), medição aprovada, portal ou outro registro. Cobre uma ou
+ *   aceite (o DEMO-Banco Aurora), medição aprovada, portal ou outro registro. Cobre uma ou
  *   várias demandas do mesmo cliente, e uma demanda pode ter mais de uma
  *   (o complemento).
  * - A autorização leva a demanda de "aguardando autorização" a "a faturar"
@@ -203,7 +203,7 @@ export function problemaDoTipoDaAutorizacao(
 
 /**
  * O tomador como chegou: o CNPJ inteiro (pode ser de filial) ou, como no
- * e-mail de autorização do Itaú, com parte da raiz escondida
+ * e-mail de autorização do DEMO-Banco Aurora, com parte da raiz escondida
  * ("11.222.XXX/0001-81"), que o servidor completa com a raiz do cadastro.
  */
 export type TomadorDaEntrada = { tipo: "inteiro"; cnpj: string } | { tipo: "mascarado"; mascara: string } | { tipo: "invalido" };

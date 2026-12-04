@@ -52,18 +52,18 @@ import {
 const DOCS: Array<[string, Record<string, unknown>]> = [
   ["BTG_Pactual", { code: LEGACY_CUSTOMER_CODE, name: LEGACY_CUSTOMER_CODE, legal_name: "Banco BTG Pactual S.A.", document: "12345678000195", sku_prefix: "BTG" }],
   [
-    "ITAU-UNIBANCO",
+    "DEMO-BANCO-AURORA",
     {
-      code: "ITAU-UNIBANCO",
-      customer_code: "ITAU-UNIBANCO",
-      name: "Itaú Unibanco",
-      legal_name: "Itaú Unibanco S.A.",
+      code: "DEMO-BANCO-AURORA",
+      customer_code: "DEMO-BANCO-AURORA",
+      name: "DEMO-Banco Aurora",
+      legal_name: "DEMO-Banco Aurora S.A.",
       document: "11222333000181",
       stage: "cliente",
       comercial: { cidade: "São Paulo", uf: "SP", responsavel_uid: "u-gui" },
     },
   ],
-  ["BANCO-SAFRA", { code: "BANCO-SAFRA", customer_code: "BANCO-SAFRA", name: "Banco Safra", stage: "cliente" }],
+  ["DEMO-BANCO-HORIZONTE", { code: "DEMO-BANCO-HORIZONTE", customer_code: "DEMO-BANCO-HORIZONTE", name: "DEMO-Banco Horizonte", stage: "cliente" }],
   ["GRUPO-SBF", { code: "GRUPO-SBF", customer_code: "GRUPO-SBF", name: "Grupo SBF", stage: "prospect", comercial: { cidade: "São Paulo", uf: "SP" } }],
   ["VERTICE", { code: "VERTICE", customer_code: "VERTICE", name: "Vértice Engenharia", stage: "prospect", comercial: { cidade: "Barueri", uf: "SP" } }],
   ["ANTIGO", { code: "ANTIGO", customer_code: "ANTIGO", name: "Cliente Arquivado", stage: "prospect", archived: true }],
@@ -78,7 +78,7 @@ const nomes = (lista: CadastroComercial[]) => lista.map((cadastro) => cadastro.n
 
 describe("cadastro lido do Firestore", () => {
   it("arquivado (pelo Comercial ou pelo WMS) fica fora da tela", () => {
-    expect(CADASTROS.map((cadastro) => cadastro.id)).toEqual(["BTG_Pactual", "ITAU-UNIBANCO", "BANCO-SAFRA", "GRUPO-SBF", "VERTICE"]);
+    expect(CADASTROS.map((cadastro) => cadastro.id)).toEqual(["BTG_Pactual", "DEMO-BANCO-AURORA", "DEMO-BANCO-HORIZONTE", "GRUPO-SBF", "VERTICE"]);
   });
 
   it("cadastro do WMS sem stage é cliente, com o código antigo e o selo de armazenagem", () => {
@@ -93,11 +93,11 @@ describe("cadastro lido do Firestore", () => {
   });
 
   it("dados comerciais vêm do mapa comercial; o código, de customer_code e depois code", () => {
-    const itau = CADASTROS.find((cadastro) => cadastro.id === "ITAU-UNIBANCO")!;
-    expect(itau).toMatchObject({
-      code: "ITAU-UNIBANCO",
-      nome: "Itaú Unibanco",
-      razaoSocial: "Itaú Unibanco S.A.",
+    const aurora = CADASTROS.find((cadastro) => cadastro.id === "DEMO-BANCO-AURORA")!;
+    expect(aurora).toMatchObject({
+      code: "DEMO-BANCO-AURORA",
+      nome: "DEMO-Banco Aurora",
+      razaoSocial: "DEMO-Banco Aurora S.A.",
       cnpj: "11222333000181",
       estagio: "cliente",
       armazenagem: false,
@@ -130,7 +130,7 @@ describe("segmentos e busca", () => {
 
   it("Todos: clientes e prospects em grupos, por nome", () => {
     const { clientes, prospects } = filtrarCadastros(CADASTROS, "todos", "");
-    expect(nomes(clientes)).toEqual(["Banco Safra", LEGACY_CUSTOMER_CODE, "Itaú Unibanco"]);
+    expect(nomes(clientes)).toEqual([LEGACY_CUSTOMER_CODE, "DEMO-Banco Aurora", "DEMO-Banco Horizonte"]);
     expect(nomes(prospects)).toEqual(["Grupo SBF", "Vértice Engenharia"]);
   });
 
@@ -142,30 +142,30 @@ describe("segmentos e busca", () => {
   });
 
   it("busca por nome sem acento nem maiúscula, e pela razão social", () => {
-    expect(nomes(filtrarCadastros(CADASTROS, "todos", "itau").clientes)).toEqual(["Itaú Unibanco"]);
+    expect(nomes(filtrarCadastros(CADASTROS, "todos", "aurora").clientes)).toEqual(["DEMO-Banco Aurora"]);
     expect(nomes(filtrarCadastros(CADASTROS, "todos", "  VERTICE ").prospects)).toEqual(["Vértice Engenharia"]);
     expect(nomes(filtrarCadastros(CADASTROS, "todos", "banco btg").clientes)).toEqual([LEGACY_CUSTOMER_CODE]);
   });
 
   it("busca pelo CNPJ com ou sem máscara; um algarismo só não busca CNPJ", () => {
-    expect(nomes(filtrarCadastros(CADASTROS, "todos", "11.222.333").clientes)).toEqual(["Itaú Unibanco"]);
+    expect(nomes(filtrarCadastros(CADASTROS, "todos", "11.222.333").clientes)).toEqual(["DEMO-Banco Aurora"]);
     expect(nomes(filtrarCadastros(CADASTROS, "todos", "12345678000195").clientes)).toEqual([LEGACY_CUSTOMER_CODE]);
     const um = filtrarCadastros(CADASTROS, "todos", "6");
     expect([...um.clientes, ...um.prospects]).toEqual([]);
   });
 
   it("a busca respeita o segmento e não mexe na contagem", () => {
-    expect(filtrarCadastros(CADASTROS, "prospects", "itau")).toEqual({ clientes: [], prospects: [] });
+    expect(filtrarCadastros(CADASTROS, "prospects", "aurora")).toEqual({ clientes: [], prospects: [] });
     expect(contarSegmentos(CADASTROS).todos).toBe(5);
   });
 });
 
 describe("apresentação", () => {
   it("iniciais: primeira letra das duas primeiras palavras, sem conectivo", () => {
-    expect(iniciais("Itaú Unibanco")).toBe("IU");
-    expect(iniciais("Banco do Brasil")).toBe("BB");
+    expect(iniciais("DEMO-Banco Aurora")).toBe("DB");
+    expect(iniciais("DEMO-Oficina do Vale")).toBe("DO");
     expect(iniciais("Andrade & Lemos Advocacia")).toBe("AL");
-    expect(iniciais("Bradesco")).toBe("BR");
+    expect(iniciais("DEMO-Banco Litoral")).toBe("DB");
     expect(iniciais("Ômega")).toBe("OM");
     expect(iniciais("  ")).toBe("?");
   });
@@ -195,11 +195,11 @@ describe("apresentação", () => {
 });
 
 const CONTRATOS: ContratoResumo[] = [
-  ["ct-itau-2021", { customer_code: "ITAU-UNIBANCO", nome: "RFQ 2021", vigente_de: "2021-07-01", vigente_ate: "2023-06-30", status: "encerrado" }],
-  ["ct-itau", { customer_code: "ITAU-UNIBANCO", nome: "Contrato Itaú", numeros: [{ tipo: "contrato", numero: "CT-123" }], vigente_de: "2025-07-01", vigente_ate: "2027-06-30", status: "vigente" }],
+  ["ct-aurora-2021", { customer_code: "DEMO-BANCO-AURORA", nome: "RFQ 2021", vigente_de: "2021-07-01", vigente_ate: "2023-06-30", status: "encerrado" }],
+  ["ct-aurora", { customer_code: "DEMO-BANCO-AURORA", nome: "Contrato DEMO-Banco Aurora", numeros: [{ tipo: "contrato", numero: "CT-123" }], vigente_de: "2025-07-01", vigente_ate: "2027-06-30", status: "vigente" }],
   ["ct-btg", { customer_code: LEGACY_CUSTOMER_CODE, nome: "Armazenagem BTG", vigente_de: "2024-07-01", vigente_ate: null, status: "vigente" }],
-  ["ct-safra", { customer_code: "BANCO-SAFRA", nome: "Safra", vigente_de: "2026-11-01", vigente_ate: "2027-10-31", status: "vigente" }],
-  ["ct-vencido", { customer_code: "BANCO-SAFRA", nome: "Safra antigo", vigente_de: "2025-01-01", vigente_ate: "2026-10-01", status: "vigente" }],
+  ["ct-horizonte", { customer_code: "DEMO-BANCO-HORIZONTE", nome: "DEMO-Banco Horizonte", vigente_de: "2026-11-01", vigente_ate: "2027-10-31", status: "vigente" }],
+  ["ct-vencido", { customer_code: "DEMO-BANCO-HORIZONTE", nome: "DEMO-Banco Horizonte antigo", vigente_de: "2025-01-01", vigente_ate: "2026-10-01", status: "vigente" }],
 ]
   .map(([id, data]) => contratoDoDocumento(id as string, data as Record<string, unknown>))
   .filter((contrato): contrato is ContratoResumo => contrato !== null);
@@ -208,32 +208,32 @@ describe("contratos do cliente", () => {
   const HOJE = "2026-10-21";
 
   it("vigente: status vigente e hoje dentro da vigência (sem fim, vale até ser encerrado)", () => {
-    expect(contratoVigente(CONTRATOS, "ITAU-UNIBANCO", HOJE)?.id).toBe("ct-itau");
+    expect(contratoVigente(CONTRATOS, "DEMO-BANCO-AURORA", HOJE)?.id).toBe("ct-aurora");
     expect(contratoVigente(CONTRATOS, LEGACY_CUSTOMER_CODE, HOJE)?.id).toBe("ct-btg");
   });
 
   it("contrato que ainda não começou ou que já venceu não é vigente", () => {
-    expect(contratoVigente(CONTRATOS, "BANCO-SAFRA", HOJE)).toBeNull();
+    expect(contratoVigente(CONTRATOS, "DEMO-BANCO-HORIZONTE", HOJE)).toBeNull();
     expect(contratoVigente(CONTRATOS, "GRUPO-SBF", HOJE)).toBeNull();
   });
 
   it("rótulo da lista: o fim da vigência, sem prazo ou Sem contrato", () => {
-    expect(rotuloDoContrato(contratoVigente(CONTRATOS, "ITAU-UNIBANCO", HOJE))).toBe("Contrato até 30/06/2027");
+    expect(rotuloDoContrato(contratoVigente(CONTRATOS, "DEMO-BANCO-AURORA", HOJE))).toBe("Contrato até 30/06/2027");
     expect(rotuloDoContrato(contratoVigente(CONTRATOS, LEGACY_CUSTOMER_CODE, HOJE))).toBe("Contrato sem prazo");
     expect(rotuloDoContrato(null)).toBe("Sem contrato");
   });
 
   it("aba Contratos: todos os do cliente, o mais novo primeiro, com a vigência", () => {
-    const itau = contratosDoCliente(CONTRATOS, "ITAU-UNIBANCO");
-    expect(itau.map((contrato) => contrato.id)).toEqual(["ct-itau", "ct-itau-2021"]);
-    expect(itau.map(vigenciaDoContrato)).toEqual(["01/07/2025 a 30/06/2027", "01/07/2021 a 30/06/2023"]);
+    const aurora = contratosDoCliente(CONTRATOS, "DEMO-BANCO-AURORA");
+    expect(aurora.map((contrato) => contrato.id)).toEqual(["ct-aurora", "ct-aurora-2021"]);
+    expect(aurora.map(vigenciaDoContrato)).toEqual(["01/07/2025 a 30/06/2027", "01/07/2021 a 30/06/2023"]);
     expect(vigenciaDoContrato(contratosDoCliente(CONTRATOS, LEGACY_CUSTOMER_CODE)[0])).toBe("Desde 01/07/2024");
-    expect(itau[0].numeros).toEqual(["CT-123"]);
+    expect(aurora[0].numeros).toEqual(["CT-123"]);
   });
 
   it("situação de hoje: vigente, a iniciar, vencido ou encerrado", () => {
     const situacao = (id: string) => situacaoDoContrato(CONTRATOS.find((contrato) => contrato.id === id)!, HOJE);
-    expect(["ct-itau", "ct-btg", "ct-safra", "ct-vencido", "ct-itau-2021"].map(situacao)).toEqual([
+    expect(["ct-aurora", "ct-btg", "ct-horizonte", "ct-vencido", "ct-aurora-2021"].map(situacao)).toEqual([
       "Vigente",
       "Vigente",
       "A iniciar",
@@ -250,23 +250,23 @@ describe("contratos do cliente", () => {
 
 describe("contatos agrupados por empresa", () => {
   const contatos = [
-    ["c1", { customer_code: "ITAU-UNIBANCO", nome: "Renata Okubo", papel: "gestor_cliente", empresa: null, email: "renata@itau.com.br" }],
-    ["c2", { customer_code: "ITAU-UNIBANCO", nome: "Camila Duarte", papel: "gerenciadora", empresa: "Souza & Lopes", telefone: "11999990000" }],
-    ["c3", { customer_code: "ITAU-UNIBANCO", nome: "Marcos Teixeira", papel: "financeiro", empresa: "Itaú Unibanco" }],
-    ["c4", { customer_code: "ITAU-UNIBANCO", nome: "Otávio Nunes", papel: "gerenciadora", empresa: "MGE", ativo: false }],
-    ["c5", { customer_code: "ITAU-UNIBANCO", nome: "Bianca Rocha", papel: "outro", empresa: "mge" }],
+    ["c1", { customer_code: "DEMO-BANCO-AURORA", nome: "Renata Okubo", papel: "gestor_cliente", empresa: null, email: "renata@aurora.example" }],
+    ["c2", { customer_code: "DEMO-BANCO-AURORA", nome: "Camila Duarte", papel: "gerenciadora", empresa: "Souza & Lopes", telefone: "11999990000" }],
+    ["c3", { customer_code: "DEMO-BANCO-AURORA", nome: "Marcos Teixeira", papel: "financeiro", empresa: "DEMO-Banco Aurora" }],
+    ["c4", { customer_code: "DEMO-BANCO-AURORA", nome: "Otávio Nunes", papel: "gerenciadora", empresa: "MGE", ativo: false }],
+    ["c5", { customer_code: "DEMO-BANCO-AURORA", nome: "Bianca Rocha", papel: "outro", empresa: "mge" }],
   ].map(([id, data]) => contatoDoDocumento(id as string, data as Record<string, unknown>)!);
 
-  const ITAU = { nome: "Itaú Unibanco", razaoSocial: "Itaú Unibanco S.A." };
+  const ITAU = { nome: "DEMO-Banco Aurora", razaoSocial: "DEMO-Banco Aurora S.A." };
   const resumo = (lista: ContatoResumo[]) =>
     gruposDeContatos(lista, ITAU).map((grupo) => [grupo.empresa, grupo.tipo, grupo.pessoas.map((pessoa) => pessoa.nome)]);
   const contato = (id: string, data: Record<string, unknown>) =>
-    contatoDoDocumento(id, { customer_code: "ITAU-UNIBANCO", ...data })!;
+    contatoDoDocumento(id, { customer_code: "DEMO-BANCO-AURORA", ...data })!;
 
   it("a empresa do cliente primeiro (sem empresa conta como do cliente), depois as gerenciadoras por nome", () => {
     const grupos = gruposDeContatos(contatos, ITAU);
     expect(grupos.map((grupo) => [grupo.empresa, grupo.tipo, grupo.pessoas.map((pessoa) => pessoa.nome)])).toEqual([
-      ["Itaú Unibanco", "Cliente", ["Marcos Teixeira", "Renata Okubo"]],
+      ["DEMO-Banco Aurora", "Cliente", ["Marcos Teixeira", "Renata Okubo"]],
       ["MGE", "Gerenciadora", ["Bianca Rocha", "Otávio Nunes"]],
       ["Souza & Lopes", "Gerenciadora", ["Camila Duarte"]],
     ]);
@@ -275,11 +275,11 @@ describe("contatos agrupados por empresa", () => {
   it("empresa abreviada ou com a razão social é do cliente", () => {
     expect(
       resumo([
-        contato("a", { nome: "Ana", papel: "gestor_cliente", empresa: "Itaú" }),
-        contato("b", { nome: "Bruno", papel: "financeiro", empresa: "Itaú Unibanco S.A." }),
+        contato("a", { nome: "Ana", papel: "gestor_cliente", empresa: "DEMO-Banco Aurora" }),
+        contato("b", { nome: "Bruno", papel: "financeiro", empresa: "DEMO-Banco Aurora S.A." }),
         contato("c", { nome: "Carla", papel: "gestor_cliente", empresa: null }),
       ]),
-    ).toEqual([["Itaú Unibanco", "Cliente", ["Ana", "Bruno", "Carla"]]]);
+    ).toEqual([["DEMO-Banco Aurora", "Cliente", ["Ana", "Bruno", "Carla"]]]);
   });
 
   it("contato com papel de gerenciadora nunca fica no grupo do cliente", () => {
@@ -289,7 +289,7 @@ describe("contatos agrupados por empresa", () => {
         contato("b", { nome: "Bruno", papel: "gerenciadora", empresa: null }),
       ]),
     ).toEqual([
-      ["Itaú Unibanco", "Cliente", ["Ana"]],
+      ["DEMO-Banco Aurora", "Cliente", ["Ana"]],
       ["Sem empresa", "Gerenciadora", ["Bruno"]],
     ]);
   });
@@ -306,14 +306,14 @@ describe("contatos agrupados por empresa", () => {
 
   it("sugestões do campo Empresa: o cliente e as gerenciadoras de todos os clientes, sem repetir", () => {
     const todos = [
-      contatoDoDocumento("x1", { customer_code: "BANCO-SAFRA", nome: "Davi", papel: "gestor_cliente", empresa: "Banco Safra" })!,
-      contatoDoDocumento("x2", { customer_code: "BANCO-SAFRA", nome: "Eva", papel: "gerenciadora", empresa: "Souza e Lopes" })!,
+      contatoDoDocumento("x1", { customer_code: "DEMO-BANCO-HORIZONTE", nome: "Davi", papel: "gestor_cliente", empresa: "DEMO-Banco Horizonte" })!,
+      contatoDoDocumento("x2", { customer_code: "DEMO-BANCO-HORIZONTE", nome: "Eva", papel: "gerenciadora", empresa: "Souza e Lopes" })!,
       contatoDoDocumento("x3", { customer_code: "GRUPO-SBF", nome: "Fábio", papel: "gerenciadora", empresa: "MGE" })!,
-      contatoDoDocumento("x4", { customer_code: "ITAU-UNIBANCO", nome: "Gil", papel: "gerenciadora", empresa: "Souza & Lopes" })!,
-      contatoDoDocumento("x5", { customer_code: "ITAU-UNIBANCO", nome: "Hugo", papel: "financeiro", empresa: "Itaú" })!,
+      contatoDoDocumento("x4", { customer_code: "DEMO-BANCO-AURORA", nome: "Gil", papel: "gerenciadora", empresa: "Souza & Lopes" })!,
+      contatoDoDocumento("x5", { customer_code: "DEMO-BANCO-AURORA", nome: "Hugo", papel: "financeiro", empresa: "DEMO-Banco Aurora" })!,
     ];
-    const itau = CADASTROS.find((cadastro) => cadastro.id === "ITAU-UNIBANCO")!;
-    expect(empresasSugeridas(todos, CADASTROS, itau)).toEqual(["Itaú Unibanco", "MGE", "Souza & Lopes"]);
+    const aurora = CADASTROS.find((cadastro) => cadastro.id === "DEMO-BANCO-AURORA")!;
+    expect(empresasSugeridas(todos, CADASTROS, aurora)).toEqual(["DEMO-Banco Aurora", "MGE", "Souza & Lopes"]);
   });
 
   it("papel com rótulo e o inativo marcado", () => {
@@ -335,14 +335,14 @@ describe("contatos agrupados por empresa", () => {
 
 describe("nome parecido antes de criar", () => {
   it("acha o mesmo nome sem acento, sem sufixo societário, contido ou com palavra própria em comum", () => {
-    expect(nomes(nomesParecidos("itau", CADASTROS))).toEqual(["Itaú Unibanco"]);
-    expect(nomes(nomesParecidos("Banco Safra S.A.", CADASTROS))).toEqual(["Banco Safra"]);
-    expect(nomes(nomesParecidos("Itaú Seguros", CADASTROS))).toEqual(["Itaú Unibanco"]);
+    expect(nomes(nomesParecidos("aurora", CADASTROS))).toEqual(["DEMO-Banco Aurora"]);
+    expect(nomes(nomesParecidos("DEMO-Banco Horizonte S.A.", CADASTROS))).toEqual(["DEMO-Banco Horizonte"]);
+    expect(nomes(nomesParecidos("DEMO-Banco Aurora Seguros", CADASTROS))).toEqual(["DEMO-Banco Aurora"]);
     expect(nomes(nomesParecidos("Grupo SBF Ltda", CADASTROS))).toEqual(["Grupo SBF"]);
   });
 
   it("palavra genérica não basta e nome curto demais não compara", () => {
-    expect(nomesParecidos("Banco Inter", CADASTROS)).toEqual([]);
+    expect(nomesParecidos("DEMO-Banco Campo", CADASTROS)).toEqual([]);
     expect(nomesParecidos("SB", CADASTROS)).toEqual([]);
     expect(nomesParecidos("", CADASTROS)).toEqual([]);
   });
@@ -366,14 +366,14 @@ describe("listas iguais às da callable", () => {
 });
 
 describe("chamadas das callables (functions/comercial, entrada .strict())", () => {
-  const itau = CADASTROS.find((cadastro) => cadastro.id === "ITAU-UNIBANCO")!;
+  const aurora = CADASTROS.find((cadastro) => cadastro.id === "DEMO-BANCO-AURORA")!;
   const btg = CADASTROS.find((cadastro) => cadastro.id === "BTG_Pactual")!;
   const sbf = CADASTROS.find((cadastro) => cadastro.id === "GRUPO-SBF")!;
 
   it("código: vazio deixa o servidor sugerir; fora do formato é recusado antes", () => {
-    expect(problemaDoCodigo("ITAU-UNIBANCO")).toBeNull();
+    expect(problemaDoCodigo("DEMO-BANCO-AURORA")).toBeNull();
     expect(problemaDoCodigo("")).toBeNull();
-    expect(problemaDoCodigo("ITAÚ")).toMatch(/letras sem acento/);
+    expect(problemaDoCodigo("DEMOÁ")).toMatch(/letras sem acento/);
     expect(problemaDoCodigo("-ITAU")).toMatch(/letras sem acento/);
   });
 
@@ -397,17 +397,17 @@ describe("chamadas das callables (functions/comercial, entrada .strict())", () =
   });
 
   it("edição manda só o que mudou desde a abertura: o resto o servidor mantém", () => {
-    const aberto = formDaEdicao(itau);
-    expect(aberto).toEqual({ nome: "Itaú Unibanco", razaoSocial: "Itaú Unibanco S.A.", cnpj: "11222333000181", cidade: "São Paulo", uf: "SP" });
-    const base = { action: "update", idempotency_key: "k3", customer_code: "ITAU-UNIBANCO" };
-    expect(payloadEdicao(itau, aberto, "k3")).toEqual(base);
-    expect(payloadEdicao(itau, { ...aberto, cidade: "Osasco" }, "k3")).toEqual({ ...base, comercial: { cidade: "Osasco" } });
-    expect(payloadEdicao(itau, { ...aberto, nome: "Itaú", razaoSocial: " " }, "k3")).toEqual({
+    const aberto = formDaEdicao(aurora);
+    expect(aberto).toEqual({ nome: "DEMO-Banco Aurora", razaoSocial: "DEMO-Banco Aurora S.A.", cnpj: "11222333000181", cidade: "São Paulo", uf: "SP" });
+    const base = { action: "update", idempotency_key: "k3", customer_code: "DEMO-BANCO-AURORA" };
+    expect(payloadEdicao(aurora, aberto, "k3")).toEqual(base);
+    expect(payloadEdicao(aurora, { ...aberto, cidade: "Osasco" }, "k3")).toEqual({ ...base, comercial: { cidade: "Osasco" } });
+    expect(payloadEdicao(aurora, { ...aberto, nome: "DEMO-Aurora Sul", razaoSocial: " " }, "k3")).toEqual({
       ...base,
-      name: "Itaú",
+      name: "DEMO-Aurora Sul",
       legal_name: null,
     });
-    expect(payloadEdicao(itau, { ...aberto, cnpj: "11.222.333/0001-81 " }, "k3")).toEqual({ ...base, document: "11.222.333/0001-81" });
+    expect(payloadEdicao(aurora, { ...aberto, cnpj: "11.222.333/0001-81 " }, "k3")).toEqual({ ...base, document: "11.222.333/0001-81" });
   });
 
   it("edição com armazenagem: só cidade e UF, mesmo que a identidade chegue mudada", () => {
@@ -476,9 +476,9 @@ describe("chamadas das callables (functions/comercial, entrada .strict())", () =
   });
 
   it("contato: vazio vira null e o papel padrão é outro", () => {
-    expect(payloadContato("ITAU-UNIBANCO", { nome: "Renata", empresa: "", papel: "", email: "", telefone: "", avisos: [] }, "k8")).toEqual({
+    expect(payloadContato("DEMO-BANCO-AURORA", { nome: "Renata", empresa: "", papel: "", email: "", telefone: "", avisos: [] }, "k8")).toEqual({
       idempotency_key: "k8",
-      customer_code: "ITAU-UNIBANCO",
+      customer_code: "DEMO-BANCO-AURORA",
       nome: "Renata",
       email: null,
       telefone: null,
@@ -488,13 +488,13 @@ describe("chamadas das callables (functions/comercial, entrada .strict())", () =
     });
     expect(
       payloadContato(
-        "ITAU-UNIBANCO",
+        "DEMO-BANCO-AURORA",
         { nome: "Camila", empresa: "Souza & Lopes", papel: "gerenciadora", email: "c@sl.com", telefone: "11 99999-0000", avisos: ["os_agendada"] },
         "k9",
       ),
     ).toEqual({
       idempotency_key: "k9",
-      customer_code: "ITAU-UNIBANCO",
+      customer_code: "DEMO-BANCO-AURORA",
       nome: "Camila",
       email: "c@sl.com",
       telefone: "11 99999-0000",
@@ -507,18 +507,18 @@ describe("chamadas das callables (functions/comercial, entrada .strict())", () =
   it("avisos por e-mail (parte 4.6b): nenhum sem e-mail; a NF só para o gestor e o financeiro do cliente", () => {
     const vazio = formDoContato(null);
     expect(avisosOferecidos(vazio)).toEqual([]);
-    expect(avisosOferecidos({ email: "r@itau.com", papel: "gestor_cliente" })).toEqual(["os_agendada", "os_iniciada", "os_concluida", "nf_emitida", "pedido_do_portal", "estoque_parado", "estoque_disponivel"]);
-    expect(avisosOferecidos({ email: "r@itau.com", papel: "financeiro" })).toContain("nf_emitida");
+    expect(avisosOferecidos({ email: "r@aurora.example", papel: "gestor_cliente" })).toEqual(["os_agendada", "os_iniciada", "os_concluida", "nf_emitida", "pedido_do_portal", "estoque_parado", "estoque_disponivel"]);
+    expect(avisosOferecidos({ email: "r@aurora.example", papel: "financeiro" })).toContain("nf_emitida");
     for (const papel of ["gerenciadora", "outro", ""]) expect(avisosOferecidos({ email: "c@sl.com", papel })).not.toContain("nf_emitida");
 
-    let form = marcarAviso({ ...vazio, nome: "Renata", email: "r@itau.com", papel: "gestor_cliente" }, "nf_emitida", true);
+    let form = marcarAviso({ ...vazio, nome: "Renata", email: "r@aurora.example", papel: "gestor_cliente" }, "nf_emitida", true);
     form = marcarAviso(form, "os_agendada", true);
     expect(form.avisos).toEqual(["os_agendada", "nf_emitida"]);
     expect(marcarAviso(form, "nf_emitida", false).avisos).toEqual(["os_agendada"]);
     // O que deixou de valer sai ao salvar: sem e-mail, nenhum; como gerenciadora, sem a NF.
     expect(avisosDoFormulario({ ...form, email: "" })).toEqual([]);
     expect(avisosDoFormulario({ ...form, papel: "gerenciadora" })).toEqual(["os_agendada"]);
-    expect(payloadContato("ITAU-UNIBANCO", { ...form, papel: "gerenciadora" }, "k14").avisos).toEqual(["os_agendada"]);
+    expect(payloadContato("DEMO-BANCO-AURORA", { ...form, papel: "gerenciadora" }, "k14").avisos).toEqual(["os_agendada"]);
   });
 
   it("estoque disponível começa desmarcado e preserva a escolha do contato ao editar", () => {
@@ -535,20 +535,20 @@ describe("chamadas das callables (functions/comercial, entrada .strict())", () =
   });
 
   it("alteração de contato manda os avisos só quando mudam", () => {
-    const renata = contatoDoDocumento("ct_2", { customer_code: "ITAU-UNIBANCO", nome: "Renata", email: "r@itau.com", papel: "gestor_cliente", avisos: ["nf_emitida", "os_agendada", "x"] })!;
+    const renata = contatoDoDocumento("ct_2", { customer_code: "DEMO-BANCO-AURORA", nome: "Renata", email: "r@aurora.example", papel: "gestor_cliente", avisos: ["nf_emitida", "os_agendada", "x"] })!;
     expect(renata.avisos).toEqual(["os_agendada", "nf_emitida"]);
     const aberto = formDoContato(renata);
-    const base = { idempotency_key: "k15", customer_code: "ITAU-UNIBANCO", contato_id: "ct_2", nome: "Renata" };
-    expect(payloadContato("ITAU-UNIBANCO", aberto, "k15", renata)).toEqual(base);
-    expect(payloadContato("ITAU-UNIBANCO", marcarAviso(aberto, "os_concluida", true), "k15", renata)).toEqual({ ...base, avisos: ["os_agendada", "os_concluida", "nf_emitida"] });
-    expect(payloadContato("ITAU-UNIBANCO", { ...aberto, papel: "gerenciadora" }, "k15", renata)).toEqual({ ...base, papel: "gerenciadora", avisos: ["os_agendada"] });
-    expect(payloadContato("ITAU-UNIBANCO", { ...aberto, email: "" }, "k15", renata)).toEqual({ ...base, email: null, avisos: [] });
+    const base = { idempotency_key: "k15", customer_code: "DEMO-BANCO-AURORA", contato_id: "ct_2", nome: "Renata" };
+    expect(payloadContato("DEMO-BANCO-AURORA", aberto, "k15", renata)).toEqual(base);
+    expect(payloadContato("DEMO-BANCO-AURORA", marcarAviso(aberto, "os_concluida", true), "k15", renata)).toEqual({ ...base, avisos: ["os_agendada", "os_concluida", "nf_emitida"] });
+    expect(payloadContato("DEMO-BANCO-AURORA", { ...aberto, papel: "gerenciadora" }, "k15", renata)).toEqual({ ...base, papel: "gerenciadora", avisos: ["os_agendada"] });
+    expect(payloadContato("DEMO-BANCO-AURORA", { ...aberto, email: "" }, "k15", renata)).toEqual({ ...base, email: null, avisos: [] });
     expect(contatoDoDocumento("ct_3", { nome: "Sem avisos" })!.avisos).toEqual([]);
   });
 
   it("alteração de contato manda o id, o nome (obrigatório) e só o que mudou desde a abertura", () => {
     const camila = contatoDoDocumento("ct_1", {
-      customer_code: "ITAU-UNIBANCO",
+      customer_code: "DEMO-BANCO-AURORA",
       nome: "Camila",
       email: "c@sl.com",
       telefone: "11999990000",
@@ -556,9 +556,9 @@ describe("chamadas das callables (functions/comercial, entrada .strict())", () =
       papel: "gerenciadora",
     })!;
     const aberto = formDoContato(camila);
-    const base = { idempotency_key: "k13", customer_code: "ITAU-UNIBANCO", contato_id: "ct_1", nome: "Camila" };
-    expect(payloadContato("ITAU-UNIBANCO", aberto, "k13", camila)).toEqual(base);
-    expect(payloadContato("ITAU-UNIBANCO", { ...aberto, email: "", papel: "financeiro" }, "k13", camila)).toEqual({
+    const base = { idempotency_key: "k13", customer_code: "DEMO-BANCO-AURORA", contato_id: "ct_1", nome: "Camila" };
+    expect(payloadContato("DEMO-BANCO-AURORA", aberto, "k13", camila)).toEqual(base);
+    expect(payloadContato("DEMO-BANCO-AURORA", { ...aberto, email: "", papel: "financeiro" }, "k13", camila)).toEqual({
       ...base,
       email: null,
       papel: "financeiro",

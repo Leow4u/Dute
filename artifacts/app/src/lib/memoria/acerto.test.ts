@@ -32,8 +32,8 @@ describe("a sugestão lida", () => {
 });
 
 describe("os números", () => {
-  // Itaú: aceitou 180 (real 210: 17%), mudou para 240 (sugerido 120, real 240: 100% e 0%), recusou sem real.
-  // Safra: aceitou 60 (real 60: 0% e 0%).
+  // DEMO-Banco Aurora: aceitou 180 (real 210: 17%), mudou para 240 (sugerido 120, real 240: 100% e 0%), recusou sem real.
+  // DEMO-Banco Horizonte: aceitou 60 (real 60: 0% e 0%).
   const sugestoes: SugestaoDoAcerto[] = [
     sugestaoDoAcerto("a", doc({ valor_real: 210 }))!,
     sugestaoDoAcerto("b", doc({ decisao: "mudou", sugestao: { minutos_total: 120, completa: true }, minutos_escolhidos: 240, valor_real: 240 }))!,
@@ -54,12 +54,12 @@ describe("os números", () => {
   });
 
   it("uma linha por cliente, da que tem mais sugestões, e o total", () => {
-    const nomes: Record<string, string> = { ITAU: "Itaú Unibanco", SAFRA: "Banco Safra" };
+    const nomes: Record<string, string> = { ITAU: "DEMO-Banco Aurora", SAFRA: "DEMO-Banco Horizonte" };
     const tabela = tabelaDoAcerto(sugestoes, (codigo) => nomes[codigo] ?? codigo);
     expect(tabela.colunas).toEqual(["Cliente", "Sugestões", "Aceitas", "Mudadas", "Recusadas", "Aceite (%)", "Com o tempo real", "Erro da sugestão (%)", "Erro do planejado (%)"]);
     expect(tabela.linhas.map((linha) => linha.celulas)).toEqual([
-      ["Itaú Unibanco", 3, 1, 1, 1, 33, 2, 58, 8],
-      ["Banco Safra", 1, 1, 0, 0, 100, 1, 0, 0],
+      ["DEMO-Banco Aurora", 3, 1, 1, 1, 33, 2, 58, 8],
+      ["DEMO-Banco Horizonte", 1, 1, 0, 0, 100, 1, 0, 0],
     ]);
     expect(tabela.total).toEqual(["Total", 4, 2, 1, 1, 50, 3, 39, 6]);
     expect(tabelaDoAcerto([], String).total).toBeNull();

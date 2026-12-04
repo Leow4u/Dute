@@ -9,7 +9,7 @@ import { Router } from "wouter";
 import { cartoesDaLista, contagemDosFiltros } from "@/lib/eventos/lista";
 import { ETAPAS_DA_EDICAO } from "@/lib/eventos/rotulos";
 import { violacoesDeAcessibilidade } from "@/test/acessibilidade";
-import { CANCELADA, EDICOES, EVENTOS, FEIRA_2025, FEIRA_2026, HOJE, NECTON_ENVIADA, PRECOS, RASCUNHO } from "@/test/eventos-lista";
+import { CANCELADA, EDICOES, EVENTOS, FEIRA_2025, FEIRA_2026, HOJE, DEMO_CERRADO_ENVIADA, PRECOS, RASCUNHO } from "@/test/eventos-lista";
 import { textosForaDaLista } from "@/test/textos";
 
 import { ListaDeEventosView, type ListaDeEventosViewProps } from "./eventos";
@@ -65,7 +65,7 @@ const TEXTOS = [
   "Fechados",
   "Todos",
   /^· \d+$/,
-  "B2B Conference Necton",
+  "B2B Conference DEMO-Banco Cerrado",
   "Enviado à Dutelog",
   "Próxima edição",
   "28 e 29/01/2027",
@@ -116,7 +116,7 @@ const TEXTOS = [
 
 describe("Portal › Eventos, a lista", () => {
   it("o cartão do cliente mostra o preço fechado desde a confirmação", () => {
-    const confirmada = { ...NECTON_ENVIADA, status: "confirmado" as const };
+    const confirmada = { ...DEMO_CERRADO_ENVIADA, status: "confirmado" as const };
     const precos = [{ id: confirmada.id, valor_declarado_cents: 25_000, fechado_cents: 980_000 }];
     const cartoes = cartoesDaLista(EVENTOS, [confirmada], precos, HOJE);
     const html = cartao(tela({ cartoes }), confirmada.event_name).replaceAll("\u00a0", " ");
@@ -173,11 +173,11 @@ describe("Portal › Eventos, a lista", () => {
     expect(rascunho).toContain(">Continuar<");
     expect(rascunho).toContain("Excluir rascunho");
     expect(rascunho).not.toContain(">Abrir<");
-    const necton = cartao(html, "B2B Conference Necton");
-    expect(necton).toContain(`href="/portal/eventos/edicao?id=${NECTON_ENVIADA.id}"`);
-    expect(necton).toContain(">Abrir<");
-    expect(necton).not.toContain("Continuar");
-    expect(necton).toContain("(esta)");
+    const demoCerrado = cartao(html, "B2B Conference DEMO-Banco Cerrado");
+    expect(demoCerrado).toContain(`href="/portal/eventos/edicao?id=${DEMO_CERRADO_ENVIADA.id}"`);
+    expect(demoCerrado).toContain(">Abrir<");
+    expect(demoCerrado).not.toContain("Continuar");
+    expect(demoCerrado).toContain("(esta)");
     const feira = cartao(html, "Feira de Investimentos");
     expect(feira).toContain(">Abrir<");
     expect(feira).toContain(`href="/portal/eventos/novo?a_partir_de=${FEIRA_2026.id}"`);
@@ -192,14 +192,14 @@ describe("Portal › Eventos, a lista", () => {
     expect(cancelada).toContain(`href="/portal/eventos/novo?a_partir_de=${CANCELADA.id}"`);
   });
 
-  it("o filtro Em andamento deixa só o Workshop de líderes; a busca 'Unique' deixa só a Necton", () => {
+  it("o filtro Em andamento deixa só o Workshop de líderes; a busca 'Unique' deixa só a DEMO-Banco Cerrado", () => {
     const andamento = tela({ filtro: "em_andamento" });
     expect(andamento).toContain("Workshop de líderes");
-    expect(andamento).not.toContain("B2B Conference Necton");
+    expect(andamento).not.toContain("B2B Conference DEMO-Banco Cerrado");
     expect(andamento).not.toContain("Feira de Investimentos");
     expect(andamento).toMatch(/aria-pressed="true"[^>]*>Em andamento/);
     const busca = tela({ busca: "Unique" });
-    expect(busca).toContain("B2B Conference Necton");
+    expect(busca).toContain("B2B Conference DEMO-Banco Cerrado");
     expect(busca).not.toContain("Workshop de líderes");
     expect(busca).not.toContain("Encontro de Parceiros");
   });

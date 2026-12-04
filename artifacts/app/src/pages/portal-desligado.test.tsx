@@ -9,8 +9,8 @@ vi.mock("@/lib/firebase", () => ({ firebaseConfigError: null, firebaseAuth: null
 
 import { PortalDesligadoView } from "./portal-desligado";
 
-function render(email: string | null = "ana.ribeiro@itau.com.br") {
-  return renderToStaticMarkup(<PortalDesligadoView cliente="Itaú Unibanco" email={email} onSair={() => undefined} />);
+function render(email: string | null = "ana.ribeiro@aurora.example") {
+  return renderToStaticMarkup(<PortalDesligadoView cliente="DEMO-Banco Aurora" email={email} onSair={() => undefined} />);
 }
 
 describe("o portal desligado (perguntas 69 e 71)", () => {
@@ -18,8 +18,8 @@ describe("o portal desligado (perguntas 69 e 71)", () => {
     const html = render();
     expect(html).toContain("<h1");
     expect(html).toContain("Portal desligado");
-    expect(html).toContain("Itaú Unibanco");
-    expect(html).toContain("ana.ribeiro@itau.com.br");
+    expect(html).toContain("DEMO-Banco Aurora");
+    expect(html).toContain("ana.ribeiro@aurora.example");
     expect(html).toMatch(/<button[^>]*type="button"[^>]*>Sair<\/button>/);
   });
 
@@ -33,8 +33,8 @@ describe("o portal desligado (perguntas 69 e 71)", () => {
     expect(
       textosForaDaLista(render(), [
         "Portal desligado",
-        "Itaú Unibanco",
-        "ana.ribeiro@itau.com.br",
+        "DEMO-Banco Aurora",
+        "ana.ribeiro@aurora.example",
         "Sair",
         /^© \d{4} Dutelog Soluções Logísticas$/,
       ]),

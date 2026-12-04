@@ -1,6 +1,6 @@
 # Cadastro de LPU no contrato
 
-O Comercial precisa cadastrar a tabela de preço do contrato e usar seus itens no orçamento, sem copiar código e preço para linhas avulsas. Referência operacional: contrato Itaú 4900030161; códigos DTL com variantes D/T/M.
+O Comercial precisa cadastrar a tabela de preço do contrato e usar seus itens no orçamento, sem copiar código e preço para linhas avulsas. Referência operacional: contrato DEMO-Banco Aurora 4900030161; códigos DTL com variantes D/T/M.
 
 ## Abordagem
 

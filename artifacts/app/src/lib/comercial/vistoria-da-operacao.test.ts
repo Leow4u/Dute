@@ -34,7 +34,7 @@ const VISTORIA = {
   observacoes: "Elevador de serviço só até as 19h.",
 };
 
-const DEMANDA = { numero: "10045", customer_code: "ITAU", customer_name: "Itaú Unibanco", etapa: "em_montagem", vistoria: VISTORIA };
+const DEMANDA = { numero: "10045", customer_code: "ITAU", customer_name: "DEMO-Banco Aurora", etapa: "em_montagem", vistoria: VISTORIA };
 
 const CATALOGO = catalogoDaTabela(
   {
@@ -56,7 +56,7 @@ describe("a vistoria na demanda", () => {
   });
 
   it("espera no Início até o orçamento carregar os itens dela, só na montagem", () => {
-    expect(vistoriaAUsar("10045", DEMANDA, { vistoria_os: "" })).toEqual({ numero: "10045", cliente: "Itaú Unibanco", os: "10045-01", enviadaEm: "2026-10-22T18:40:00.000Z", itens: 3 });
+    expect(vistoriaAUsar("10045", DEMANDA, { vistoria_os: "" })).toEqual({ numero: "10045", cliente: "DEMO-Banco Aurora", os: "10045-01", enviadaEm: "2026-10-22T18:40:00.000Z", itens: 3 });
     expect(vistoriaAUsar("10045", DEMANDA, { vistoria_os: "10045-01" })).toBeNull();
     // Outra vistoria, enviada depois da que o orçamento carregou, espera de novo.
     expect(vistoriaAUsar("10045", { ...DEMANDA, vistoria: { ...VISTORIA, os: "10045-03" } }, { vistoria_os: "10045-01" })?.os).toBe("10045-03");
@@ -64,7 +64,7 @@ describe("a vistoria na demanda", () => {
     const [item] = pendenciasDoComercial({ role: "comercial", vistorias: [vistoriaAUsar("10045", DEMANDA, null)!], comercialLiberado: true });
     expect([item.title, item.detail, item.href, item.actionLabel]).toEqual([
       "Vistoria concluída · 10045",
-      "Itaú Unibanco · 3 itens levantados · enviada pela Operação 22/10/2026",
+      "DEMO-Banco Aurora · 3 itens levantados · enviada pela Operação 22/10/2026",
       "/comercial/orcamento?numero=10045",
       "Abrir orçamento",
     ]);

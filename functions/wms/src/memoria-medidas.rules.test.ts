@@ -47,11 +47,11 @@ const PAPEIS: Record<string, { role: string; customer_code?: string }> = {
   "financeiro-a": { role: "financeiro" },
   "campo-a": { role: "campo" },
   "painel-a": { role: "painel" },
-  "client-itau": { role: "cliente", customer_code: "ITAU" },
+  "client-aurora": { role: "cliente", customer_code: "ITAU" },
 };
 
 const LEEM = ["owner-a", "admin-a", "ops-a", "comercial-a"];
-const NAO_LEEM = ["support-a", "wms-a", "financeiro-a", "campo-a", "painel-a", "client-itau"];
+const NAO_LEEM = ["support-a", "wms-a", "financeiro-a", "campo-a", "painel-a", "client-aurora"];
 
 before(async () => {
   testEnvironment = await initializeTestEnvironment({
@@ -102,7 +102,7 @@ describe("as medidas da memória", () => {
   });
 
   it("ninguém grava pelo navegador, e o cursor da rotina não abre", async () => {
-    for (const uid of ["owner-a", "ops-a", "client-itau"]) {
+    for (const uid of ["owner-a", "ops-a", "client-aurora"]) {
       const database = firestore(uid);
       await assertFails(setDoc(doc(database, "ai_measures", "med_novo"), { tipo: "duracao_item" }));
       await assertFails(updateDoc(doc(database, "ai_measures", DO_ITAU), { homem_minuto_por_unidade: 1 }));
@@ -121,7 +121,7 @@ describe("as sugestões da memória (parte 5.2a)", () => {
       await assertSucceeds(getDoc(doc(firestore(uid), "ai_suggestions", "sug_outro")));
       await assertSucceeds(getDocs(query(collection(firestore(uid), "ai_suggestions"), where("customer_code", "==", "ITAU"))));
     }
-    for (const uid of ["comercial-a", "support-a", "campo-a", "painel-a", "client-itau"]) await assertFails(getDoc(doc(firestore(uid), "ai_suggestions", "sug_ops")));
+    for (const uid of ["comercial-a", "support-a", "campo-a", "painel-a", "client-aurora"]) await assertFails(getDoc(doc(firestore(uid), "ai_suggestions", "sug_ops")));
   });
 
   it("ninguém grava pelo navegador, nem quem pediu", async () => {
@@ -151,14 +151,14 @@ describe("os dias parado do estoque (parte 5.4a)", () => {
       await assertSucceeds(getDoc(doc(firestore(uid), "ai_stock_age", "item_itau")));
       await assertSucceeds(getDocs(query(collection(firestore(uid), "ai_stock_age"), where("customer_code", "==", "ITAU"))));
     }
-    for (const uid of ["comercial-a", "financeiro-a", "campo-a", "painel-a", "client-itau"]) {
+    for (const uid of ["comercial-a", "financeiro-a", "campo-a", "painel-a", "client-aurora"]) {
       await assertFails(getDoc(doc(firestore(uid), "ai_stock_age", "item_itau")));
       await assertFails(getDocs(query(collection(firestore(uid), "ai_stock_age"), where("customer_code", "==", "ITAU"))));
     }
   });
 
   it("ninguém grava pelo navegador", async () => {
-    for (const uid of ["owner-a", "wms-a", "client-itau"]) {
+    for (const uid of ["owner-a", "wms-a", "client-aurora"]) {
       const database = firestore(uid);
       await assertFails(setDoc(doc(database, "ai_stock_age", "item_novo"), { tipo: "item", customer_code: "ITAU" }));
       await assertFails(updateDoc(doc(database, "ai_stock_age", "item_itau"), { saldo: 1 }));
@@ -173,14 +173,14 @@ describe("o alerta do item parado (parte 5.4d)", () => {
       await assertSucceeds(getDoc(doc(firestore(uid), "ai_stock_alerts", "alerta_itau")));
       await assertSucceeds(getDocs(query(collection(firestore(uid), "ai_stock_alerts"), where("status", "==", "proposta"))));
     }
-    for (const uid of ["wms-a", "support-a", "comercial-a", "financeiro-a", "campo-a", "painel-a", "client-itau"]) {
+    for (const uid of ["wms-a", "support-a", "comercial-a", "financeiro-a", "campo-a", "painel-a", "client-aurora"]) {
       await assertFails(getDoc(doc(firestore(uid), "ai_stock_alerts", "alerta_itau")));
       await assertFails(getDocs(query(collection(firestore(uid), "ai_stock_alerts"), where("customer_code", "==", "ITAU"))));
     }
   });
 
   it("ninguém grava pelo navegador, nem a coordenação", async () => {
-    for (const uid of ["owner-a", "ops-a", "client-itau"]) {
+    for (const uid of ["owner-a", "ops-a", "client-aurora"]) {
       const database = firestore(uid);
       await assertFails(setDoc(doc(database, "ai_stock_alerts", "alerta_novo"), { customer_code: "ITAU", status: "proposta" }));
       await assertFails(updateDoc(doc(database, "ai_stock_alerts", "alerta_itau"), { status: "aprovada" }));

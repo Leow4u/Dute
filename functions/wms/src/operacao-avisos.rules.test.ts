@@ -44,8 +44,8 @@ const PAPEIS: Record<string, { role: string; customer_code?: string }> = {
   "campo-a": { role: "campo" },
   "comercial-a": { role: "comercial" },
   "financeiro-a": { role: "financeiro" },
-  "client-itau": { role: "cliente", customer_code: "ITAU" },
-  "client-safra": { role: "cliente", customer_code: "SAFRA" },
+  "client-aurora": { role: "cliente", customer_code: "ITAU" },
+  "client-horizonte": { role: "cliente", customer_code: "SAFRA" },
 };
 
 const EQUIPE_SEM_LEITURA = ["ops-a", "support-a", "wms-a", "campo-a", "comercial-a", "financeiro-a"];
@@ -57,9 +57,9 @@ beforeEach(async () => {
     for (const [uid, perfil] of Object.entries(PAPEIS)) await setDoc(doc(database, "users", uid), { nome: uid, ...perfil });
     await setDoc(doc(database, "client_notifications", AVISO_ITAU), { id: AVISO_ITAU, customer_code: "ITAU", modelo: "nf_emitida", titulo: "NF 1234 emitida", texto: "R$ 1.000,00" });
     await setDoc(doc(database, "client_notifications", AVISO_SAFRA), { id: AVISO_SAFRA, customer_code: "SAFRA", modelo: "os_agendada", titulo: "OS 10050-01 agendada", texto: "Transporte" });
-    await setDoc(doc(database, "email_outbox", EMAIL_ITAU), { id: EMAIL_ITAU, customer_code: "ITAU", to: ["gestor@itau.com"], status: "pending" });
+    await setDoc(doc(database, "email_outbox", EMAIL_ITAU), { id: EMAIL_ITAU, customer_code: "ITAU", to: ["gestor@aurora.example"], status: "pending" });
     await setDoc(doc(database, "notification_cursors", "avisos"), { evento_id: "evt_x" });
-    await setDoc(doc(database, "client_notification_reads", "client-itau"), { uid: "client-itau", customer_code: "ITAU" });
+    await setDoc(doc(database, "client_notification_reads", "client-aurora"), { uid: "client-aurora", customer_code: "ITAU" });
   });
 });
 
@@ -80,10 +80,10 @@ function firestore(uid: string) {
 
 describe("client_notifications", () => {
   it("o cliente lê só os próprios avisos, pela consulta do próprio código", async () => {
-    await assertSucceeds(getDoc(doc(firestore("client-itau"), "client_notifications", AVISO_ITAU)));
-    await assertSucceeds(getDocs(query(collection(firestore("client-itau"), "client_notifications"), where("customer_code", "==", "ITAU"))));
-    await assertFails(getDoc(doc(firestore("client-itau"), "client_notifications", AVISO_SAFRA)));
-    await assertFails(getDocs(collection(firestore("client-itau"), "client_notifications")));
+    await assertSucceeds(getDoc(doc(firestore("client-aurora"), "client_notifications", AVISO_ITAU)));
+    await assertSucceeds(getDocs(query(collection(firestore("client-aurora"), "client_notifications"), where("customer_code", "==", "ITAU"))));
+    await assertFails(getDoc(doc(firestore("client-aurora"), "client_notifications", AVISO_SAFRA)));
+    await assertFails(getDocs(collection(firestore("client-aurora"), "client_notifications")));
     await assertFails(getDoc(doc(testEnvironment.unauthenticatedContext().firestore(), "client_notifications", AVISO_ITAU)));
   });
 
@@ -93,7 +93,7 @@ describe("client_notifications", () => {
   });
 
   it("ninguém grava pelo navegador, nem o cliente no próprio aviso", async () => {
-    for (const uid of ["owner-a", "client-itau"]) {
+    for (const uid of ["owner-a", "client-aurora"]) {
       await assertFails(setDoc(doc(firestore(uid), "client_notifications", "ntf_novo"), { customer_code: "ITAU", titulo: "x" }));
       await assertFails(updateDoc(doc(firestore(uid), "client_notifications", AVISO_ITAU), { titulo: "outro" }));
       await assertFails(deleteDoc(doc(firestore(uid), "client_notifications", AVISO_ITAU)));
@@ -104,12 +104,12 @@ describe("client_notifications", () => {
 describe("email_outbox e notification_cursors", () => {
   it("a fila de e-mail é só de owner e admin, e ninguém grava", async () => {
     for (const uid of ["owner-a", "admin-a"]) await assertSucceeds(getDoc(doc(firestore(uid), "email_outbox", EMAIL_ITAU)));
-    for (const uid of [...EQUIPE_SEM_LEITURA, "client-itau"]) await assertFails(getDoc(doc(firestore(uid), "email_outbox", EMAIL_ITAU)));
+    for (const uid of [...EQUIPE_SEM_LEITURA, "client-aurora"]) await assertFails(getDoc(doc(firestore(uid), "email_outbox", EMAIL_ITAU)));
     await assertFails(updateDoc(doc(firestore("owner-a"), "email_outbox", EMAIL_ITAU), { status: "sent" }));
   });
 
   it("o cursor da rotina não abre pelo navegador", async () => {
-    for (const uid of ["owner-a", "admin-a", "client-itau"]) {
+    for (const uid of ["owner-a", "admin-a", "client-aurora"]) {
       await assertFails(getDoc(doc(firestore(uid), "notification_cursors", "avisos")));
       await assertFails(setDoc(doc(firestore(uid), "notification_cursors", "avisos"), { evento_id: "" }));
     }
@@ -118,10 +118,10 @@ describe("email_outbox e notification_cursors", () => {
 
 describe("client_notification_reads (parte 4.6c)", () => {
   it("cada login lê só até quando viu, e ninguém grava pelo navegador", async () => {
-    await assertSucceeds(getDoc(doc(firestore("client-itau"), "client_notification_reads", "client-itau")));
-    for (const uid of ["client-safra", "owner-a", "admin-a", "ops-a"]) await assertFails(getDoc(doc(firestore(uid), "client_notification_reads", "client-itau")));
-    await assertFails(getDoc(doc(testEnvironment.unauthenticatedContext().firestore(), "client_notification_reads", "client-itau")));
-    await assertFails(setDoc(doc(firestore("client-itau"), "client_notification_reads", "client-itau"), { uid: "client-itau", customer_code: "ITAU" }));
-    await assertFails(setDoc(doc(firestore("client-safra"), "client_notification_reads", "client-safra"), { uid: "client-safra" }));
+    await assertSucceeds(getDoc(doc(firestore("client-aurora"), "client_notification_reads", "client-aurora")));
+    for (const uid of ["client-horizonte", "owner-a", "admin-a", "ops-a"]) await assertFails(getDoc(doc(firestore(uid), "client_notification_reads", "client-aurora")));
+    await assertFails(getDoc(doc(testEnvironment.unauthenticatedContext().firestore(), "client_notification_reads", "client-aurora")));
+    await assertFails(setDoc(doc(firestore("client-aurora"), "client_notification_reads", "client-aurora"), { uid: "client-aurora", customer_code: "ITAU" }));
+    await assertFails(setDoc(doc(firestore("client-horizonte"), "client_notification_reads", "client-horizonte"), { uid: "client-horizonte" }));
   });
 });

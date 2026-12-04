@@ -81,11 +81,11 @@ beforeEach(async () => {
   await fetch(`http://${host}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, { method: "DELETE" });
   const batch = db.batch();
   batch.set(db.collection("client_access").doc("ITAU"), { customer_code: "ITAU", modules: ["wms", "operacao", "financeiro"] });
-  // A Safra contratou só a armazenagem e as faturas: a OS dela não dá aviso.
+  // A DEMO-Banco Horizonte contratou só a armazenagem e as faturas: a OS dela não dá aviso.
   batch.set(db.collection("client_access").doc("SAFRA"), { customer_code: "SAFRA", modules: ["wms", "financeiro"] });
-  batch.set(db.collection("customer_contacts").doc("ct_gestora"), { customer_code: "ITAU", email: "gestora@itau.com", papel: "gestor_cliente", ativo: true, avisos: ["os_agendada", "nf_emitida"] });
+  batch.set(db.collection("customer_contacts").doc("ct_gestora"), { customer_code: "ITAU", email: "gestora@aurora.example", papel: "gestor_cliente", ativo: true, avisos: ["os_agendada", "nf_emitida"] });
   batch.set(db.collection("customer_contacts").doc("ct_obra"), { customer_code: "ITAU", email: "obra@gerenciadora.com", papel: "gerenciadora", ativo: true, avisos: ["os_agendada", "nf_emitida"] });
-  batch.set(db.collection("customer_contacts").doc("ct_safra"), { customer_code: "SAFRA", email: "gestor@safra.com", papel: "gestor_cliente", ativo: true, avisos: ["os_agendada"] });
+  batch.set(db.collection("customer_contacts").doc("ct_safra"), { customer_code: "SAFRA", email: "gestor@horizonte.com", papel: "gestor_cliente", ativo: true, avisos: ["os_agendada"] });
   batch.set(db.collection("service_orders").doc("10050-01"), { id: "10050-01", customer_code: "ITAU", tipo: "servico", servicos: ["transporte"], janela: { data: "2026-10-29", inicio: "08:00", fim: "12:00" } });
   batch.set(db.collection("service_orders").doc("10060-01"), { id: "10060-01", customer_code: "SAFRA", tipo: "servico", servicos: ["transporte"], janela: { data: "2026-10-29", inicio: "08:00", fim: null } });
   batch.set(db.collection("client_faturas").doc("fat_itau"), { id: "fat_itau", customer_code: "ITAU", nf: { numero: "1234" }, valor_cents: 50000, vencimento: "2026-11-27" });
@@ -122,8 +122,8 @@ describe("a rotina dos avisos", () => {
 
     const [daNfPorEmail, daOsPorEmail] = await emails();
     // A OS vai à gestora e à gerenciadora; a NF, que leva valor, só à gestora.
-    assert.deepEqual(daOsPorEmail.to, ["gestora@itau.com", "obra@gerenciadora.com"]);
-    assert.deepEqual(daNfPorEmail.to, ["gestora@itau.com"]);
+    assert.deepEqual(daOsPorEmail.to, ["gestora@aurora.example", "obra@gerenciadora.com"]);
+    assert.deepEqual(daNfPorEmail.to, ["gestora@aurora.example"]);
     assert.equal(daOsPorEmail.status, "audit");
     assert.match(daOsPorEmail.text, /https:\/\/app\.dutelog\.com\.br\/portal\/servicos\?os=10050-01/);
 
@@ -198,7 +198,7 @@ describe("a rotina dos avisos", () => {
     assert.equal(aviso.texto, "Sem movimento há 90 dias ou mais · POLO-M");
     assert.equal(aviso.link, "/portal/estoque");
     const [email] = await emails();
-    assert.deepEqual(email.to, ["gestora@itau.com"]);
+    assert.deepEqual(email.to, ["gestora@aurora.example"]);
     assert.match(email.text, /https:\/\/app\.dutelog\.com\.br\/portal\/estoque/);
   });
 
@@ -295,7 +295,7 @@ describe("a rotina dos avisos", () => {
 
 describe("a fila de e-mail", () => {
   async function pendente(id: string, tentativas = 0) {
-    await db.collection(EMAIL_OUTBOX_COLLECTION).doc(id).set({ id, to: ["gestora@itau.com"], subject: "Assunto", text: "Texto", status: "pending", tentativas });
+    await db.collection(EMAIL_OUTBOX_COLLECTION).doc(id).set({ id, to: ["gestora@aurora.example"], subject: "Assunto", text: "Texto", status: "pending", tentativas });
   }
 
   it("o enviado guarda o id do provedor e não sai de novo", async () => {
@@ -339,7 +339,7 @@ describe("a fila de e-mail", () => {
     assert.equal(relatoDosDesistidos([]), null);
     assert.equal(
       relatoDosDesistidos([
-        { id: "mail_b", erro: "Resend recusou o envio (422): gestora@itau.com não existe" },
+        { id: "mail_b", erro: "Resend recusou o envio (422): gestora@aurora.example não existe" },
         { id: "mail_c", erro: "Resend recusou o envio (500): fora do ar" },
       ]),
       [
@@ -352,15 +352,15 @@ describe("a fila de e-mail", () => {
 });
 
 describe("o sino visto (parte 4.6c)", () => {
-  const roberto = { uid: "cli-itau", role: "cliente" as const, customer_code: "ITAU" };
+  const roberto = { uid: "cli-aurora", role: "cliente" as const, customer_code: "ITAU" };
 
   it("grava até quando o login viu os avisos; repetir só avança o instante", async () => {
     assert.deepEqual(await markNotificationsReadFor(db, roberto, {}, () => AS_10H), { lidos_ate: AS_10H.toISOString() });
-    let marca = (await db.collection(CLIENT_NOTIFICATION_READS_COLLECTION).doc("cli-itau").get()).data()!;
+    let marca = (await db.collection(CLIENT_NOTIFICATION_READS_COLLECTION).doc("cli-aurora").get()).data()!;
     assert.equal(marca.customer_code, "ITAU");
     assert.equal(marca.lidos_ate.toMillis(), AS_10H.getTime());
     await markNotificationsReadFor(db, roberto, undefined, () => minutos(AS_10H, 3));
-    marca = (await db.collection(CLIENT_NOTIFICATION_READS_COLLECTION).doc("cli-itau").get()).data()!;
+    marca = (await db.collection(CLIENT_NOTIFICATION_READS_COLLECTION).doc("cli-aurora").get()).data()!;
     assert.equal(marca.lidos_ate.toMillis(), minutos(AS_10H, 3).getTime());
     assert.equal((await db.collection(EVENTS_COLLECTION).get()).size, 0, "marcar como visto não é evento");
   });

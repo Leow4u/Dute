@@ -178,7 +178,7 @@ do "Pronto quando".
     geração no bucket falso, copiado de `arquivos.integration.test.ts:49-64`.
     O nome `.zip` recusaria antes, no schema.
 14. Os ajudantes vêm de `confirmacao.integration.test.ts`: o `beforeEach`,
-    `necton`, `enviar`, `enviadaComPedido`, `confirmar`, `aprovar` e os
+    `demoCerrado`, `enviar`, `enviadaComPedido`, `confirmar`, `aprovar` e os
     atores. O teste declara também o `leonardo`, admin, e o financeiro.
 15. As linhas de hoje: `getProfile` 1440, `requireBillingWrite` 1527-1534,
     `requireOperationsCoordinator` 1545-1552 e a `MATRIZ` 80-302.
@@ -219,8 +219,8 @@ do "Pronto quando".
     é história.
 24. Os dados de teste:
     - `PRECO` entra em `src/test/eventos-ficha.ts`;
-    - `retornada({ fotoDoRetorno })` parte de `NECTON_RETORNADA`;
-    - `necton` é uma constante, e não uma função.
+    - `retornada({ fotoDoRetorno })` parte de `DEMO_CERRADO_RETORNADA`;
+    - `demoCerrado` é uma constante, e não uma função.
 
     `ENCONTRO_RETORNADO` (`src/test/eventos-agenda.ts`) passa a ter os
     momentos e o retorno feitos, sem foto, como a prancha. O
@@ -534,7 +534,7 @@ git commit -m "feat(app): o preço e a proposta no Confirmar de quem escreve val
 
 - [ ] **Step 1: Write the failing tests**
 
-`ficha.test.ts` (o da parte 8: o `tudoFeito` e o `soEntregaDeVolta` ganham uma foto em `retorno_ao_estoque`, e `oQueFalta(necton)`, `oQueFalta(soEntregaDeVolta)` e `oQueFalta(tudoFeito)` continuam como a parte 8 os escreveu; a Necton, em `no_evento`, não tem o `retorno_ao_estoque` registrado, e as fotos do retorno só contam com ele):
+`ficha.test.ts` (o da parte 8: o `tudoFeito` e o `soEntregaDeVolta` ganham uma foto em `retorno_ao_estoque`, e `oQueFalta(demoCerrado)`, `oQueFalta(soEntregaDeVolta)` e `oQueFalta(tudoFeito)` continuam como a parte 8 os escreveu; a DEMO-Banco Cerrado, em `no_evento`, não tem o `retorno_ao_estoque` registrado, e as fotos do retorno só contam com ele):
 
 ```ts
 it("o preço em branco só entra para quem lê valores, antes das fotos do retorno", () => {
@@ -546,13 +546,13 @@ it("o preço em branco só entra para quem lê valores, antes das fotos do retor
 it("a linha Fechar a edição tem a ação só em retornado e só para quem confirma", () => {
   expect(linhasDaFicha(retornada(), "admin", PRECO).at(-1)?.acao).toBe("fechar");
   expect(linhasDaFicha(retornada(), "wms", undefined).at(-1)?.acao).toBeNull();
-  expect(linhasDaFicha(necton(), "admin", PRECO).at(-1)?.acao).toBeNull();
+  expect(linhasDaFicha(demoCerrado(), "admin", PRECO).at(-1)?.acao).toBeNull();
 });
 ```
 
 `agenda.test.ts`: `prazoDaLinha(retornada(), hoje, { ...PRECO, fechado_cents: null })` é "Faltam o preço fechado e as fotos do retorno" e `prazoDaLinha(retornada(), hoje)`, "Faltam as fotos do retorno" (a conta de `ficha.ts`, sem cópia).
 
-`evento-view.test.tsx` (no molde do arquivo): para `admin` com `preco`, a lista ganha "BTG Pactual · edição 2027 · 28 e 29/01 · Hotel Unique · PED-0007 separado · lacre 88412 · R$ 9.800,00", "Pedido confirmado e preço fechado", "R$ 9.800,00 · proposta anexa", "Preço fechado", "Alterar", "R$ 9.800,00", "Cobre", "Frete, equipe e montagem", "Proposta", "proposta-necton-2027.pdf", "Fechado por", "Guilherme · 05/12/2026"; para `wms` (`preco` ausente), nenhum texto com "R$", "Preço fechado", "Proposta", "Fechado por" ou "Alterar", o cabeçalho acaba em "lacre 88412" e o passo 1 é "Pedido confirmado"; a Necton em `retornado` para `admin` tem "Fechar edição" e para `wms` não; `violacoesDeAcessibilidade` igual a `[]`. `eventos-view.test.tsx`: "Para fechar" diz "Faltam o preço fechado e as fotos do retorno" com `precos` e "Faltam as fotos do retorno" sem; a linha de "Próximos" leva "R$ 6.200,00" só com `precos`. `dialogos-do-fechamento.test.tsx` (jsdom, como `pedidos.dialogos.test.tsx`): o "Fechar preço" fica "Fechando preço…" e o Esc não fecha enquanto a callable não responde; a callable recebe `fechado_cents: 980000` e, na nova tentativa, a mesma `idempotency_key`; o "Fechar edição" idem com `closeEventEdition`.
+`evento-view.test.tsx` (no molde do arquivo): para `admin` com `preco`, a lista ganha "BTG Pactual · edição 2027 · 28 e 29/01 · Hotel Unique · PED-0007 separado · lacre 88412 · R$ 9.800,00", "Pedido confirmado e preço fechado", "R$ 9.800,00 · proposta anexa", "Preço fechado", "Alterar", "R$ 9.800,00", "Cobre", "Frete, equipe e montagem", "Proposta", "proposta-demo-cerrado-2027.pdf", "Fechado por", "Guilherme · 05/12/2026"; para `wms` (`preco` ausente), nenhum texto com "R$", "Preço fechado", "Proposta", "Fechado por" ou "Alterar", o cabeçalho acaba em "lacre 88412" e o passo 1 é "Pedido confirmado"; a DEMO-Banco Cerrado em `retornado` para `admin` tem "Fechar edição" e para `wms` não; `violacoesDeAcessibilidade` igual a `[]`. `eventos-view.test.tsx`: "Para fechar" diz "Faltam o preço fechado e as fotos do retorno" com `precos` e "Faltam as fotos do retorno" sem; a linha de "Próximos" leva "R$ 6.200,00" só com `precos`. `dialogos-do-fechamento.test.tsx` (jsdom, como `pedidos.dialogos.test.tsx`): o "Fechar preço" fica "Fechando preço…" e o Esc não fecha enquanto a callable não responde; a callable recebe `fechado_cents: 980000` e, na nova tentativa, a mesma `idempotency_key`; o "Fechar edição" idem com `closeEventEdition`.
 
 - [ ] **Step 2: Run tests to verify they fail**
 

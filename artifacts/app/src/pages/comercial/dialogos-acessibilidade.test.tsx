@@ -48,8 +48,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const AUTORIZACAO = { id: "aut_1", pedido: "4500000009", cliente: "Itaú Unibanco", demandas: ["10045"], daMedicao: false } as unknown as LinhaAutorizada;
-const PRAZO = { numero: "10045", rotulo: "Demanda 10045", cliente: "Itaú Unibanco", limite: "2026-10-20" } as unknown as LinhaDoPrazoVencido;
+const AUTORIZACAO = { id: "aut_1", pedido: "4500000009", cliente: "DEMO-Banco Aurora", demandas: ["10045"], daMedicao: false } as unknown as LinhaAutorizada;
+const PRAZO = { numero: "10045", rotulo: "Demanda 10045", cliente: "DEMO-Banco Aurora", limite: "2026-10-20" } as unknown as LinhaDoPrazoVencido;
 
 const DIALOGOS: Array<[string, (ocupado: boolean) => React.ReactElement]> = [
   ["Cancelar autorização", (ocupado) => <CancelarAutorizacaoDialog autorizacao={AUTORIZACAO} ocupado={ocupado} erro={null} onVoltar={noop} onConfirmar={noop} />],

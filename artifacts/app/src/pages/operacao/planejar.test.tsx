@@ -39,7 +39,7 @@ vi.mock("@/lib/operacao/leitura", () => ({
       chave === "demands/10045"
         ? mapear("10045", {
             customer_code: "ITAU",
-            customer_name: "Itaú Unibanco",
+            customer_name: "DEMO-Banco Aurora",
             titulo: "Mudança do 6º para o 9º andar",
             tipo: "planejada",
             entrada: "comercial",

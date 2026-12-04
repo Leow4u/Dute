@@ -293,7 +293,7 @@ mensal; fila; conferência final. Ligado no `dute-prod` em 21/10.
 Omie e sem legado da planilha. (A NFS-e pela Omie veio depois, em 24/10,
 na pergunta 21 da Fase 7: a Omie emite a nota; os clientes continuam
 entrando pela tela de Clientes.) Os clientes entram pela tela de Clientes
-(Itaú, Safra e BTG primeiro; prospect quando o pedido chegar). Tabelas e
+(DEMO-Banco Aurora, DEMO-Banco Horizonte e BTG primeiro; prospect quando o pedido chegar). Tabelas e
 contratos continuam entrando pelas cargas.
 
 **Partes, em ordem.**
@@ -303,7 +303,7 @@ contratos continuam entrando pelas cargas.
 | 6.20 | Razão social e CNPJ da Dutelog no cabeçalho do PDF (pergunta 15 do desenho), como constantes do papel | Documento renderiza os dois; teste de textos do documento |
 | 6.21 | Ferramenta do contador: `cargas/contador.ts` com dry-run, que grava `demand_counters/geral.ultimo` nunca abaixo de 10000 nem do maior `demands/{numero}` | Recusa valor menor que o maior existente; dry-run não grava |
 | 6.22 | Pendências da parte 17 que mudam código: segmento "A faturar" na fila para demanda sem autorização; `contrato_id` gerado no servidor; `comercialStatus` removida; ações sem botão decididas (Perdido em rascunho e aprovado, Aditivo em execução a orçar) conforme a pergunta 10 da seção 13 | Um teste por item |
-| 6.23 | Operação de go-live, da máquina do Leonardo, registrada em `comercial-producao.md`: export gerenciado, cargas de tabelas (Padrão Dutelog, LPU do Itaú Comercial e Noturna, RFQ 2021 encerrada, Safra quando chegar) e de contratos com dry-run antes de cada `--executar`; contador; clientes à mão; papel `comercial` ao Guilherme | Relatórios do dry-run conferidos antes de gravar |
+| 6.23 | Operação de go-live, da máquina do Leonardo, registrada em `comercial-producao.md`: export gerenciado, cargas de tabelas (Padrão Dutelog, LPU do DEMO-Banco Aurora Comercial e Noturna, RFQ 2021 encerrada, DEMO-Banco Horizonte quando chegar) e de contratos com dry-run antes de cada `--executar`; contador; clientes à mão; papel `comercial` ao Guilherme | Relatórios do dry-run conferidos antes de gravar |
 | 6.24 | Uma semana em paralelo com o Excel; ajustes das perguntas de uso (1, 7, 8, 14, 16 do desenho) em PRs pequenos conforme o uso pedir | Teste por ajuste |
 | 6.25 | Registro: `fase-6-comercial.md` com as respostas e `comercial-producao.md` com o que foi feito de cada passo | Documentação |
 
@@ -370,7 +370,7 @@ veículo, cancelar com motivo; eventos `os.created`, `os.scheduled`,
 3.0; lista na seção 13):
 
 1. Faturamento no fim da demanda; medição parcial só para contrato que a
-   exige (o Safra já tem a medição mensal). O PO do Itaú entra pela
+   exige (o DEMO-Banco Horizonte já tem a medição mensal). O PO do DEMO-Banco Aurora entra pela
    autorização de faturamento, que já existe; o aditivo recebe o próprio
    aceite.
 2. A assinatura no local aceita as quantidades executadas; o preço do que
@@ -520,7 +520,7 @@ todo o app.
 
 - Fatura-se a demanda, pelo orçamento aprovado mais os aditivos (ou a RV de
   execução validada), com a autorização de faturamento do cliente que já
-  existe: pedido e aceite (Itaú), medição aprovada (Safra), portal do
+  existe: pedido e aceite (DEMO-Banco Aurora), medição aprovada (DEMO-Banco Horizonte), portal do
   fornecedor ou outro registro. A armazenagem continua na fatura do WMS até
   a Fase 7.
 - A NF é emitida fora do sistema até a integração da Fase 7; o sistema

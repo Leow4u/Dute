@@ -45,8 +45,8 @@ const PAPEIS: Record<string, { role: string; customer_code?: string }> = {
   "campo-a": { role: "campo" },
   "comercial-a": { role: "comercial" },
   "financeiro-a": { role: "financeiro" },
-  "client-itau": { role: "cliente", customer_code: "ITAU" },
-  "client-safra": { role: "cliente", customer_code: "SAFRA" },
+  "client-aurora": { role: "cliente", customer_code: "ITAU" },
+  "client-horizonte": { role: "cliente", customer_code: "SAFRA" },
   "client-btg": { role: "cliente", customer_code: "BTG" },
 };
 
@@ -62,7 +62,7 @@ beforeEach(async () => {
   await testEnvironment.withSecurityRulesDisabled(async (context) => {
     const database = context.firestore();
     for (const [uid, perfil] of Object.entries(PAPEIS)) await setDoc(doc(database, "users", uid), { nome: uid, ...perfil });
-    // O Itaú tem a armazenagem no contrato; a Safra só a Operação; a BTG fica sem client_access (vale o padrão, com a armazenagem).
+    // O DEMO-Banco Aurora tem a armazenagem no contrato; a DEMO-Banco Horizonte só a Operação; a BTG fica sem client_access (vale o padrão, com a armazenagem).
     await setDoc(doc(database, "client_access", "ITAU"), { customer_code: "ITAU", modules: ["wms", "financeiro"] });
     await setDoc(doc(database, "client_access", "SAFRA"), { customer_code: "SAFRA", modules: ["operacao"] });
   });
@@ -118,7 +118,7 @@ describe("os arquivos da edição do evento no Storage", () => {
       await assertSucceeds(subir(uid, foto("ITAU", nome("ft", 1, n, "jpg")), JPEG, "image/jpeg"));
       await assertSucceeds(subir(uid, documento("ITAU", nome("dc", 1, n, "pdf")), PDF, "application/pdf"));
     }
-    for (const uid of ["financeiro-a", "support-a", "comercial-a", "campo-a", "client-itau", null]) {
+    for (const uid of ["financeiro-a", "support-a", "comercial-a", "campo-a", "client-aurora", null]) {
       n += 1;
       await assertFails(subir(uid, foto("ITAU", nome("ft", 1, n, "jpg")), JPEG, "image/jpeg"));
       await assertFails(subir(uid, documento("ITAU", nome("dc", 1, n, "pdf")), PDF, "application/pdf"));
@@ -130,11 +130,11 @@ describe("os arquivos da edição do evento no Storage", () => {
     const doDocumento = documento("ITAU", nome("dc", 2, 1, "xlsx"));
     await assertSucceeds(subir("ops-a", daFoto, JPEG, "image/jpeg"));
     await assertSucceeds(subir("wms-a", doDocumento, XLSX, PLANILHA));
-    for (const uid of [...EQUIPE_INTERNA, "client-itau"]) {
+    for (const uid of [...EQUIPE_INTERNA, "client-aurora"]) {
       await assertSucceeds(ler(uid, daFoto));
       await assertSucceeds(ler(uid, doDocumento));
     }
-    for (const uid of ["client-safra", "client-btg", "comercial-a", "campo-a"]) {
+    for (const uid of ["client-horizonte", "client-btg", "comercial-a", "campo-a"]) {
       await assertFails(ler(uid, daFoto));
       await assertFails(ler(uid, doDocumento));
     }
@@ -146,28 +146,28 @@ describe("os arquivos da edição do evento no Storage", () => {
       n += 1;
       await assertSucceeds(subir(uid, valores("ITAU", nome("dc", 3, n, "pdf")), PDF, "application/pdf"));
     }
-    for (const uid of ["wms-a", "ops-a", "support-a", "campo-a", "client-itau", "client-btg", "client-safra"]) {
+    for (const uid of ["wms-a", "ops-a", "support-a", "campo-a", "client-aurora", "client-btg", "client-horizonte"]) {
       n += 1;
       await assertFails(subir(uid, valores("ITAU", nome("dc", 3, n, "pdf")), PDF, "application/pdf"));
     }
     const daProposta = valores("ITAU", nome("dc", 3, 1, "pdf"));
-    for (const uid of [...LEEM_VALORES, "client-itau"]) await assertSucceeds(ler(uid, daProposta));
-    for (const uid of ["wms-a", "ops-a", "support-a", "campo-a", "client-btg", "client-safra"]) await assertFails(ler(uid, daProposta));
+    for (const uid of [...LEEM_VALORES, "client-aurora"]) await assertSucceeds(ler(uid, daProposta));
+    for (const uid of ["wms-a", "ops-a", "support-a", "campo-a", "client-btg", "client-horizonte"]) await assertFails(ler(uid, daProposta));
   });
 
   it("4. o anexo do portal: o cliente com armazenagem sobe no próprio código (o sem client_access também); o sem armazenagem, o outro código e a equipe não; a equipe interna e o próprio cliente leem", async () => {
-    const doItau = anexo("ITAU", nome("an", 4, 1, "pdf"));
-    await assertSucceeds(subir("client-itau", doItau, PDF, "application/pdf"));
+    const doAurora = anexo("ITAU", nome("an", 4, 1, "pdf"));
+    await assertSucceeds(subir("client-aurora", doAurora, PDF, "application/pdf"));
     await assertSucceeds(subir("client-btg", anexo("BTG", nome("an", 4, 2, "pdf")), PDF, "application/pdf"));
-    await assertFails(subir("client-safra", anexo("SAFRA", nome("an", 4, 3, "pdf")), PDF, "application/pdf"));
-    await assertFails(subir("client-itau", anexo("SAFRA", nome("an", 4, 4, "pdf")), PDF, "application/pdf"));
+    await assertFails(subir("client-horizonte", anexo("SAFRA", nome("an", 4, 3, "pdf")), PDF, "application/pdf"));
+    await assertFails(subir("client-aurora", anexo("SAFRA", nome("an", 4, 4, "pdf")), PDF, "application/pdf"));
     let n = 4;
     for (const uid of ["owner-a", "ops-a", "wms-a", null]) {
       n += 1;
       await assertFails(subir(uid, anexo("ITAU", nome("an", 4, n, "pdf")), PDF, "application/pdf"));
     }
-    for (const uid of [...EQUIPE_INTERNA, "client-itau"]) await assertSucceeds(ler(uid, doItau));
-    for (const uid of ["client-safra", "client-btg", "comercial-a", "campo-a"]) await assertFails(ler(uid, doItau));
+    for (const uid of [...EQUIPE_INTERNA, "client-aurora"]) await assertSucceeds(ler(uid, doAurora));
+    for (const uid of ["client-horizonte", "client-btg", "comercial-a", "campo-a"]) await assertFails(ler(uid, doAurora));
   });
 
   it("5. fotos: só ft_ com 16 hex e jpg, png ou webp, imagem, menos de 8 MiB; a edição fora de ced_<16 hex> recusa; regravar e apagar recusam", async () => {
@@ -221,33 +221,33 @@ describe("os arquivos da edição do evento no Storage", () => {
   });
 
   it("8. o anexo do portal: an_ com 16 hex, PDF, imagem ou planilha, até 10 MiB; nome fora do padrão, .exe, 10 MiB + 1, regravar e apagar recusam", async () => {
-    await assertSucceeds(subir("client-itau", anexo("ITAU", nome("an", 8, 1, "xlsx")), XLSX, PLANILHA));
-    await assertSucceeds(subir("client-itau", anexo("ITAU", nome("an", 8, 2, "png")), JPEG, "image/png"));
-    await assertSucceeds(subir("client-itau", anexo("ITAU", nome("an", 8, 3, "pdf")), new Uint8Array(10 * 1024 * 1024), "application/pdf"));
-    await assertFails(subir("client-itau", anexo("ITAU", "layout.pdf"), PDF, "application/pdf"));
-    await assertFails(subir("client-itau", anexo("ITAU", nome("dc", 8, 4, "pdf")), PDF, "application/pdf"));
-    await assertFails(subir("client-itau", anexo("ITAU", nome("an", 8, 5, "exe")), PDF, "application/octet-stream"));
-    await assertFails(subir("client-itau", anexo("ITAU", nome("an", 8, 6, "xlsx")), XLSX, "application/octet-stream"));
-    await assertFails(subir("client-itau", anexo("ITAU", nome("an", 8, 7, "pdf")), new Uint8Array(10 * 1024 * 1024 + 1), "application/pdf"));
-    await assertFails(subir("client-itau", anexo("ITAU", nome("an", 8, 8, "pdf"), "ced_x"), PDF, "application/pdf"));
+    await assertSucceeds(subir("client-aurora", anexo("ITAU", nome("an", 8, 1, "xlsx")), XLSX, PLANILHA));
+    await assertSucceeds(subir("client-aurora", anexo("ITAU", nome("an", 8, 2, "png")), JPEG, "image/png"));
+    await assertSucceeds(subir("client-aurora", anexo("ITAU", nome("an", 8, 3, "pdf")), new Uint8Array(10 * 1024 * 1024), "application/pdf"));
+    await assertFails(subir("client-aurora", anexo("ITAU", "layout.pdf"), PDF, "application/pdf"));
+    await assertFails(subir("client-aurora", anexo("ITAU", nome("dc", 8, 4, "pdf")), PDF, "application/pdf"));
+    await assertFails(subir("client-aurora", anexo("ITAU", nome("an", 8, 5, "exe")), PDF, "application/octet-stream"));
+    await assertFails(subir("client-aurora", anexo("ITAU", nome("an", 8, 6, "xlsx")), XLSX, "application/octet-stream"));
+    await assertFails(subir("client-aurora", anexo("ITAU", nome("an", 8, 7, "pdf")), new Uint8Array(10 * 1024 * 1024 + 1), "application/pdf"));
+    await assertFails(subir("client-aurora", anexo("ITAU", nome("an", 8, 8, "pdf"), "ced_x"), PDF, "application/pdf"));
     const caminho = anexo("ITAU", nome("an", 8, 9, "pdf"));
-    await assertSucceeds(subir("client-itau", caminho, PDF, "application/pdf"));
-    await assertFails(subir("client-itau", caminho, PDF, "application/pdf"));
-    await assertFails(storage("client-itau").ref(caminho).delete());
+    await assertSucceeds(subir("client-aurora", caminho, PDF, "application/pdf"));
+    await assertFails(subir("client-aurora", caminho, PDF, "application/pdf"));
+    await assertFails(storage("client-aurora").ref(caminho).delete());
     await assertFails(storage("owner-a").ref(caminho).delete());
   });
 
   it("9. com o portal desligado (arquivado ou \"Sem portal\"), o cliente não sobe nem lê o anexo nem a foto; a equipe continua lendo (pergunta 69)", async () => {
     const doAnexo = anexo("ITAU", nome("an", 9, 1, "pdf"));
     const daFoto = foto("ITAU", nome("ft", 9, 2, "jpg"));
-    await assertSucceeds(subir("client-itau", doAnexo, PDF, "application/pdf"));
+    await assertSucceeds(subir("client-aurora", doAnexo, PDF, "application/pdf"));
     await assertSucceeds(subir("ops-a", daFoto, JPEG, "image/jpeg"));
     await testEnvironment.withSecurityRulesDisabled(async (context) => {
       await setDoc(doc(context.firestore(), "client_access", "ITAU"), { customer_code: "ITAU", modules: ["wms", "financeiro"], portal_ativo: false });
     });
-    await assertFails(subir("client-itau", anexo("ITAU", nome("an", 9, 3, "pdf")), PDF, "application/pdf"));
-    await assertFails(ler("client-itau", doAnexo));
-    await assertFails(ler("client-itau", daFoto));
+    await assertFails(subir("client-aurora", anexo("ITAU", nome("an", 9, 3, "pdf")), PDF, "application/pdf"));
+    await assertFails(ler("client-aurora", doAnexo));
+    await assertFails(ler("client-aurora", daFoto));
     await assertSucceeds(ler("ops-a", doAnexo));
     await assertSucceeds(ler("ops-a", daFoto));
   });

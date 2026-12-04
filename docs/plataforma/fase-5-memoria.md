@@ -440,7 +440,7 @@ a rotina em `medidas-gravacao.ts`.
   - A do cliente só usa as OS dele. O id sai do tipo, do cliente e do item.
 - **Zeragem.** `tools/full_reset_btg.py` preserva `ai_measures` e `ai_cursors`.
 - **Testes.**
-  - `medidas.test.ts` resolve à mão um caso de dois clientes: no Itaú, A e B em 20; no Safra, A em 30; na geral, A em 25 e B em 17,5. Cobre também o tempo de trabalho, a amostra, a ordem das OS e o item livre.
+  - `medidas.test.ts` resolve à mão um caso de dois clientes: no DEMO-Banco Aurora, A e B em 20; no DEMO-Banco Horizonte, A em 30; na geral, A em 25 e B em 17,5. Cobre também o tempo de trabalho, a amostra, a ordem das OS e o item livre.
   - `medidas.integration.test.ts` cobre a primeira vez, o evento que não muda, o do último minuto, a OS reaberta e a medida que não mudou.
   - `callables.test.ts` trava a rotina e a falta de callable.
 
@@ -542,7 +542,7 @@ a rotina em `lembrancas-gravacao.ts`.
 - **As regras.** `ai_case_memory` não abre pelo navegador, nem a owner, porque tem preço e é de cada cliente. A callable da parte 5.3b lê pelo cliente e pelo papel.
 - **Zeragem.** `tools/full_reset_btg.py` preserva `ai_case_memory`.
 - **Testes.**
-  - `lembrancas.test.ts` resolve à mão um caso: no Itaú, 12 mesas e 40 cadeiras orçadas por R$ 5.000,00 e 14 mesas, 40 cadeiras e 3 caixas avulsas validadas por R$ 5.600,00, em duas OS de 3 horas e 420 homem-minutos. Cobre também o vetor, o resumo, a demanda direta, o fechamento depois da reabertura, a semelhança e os eventos que contam.
+  - `lembrancas.test.ts` resolve à mão um caso: no DEMO-Banco Aurora, 12 mesas e 40 cadeiras orçadas por R$ 5.000,00 e 14 mesas, 40 cadeiras e 3 caixas avulsas validadas por R$ 5.600,00, em duas OS de 3 horas e 420 homem-minutos. Cobre também o vetor, o resumo, a demanda direta, o fechamento depois da reabertura, a semelhança e os eventos que contam.
   - `lembrancas.integration.test.ts` cobre a primeira vez, a OS de outro cliente que nunca entra, a reabertura, o fechamento, a lembrança que não mudou e o evento do último minuto.
   - `memoria-medidas.rules.test.ts` cobre a regra; `callables.test.ts`, a rotina que roda as duas.
 
@@ -561,7 +561,7 @@ a leitura em `parecidos-gravacao.ts`.
 - **O índice.** `ai_case_memory` por `customer_code` e `fechada_em`, no `firestore.indexes.json`.
 - **Produção.** A callable sobe com a próxima publicação e recusa no `dute-prod`. O roteiro do lançamento conta 117 callables e três índices novos.
 - **Testes.**
-  - `parecidos.test.ts` resolve à mão o pedido de 12 mesas e 40 cadeiras contra três casos do Itaú e um idêntico do Safra. Cobre também a ordem dos empatados, o limite de três, a própria demanda e o pedido.
+  - `parecidos.test.ts` resolve à mão o pedido de 12 mesas e 40 cadeiras contra três casos do DEMO-Banco Aurora e um idêntico do DEMO-Banco Horizonte. Cobre também a ordem dos empatados, o limite de três, a própria demanda e o pedido.
   - `parecidos.integration.test.ts` cobre o cliente da demanda, o caso idêntico do outro cliente, quem pede e que nada grava.
   - `callables.test.ts` trava o formato; `memoria/api.test.ts`, a lista do app.
 
@@ -1435,7 +1435,7 @@ Achada em 25/10/2026.
     variante sem tabela do cliente.
   - O cliente com tabela vencida na variante fica sem preço nela, nunca
     com o da Padrão.
-  - Antes, dava "Tabela Itaú 2027" e R$ 990,00 em vez de R$ 850,00.
+  - Antes, dava "Tabela DEMO-Banco Aurora 2027" e R$ 990,00 em vez de R$ 850,00.
 
 ### Correção: o erro da sugestão parcial contava a OS inteira
 

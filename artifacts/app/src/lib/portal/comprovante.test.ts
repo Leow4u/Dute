@@ -24,7 +24,7 @@ function ficha(extra: Record<string, unknown> = {}) {
   const lida = fichaDaLeitura("10045-01", {
     demanda: "10045",
     customer_code: "ITAU",
-    cliente_nome: "Itaú Unibanco",
+    cliente_nome: "DEMO-Banco Aurora",
     status: "em_revisao",
     edicao: 9,
     servicos: ["transporte", "montagem"],
@@ -56,12 +56,12 @@ function ficha(extra: Record<string, unknown> = {}) {
 
 describe("o comprovante da OS no portal", () => {
   it("a concluída: o serviço, a janela, os locais, o motorista, o feito, quem assinou e as fotos do final", () => {
-    const comprovante = comprovanteDaOs(ficha(), "Itaú Unibanco");
+    const comprovante = comprovanteDaOs(ficha(), "DEMO-Banco Aurora");
     expect(comprovante).toEqual({
       numero: "10045-01",
       demanda: "10045",
       servicos: "Transporte e montagem",
-      cliente: "Itaú Unibanco",
+      cliente: "DEMO-Banco Aurora",
       janela: "22/10/2026 · 07:30–18:00",
       concluidaEm: "22/10/2026 às 16:30",
       origem: "Galpão 3 · Rua das Indústrias, 450",
@@ -85,14 +85,14 @@ describe("o comprovante da OS no portal", () => {
     const comprovante = comprovanteDaOs(ficha({ status: "revisada", conclusao: { ...CONCLUSAO, aceite: "sem_aceite", responsavel: { nome: "Portaria" }, assinatura: null } }), "");
     expect(comprovante?.aceite).toEqual({ nome: "Portaria", detalhe: "Sem aceite no local", assinatura: null });
     // Sem o nome do cadastro, o da demanda copiado na OS.
-    expect(comprovante?.cliente).toBe("Itaú Unibanco");
+    expect(comprovante?.cliente).toBe("DEMO-Banco Aurora");
   });
 
   it("a OS concluída antes da parte 4.3c sai sem as fotos; a aberta, a cancelada e a vistoria não têm comprovante", () => {
     const { arquivos_do_final: _fora, ...semLista } = CONCLUSAO;
-    expect(comprovanteDaOs(ficha({ conclusao: semLista }), "Itaú")?.fotos).toEqual([]);
+    expect(comprovanteDaOs(ficha({ conclusao: semLista }), "DEMO-Banco Aurora")?.fotos).toEqual([]);
     for (const status of ["aberta", "agendada", "em_execucao", "cancelada"]) {
-      expect(comprovanteDaOs(ficha({ status }), "Itaú"), status).toBeNull();
+      expect(comprovanteDaOs(ficha({ status }), "DEMO-Banco Aurora"), status).toBeNull();
       expect(osDoPortal(ficha({ status }), "2026-10-23").comprovante, status).toBe(false);
     }
     expect(temComprovante(ficha({ tipo: "vistoria", status: "revisada" }))).toBe(false);

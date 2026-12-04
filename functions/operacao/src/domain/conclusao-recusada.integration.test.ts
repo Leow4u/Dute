@@ -54,7 +54,7 @@ beforeEach(async () => {
     demanda: "10045",
     seq: 1,
     customer_code: "ITAU",
-    cliente_nome: "Itaú Unibanco",
+    cliente_nome: "DEMO-Banco Aurora",
     status: "agendada",
     escopo_rv: 0,
     itens: [{ id: "ln_1", item: "Cadeira", descricao: "Transporte de cadeira", servico: "Transporte", unidade: "UN", planejado: "10" }],

@@ -60,7 +60,7 @@ vi.mock("@/lib/operacao/leitura", () => ({
           edicao: 5,
           demanda: "10211",
           customer_code: "ITAU",
-          cliente_nome: "Itaú Unibanco",
+          cliente_nome: "DEMO-Banco Aurora",
           servicos: ["transporte"],
           janela: { data: "2026-10-25", inicio: "07:30", fim: "18:00" },
           locais: { origem: { endereco: "Faria Lima 3500" }, destino: { endereco: "Torre B" } },

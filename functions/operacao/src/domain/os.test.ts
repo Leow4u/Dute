@@ -73,7 +73,7 @@ const DEMANDA = {
   validacao: null,
   origem: { local_id: "loc_ceic", complemento: "portaria" },
   destino: { local_id: "loc_faria", complemento: null },
-  customer_name: "Itaú Unibanco",
+  customer_name: "DEMO-Banco Aurora",
 };
 
 const ORCAMENTO = { status: "enviado", rv: 0, customer_code: "ITAU" };
@@ -139,7 +139,7 @@ function os(parcial: Partial<OsGravada> = {}): OsGravada {
       demanda: "10045",
       seq: 1,
       customer_code: "ITAU",
-      cliente_nome: "Itaú Unibanco",
+      cliente_nome: "DEMO-Banco Aurora",
       escopo_rv: 0,
       itens: ESCOPO,
       locais: { origem: null, destino: null },

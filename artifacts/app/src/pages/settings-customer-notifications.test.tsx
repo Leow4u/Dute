@@ -47,11 +47,11 @@ import { COMERCIAL_LIBERADO, comercialLiberado } from "@/lib/liberacao";
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const CLIENTE = {
-  id: "ITAU", code: "ITAU", name: "Itaú Unibanco", sku_prefix: "ITAU", status: "active",
+  id: "ITAU", code: "ITAU", name: "DEMO-Banco Aurora", sku_prefix: "ITAU", status: "active",
   portal_status: "inactive", operation_template: "uniformes",
   primary_contact_name: "Contato principal", primary_contact_email: "principal@cliente.example",
 };
-const OUTRO_CLIENTE = { ...CLIENTE, id: "SAFRA", code: "SAFRA", name: "Banco Safra", sku_prefix: "SAFRA" };
+const OUTRO_CLIENTE = { ...CLIENTE, id: "SAFRA", code: "SAFRA", name: "DEMO-Banco Horizonte", sku_prefix: "SAFRA" };
 const CONTATO = {
   id: "ct_ana", customer_code: CLIENTE.code, nome: "Ana Silva", email: "ana@cliente.example",
   empresa: null, telefone: null, papel: "gestor_cliente", ativo: true,
@@ -379,23 +379,23 @@ describe("destinatários de avisos na página do cliente, em Configurações ›
     await render(CLIENTE);
     await publicar([CONTATO]);
     await tocar("Editar", linhaDoContato());
-    await preencher("contato-nome", "Rascunho do Itaú");
-    fronteiras.chamar.mockRejectedValueOnce(new Error("Falha do Itaú."));
+    await preencher("contato-nome", "Rascunho do DEMO-Banco Aurora");
+    fronteiras.chamar.mockRejectedValueOnce(new Error("Falha do DEMO-Banco Aurora."));
     await tocar("Salvar contato", dialogo());
-    expect(dialogo().textContent).toContain("Falha do Itaú.");
+    expect(dialogo().textContent).toContain("Falha do DEMO-Banco Aurora.");
     const antiga = assinatura();
     await render(OUTRO_CLIENTE);
     expect(antiga.parar).toHaveBeenCalledTimes(1);
     expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(0);
     await esperar(() => expect(secao().textContent).toContain("Carregando contatos…"));
     expect(secao().textContent).not.toContain(CONTATO.nome);
-    expect(secao().textContent).not.toContain("Falha do Itaú.");
+    expect(secao().textContent).not.toContain("Falha do DEMO-Banco Aurora.");
     expect(document.getElementById("contato-nome")).toBeNull();
     await publicar([], OUTRO_CLIENTE.code);
     await tocar("Novo contato", secao());
     expect((document.getElementById("contato-nome") as HTMLInputElement).value).toBe("");
-    await preencher("contato-nome", "Contato Safra");
-    await preencher("contato-email", "contato@safra.example");
+    await preencher("contato-nome", "Contato DEMO-Banco Horizonte");
+    await preencher("contato-email", "contato@horizonte.example");
     await tocar("Salvar contato", dialogo());
     expect(payload().customer_code).toBe(OUTRO_CLIENTE.code);
   });

@@ -48,16 +48,16 @@ describe("planilha XLSX", () => {
   it("o cabeçalho em negrito; texto escapado; reais com duas casas; data como número de série", () => {
     const folha = lerZip(
       planilhaXlsx("NFs a receber", ["NF", "Cliente", "Emissão", "Valor", "Demandas"], [
-        ["1234", "Itaú & Cia <SP>", { data: "2026-10-23" }, { reais: 1_484_550 }, 2],
-        ["77", 'Banco "Safra"', { data: "outubro" }, { reais: -5 }, null],
+        ["1234", "DEMO-Banco Aurora & Cia <SP>", { data: "2026-10-23" }, { reais: 1_484_550 }, 2],
+        ["77", 'Banco "DEMO-Banco Horizonte"', { data: "outubro" }, { reais: -5 }, null],
       ]),
     ).get("xl/worksheets/sheet1.xml")!;
     expect(folha).toContain('<c r="A1" t="inlineStr" s="1"><is><t xml:space="preserve">NF</t></is></c>');
-    expect(folha).toContain('<c r="B2" t="inlineStr"><is><t xml:space="preserve">Itaú &amp; Cia &lt;SP&gt;</t></is></c>');
+    expect(folha).toContain('<c r="B2" t="inlineStr"><is><t xml:space="preserve">DEMO-Banco Aurora &amp; Cia &lt;SP&gt;</t></is></c>');
     expect(folha).toContain('<c r="C2" s="3"><v>46318</v></c>');
     expect(folha).toContain('<c r="D2" s="2"><v>14845.50</v></c>');
     expect(folha).toContain('<c r="E2"><v>2</v></c>');
-    expect(folha).toContain("Banco &quot;Safra&quot;");
+    expect(folha).toContain("Banco &quot;DEMO-Banco Horizonte&quot;");
     expect(folha).toContain('<c r="D3" s="2"><v>-0.05</v></c>');
     // Data fora do formato e célula vazia não viram nada.
     expect(folha).not.toContain('r="C3"');
@@ -76,9 +76,9 @@ describe("planilha XLSX", () => {
   });
 
   it("o nome da aba perde os caracteres que o Excel recusa e fica em 31", () => {
-    const workbook = lerZip(planilhaXlsx("Vencidos: 10/2026 [Itaú]? com um nome longo demais", ["NF"], [])).get("xl/workbook.xml")!;
+    const workbook = lerZip(planilhaXlsx("Vencidos: 10/2026 [DEMO-Banco Aurora]? com um nome longo demais", ["NF"], [])).get("xl/workbook.xml")!;
     const nome = /<sheet name="([^"]+)"/.exec(workbook)?.[1] ?? "";
-    expect(nome).toBe("Vencidos 10 2026 Itaú com um no");
+    expect(nome).toBe("Vencidos 10 2026 DEMO-Banco Aurora com um no");
     expect(nome.length).toBeLessThanOrEqual(31);
   });
 });

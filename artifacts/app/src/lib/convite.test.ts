@@ -14,14 +14,14 @@ describe("o convite lido pelo link (pergunta 68)", () => {
   it("lê o e-mail, o nome, o perfil e o cliente do lookupInvite", () => {
     expect(
       conviteLido(TOKEN, {
-        email: " Ana.Ribeiro@Itau.com.br ",
+        email: " Ana.Ribeiro@aurora.example ",
         nome: "Ana Ribeiro",
         role: "cliente",
         customer_code: "ITAU",
-        customer_name: "Itaú Unibanco",
+        customer_name: "DEMO-Banco Aurora",
         status: "pending",
       }),
-    ).toEqual({ token: TOKEN, email: "ana.ribeiro@itau.com.br", nome: "Ana Ribeiro", role: "cliente", cliente: "Itaú Unibanco" });
+    ).toEqual({ token: TOKEN, email: "ana.ribeiro@aurora.example", nome: "Ana Ribeiro", role: "cliente", cliente: "DEMO-Banco Aurora" });
     expect(conviteLido(TOKEN, { email: "rafa@dutelog.com.br", role: "wms", status: "pending" })).toEqual({
       token: TOKEN,
       email: "rafa@dutelog.com.br",
@@ -40,18 +40,18 @@ describe("o convite lido pelo link (pergunta 68)", () => {
   });
 
   it("o perfil do convite: o cliente com o nome dele, a equipe pelo papel", () => {
-    expect(perfilDoConvite({ role: "cliente", cliente: "Itaú Unibanco" })).toBe("Cliente · Itaú Unibanco");
+    expect(perfilDoConvite({ role: "cliente", cliente: "DEMO-Banco Aurora" })).toBe("Cliente · DEMO-Banco Aurora");
     expect(perfilDoConvite({ role: "cliente", cliente: null })).toBe("Cliente");
     expect(perfilDoConvite({ role: "interno", cliente: null })).toBe("Coordenação");
-    expect(perfilDoConvite({ role: "wms", cliente: "Itaú Unibanco" })).toBe("Operação WMS");
+    expect(perfilDoConvite({ role: "wms", cliente: "DEMO-Banco Aurora" })).toBe("Operação WMS");
   });
 
   it("o nome do aceite: o digitado, o da conta, o do convite ou o começo do e-mail", () => {
-    const convite = { nome: "Ana", email: "ana.ribeiro@itau.com.br" };
+    const convite = { nome: "Ana", email: "ana.ribeiro@aurora.example" };
     expect(nomeDoAceite("  Ana Ribeiro ", "Outro", convite)).toBe("Ana Ribeiro");
     expect(nomeDoAceite("", "Ana R.", convite)).toBe("Ana R.");
     expect(nomeDoAceite(" ", null, convite)).toBe("Ana");
-    expect(nomeDoAceite("", undefined, { nome: "", email: "ana.ribeiro@itau.com.br" })).toBe("ana.ribeiro");
+    expect(nomeDoAceite("", undefined, { nome: "", email: "ana.ribeiro@aurora.example" })).toBe("ana.ribeiro");
   });
 
 

@@ -1,7 +1,7 @@
 import type { EventoView, PrecoDaEdicao } from "@/lib/eventos/leitura";
 import type { EdicaoView, FotoView, ItemView } from "@/lib/eventos/tipos";
 
-import { edicao, edicaoDaNecton, feito, momento } from "./eventos-necton";
+import { edicao, edicaoDaDemoCerrado, feito, momento } from "./eventos-demo-cerrado";
 
 /**
  * A lista do portal dos Eventos como dado dos testes
@@ -48,7 +48,7 @@ function fotos(quantas: number): FotoView[] {
   }));
 }
 
-export const NECTON_ENVIADA = edicaoDaNecton({ status: "enviado", edicao: 5, updated_at: "2026-11-27T17:40:00.000Z" });
+export const DEMO_CERRADO_ENVIADA = edicaoDaDemoCerrado({ status: "enviado", edicao: 5, updated_at: "2026-11-27T17:40:00.000Z" });
 
 export const RASCUNHO = edicao({
   id: "ced_00000000000000a1",
@@ -124,7 +124,7 @@ export const CANCELADA = edicao({
 });
 
 export const EVENTOS: EventoView[] = [
-  evento("cve_0123456789abcdef", "B2B Conference Necton", { last_edition_id: NECTON_ENVIADA.id, last_edition_label: "2027" }),
+  evento("cve_0123456789abcdef", "B2B Conference DEMO-Banco Cerrado", { last_edition_id: DEMO_CERRADO_ENVIADA.id, last_edition_label: "2027" }),
   evento("cve_00000000000000a1", "Encontro de Parceiros", { last_edition_id: RASCUNHO.id }),
   evento("cve_00000000000000b1", "Workshop de líderes", { last_edition_id: WORKSHOP.id }),
   evento("cve_00000000000000c1", "Feira de Investimentos", { editions_count: 2, last_edition_id: FEIRA_2026.id, last_edition_label: "2026" }),
@@ -134,6 +134,6 @@ export const EVENTOS: EventoView[] = [
   evento("cve_00000000000000f1", "Sem edição"),
 ];
 
-export const EDICOES: EdicaoView[] = [NECTON_ENVIADA, RASCUNHO, WORKSHOP, FEIRA_2025, FEIRA_2026, ...CONVENCAO, CANCELADA];
+export const EDICOES: EdicaoView[] = [DEMO_CERRADO_ENVIADA, RASCUNHO, WORKSHOP, FEIRA_2025, FEIRA_2026, ...CONVENCAO, CANCELADA];
 
 export const PRECOS: PrecoDaEdicao[] = [{ id: FEIRA_2026.id, valor_declarado_cents: null, fechado_cents: 1_240_000 }];

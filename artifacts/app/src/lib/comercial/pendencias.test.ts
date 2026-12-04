@@ -50,16 +50,16 @@ const CONTRATOS = [
 const ALERTAS_DE_CONTRATO = alertasParaOInicio(CONTRATOS, new Map([["BTG_Pactual", "BTG Pactual"]]), "2026-10-21");
 
 const PARA_APROVAR = [
-  { numero: "10045", cliente: "Itaú Unibanco" },
+  { numero: "10045", cliente: "DEMO-Banco Aurora" },
   { numero: "10052", cliente: "Grupo SBF" },
-  { numero: "10053", cliente: "Safra" },
+  { numero: "10053", cliente: "DEMO-Banco Horizonte" },
 ];
 
 const AUTORIZACOES: PendenciasDoInicio = {
   esperandoMaisDe30: [
-    { numero: "10029", rotulo: "10029 – RV02", cliente: "Itaú Unibanco", dias: 70 },
-    { numero: "10031", rotulo: "10031 – RV02", cliente: "Itaú Unibanco", dias: 49 },
-    { numero: "10036", rotulo: "10036 – RV02", cliente: "Itaú Unibanco", dias: 36 },
+    { numero: "10029", rotulo: "10029 – RV02", cliente: "DEMO-Banco Aurora", dias: 70 },
+    { numero: "10031", rotulo: "10031 – RV02", cliente: "DEMO-Banco Aurora", dias: 49 },
+    { numero: "10036", rotulo: "10036 – RV02", cliente: "DEMO-Banco Aurora", dias: 36 },
     { numero: "10041", rotulo: "10041 – RV02", cliente: "BTG Pactual", dias: 112 },
   ],
   prazos: [
@@ -68,8 +68,8 @@ const AUTORIZACOES: PendenciasDoInicio = {
   ],
 };
 
-const SAFRA = contratoDoRegistro("safra", {
-  customer_code: "BANCO-SAFRA",
+const SAFRA = contratoDoRegistro("horizonte", {
+  customer_code: "DEMO-BANCO-HORIZONTE",
   nome: "LPU de transporte",
   vigente_de: "2025-05-12",
   vigente_ate: null,
@@ -79,9 +79,9 @@ const SAFRA = contratoDoRegistro("safra", {
 })!;
 const medicoesEm = (hoje: string, medicoes: Parameters<typeof alertaMedicaoNaoEnviada>[1] = []) =>
   alertasDeMedicaoParaOInicio(
-    alertaMedicaoNaoEnviada(hoje, medicoes, [{ id: "safra", ...SAFRA.dados, vigencias_anteriores: [] }]),
+    alertaMedicaoNaoEnviada(hoje, medicoes, [{ id: "horizonte", ...SAFRA.dados, vigencias_anteriores: [] }]),
     [SAFRA],
-    new Map([["BANCO-SAFRA", "Banco Safra"]]),
+    new Map([["DEMO-BANCO-HORIZONTE", "DEMO-Banco Horizonte"]]),
   );
 
 const DEVOLVIDOS: OrcamentoDevolvido[] = [
@@ -96,7 +96,7 @@ describe("pendências do Início do Comercial", () => {
         id: "comercial:aprovar",
         tone: "attention",
         title: "3 orçamentos para aprovar",
-        detail: "10045 · Itaú Unibanco · 10052 · Grupo SBF e mais 1",
+        detail: "10045 · DEMO-Banco Aurora · 10052 · Grupo SBF e mais 1",
         href: "/comercial/aprovar",
         actionLabel: "Aprovar",
       },
@@ -176,18 +176,18 @@ describe("pendências do Início do Comercial", () => {
   it("a medição do mês que passou sem envio leva à medição daquela competência", () => {
     expect(semIcone(pendenciasDoComercial({ role: "owner", medicoes: medicoesEm("2026-10-04"), comercialLiberado: LIBERADO }))).toEqual([
       {
-        id: "medicao:safra_2026-09",
+        id: "medicao:horizonte_2026-09",
         tone: "critical",
-        title: "Medição de setembro/2026 não enviada · Banco Safra",
+        title: "Medição de setembro/2026 não enviada · DEMO-Banco Horizonte",
         detail: "LPU de transporte · ainda não aberta · 3 dias de atraso",
-        href: "/comercial/medicoes?contrato=safra&competencia=2026-09",
+        href: "/comercial/medicoes?contrato=horizonte&competencia=2026-09",
         actionLabel: "Abrir medição",
       },
     ]);
     const rascunho = alertasDeMedicaoParaOInicio(
-      alertaMedicaoNaoEnviada("2026-10-02", [{ id: "safra_2026-09", contrato_id: "safra", competencia: "2026-09", status: "rascunho" }]),
+      alertaMedicaoNaoEnviada("2026-10-02", [{ id: "safra_2026-09", contrato_id: "horizonte", competencia: "2026-09", status: "rascunho" }]),
       [SAFRA],
-      new Map([["BANCO-SAFRA", "Banco Safra"]]),
+      new Map([["DEMO-BANCO-HORIZONTE", "DEMO-Banco Horizonte"]]),
     );
     expect(pendenciasDoComercial({ role: "comercial", medicoes: rascunho, comercialLiberado: LIBERADO })[0].detail).toBe(
       "LPU de transporte · em rascunho · 1 dia de atraso",
@@ -241,7 +241,7 @@ describe("pendências do Início do Comercial", () => {
       "contrato:btg-2026:renovacao",
       "contrato:btg-2026:reajuste",
       "autorizacoes:prazo:10041",
-      "medicao:safra_2026-09",
+      "medicao:horizonte_2026-09",
       "comercial:aprovar",
       "devolvido:10046",
       "contrato:btg-2026:fim_vigencia",
@@ -312,7 +312,7 @@ describe("resumo do Comercial: orçamentos por etapa e o mês", () => {
         "10031",
         {
           etapa: "perdida",
-          customer_name: "Itaú Unibanco",
+          customer_name: "DEMO-Banco Aurora",
           etapa_desde: "2026-10-09T15:00:00.000Z",
           marcos: [{ etapa: "em_montagem", em: "2026-10-02T12:00:00.000Z", por_uid: "u" }, { etapa: 3 }],
           perda: { em: "2026-10-09T15:00:00.000Z" },
@@ -321,7 +321,7 @@ describe("resumo do Comercial: orçamentos por etapa e o mês", () => {
       ),
     ).toEqual({
       numero: "10031",
-      cliente: "Itaú Unibanco",
+      cliente: "DEMO-Banco Aurora",
       etapa: "perdida",
       etapaDesde: "2026-10-09T15:00:00.000Z",
       marcos: [{ etapa: "em_montagem", em: "2026-10-02T12:00:00.000Z" }],

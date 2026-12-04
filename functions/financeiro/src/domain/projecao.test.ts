@@ -12,7 +12,7 @@ import { demandaParaOCliente, projecaoDaFatura } from "./projecao.js";
 const FATURA = {
   id: "fat_0123456789abcdef01234567",
   customer_code: "ITAU",
-  customer_name: "Itaú Unibanco",
+  customer_name: "DEMO-Banco Aurora",
   status: "enviada",
   demandas: [
     { numero: "10045", rv: 1, medicao_id: null, autorizacao_ids: ["aut_itau"], valor_cents: 1_000_000 },
@@ -42,7 +42,7 @@ describe("a NF do portal", () => {
     assert.deepEqual(projecao, {
       id: FATURA.id,
       customer_code: "ITAU",
-      customer_name: "Itaú Unibanco",
+      customer_name: "DEMO-Banco Aurora",
       nf: { numero: "1234", serie: "1", emitida_em: "2026-10-20" },
       vencimento: "2026-11-20",
       forma: "boleto",

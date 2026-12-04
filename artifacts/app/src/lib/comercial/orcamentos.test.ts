@@ -55,9 +55,9 @@ type Registro = Record<string, unknown>;
 function demanda(numero: string, extra: Registro = {}): Registro {
   return {
     numero,
-    customer_code: "ITAU-UNIBANCO",
-    customer_name: "Itaú Unibanco",
-    contrato_id: "ct-itau",
+    customer_code: "DEMO-BANCO-AURORA",
+    customer_name: "DEMO-Banco Aurora",
+    contrato_id: "ct-aurora",
     entrada: "comercial",
     canal: "email",
     tipo: "planejada",
@@ -86,13 +86,13 @@ function orcamento(numero: string, extra: Registro = {}): Registro {
   return {
     numero,
     rotulo: numero,
-    customer_code: "ITAU-UNIBANCO",
+    customer_code: "DEMO-BANCO-AURORA",
     rv: 0,
     tipo_rv: "proposta",
     status: "rascunho",
     edicao: 3,
     data_base: "2026-10-20",
-    tabela: { id: "pt_itau_com", nome: "LPU Itaú v2.0", variante: "Comercial" },
+    tabela: { id: "pt_itau_com", nome: "LPU DEMO-Banco Aurora v2.0", variante: "Comercial" },
     linhas: [linha("tabela", 1_000_000), linha("tabela", 468_000), linha("alterado", 124_000)],
     subtotal_cents: 1_592_000,
     ajustes_cents: 0,
@@ -126,8 +126,8 @@ const FILA: ItemDaFila[] = [
   item("10041", { etapa: "aguardando_cliente", etapa_desde: "2026-10-15T11:30:00.000Z", titulo: "Retirada de mobiliário do 12º andar" }, { status: "enviado" }),
   item("10036", { etapa: "execucao_a_orcar", etapa_desde: "2026-10-18T13:00:00.000Z", numero_legado: "9898", titulo: "Transporte de 60 monitores para o CAT" }, { tipo_rv: "execucao" }),
   item("10031", { etapa: "aguardando_autorizacao", etapa_desde: "2026-09-13T17:00:00.000Z", titulo: "Mudança do 3º andar" }, { tipo_rv: "execucao", status: "enviado" }),
-  item("10034", { etapa: "perdida", etapa_desde: "2026-10-08T12:20:00.000Z", customer_name: "Bradesco", titulo: "Mudança de agência · Alphaville" }),
-  item("10030", { etapa: "perdida", etapa_desde: "2026-10-02T12:20:00.000Z", customer_name: "Bradesco", titulo: "Agência Barueri" }),
+  item("10034", { etapa: "perdida", etapa_desde: "2026-10-08T12:20:00.000Z", customer_name: "DEMO-Banco Litoral", titulo: "Mudança de agência · Alphaville" }),
+  item("10030", { etapa: "perdida", etapa_desde: "2026-10-02T12:20:00.000Z", customer_name: "DEMO-Banco Litoral", titulo: "Agência Barueri" }),
   item("10020", { etapa: "a_faturar", etapa_desde: "2026-10-01T12:00:00.000Z" }, { status: "enviado" }),
   item("10021", { etapa: "cancelada", etapa_desde: "2026-10-01T12:00:00.000Z" }),
 ];
@@ -171,8 +171,8 @@ describe("item da fila", () => {
       status: "rascunho",
       edicao: 3,
       etapa: "em_montagem",
-      customerCode: "ITAU-UNIBANCO",
-      cliente: "Itaú Unibanco",
+      customerCode: "DEMO-BANCO-AURORA",
+      cliente: "DEMO-Banco Aurora",
       titulo: "Mudança de 32 estações do 6º para o 9º andar",
       refCliente: "CE9012",
       numeroLegado: "105-221",
@@ -180,8 +180,8 @@ describe("item da fila", () => {
       empresa: "Souza & Lopes",
       origemLocalId: "loc_ceic",
       destinoLocalId: null,
-      contratoId: "ct-itau",
-      tabelaNome: "LPU Itaú v2.0",
+      contratoId: "ct-aurora",
+      tabelaNome: "LPU DEMO-Banco Aurora v2.0",
       variante: "Comercial",
       dataBase: "2026-10-20",
       totalCents: 1_592_000,
@@ -303,7 +303,7 @@ describe("busca na fila", () => {
   it("por cliente sem acento e sem maiúscula", () => {
     expect(numeros("SBF")).toEqual(["10053"]);
     expect(numeros("btg")).toEqual(["10048"]);
-    expect(numeros("itau").length).toBeGreaterThan(5);
+    expect(numeros("aurora").length).toBeGreaterThan(5);
   });
 
   it("pela referência do cliente e pelo título", () => {
@@ -313,13 +313,13 @@ describe("busca na fila", () => {
   });
 
   it("várias palavras: todas precisam aparecer", () => {
-    expect(numeros("bradesco alphaville")).toEqual(["10034"]);
-    expect(numeros("bradesco zzz")).toEqual([]);
+    expect(numeros("litoral alphaville")).toEqual(["10034"]);
+    expect(numeros("litoral zzz")).toEqual([]);
   });
 
   it("busca vazia mostra tudo; a busca filtra os grupos", () => {
     expect(numeros("  ")).toHaveLength(FILA.length);
-    expect(filtrarFila(FILA, "todas", "bradesco").map((grupo) => grupo.itens.map((orc) => orc.numero))).toEqual([["10034", "10030"]]);
+    expect(filtrarFila(FILA, "todas", "litoral").map((grupo) => grupo.itens.map((orc) => orc.numero))).toEqual([["10034", "10030"]]);
   });
 });
 
@@ -542,10 +542,10 @@ describe("ficha resumida", () => {
   });
 
   it("o contrato com o vencimento, sem contrato, ou o traço enquanto não leu", () => {
-    expect(rotuloDoContratoDoOrcamento("ct-itau", { nome: "Contrato Itaú", vigenteAte: "2027-06-30" })).toBe("Contrato Itaú · até 30/06/2027");
+    expect(rotuloDoContratoDoOrcamento("ct-aurora", { nome: "Contrato DEMO-Banco Aurora", vigenteAte: "2027-06-30" })).toBe("Contrato DEMO-Banco Aurora · até 30/06/2027");
     expect(rotuloDoContratoDoOrcamento("ct-btg", { nome: "Armazenagem", vigenteAte: null })).toBe("Armazenagem");
     expect(rotuloDoContratoDoOrcamento(null, undefined)).toBe("Sem contrato");
-    expect(rotuloDoContratoDoOrcamento("ct-itau", undefined)).toBe("—");
+    expect(rotuloDoContratoDoOrcamento("ct-aurora", undefined)).toBe("—");
   });
 
   it("a ação da etapa: continuar a montagem ou abrir (orçar a execução é uma ação, não este link)", () => {

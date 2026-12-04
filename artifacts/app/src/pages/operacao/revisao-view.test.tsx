@@ -24,7 +24,7 @@ const FICHA = fichaDaLeitura("10045-01", {
   edicao: 12,
   demanda: "10045",
   customer_code: "ITAU",
-  cliente_nome: "Itaú Unibanco",
+  cliente_nome: "DEMO-Banco Aurora",
   servicos: ["transporte", "montagem"],
   janela: { data: "2026-10-20", inicio: "07:30", fim: "18:00" },
   equipe: [{ colaborador_id: CARLOS, nome: "Carlos Silva", papel: "lider", vinculo: "proprio" }],
@@ -51,7 +51,7 @@ const SALDO: LinhaDoSaldo[] = [
   { id: "ln_2", item: "Mesa", unidade: "UN", escopo: "120", nasOs: "120", osNumeros: [], saldo: "0" },
 ];
 const LINHAS = linhasParaRevisar(FICHA, SALDO, false);
-const CARTOES = paraRevisar([FICHA], { ITAU: "Itaú Unibanco" }, servicosEmTexto);
+const CARTOES = paraRevisar([FICHA], { ITAU: "DEMO-Banco Aurora" }, servicosEmTexto);
 
 function tela(form: FormularioDaRevisao = revisaoInicial(LINHAS), extra: Partial<Parameters<typeof RevisaoView>[0]> = {}) {
   return (
@@ -60,7 +60,7 @@ function tela(form: FormularioDaRevisao = revisaoInicial(LINHAS), extra: Partial
         estado="pronto"
         cartoes={CARTOES}
         selecionada="10045-01"
-        os={{ ficha: FICHA, cliente: "Itaú Unibanco", linhas: LINHAS, direta: false, urls: { "os/10045-01/assinatura/as_0123456789abcdef.png": "https://example.test/a.png" }, hoje: "2026-10-20" }}
+        os={{ ficha: FICHA, cliente: "DEMO-Banco Aurora", linhas: LINHAS, direta: false, urls: { "os/10045-01/assinatura/as_0123456789abcdef.png": "https://example.test/a.png" }, hoje: "2026-10-20" }}
         form={form}
         onForm={noop}
         problemas={[]}
@@ -94,7 +94,7 @@ describe("Revisão", () => {
       "Para revisar",
       "OS 10045-01",
       "2 divergências",
-      "Itaú Unibanco · Demanda 10045",
+      "DEMO-Banco Aurora · Demanda 10045",
       "Assinada 17:52 por Renata Campos",
       "Em revisão",
       "Demanda 10045",
@@ -144,8 +144,8 @@ describe("Revisão", () => {
       textosForaDaLista(render(DECIDIDO), [
         // O gerúndio e o "Conferir" do BotaoDeAcao, nas camadas escondidas (parte 13g).
         /^(Concluindo a revisão…|Conferir)$/,
-        /^(Revisão|Para revisar|1|OS 10045-01|2 divergências|Itaú Unibanco · Demanda 10045|Transporte e montagem|Assinada 17:52 por Renata Campos)$/,
-        /^(Em revisão|Demanda 10045|·|Itaú Unibanco|hoje 07:30–18:00|líder Carlos Silva|Concluída em campo .+|Ver OS|Imprimir)$/,
+        /^(Revisão|Para revisar|1|OS 10045-01|2 divergências|DEMO-Banco Aurora · Demanda 10045|Transporte e montagem|Assinada 17:52 por Renata Campos)$/,
+        /^(Em revisão|Demanda 10045|·|DEMO-Banco Aurora|hoje 07:30–18:00|líder Carlos Silva|Concluída em campo .+|Ver OS|Imprimir)$/,
         /^(Fotos · 1|Assinatura|Renata Campos · 17:52|Equipe e horários|10h15|contra 10h30 planejadas · 1 pessoa|Itens com divergência|2|\+10 Cadeira · −2 Mesa)$/,
         /^(Itens · executado e saldo|Escopo da demanda 10045|Item|Un|Planejado|Executado|Diferença|Orçado na demanda|Saldo na demanda)$/,
         /^(3\.05|2\.02|Cadeira|Mesa|un|\d+|[+−]\d+|—)$/,

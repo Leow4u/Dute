@@ -8,10 +8,10 @@ import { contadoresDoMenu, resumoDoModulo } from "./resumo-do-modulo";
 
 const COMERCIAL = pendenciasDoComercial({
   role: "owner",
-  paraAprovar: [{ numero: "10045", cliente: "Itaú Unibanco" }],
+  paraAprovar: [{ numero: "10045", cliente: "DEMO-Banco Aurora" }],
   devolvidos: [{ numero: "10046", rotulo: "10046 – RV01", nota: null, em: "2026-10-22T18:10:00.000Z" }],
   autorizacoes: {
-    esperandoMaisDe30: [{ numero: "10029", rotulo: "10029 – RV02", cliente: "Itaú Unibanco", dias: 70 }],
+    esperandoMaisDe30: [{ numero: "10029", rotulo: "10029 – RV02", cliente: "DEMO-Banco Aurora", dias: 70 }],
     prazos: [{ numero: "10041", rotulo: "10041 – RV02", cliente: "BTG Pactual", limite: "2026-09-29", restantes: -22, vencido: true, critico: true }],
   },
   semResposta: [{ numero: "10052", cliente: "Clínica Vida Plena", enviadaEm: "2026-10-17", dias: 6 }],

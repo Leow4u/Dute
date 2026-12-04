@@ -75,7 +75,7 @@ describe("as caixas movidas sem etiqueta nova", () => {
       caixa("CX-000122", { moved_at: movidaEm, location_label_printed_for: movidaEm }),
       caixa("CX-000123", {}),
       caixa("CX-000124", { moved_at: movidaEm, status: "emptied" }),
-      caixa("CX-000500", { moved_at: movidaEm, customer_code: "Itaú" }),
+      caixa("CX-000500", { moved_at: movidaEm, customer_code: "DEMO-Banco Aurora" }),
     ];
     expect(caixasMovidasSemEtiqueta(caixas, "BTG Pactual")).toEqual(["CX-000121", "CX-000130"]);
   });

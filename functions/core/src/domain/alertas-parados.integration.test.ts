@@ -182,7 +182,7 @@ describe("o alerta do item parado", () => {
   it("a decisão que entra entre a leitura e a gravação da rotina não volta a proposta nem some", async () => {
     await runStockAlertsFor(db, { agora: agora(DIA_1) });
     const alerta = (await alertas()).ITAU?.id as string;
-    // No dia 2, o SKU-B se mexeu: a rotina refaria a proposta do Itaú só com o SKU-A.
+    // No dia 2, o SKU-B se mexeu: a rotina refaria a proposta do DEMO-Banco Aurora só com o SKU-A.
     await db.doc(`${AI_STOCK_AGE_COLLECTION}/${idDoItemParado("ITAU", "SKU-B")}`).update({ "relogio.ultima_saida": "2026-10-20T15:00:00.000Z" });
     const aprovar = () => answerStockAlertFor(db, interno, { alerta_id: alerta, decisao: "aprovar", itens: ["SKU-B"] }, agora(DIA_2));
 
@@ -192,11 +192,11 @@ describe("o alerta do item parado", () => {
     assert.deepEqual([aprovado?.status, aprovado?.itens_enviados.map((enviado: { sku_code: string }) => enviado.sku_code)], ["aprovada", ["SKU-B"]]);
     assert.notEqual((await db.collection(AI_CURSORS_COLLECTION).doc("alertas_parados").get()).get("dia"), "2026-10-21");
 
-    // A rodada seguinte refaz o dia com a decisão já lida: os itens decididos do Itaú não voltam.
+    // A rodada seguinte refaz o dia com a decisão já lida: os itens decididos do DEMO-Banco Aurora não voltam.
     const seguinte = await runStockAlertsFor(db, { agora: agora("2026-10-21T12:15:00.000Z") });
     assert.deepEqual([seguinte.dia, seguinte.rodou], ["2026-10-21", true]);
-    const doItau = (await db.collection(AI_STOCK_ALERTS_COLLECTION).where("customer_code", "==", "ITAU").get()).docs.map((doc) => [doc.id, doc.get("status")]);
-    assert.deepEqual(doItau, [[alerta, "aprovada"]]);
+    const doAurora = (await db.collection(AI_STOCK_ALERTS_COLLECTION).where("customer_code", "==", "ITAU").get()).docs.map((doc) => [doc.id, doc.get("status")]);
+    assert.deepEqual(doAurora, [[alerta, "aprovada"]]);
   });
 
   it("a proposta que a rotina tiraria, decidida no meio, também fica", async () => {

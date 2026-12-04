@@ -92,7 +92,7 @@ async function seed() {
     await setDoc(doc(database, "demands", "10045"), {
       numero: "10045",
       customer_code: "ITAU",
-      customer_name: "Itaú Unibanco",
+      customer_name: "DEMO-Banco Aurora",
       titulo: "Mudança de layout",
       etapa: "para_aprovar",
     });

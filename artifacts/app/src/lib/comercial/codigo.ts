@@ -28,8 +28,8 @@ const SUFIXOS_SOCIETARIOS = new Set(["LTDA", "SA", "ME", "EPP", "EIRELI", "MEI",
 
 /**
  * Código sugerido a partir do nome: sem acento, em maiúsculas, palavras
- * ligadas por hífen, sem o sufixo societário do fim ("Itaú Unibanco S.A." vira
- * ITAU-UNIBANCO) e cortado em palavra inteira até 20 caracteres. Vazio quando
+ * ligadas por hífen, sem o sufixo societário do fim ("DEMO-Banco Aurora S.A." vira
+ * DEMO-BANCO-AURORA) e cortado em palavra inteira até 20 caracteres. Vazio quando
  * o nome não rende um código válido; a tela pede para digitar.
  */
 export function sugerirCodigo(nome: unknown): string {

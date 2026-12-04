@@ -46,8 +46,8 @@ conta que grave no Firestore dele.
 2. **Tabelas** (`tabela.js`): primeiro a Padrão Dutelog
    (`LPU_Dutelog_Padrão.xlsx`, sem `--cliente`, Comercial e Noturna), que cria
    o catálogo; depois as tabelas dos clientes, com `--contrato` apontando para
-   o contrato carregado (Itaú v2.0 Comercial e Noturna; a RFQ de 2021,
-   encerrada; Safra quando o arquivo chegar). O cliente precisa estar em
+   o contrato carregado (DEMO-Banco Aurora v2.0 Comercial e Noturna; a RFQ de 2021,
+   encerrada; DEMO-Banco Horizonte quando o arquivo chegar). O cliente precisa estar em
    `customers` antes da tabela dele. O relatório de cada tabela (também o do
    dry-run) traz `tabela.id`, no formato `pt_<resumo>`: é esse id que o aditivo
    de preço leva em `tabela_ids` no JSON de contratos.
@@ -85,7 +85,7 @@ node functions/comercial/lib/cargas/tabela.js --arquivo <caminho do CSV> `
 | `--contrato` | Id do contrato em `contracts`. Exige `--cliente`. Contrato de outro cliente é recusado. Contrato que ainda não existe em `contracts` só avisa no dry-run e é recusado no `--executar`, porque a tabela é imutável e ficaria apontando para nada |
 | `--variante` | Texto livre de letras, espaço e hífen: Comercial, Noturna, Fim de semana. Sem algarismo, porque vai no evento |
 | `--vigente-de`, `--vigente-ate` | Vigência da tabela, que não precisa ser a do contrato. Sem `--vigente-ate`, fica em aberto |
-| `--rodape`, `--condicoes`, `--validade-dias` | Texto do documento. Sem `--validade-dias`, o orçamento sai sem validade, como no Itaú |
+| `--rodape`, `--condicoes`, `--validade-dias` | Texto do documento. Sem `--validade-dias`, o orçamento sai sem validade, como no DEMO-Banco Aurora |
 | `--projeto`, `--executar` | Ver as regras acima |
 | `--por` | E-mail de quem roda, gravado em `importado_por` e no evento |
 
@@ -123,7 +123,7 @@ Ninguém grava pelo navegador.
 - A tabela nova que começa depois da ativa a encerra na véspera do seu início,
   na mesma escrita. Ex.: a nova começa em 30/06; a anterior passa a terminar em
   29/06.
-- A tabela antiga carregada depois (a RFQ de 2021 do Itaú, por exemplo) entra
+- A tabela antiga carregada depois (a RFQ de 2021 do DEMO-Banco Aurora, por exemplo) entra
   encerrada, desde que termine antes da ativa começar. Use `--vigente-ate` com
   a véspera do início da tabela seguinte.
 - Qualquer outra sobreposição para a carga, inclusive com tabela já
@@ -167,10 +167,10 @@ O que para a carga, com a linha no relatório:
   código diferente. Repetida igual, entra uma vez, com aviso.
 
 Código repetido em itens diferentes não é erro: vira itens distintos (o
-DTL-0126 aparece três vezes na LPU do Itaú). O relatório lista cada código
+DTL-0126 aparece três vezes na LPU do DEMO-Banco Aurora). O relatório lista cada código
 repetido e como foi separado. Preço zero só avisa.
 
-Na tabela de contrato por medição mensal (o Safra), a medição lê o dia e a
+Na tabela de contrato por medição mensal (o DEMO-Banco Horizonte), a medição lê o dia e a
 janela de cada tarifa nos atributos do item (fase-6-comercial.md, parte 16a):
 
 - A tarifa de ajudante diz o dia e o horário no `item` ou no `servico`, como
@@ -184,14 +184,14 @@ janela de cada tarifa nos atributos do item (fase-6-comercial.md, parte 16a):
 
 ### Como gerar o CSV a partir das planilhas
 
-1. Trabalhe numa cópia da planilha, fora do repositório. Na LPU do Itaú, é a
+1. Trabalhe numa cópia da planilha, fora do repositório. Na LPU do DEMO-Banco Aurora, é a
    cópia operacional da v2.0, não o original.
 2. **O PDF assinado prevalece sobre o Excel** (decisão de 08/10/2026). Confira
    código, descrição e preço linha a linha contra o texto do PDF antes de
-   gerar o CSV; o que divergir, corrija na cópia pelo PDF. Na LPU do Itaú já se
+   gerar o CSV; o que divergir, corrija na cópia pelo PDF. Na LPU do DEMO-Banco Aurora já se
    sabe que os preços de DTL-0007-D e DTL-0007-T estão trocados no Excel, e que
    o rodapé do PDF fala em 238 linhas, mas são 215 por aba.
-3. Uma aba por variante vira um CSV e uma carga. A LPU do Itaú tem duas abas,
+3. Uma aba por variante vira um CSV e uma carga. A LPU do DEMO-Banco Aurora tem duas abas,
    Comercial e Noturna, com 215 linhas cada: dois arquivos, dois comandos,
    `--variante Comercial` e `--variante Noturna`, com a mesma vigência.
 4. Numa aba nova, monte as 7 colunas na ordem do cabeçalho, uma linha por
@@ -433,14 +433,13 @@ linha por empresa que entra (inclusive as contas do CRM sem CNPJ, com a ação
      `BTG-PACTUAL`) na coluna `codigo`, para ligar a Omie ao cadastro do WMS.
      Sem isso, ela fica `a_conferir` ("Parece ser o cadastro BTG Pactual") ou,
      se o cadastro da BTG tiver o CNPJ, é achada pela raiz.
-   - **Família Itaú:** o Itaú vem em mais de uma linha, uma por raiz de
-     CNPJ (o banco, a entidade do Itaú Clube e outras empresas do grupo).
-     Nos mockups (`ComClientes`), o Itaú Clube é o local `CLUBE` do Itaú
-     Unibanco, com o contrato e a LPU do Itaú. A carga não junta raízes
+   - **Família DEMO-Banco Aurora:** o DEMO-Banco Aurora vem em mais de uma linha, uma por raiz de
+     CNPJ (o banco, a entidade do DEMO-Banco Aurora Clube e outras empresas do grupo).
+     Nos mockups (`ComClientes`), o DEMO-Banco Aurora Clube é o local `CLUBE` do demo-banco aurora, com o contrato e a LPU do DEMO-Banco Aurora. A carga não junta raízes
      diferentes num cadastro: para seguir o mockup, ponha `-` na linha do
-     Clube e crie o local CLUBE no Itaú pela tela; para mantê-lo como
-     cliente separado, dê um código a ele e ligue o contrato do Itaú depois.
-     Confira as linhas do Itaú antes do `--executar`.
+     Clube e crie o local CLUBE no DEMO-Banco Aurora pela tela; para mantê-lo como
+     cliente separado, dê um código a ele e ligue o contrato do DEMO-Banco Aurora depois.
+     Confira as linhas do DEMO-Banco Aurora antes do `--executar`.
    - **Contas do CRM sem CNPJ:** só entram com um código na coluna `codigo`.
      Escreva o código apenas para as que forem empresa.
 4. Salve como **CSV UTF-8 (delimitado por vírgulas)** em `tmp/comercial/` (o

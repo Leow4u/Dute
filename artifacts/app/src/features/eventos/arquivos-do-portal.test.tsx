@@ -9,7 +9,7 @@ import { documentosDaEdicao, precoDoPortal } from "@/lib/eventos/arquivos-do-por
 import type { EdicaoView, PrecoView } from "@/lib/eventos/tipos";
 import type { UrlsDasFotos } from "@/lib/operacao/use-urls-das-fotos";
 import { violacoesDeAcessibilidade } from "@/test/acessibilidade";
-import { EDICAO_DA_NECTON, EDICAO_ENVIADA_SO_COLETA } from "@/test/edicao-da-necton";
+import { EDICAO_DA_DEMO_CERRADO, EDICAO_ENVIADA_SO_COLETA } from "@/test/edicao-da-demo-cerrado";
 import { PRECO } from "@/test/eventos-ficha";
 import { conteudoDaEdicaoRegistrada } from "./arquivos-do-portal";
 
@@ -43,7 +43,7 @@ const secao = (titulo: string) => [...host.querySelectorAll("section")].find((s)
 
 describe("preço, fotos e documentos da edição no portal", () => {
   it("mostra o valor fechado e o declarado em seus lugares e dá acesso às duas versões da proposta", async () => {
-    await mostrar(EDICAO_DA_NECTON, preco);
+    await mostrar(EDICAO_DA_DEMO_CERRADO, preco);
     expect(host.textContent?.replaceAll("\u00a0", " ")).toContain("R$ 9.800,00");
     expect(host.textContent?.replaceAll("\u00a0", " ")).toContain("R$ 86.400,00");
     expect(host.textContent?.match(/R\$/g)).toHaveLength(3);
@@ -79,10 +79,10 @@ describe("preço, fotos e documentos da edição no portal", () => {
   });
 
   it("pede ao Storage só as fotos visíveis de cada momento e recupera a foto sem momento", async () => {
-    const base = EDICAO_DA_NECTON.fotos[1]!;
+    const base = EDICAO_DA_DEMO_CERRADO.fotos[1]!;
     const setima = { ...base, id: "ft_extra", caminho: "fotos/extra.jpg", legenda: "Pavilhão montado" };
     const antiga = { ...base, id: "ft_antiga", caminho: "fotos/antiga.jpg", momento_id: null };
-    await mostrar({ ...EDICAO_DA_NECTON, fotos: [...EDICAO_DA_NECTON.fotos, setima, antiga] }, preco);
+    await mostrar({ ...EDICAO_DA_DEMO_CERRADO, fotos: [...EDICAO_DA_DEMO_CERRADO.fotos, setima, antiga] }, preco);
     const fotos = secao("Fotos");
     expect([...fotos.querySelectorAll("h3")].map((no) => no.textContent)).toEqual([
       "Coleta no cliente · 28/01 · 1 foto", "Montagem · 28/01 · 7 fotos", "Evento · 29/01 · 4 fotos",
@@ -99,8 +99,8 @@ describe("preço, fotos e documentos da edição no portal", () => {
   });
 
   it("substitui o comprovante em texto pelo anexo da entrega e permite repetir falhas de arquivo e imagem", async () => {
-    const entrega = { ...EDICAO_DA_NECTON.documentos[0]!, origem: "dutelog" as const, momento_id: "mo_00000002" };
-    const edicao = { ...EDICAO_DA_NECTON, documentos: [entrega] };
+    const entrega = { ...EDICAO_DA_DEMO_CERRADO.documentos[0]!, origem: "dutelog" as const, momento_id: "mo_00000002" };
+    const edicao = { ...EDICAO_DA_DEMO_CERRADO, documentos: [entrega] };
     expect(documentosDaEdicao(edicao, null).map((doc) => doc.chave)).not.toContain("comprovante");
     const docs = { ...urlsDe([]), falharam: [entrega.caminho] };
     const fotos = urlsDe(edicao.fotos.map((f) => f.caminho));
@@ -117,8 +117,8 @@ describe("preço, fotos e documentos da edição no portal", () => {
   });
 
   it.each([true, false])("só remonta a imagem após o Storage responder à nova tentativa (mesma URL: %s)", async (mesmaUrl) => {
-    const foto = EDICAO_DA_NECTON.fotos[0]!;
-    const edicao = { ...EDICAO_DA_NECTON, fotos: [foto] };
+    const foto = EDICAO_DA_DEMO_CERRADO.fotos[0]!;
+    const edicao = { ...EDICAO_DA_DEMO_CERRADO, fotos: [foto] };
     const inicial = urlsDe([foto.caminho]);
     storage.mockReturnValue(inicial);
     await mostrar(edicao, null);

@@ -16,7 +16,7 @@ import type { EdicaoView, ItemDaEdicao, ItemView, PatchDaEdicao, ResultadoDoSalv
 import type { FaltaDaLeitura } from "@/lib/operacao/leitura";
 import { violacoesDeAcessibilidade } from "@/test/acessibilidade";
 import { depoisDoToqueDuplo, rotuloDoBotao, textosVisiveis, travado } from "@/test/botoes";
-import { edicaoDaNecton } from "@/test/eventos-necton";
+import { edicaoDaDemoCerrado } from "@/test/eventos-demo-cerrado";
 import { textosDaTela, textosForaDaLista } from "@/test/textos";
 
 import { GRAVAR_APOS_MS } from "./estoque-evento";
@@ -187,8 +187,8 @@ function lida(item: ItemDaEdicao): ItemView {
   };
 }
 
-/** A polo Arpoador da Necton em P, M, G e GG, com 120, 300, 200 e 80 no evento. */
-const POLO: ItemView[] = edicaoDaNecton().itens.slice(0, 4);
+/** A polo Arpoador da DEMO-Banco Cerrado em P, M, G e GG, com 120, 300, 200 e 80 no evento. */
+const POLO: ItemView[] = edicaoDaDemoCerrado().itens.slice(0, 4);
 const [POLO_P, POLO_M, POLO_G, POLO_GG] = POLO;
 /** O livre de hoje de cada tamanho da polo: falta na P (120 no evento) e na M (300). */
 const LIVRE_DA_POLO = new Map([
@@ -208,7 +208,7 @@ const ENCHIMENTO: ItemView[] = Array.from({ length: 96 }, (_, indice) => {
   return lida({
     sku_code: `BTG-${String(indice + 5).padStart(6, "0")}`,
     client_item_code: `BRD-${numero}`,
-    product_name: `Brinde Necton ${numero}`,
+    product_name: `Brinde DEMO-Banco Cerrado ${numero}`,
     size: null,
     category: "Brindes",
     quantity: indice === 95 ? 65 : 13,
@@ -220,21 +220,21 @@ const LIVRE_DO_ENCHIMENTO = 100;
 /** A toalha, fora do evento: o cartão "TOALHA · C.0659.001" da prancha, com 672 livres (o código termina no U do tamanho único). */
 const TOALHA = { sku_code: "BTG-000101", client_item_code: "C.0659.001.U", product_name: "Toalha de Academia", category: "Toalha", livre: 672 };
 
-/** A Necton com 100 itens e 2.000 peças: a polo (700) e os 96 de enchimento (1.300); a toalha fica fora. */
-const EDICAO: EdicaoView = edicaoDaNecton({ itens: [...POLO, ...ENCHIMENTO] });
+/** A DEMO-Banco Cerrado com 100 itens e 2.000 peças: a polo (700) e os 96 de enchimento (1.300); a toalha fica fora. */
+const EDICAO: EdicaoView = edicaoDaDemoCerrado({ itens: [...POLO, ...ENCHIMENTO] });
 /** A do caso 3: a EDICAO sem o item de enchimento de 65 peças (99 itens, 1.935 peças). */
-const EDICAO_99: EdicaoView = edicaoDaNecton({ itens: [...POLO, ...ENCHIMENTO.slice(0, 95)] });
+const EDICAO_99: EdicaoView = edicaoDaDemoCerrado({ itens: [...POLO, ...ENCHIMENTO.slice(0, 95)] });
 /** A do caso 4: a EDICAO com a polo M em 250 (o contador sobe a 300, acima dos 284 livres). */
-const EDICAO_M_250: EdicaoView = edicaoDaNecton({ itens: comQuantidade([...POLO, ...ENCHIMENTO], POLO_M.sku_code, 250) });
+const EDICAO_M_250: EdicaoView = edicaoDaDemoCerrado({ itens: comQuantidade([...POLO, ...ENCHIMENTO], POLO_M.sku_code, 250) });
 /** O primeiro do enchimento, fora da EDICAO_98: o terceiro cartão, depois da toalha e da polo. */
 const BRINDE_001 = ENCHIMENTO[0];
-/** A EDICAO sem o primeiro e o último do enchimento (98 itens): a toalha e o "Brinde Necton 001" entram um depois do outro. */
-const EDICAO_98: EdicaoView = edicaoDaNecton({ itens: [...POLO, ...ENCHIMENTO.slice(1, 95)] });
+/** A EDICAO sem o primeiro e o último do enchimento (98 itens): a toalha e o "Brinde DEMO-Banco Cerrado 001" entram um depois do outro. */
+const EDICAO_98: EdicaoView = edicaoDaDemoCerrado({ itens: [...POLO, ...ENCHIMENTO.slice(1, 95)] });
 /**
  * Outro rascunho do cliente, na versão 7, com 40 toalhas: o que o voltar do navegador abre no Estoque ainda montado
  * (o ?evento= troca, e a rota não).
  */
-const OUTRA: EdicaoView = edicaoDaNecton({
+const OUTRA: EdicaoView = edicaoDaDemoCerrado({
   id: "ced_fedcba9876543210",
   event_id: "cve_fedcba9876543210",
   event_name: "Feira de Varejo",
@@ -513,7 +513,7 @@ function abrirPelaLeitura(edicao: EdicaoView) {
 /** O caminho de agora, com a busca. */
 const aUrl = () => `${window.location.pathname}${window.location.search}`;
 
-/** O último item do evento, o mais recente: a primeira linha do painel ("Brinde Necton 096", 65 peças). */
+/** O último item do evento, o mais recente: a primeira linha do painel ("Brinde DEMO-Banco Cerrado 096", 65 peças). */
 const ULTIMO = ENCHIMENTO[95];
 
 // O cartão, a lista e o detalhe no modo (itens 12 a 18 do plano).
@@ -571,7 +571,7 @@ async function digitar(campo: HTMLInputElement | null | undefined, valor: string
 
 // O painel e o diálogo ligados na tela (itens 19 a 23 do plano).
 
-/** A linha do painel pelo nome que ela diz ("Brinde Necton 096", "Polo … · M"), pelo contador dela. */
+/** A linha do painel pelo nome que ela diz ("Brinde DEMO-Banco Cerrado 096", "Polo … · M"), pelo contador dela. */
 const linhaDoPainel = (painel: ParentNode, nome: string) => painel.querySelector<HTMLElement>(`[aria-label="Quantidade de ${nome}"]`)?.closest("li") ?? null;
 /**
  * O nome escrito na linha do painel, pelo texto dele (não o rótulo do contador nem o do X): o elemento que recebe o
@@ -877,7 +877,7 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     const recentes = ENCHIMENTO.slice(-6).reverse();
     const textos = [
       "Itens do evento",
-      "B2B Conference Necton · 100 itens · 2.000 peças",
+      "B2B Conference DEMO-Banco Cerrado · 100 itens · 2.000 peças",
       falta!,
       "Tela cheia",
       ...recentes.flatMap((item) => [item.product_name, `${item.client_item_code} · 100 disponíveis`]),
@@ -951,7 +951,7 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     });
     expect(estado.gravacoes[1].entrada.patch.itens).toHaveLength(99);
     expect(linhaDoPainel(aColuna()!, penultimo.product_name)).toBeNull();
-    expect(textosVisiveis(aColuna()!.outerHTML)).toContain("B2B Conference Necton · 99 itens · 1.988 peças");
+    expect(textosVisiveis(aColuna()!.outerHTML)).toContain("B2B Conference DEMO-Banco Cerrado · 99 itens · 1.988 peças");
     await responder();
     emitir();
 
@@ -1289,7 +1289,7 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
     expect(document.activeElement).toBe(barra);
     // A leitura volta com a edição sem itens: o modo abre, e a barra sai sem outra no lugar.
     estado.erro = false;
-    estado.edicao = edicaoDaNecton({ itens: [] });
+    estado.edicao = edicaoDaDemoCerrado({ itens: [] });
     emitir();
     expect(aFaixa()).not.toBeNull();
     expect([...container.querySelectorAll("button")].some((item) => item.textContent?.startsWith("Pedido ·"))).toBe(false);
@@ -1729,7 +1729,7 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
       await avancar(GRAVAR_APOS_MS * 2);
       expect(estado.gravacoes).toEqual([]);
       expect(linhaDoPainel(aColuna()!, nome)).not.toBeNull();
-      expect(textosVisiveis(aColuna()!.outerHTML)).toContain("B2B Conference Necton · 100 itens · 2.000 peças");
+      expect(textosVisiveis(aColuna()!.outerHTML)).toContain("B2B Conference DEMO-Banco Cerrado · 100 itens · 2.000 peças");
       for (const digitado of ["2", "25", "250"]) {
         await digitar(campo(), digitado);
         await avancar(100);
@@ -2073,7 +2073,7 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
   });
 
   it("o X da única linha da coluna, sem linha vizinha nem nome a focar, leva o foco ao lugar de antes: o título da página, nem campo nem botão", async () => {
-    await abrirNoEvento(edicaoDaNecton({ itens: [POLO_M] }));
+    await abrirNoEvento(edicaoDaDemoCerrado({ itens: [POLO_M] }));
     await tocar(tirar(aColuna()!, `${POLO_NOME} · M`));
     await ate(() => document.activeElement !== document.body);
     expect(document.activeElement).toBe(container.querySelector("main h1"));
@@ -2194,7 +2194,7 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
   });
 
   it("em 'No evento', o último cartão que a recusa por conflito tira do evento leva o foco ao 'Filtrar por saldo' da barra, com a coluna escondida, e não ao body", async () => {
-    await abrirNoEvento(edicaoDaNecton({ itens: [POLO_M] }));
+    await abrirNoEvento(edicaoDaDemoCerrado({ itens: [POLO_M] }));
     const involucro = esconderComoOCss(oInvolucroDaColuna());
     await escolher(oSaldoDaBarra(), "no_evento");
     expect(oResultado()).toBe("1 item no evento");
@@ -2291,7 +2291,7 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
   });
 
   it("com seis itens ou menos, a coluna não tem a busca, e o 'Itens do evento' da janela larga leva o foco ao título dela", async () => {
-    await abrirNoEvento(edicaoDaNecton({ itens: [POLO_P, POLO_M, POLO_G] }));
+    await abrirNoEvento(edicaoDaDemoCerrado({ itens: [POLO_P, POLO_M, POLO_G] }));
     expect(aColuna()!.querySelector('input[type="search"]')).toBeNull();
     expect(aColuna()!.querySelectorAll("li")).toHaveLength(3);
     await tocar(botaoDaColuna());
@@ -2537,7 +2537,7 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
 
   it("o singular: '1 disponível · 1 no evento' no cartão com uma peça livre e uma no evento; fora do modo, '1 disponível'", async () => {
     estado.estoque = ESTOQUE.map((item) => (item.sku_code === TOALHA.sku_code ? { ...item, qty_on_hand: 1, qty_available: 1 } : item));
-    const comAToalha = edicaoDaNecton({
+    const comAToalha = edicaoDaDemoCerrado({
       itens: [...EDICAO_99.itens, lida({ sku_code: TOALHA.sku_code, client_item_code: TOALHA.client_item_code, product_name: TOALHA.product_name, size: null, category: TOALHA.category, quantity: 1 })],
     });
     await abrirNoEvento(comAToalha);

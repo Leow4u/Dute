@@ -60,7 +60,7 @@ beforeEach(async () => {
   await fetch(`http://${host}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, { method: "DELETE" });
   await db.collection("demands").doc(NUMERO).set({
     customer_code: "ITAU",
-    customer_name: "Itaú Unibanco",
+    customer_name: "DEMO-Banco Aurora",
     escopo_rv: 0,
     executado_de: null,
     perda: null,
@@ -134,7 +134,7 @@ describe("abrir a OS com todo o saldo", () => {
     assert.equal(os.janela, null);
     assert.deepEqual(os.equipe, []);
     // O campo lê a OS e não o cadastro do cliente: o nome vem copiado da demanda (parte 3.8a).
-    assert.equal(os.cliente_nome, "Itaú Unibanco");
+    assert.equal(os.cliente_nome, "DEMO-Banco Aurora");
     for (const proibido of ["88.50", "17700", "negociado", "Ajuste", "preco"]) assert.equal(texto.includes(proibido), false, proibido);
 
     const [evento] = await eventos("os.created");

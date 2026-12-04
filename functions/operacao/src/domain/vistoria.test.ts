@@ -30,7 +30,7 @@ const VISTORIA: OsGravada = {
   demanda: "10045",
   seq: 1,
   customer_code: "ITAU",
-  cliente_nome: "Itaú Unibanco",
+  cliente_nome: "DEMO-Banco Aurora",
   tipo: "vistoria",
   status: "em_execucao",
   escopo_rv: null,

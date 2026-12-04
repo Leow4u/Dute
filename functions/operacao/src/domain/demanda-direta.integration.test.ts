@@ -45,7 +45,7 @@ beforeEach(async () => {
   const host = process.env.FIRESTORE_EMULATOR_HOST;
   if (!host) throw new Error("FIRESTORE_EMULATOR_HOST não definido.");
   await fetch(`http://${host}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, { method: "DELETE" });
-  await db.doc("customers/ITAU").set({ code: "ITAU", customer_code: "ITAU", name: "Itaú Unibanco", status: "active" });
+  await db.doc("customers/ITAU").set({ code: "ITAU", customer_code: "ITAU", name: "DEMO-Banco Aurora", status: "active" });
   await db.doc("customers/VELHO").set({ code: "VELHO", customer_code: "VELHO", name: "Cliente Antigo", status: "archived", archived: true });
   await db.doc("customer_locations/loc_faria").set({ customer_code: "ITAU", nome: "Faria Lima", endereco: { logradouro: "Av. Brig. Faria Lima", numero: "3500" } });
   await db.doc("customer_locations/loc_safra").set({ customer_code: "SAFRA", nome: "Paulista" });
@@ -81,7 +81,7 @@ describe("abrir a demanda direta", () => {
     assert.equal(demanda.entrada, "direta");
     assert.equal(demanda.etapa, "para_planejar");
     assert.equal(demanda.tipo, "paraquedas");
-    assert.equal(demanda.customer_name, "Itaú Unibanco");
+    assert.equal(demanda.customer_name, "DEMO-Banco Aurora");
     assert.equal(demanda.escopo_rv, null);
     assert.equal(demanda.executar_ate, "2026-10-20T22:00:00.000Z");
     assert.deepEqual(demanda.pedido_por, { nome: "Renata Campos", telefone: "11987654321" });

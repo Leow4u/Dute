@@ -33,7 +33,7 @@ function bruta(extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     id: ID,
     customer_code: "ITAU",
-    customer_name: "Itaú Unibanco",
+    customer_name: "DEMO-Banco Aurora",
     etapa: "na_prefeitura",
     motivo_da_parada: null,
     mensagem: null,
@@ -91,7 +91,7 @@ describe("as emissões da NFS-e pela Omie", () => {
     expect(lida).toEqual({
       id: ID,
       customerCode: "ITAU",
-      cliente: "Itaú Unibanco",
+      cliente: "DEMO-Banco Aurora",
       etapa: "autorizada",
       motivo: null,
       mensagem: null,
@@ -174,18 +174,18 @@ describe("as emissões da NFS-e pela Omie", () => {
   it("o Precisa de você: a rejeitada e a parada são críticas e levam às Emissões; as outras não entram", () => {
     const rejeitadas = [
       emissao({ id: "nfe_00000000000000000001", etapa: "rejeitada", total_cents: 100_000 }),
-      emissao({ id: "nfe_00000000000000000002", etapa: "rejeitada", customer_name: "Banco Safra", total_cents: 50_000 }),
+      emissao({ id: "nfe_00000000000000000002", etapa: "rejeitada", customer_name: "DEMO-Banco Horizonte", total_cents: 50_000 }),
       emissao({ id: "nfe_00000000000000000003", etapa: "rejeitada", customer_name: "BTG Pactual", total_cents: 25_000 }),
     ];
     const paradas = [
       emissao({ id: "nfe_00000000000000000004", etapa: "parada", motivo_da_parada: "cliente_nao_achado" }),
-      emissao({ id: "nfe_00000000000000000005", etapa: "parada", motivo_da_parada: null, customer_name: "XP" }),
+      emissao({ id: "nfe_00000000000000000005", etapa: "parada", motivo_da_parada: null, customer_name: "DEMO-Banco Vale" }),
     ];
     const andando = [emissao({ id: "nfe_00000000000000000006", etapa: "na_prefeitura" }), emissao({ id: "nfe_00000000000000000007", etapa: "autorizada" })];
     const itens = pendenciasDasEmissoes([...rejeitadas, ...paradas, ...andando], ROTA_EMISSOES);
     expect(itens.map((item) => [item.id, item.tone, item.title, item.detail, item.href, item.actionLabel])).toEqual([
-      ["financeiro-nfse-rejeitadas", "critical", "3 NFS-e rejeitadas", reais("Itaú Unibanco · Banco Safra e mais 1 · R$ 1.750,00"), ROTA_EMISSOES, "Abrir"],
-      ["financeiro-nfse-paradas", "critical", "2 emissões paradas", "Cliente não achado na Omie · XP", ROTA_EMISSOES, "Abrir"],
+      ["financeiro-nfse-rejeitadas", "critical", "3 NFS-e rejeitadas", reais("DEMO-Banco Aurora · DEMO-Banco Horizonte e mais 1 · R$ 1.750,00"), ROTA_EMISSOES, "Abrir"],
+      ["financeiro-nfse-paradas", "critical", "2 emissões paradas", "Cliente não achado na Omie · DEMO-Banco Vale", ROTA_EMISSOES, "Abrir"],
     ]);
     expect(pendenciasDasEmissoes([rejeitadas[0]], ROTA_EMISSOES).map((item) => item.title)).toEqual(["1 NFS-e rejeitada"]);
     expect(pendenciasDasEmissoes([paradas[0]], ROTA_EMISSOES).map((item) => item.title)).toEqual(["1 emissão parada"]);

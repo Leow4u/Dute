@@ -121,14 +121,14 @@ describe("Estoque na v3", () => {
       doc_nf: "",
       motivo: "Contagem física",
     };
-    expect(payloadDaMovimentacao(valores, "Itaú", "chave-1")).toEqual({
+    expect(payloadDaMovimentacao(valores, "DEMO-Banco Aurora", "chave-1")).toEqual({
       ...valores,
       data: new Date("2026-10-25T10:00").toISOString(),
       sinal: 1,
-      customer_code: "Itaú",
+      customer_code: "DEMO-Banco Aurora",
       idempotency_key: "chave-1",
     });
-    expect(payloadDaMovimentacao({ ...valores, tipo_mov: "SAIDA" }, "Itaú", "chave-2")).toMatchObject({ sinal: -1, customer_code: "Itaú" });
+    expect(payloadDaMovimentacao({ ...valores, tipo_mov: "SAIDA" }, "DEMO-Banco Aurora", "chave-2")).toMatchObject({ sinal: -1, customer_code: "DEMO-Banco Aurora" });
   });
 
   it("passa nas regras WCAG 2.1 A e AA do axe", async () => {

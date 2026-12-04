@@ -24,7 +24,7 @@ const FICHA = fichaDaLeitura("10211-01", {
   edicao: 5,
   demanda: "10211",
   customer_code: "ITAU",
-  cliente_nome: "Itaú Unibanco",
+  cliente_nome: "DEMO-Banco Aurora",
   servicos: ["transporte", "montagem"],
   janela: { data: HOJE, inicio: "07:30", fim: "18:00" },
   locais: { origem: { endereco: "Faria Lima 3500", complemento: "4º andar", contato: { nome: "Renata Campos", telefone: "11987654321" } }, destino: { endereco: "Torre B", complemento: "12º andar" } },
@@ -78,7 +78,7 @@ describe("Minhas OS", () => {
   it("o dia, a saudação e a OS de agora com o que importa para sair", () => {
     const html = renderHoje();
     const textos = textosDaTela(html);
-    for (const texto of ["Terça, 20 de outubro", "Olá, Carlos", "Agora", "OS 10211-01", "Em execução", "Itaú Unibanco", "Transporte e montagem · Demanda 10211", "Chegada na origem desde 07:40", "Faria Lima 3500 · 4º andar", "Destino Torre B · 12º andar", "Equipe 2", "DEF-4G56", "Continuar OS"]) {
+    for (const texto of ["Terça, 20 de outubro", "Olá, Carlos", "Agora", "OS 10211-01", "Em execução", "DEMO-Banco Aurora", "Transporte e montagem · Demanda 10211", "Chegada na origem desde 07:40", "Faria Lima 3500 · 4º andar", "Destino Torre B · 12º andar", "Equipe 2", "DEF-4G56", "Continuar OS"]) {
       expect(textos, texto).toContain(texto);
     }
     expect(html).toContain('href="/campo/os?numero=10211-01"');
@@ -93,7 +93,7 @@ describe("Minhas OS", () => {
 
 /** Os textos da OS em execução: rótulos, dados e ações (a trava contra legenda). */
 const TEXTOS_DA_OS = [
-  /^(Minhas OS|OS 10211-01|Em execução|Itaú Unibanco · Demanda 10211|Saída do pátio 07:05|2h 23min|Janela|07:30–18:00)$/,
+  /^(Minhas OS|OS 10211-01|Em execução|DEMO-Banco Aurora · Demanda 10211|Saída do pátio 07:05|2h 23min|Janela|07:30–18:00)$/,
   /^(Etapas|Saída do pátio|Chegada na origem|Carregamento|Saída da origem|Chegada no destino|Montagem|Fim|\d|\d{2}:\d{2}|Registrar carregamento|Outra etapa)$/,
   /^(3\.05 · Transporte|2\.02 · Montagem|Cadeira Flexform|Mesa de trabalho|\d+|de \d+ un|Além do planejado · Incluir|Incluir item executado)$/,
   /^(Equipe no local · 2|Carlos Silva|Diego Alves|Líder · desde 07:30|Freelancer · Montador|Entrada|Saída|de .+|[A-Z]{2})$/,
@@ -109,7 +109,7 @@ describe("OS em execução no celular", () => {
       "Minhas OS",
       "OS 10211-01",
       "Em execução",
-      "Itaú Unibanco · Demanda 10211",
+      "DEMO-Banco Aurora · Demanda 10211",
       "Saída do pátio 07:05",
       "2h 23min",
       "Janela",

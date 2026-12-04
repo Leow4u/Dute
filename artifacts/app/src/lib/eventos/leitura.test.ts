@@ -7,7 +7,7 @@ import { consultaDoPrecoDaEdicao, edicaoDaLeitura, eventoDaLeitura, precoDaLeitu
 it("lê o carimbo e a coordenação da adoção e preserva pedidos anteriores", () => {
   const iso = "2027-02-02T13:00:00.000Z";
   const por = { uid: "u_coord", name: "Coordenação", role: "interno" };
-  const doc = { status: "enviado", event_id: "cve_1", customer_code: "BTG", event_name: "Necton" };
+  const doc = { status: "enviado", event_id: "cve_1", customer_code: "BTG", event_name: "DEMO-Banco Cerrado" };
   const pedido = (campos: object) => edicaoDaLeitura("ced_1", { ...doc, pedido: { request_id: "creq_1", ...campos } })?.pedido;
   expect(pedido({})).toMatchObject({ adotado_em: null, adotado_por: null });
   expect(pedido({ adotado_em: Timestamp.fromDate(new Date(iso)), adotado_por: por })).toMatchObject({ adotado_em: iso, adotado_por: por });
@@ -43,7 +43,7 @@ describe("a leitura das edições, dos eventos e dos preços", () => {
     const lida = edicaoDaLeitura("ced_0123456789abcdef", {
       customer_code: "BTG",
       event_id: "cve_0123456789abcdef",
-      event_name: "B2B Conference Necton",
+      event_name: "B2B Conference DEMO-Banco Cerrado",
       label: "2027",
       status: "rascunho",
       edicao: 4,

@@ -102,10 +102,10 @@ describe("o pedido do cliente", () => {
     const documento = documentoDaSolicitacao({
       id,
       customer_code: "ITAU",
-      customer_name: "Itaú Unibanco",
+      customer_name: "DEMO-Banco Aurora",
       pedido: interpretarPedidoDeServico(PEDIDO),
       anexos: [],
-      contato: { uid: "cli-1", nome: "Roberto Souza", email: "roberto@itau.example" },
+      contato: { uid: "cli-1", nome: "Roberto Souza", email: "roberto@aurora.example" },
       iso: AGORA.toISOString(),
     });
     assert.equal(documento.status, "recebida");

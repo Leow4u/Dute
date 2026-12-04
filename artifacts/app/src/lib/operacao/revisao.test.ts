@@ -30,7 +30,7 @@ function ficha(extra: Record<string, unknown> = {}): FichaDaOs {
     edicao: 12,
     demanda: "10045",
     customer_code: "ITAU",
-    cliente_nome: "Itaú Unibanco",
+    cliente_nome: "DEMO-Banco Aurora",
     servicos: ["transporte", "montagem"],
     janela: { data: "2026-10-20", inicio: "07:30", fim: "18:00" },
     equipe: [{ colaborador_id: CARLOS, nome: "Carlos Silva", papel: "lider", vinculo: "proprio" }],
@@ -71,12 +71,12 @@ function decidido(linhas: Record<string, Partial<FormularioDaRevisao["linhas"][s
 describe("para revisar", () => {
   it("quem espera há mais tempo primeiro, com as divergências e o aceite", () => {
     const outra = ficha({ conclusao: { ...r("2026-10-20T15:40:00.000Z"), aceite: "sem_aceite", responsavel: { nome: "Portaria" }, diferencas: [] }, itens: [] });
-    const cartoes = paraRevisar([ficha(), { ...outra, numero: "10047-01", demanda: "10047" }, { ...ficha(), numero: "10050-01", status: "revisada" }], { ITAU: "Itaú Unibanco S.A." }, servicosEmTexto);
+    const cartoes = paraRevisar([ficha(), { ...outra, numero: "10047-01", demanda: "10047" }, { ...ficha(), numero: "10050-01", status: "revisada" }], { ITAU: "DEMO-Banco Aurora S.A." }, servicosEmTexto);
     expect(cartoes.map((cartao) => [cartao.numero, cartao.divergencias, cartao.aceite])).toEqual([
       ["10047-01", 0, "Sem aceite no local · 12:40"],
       ["10045-01", 2, "Assinada 17:52 por Renata Campos"],
     ]);
-    expect(cartoes[1].cliente).toBe("Itaú Unibanco S.A.");
+    expect(cartoes[1].cliente).toBe("DEMO-Banco Aurora S.A.");
   });
 
   it("as horas, a conclusão e as divergências em texto", () => {

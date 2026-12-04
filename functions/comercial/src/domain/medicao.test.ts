@@ -78,7 +78,7 @@ function precos(valores: Record<string, string>) {
 const V1: TabelaDaMedicao = {
   id: "pt_safra_v1",
   customer_code: "SAFRA",
-  contract_id: "safra-2026",
+  contract_id: "horizonte-2026",
   variante: "Comercial",
   vigente_de: "2026-01-01",
   vigente_ate: "2026-10-14",
@@ -107,7 +107,7 @@ const PADRAO: TabelaDaMedicao = {
 
 const CONTEXTO: ContextoDaMedicao = {
   customer_code: "SAFRA",
-  contrato_id: "safra-2026",
+  contrato_id: "horizonte-2026",
   variante: "Comercial",
   tabelas: [V1, V2, PADRAO],
   catalogo: CATALOGO,
@@ -149,10 +149,10 @@ describe("competência e alerta da virada do mês", () => {
 
   it("alerta a medição de competência anterior ainda em rascunho, a partir da virada do mês", () => {
     const medicoes = [
-      { id: "safra-2026_2026-10", contrato_id: "safra-2026", customer_code: "SAFRA", competencia: "2026-10", status: "rascunho" },
-      { id: "safra-2026_2026-09", contrato_id: "safra-2026", customer_code: "SAFRA", competencia: "2026-09", status: "enviada" },
-      { id: "safra-2026_2026-08", contrato_id: "safra-2026", customer_code: "SAFRA", competencia: "2026-08", status: "rascunho" },
-      { id: "safra-2026_2026-07", contrato_id: "safra-2026", customer_code: "SAFRA", competencia: "2026-07", status: "contestada" },
+      { id: "horizonte-2026_2026-10", contrato_id: "horizonte-2026", customer_code: "SAFRA", competencia: "2026-10", status: "rascunho" },
+      { id: "horizonte-2026_2026-09", contrato_id: "horizonte-2026", customer_code: "SAFRA", competencia: "2026-09", status: "enviada" },
+      { id: "horizonte-2026_2026-08", contrato_id: "horizonte-2026", customer_code: "SAFRA", competencia: "2026-08", status: "rascunho" },
+      { id: "horizonte-2026_2026-07", contrato_id: "horizonte-2026", customer_code: "SAFRA", competencia: "2026-07", status: "contestada" },
     ];
     // Ainda em outubro: a de outubro está no prazo; a de agosto, esquecida, já alerta.
     assert.deepEqual(
@@ -162,8 +162,8 @@ describe("competência e alerta da virada do mês", () => {
     const virada = alertaMedicaoNaoEnviada(em("2026-11-01T12:00:00.000Z"), medicoes);
     assert.deepEqual(virada, [
       {
-        medicao_id: "safra-2026_2026-08",
-        contrato_id: "safra-2026",
+        medicao_id: "horizonte-2026_2026-08",
+        contrato_id: "horizonte-2026",
         customer_code: "SAFRA",
         competencia: "2026-08",
         situacao: "rascunho",
@@ -171,8 +171,8 @@ describe("competência e alerta da virada do mês", () => {
         dias_de_atraso: 61,
       },
       {
-        medicao_id: "safra-2026_2026-10",
-        contrato_id: "safra-2026",
+        medicao_id: "horizonte-2026_2026-10",
+        contrato_id: "horizonte-2026",
         customer_code: "SAFRA",
         competencia: "2026-10",
         situacao: "rascunho",
@@ -185,8 +185,8 @@ describe("competência e alerta da virada do mês", () => {
   });
 
   it("alerta também o contrato por medição mensal sem a medição do mês que passou, inclusive no mês da renovação", () => {
-    const safra = {
-      id: "safra-2026",
+    const horizonte = {
+      id: "horizonte-2026",
       customer_code: "SAFRA",
       status: "vigente",
       regime_padrao: "medicao_mensal",
@@ -195,14 +195,14 @@ describe("competência e alerta da virada do mês", () => {
       vigente_ate: "2027-10-31",
       vigencias_anteriores: [{ de: "2025-11-01", ate: "2026-10-31" }],
     };
-    const itau = { id: "itau-2026", customer_code: "ITAU", status: "vigente", regime_padrao: "por_demanda", vigente_de: "2026-01-01", vigente_ate: null };
-    const encerrado = { ...safra, id: "safra-antigo", status: "encerrado" };
-    const novo = { ...safra, id: "safra-novo", vigente_de: "2026-11-01", vigencias_anteriores: [] };
+    const aurora = { id: "aurora-2026", customer_code: "ITAU", status: "vigente", regime_padrao: "por_demanda", vigente_de: "2026-01-01", vigente_ate: null };
+    const encerrado = { ...horizonte, id: "horizonte-antigo", status: "encerrado" };
+    const novo = { ...horizonte, id: "horizonte-novo", vigente_de: "2026-11-01", vigencias_anteriores: [] };
     const virada = em("2026-11-03T12:00:00.000Z");
-    assert.deepEqual(alertaMedicaoNaoEnviada(virada, [], [safra, itau, encerrado, novo]), [
+    assert.deepEqual(alertaMedicaoNaoEnviada(virada, [], [horizonte, aurora, encerrado, novo]), [
       {
-        medicao_id: "safra-2026_2026-10",
-        contrato_id: "safra-2026",
+        medicao_id: "horizonte-2026_2026-10",
+        contrato_id: "horizonte-2026",
         customer_code: "SAFRA",
         competencia: "2026-10",
         situacao: "nao_aberta",
@@ -211,17 +211,17 @@ describe("competência e alerta da virada do mês", () => {
       },
     ]);
     // Aberta (em qualquer situação), não alerta como "não aberta"; o rascunho alerta como rascunho.
-    const aberta = [{ id: "safra-2026_2026-10", contrato_id: "safra-2026", customer_code: "SAFRA", competencia: "2026-10", status: "rascunho" }];
-    assert.deepEqual(alertaMedicaoNaoEnviada(virada, aberta, [safra]).map((alerta) => alerta.situacao), ["rascunho"]);
+    const aberta = [{ id: "horizonte-2026_2026-10", contrato_id: "horizonte-2026", customer_code: "SAFRA", competencia: "2026-10", status: "rascunho" }];
+    assert.deepEqual(alertaMedicaoNaoEnviada(virada, aberta, [horizonte]).map((alerta) => alerta.situacao), ["rascunho"]);
     const enviada = [{ ...aberta[0], status: "enviada" }];
-    assert.deepEqual(alertaMedicaoNaoEnviada(virada, enviada, [safra]), []);
+    assert.deepEqual(alertaMedicaoNaoEnviada(virada, enviada, [horizonte]), []);
     // Só a competência anterior: o mês sem serviço não alerta para sempre.
-    assert.deepEqual(alertaMedicaoNaoEnviada(em("2026-12-03T12:00:00.000Z"), enviada, [safra]).map((alerta) => alerta.competencia), ["2026-11"]);
+    assert.deepEqual(alertaMedicaoNaoEnviada(em("2026-12-03T12:00:00.000Z"), enviada, [horizonte]).map((alerta) => alerta.competencia), ["2026-11"]);
   });
 
   it("id da medição: contrato e competência; competência fora do formato é recusada", () => {
-    assert.equal(medicaoId("safra-2026", "2026-10"), "safra-2026_2026-10");
-    for (const ruim of ["2026-13", "2026-1", "10/2026", ""]) assert.throws(() => medicaoId("safra-2026", ruim), ErroMedicao, ruim);
+    assert.equal(medicaoId("horizonte-2026", "2026-10"), "horizonte-2026_2026-10");
+    for (const ruim of ["2026-13", "2026-1", "10/2026", ""]) assert.throws(() => medicaoId("horizonte-2026", ruim), ErroMedicao, ruim);
   });
 
   it("só contrato com medição mensal (no regime padrão ou de um serviço) tem medição", () => {
@@ -583,8 +583,8 @@ describe("situação da medição", () => {
 });
 
 describe("demandas da medição", () => {
-  const medicao = { id: "safra-2026_2026-10", customer_code: "SAFRA", contrato_id: "safra-2026" };
-  const ativa = { customer_code: "SAFRA", contrato_id: "safra-2026", cobranca: "medicao_mensal", etapa: "execucao_a_orcar" };
+  const medicao = { id: "horizonte-2026_2026-10", customer_code: "SAFRA", contrato_id: "horizonte-2026" };
+  const ativa = { customer_code: "SAFRA", contrato_id: "horizonte-2026", cobranca: "medicao_mensal", etapa: "execucao_a_orcar" };
 
   it("a demanda entra só na medição do contrato dela, cobrada por medição, ativa e em uma medição só", () => {
     assert.equal(problemaDaDemandaNaMedicao("10031", ativa, medicao), null);
@@ -595,14 +595,14 @@ describe("demandas da medição", () => {
     assert.match(String(problemaDaDemandaNaMedicao("10031", { ...ativa, customer_code: "ITAU" }, medicao)), /outro cliente/);
     assert.match(String(problemaDaDemandaNaMedicao("10031", { ...ativa, contrato_id: null }, medicao)), /não é do contrato/);
     assert.match(String(problemaDaDemandaNaMedicao("10031", { ...ativa, etapa: "perdida", perda: { motivo: "preco" } }, medicao)), /perdida/);
-    assert.match(String(problemaDaDemandaNaMedicao("10031", { ...ativa, medicao_id: "safra-2026_2026-09" }, medicao)), /já está na medição safra-2026_2026-09/);
+    assert.match(String(problemaDaDemandaNaMedicao("10031", { ...ativa, medicao_id: "horizonte-2026_2026-09" }, medicao)), /já está na medição horizonte-2026_2026-09/);
   });
 
   it("na aprovação, a demanda é conferida de novo: cliente, contrato, a medição e a cobrança", () => {
     const presa = { ...ativa, medicao_id: medicao.id };
     assert.equal(problemaDaDemandaNaAprovacao(presa, medicao), null);
     assert.equal(problemaDaDemandaNaAprovacao({ ...presa, customer_code: "ITAU" }, medicao), "demanda de outro cliente");
-    assert.equal(problemaDaDemandaNaAprovacao({ ...presa, contrato_id: "safra-eventos" }, medicao), "demanda de outro contrato");
+    assert.equal(problemaDaDemandaNaAprovacao({ ...presa, contrato_id: "horizonte-eventos" }, medicao), "demanda de outro contrato");
     assert.equal(problemaDaDemandaNaAprovacao({ ...presa, medicao_id: null }, medicao), "demanda fora desta medição");
     assert.equal(problemaDaDemandaNaAprovacao({ ...presa, cobranca: "por_demanda" }, medicao), "demanda cobrada fora da medição");
   });

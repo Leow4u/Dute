@@ -54,7 +54,7 @@ describe("rotas de faturamento", () => {
   });
 
   it("lê e grava no cliente que a tela disse, não no que outra aba guardou no aparelho", async () => {
-    // Outra aba trocou o cliente ativo guardado; esta aba continua no Itaú.
+    // Outra aba trocou o cliente ativo guardado; esta aba continua no DEMO-Banco Aurora.
     vi.stubGlobal("localStorage", { getItem: () => "BTG Pactual", setItem: () => undefined });
     const chamadas: Array<[string, string, unknown?]> = [
       ["/api/billing/periods/2026-09", "GET"],
@@ -63,8 +63,8 @@ describe("rotas de faturamento", () => {
       ["/api/billing/periods/2026-09/manual", "PUT", { items: [], customer_code: "BTG Pactual" }],
     ];
     for (const [pathname, method, body] of chamadas) {
-      const payload = await functionRoute(pathname, method)?.payload(pathname, daTela("Itaú", body));
-      expect(payload, `${method} ${pathname}`).toMatchObject({ competencia: "2026-09", customer_code: "Itaú" });
+      const payload = await functionRoute(pathname, method)?.payload(pathname, daTela("DEMO-Banco Aurora", body));
+      expect(payload, `${method} ${pathname}`).toMatchObject({ competencia: "2026-09", customer_code: "DEMO-Banco Aurora" });
     }
   });
 

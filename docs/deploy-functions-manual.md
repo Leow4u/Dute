@@ -537,7 +537,7 @@ o OK do Leonardo. A tela dos modelos depende das funções antigas até a troca
 do frontend.
 
 1. Confira no Firestore a quantidade de modelos ativos e os dados necessários
-   para a BTG recriar os eventos pertinentes. Reserve a Necton de 2027 para a
+   para a BTG recriar os eventos pertinentes. Reserve a DEMO-Banco Cerrado de 2027 para a
    parte 13. Se houver mais de dez modelos ativos, siga o plano de migração
    em PR próprio antes do corte. A remoção das functions não apaga os modelos.
 2. Confira o commit da `main` com CI e homologação verdes, a liberação de
@@ -570,8 +570,8 @@ a revisão `dute-app-00434-5cf`. [PR 665](https://github.com/Leow4u/Dute/pull/66
 
 No emulador, um cliente BTG/Uniformes autenticado abriu Eventos, Novo evento,
 Estoque, Pedidos e Faturas. A conferência com o login de cliente em produção
-ficou com Leonardo. O vínculo da Necton aguarda a identificação do pedido
-de 24/11 e da devolução já recebida. [Publicação em produção](https://github.com/Leow4u/Dute/actions/runs/47205623554) · [Roteiro da Necton](plataforma/eventos-necton-2027.md)
+ficou com Leonardo. O vínculo da DEMO-Banco Cerrado aguarda a identificação do pedido
+de 24/11 e da devolução já recebida. [Publicação em produção](https://github.com/Leow4u/Dute/actions/runs/47205623554) · [Roteiro da DEMO-Banco Cerrado](plataforma/eventos-demo-cerrado-2027.md)
 
 ### Pré-requisito: criar a identidade do job (manual, uma vez)
 

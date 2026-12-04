@@ -6,7 +6,7 @@ import { fechamentoDaDemanda, lembrancaDaDemanda, osDoCaso, revisaoLida, rvsDaDe
 
 /**
  * A lembrança da demanda fechada (parte 5.3a), num caso resolvido à mão. A
- * demanda 10045 do Itaú fechou o escopo na RV 1 (12 mesas e 40 cadeiras, R$
+ * demanda 10045 do DEMO-Banco Aurora fechou o escopo na RV 1 (12 mesas e 40 cadeiras, R$
  * 5.000,00) e o cliente validou a RV 2 (14 mesas, 40 cadeiras e 3 caixas
  * avulsas, R$ 5.600,00). Duas OS revisadas: 120 minutos com 2 pessoas e 60
  * com 3, 3 horas e 420 homem-minutos. Dados sintéticos.
@@ -35,7 +35,7 @@ const RV2 = {
 const DEMANDA = {
   numero: "10045",
   customer_code: "ITAU",
-  customer_name: "Itaú Unibanco",
+  customer_name: "DEMO-Banco Aurora",
   titulo: "Mudança do 3º andar",
   entrada: "proposta",
   etapa: "a_faturar",
@@ -84,7 +84,7 @@ describe("a lembrança da demanda fechada", () => {
     assert.deepEqual([lembranca?.os, lembranca?.minutos_de_trabalho, lembranca?.homem_minutos], [["10045-01", "10045-02"], 180, 420]);
     assert.equal(
       lembranca?.resumo,
-      "Demanda 10045 · Itaú Unibanco · Mudança do 3º andar · Montagem · 40 un de Cadeira, 3 un de Caixa extra, 14 un de Mesa · orçado R$ 5.000,00 · realizado R$ 5.600,00 · 2 OS, 3h de trabalho",
+      "Demanda 10045 · DEMO-Banco Aurora · Mudança do 3º andar · Montagem · 40 un de Cadeira, 3 un de Caixa extra, 14 un de Mesa · orçado R$ 5.000,00 · realizado R$ 5.600,00 · 2 OS, 3h de trabalho",
     );
     assert.equal(lembranca?.fechada_em, "2026-10-20T15:00:00.000Z");
   });

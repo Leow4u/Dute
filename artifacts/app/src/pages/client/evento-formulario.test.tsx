@@ -9,7 +9,7 @@ import { formularioDaEdicao } from "@/lib/eventos/formulario";
 import type { EventoView } from "@/lib/eventos/leitura";
 import { CAMPOS_DO_MOMENTO, ROTULO_DO_OUTRO } from "@/lib/eventos/rotulos";
 import { violacoesDeAcessibilidade } from "@/test/acessibilidade";
-import { OBSERVACOES_DA_NECTON, edicaoDaNecton, produtosDaNecton } from "@/test/eventos-necton";
+import { OBSERVACOES_DA_DEMO_CERRADO, edicaoDaDemoCerrado, produtosDaDemoCerrado } from "@/test/eventos-demo-cerrado";
 import { textosForaDaLista } from "@/test/textos";
 
 import type { DocumentoView } from "@/lib/eventos/tipos";
@@ -22,21 +22,21 @@ import { FormularioDaEdicaoView, type AnexosNaTela, type FormularioDaEdicaoViewP
  * envio), o axe e os nomes acessíveis do cronograma. Dados sintéticos.
  */
 
-const NECTON = edicaoDaNecton();
-const PRODUTOS = produtosDaNecton();
+const DEMO_CERRADO = edicaoDaDemoCerrado();
+const PRODUTOS = produtosDaDemoCerrado();
 const CAPA: EventoView = {
-  id: NECTON.event_id,
+  id: DEMO_CERRADO.event_id,
   customer_code: "BTG",
-  name: "B2B Conference Necton",
-  description: "Lounge, balcão de recepção e brindes da conferência B2B da Necton",
+  name: "B2B Conference DEMO-Banco Cerrado",
+  description: "Lounge, balcão de recepção e brindes da conferência B2B da DEMO-Banco Cerrado",
   status: "active",
   editions_count: 1,
-  last_edition_id: NECTON.id,
+  last_edition_id: DEMO_CERRADO.id,
   last_edition_label: "2027",
 };
 
 function documento(id: string, nome: string, tipo: string, tamanho: number): DocumentoView {
-  return { id, caminho: `portal/BTG/eventos/${NECTON.id}/${id}`, nome, tipo, tamanho, origem: "cliente", momento_id: null, registrado_por: null, registrado_em: null };
+  return { id, caminho: `portal/BTG/eventos/${DEMO_CERRADO.id}/${id}`, nome, tipo, tamanho, origem: "cliente", momento_id: null, registrado_por: null, registrado_em: null };
 }
 
 function anexos(documentos: DocumentoView[]): AnexosNaTela {
@@ -44,16 +44,16 @@ function anexos(documentos: DocumentoView[]): AnexosNaTela {
 }
 
 const ANEXOS = {
-  layout: anexos([documento("an_0000000000000001", "layout-necton-2027.pdf", "application/pdf", 1_258_291)]),
+  layout: anexos([documento("an_0000000000000001", "layout-demo-cerrado-2027.pdf", "application/pdf", 1_258_291)]),
   planilhas: anexos([documento("an_0000000000000002", "produtos-b2b-conference.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", 519_168)]),
 };
 
 function props(extra: Partial<FormularioDaEdicaoViewProps> = {}): FormularioDaEdicaoViewProps {
   return {
-    form: formularioDaEdicao(NECTON, CAPA, { id: NECTON.id, valor_declarado_cents: 10_000_000, fechado_cents: null }),
+    form: formularioDaEdicao(DEMO_CERRADO, CAPA, { id: DEMO_CERRADO.id, valor_declarado_cents: 10_000_000, fechado_cents: null }),
     eventos: [CAPA],
     nascida: true,
-    idDaEdicao: NECTON.id,
+    idDaEdicao: DEMO_CERRADO.id,
     produtos: PRODUTOS,
     salvoAs: "14:32",
     salvando: false,
@@ -88,7 +88,7 @@ const TEXTOS = [
   "*",
   "Edição de",
   "Evento novo",
-  "B2B Conference Necton",
+  "B2B Conference DEMO-Banco Cerrado",
   "Descrição",
   "Onde",
   "Local",
@@ -96,7 +96,7 @@ const TEXTOS = [
   "Contato no local",
   "Telefone do contato",
   "Layout do evento",
-  "layout-necton-2027.pdf · 1,2 MB",
+  "layout-demo-cerrado-2027.pdf · 1,2 MB",
   "Anexar layout",
   "Cronograma",
   "Momento",
@@ -138,7 +138,7 @@ const TEXTOS = [
   "Anexar planilha",
   "Observações para a Dutelog",
   "O que mais a Dutelog precisa saber",
-  OBSERVACOES_DA_NECTON.replace(/\s+/g, " "),
+  OBSERVACOES_DA_DEMO_CERRADO.replace(/\s+/g, " "),
   "Cancelar",
   "Salvar rascunho",
   "Enviar para a Dutelog",
@@ -167,7 +167,7 @@ const TEXTOS = [
 ];
 
 describe("Portal › Eventos, o formulário", () => {
-  it("o rascunho da Necton: só os textos da prancha, os nomes do cronograma e sem violação do axe", async () => {
+  it("o rascunho da DEMO-Banco Cerrado: só os textos da prancha, os nomes do cronograma e sem violação do axe", async () => {
     const html = tela();
     expect(textosForaDaLista(html, TEXTOS)).toEqual([]);
     expect(await violacoesDeAcessibilidade(html)).toEqual([]);
@@ -176,9 +176,9 @@ describe("Portal › Eventos, o formulário", () => {
       const campos = CAMPOS_DO_MOMENTO[tipo];
       for (const rotulo of [campos.data, campos.hora, campos.observacao, ...(campos.ate ? [campos.ate] : [])]) expect(html).toContain(`aria-label="${rotulo}"`);
     }
-    expect(html).toContain(`href="/portal/estoque?evento=${NECTON.id}"`);
+    expect(html).toContain(`href="/portal/estoque?evento=${DEMO_CERRADO.id}"`);
     expect(html).not.toContain("Falta saldo");
-    expect(html).toContain('aria-label="Tirar layout-necton-2027.pdf"');
+    expect(html).toContain('aria-label="Tirar layout-demo-cerrado-2027.pdf"');
     expect(html).toContain('aria-label="Tirar produtos-b2b-conference.xlsx"');
   });
 
@@ -213,7 +213,7 @@ describe("Portal › Eventos, o formulário", () => {
   });
 
   it("com o GG da primeira família acima do disponível, a linha 'Falta saldo em 1 item: …' sob a seção, nos textos e sem violação do axe", async () => {
-    const gg = NECTON.itens[3];
+    const gg = DEMO_CERRADO.itens[3];
     const produtos = PRODUTOS.map((produto) => (produto.sku === gg.sku_code ? { ...produto, available: 60 } : produto));
     const html = tela({ produtos });
     const falta = "Falta saldo em 1 item: Polo Masculino Piquet Arpoador · GG (no evento 80, disponível 60)";

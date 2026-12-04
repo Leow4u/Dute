@@ -96,9 +96,9 @@ describe("datas do contrato: o que os casos cobrem", () => {
     expect(tipos).toEqual(new Set(["faixas_do_dia_da_nf", "dias_apos_nf", "texto"]));
   });
 
-  it("o caso do Itaú: NF recebida de 1 a 10 paga dia 30; de 11 a 20, dia 10 do mês seguinte", () => {
-    const itau = { pagamento: casos.pagamentos.regras.faixas_do_dia };
-    expect(pagamentoPrevisto(itau, "2026-10-05")).toBe("2026-10-30");
-    expect(pagamentoPrevisto(itau, "2026-10-21")).toBe("2026-11-30");
+  it("o caso do DEMO-Banco Aurora: NF recebida de 1 a 10 paga dia 30; de 11 a 20, dia 10 do mês seguinte", () => {
+    const aurora = { pagamento: casos.pagamentos.regras.faixas_do_dia };
+    expect(pagamentoPrevisto(aurora, "2026-10-05")).toBe("2026-10-30");
+    expect(pagamentoPrevisto(aurora, "2026-10-21")).toBe("2026-11-30");
   });
 });

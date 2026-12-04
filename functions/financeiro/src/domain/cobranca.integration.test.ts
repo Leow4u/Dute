@@ -43,7 +43,7 @@ const demanda = (numero: string) => ({
   numero,
   titulo: `Desmontagem ${numero}`,
   customer_code: "ITAU",
-  customer_name: "Itaú Unibanco",
+  customer_name: "DEMO-Banco Aurora",
   etapa: "a_faturar",
   etapa_desde: "2026-10-20T12:00:00.000Z",
   marcos: [],

@@ -279,7 +279,7 @@ describe("a bancada da prateleira", () => {
     expect(bancadaDaPrateleira(dados({ cliente: "" }))).toBeNull();
     expect(bancadaDaPrateleira(dados({ posicao: "Z-99" }))).toBeNull();
     // A caixa de outro cliente na mesma prateleira não entra.
-    expect(bancadaDaPrateleira(dados({ caixas: CAIXAS.map((item) => ({ ...item, customer_code: "Itau" })), saldos: [] }))!.caixas).toEqual([]);
+    expect(bancadaDaPrateleira(dados({ caixas: CAIXAS.map((item) => ({ ...item, customer_code: "DEMO-Banco Aurora" })), saldos: [] }))!.caixas).toEqual([]);
   });
 });
 
@@ -335,7 +335,7 @@ describe("a recontagem gravada e a resposta", () => {
       linhaGravada("cc_3", { box_recount_id: "brc_010", box_code: "CX-000010", ...P, qty_before: 60, counted_qty: 60, adjustment_delta: 0, occurred_at: "2026-11-17T12:02:00.000Z" }),
       // A cíclica de sempre (sem caixa) e a de outro cliente não entram.
       linhaRecontada("cc_4", { customer_code: BTG, location_id: "A-03", sku_code: M.sku_code, counted_qty: 3 }),
-      linhaGravada("cc_5", { customer_code: "Itau", box_recount_id: "brc_x", box_code: "CX-000500", sku_code: "ITAU-1", counted_qty: 1 }),
+      linhaGravada("cc_5", { customer_code: "DEMO-Banco Aurora", box_recount_id: "brc_x", box_code: "CX-000500", sku_code: "ITAU-1", counted_qty: 1 }),
     ].filter((linha): linha is NonNullable<typeof linha> => linha !== null);
     const recontagens = recontagensDasLinhas(linhas, BTG);
     expect(recontagens.map((item) => [item.id, item.caixa, item.esperado, item.contado, item.diferenca])).toEqual([
@@ -402,9 +402,9 @@ describe("o item fora da lista", () => {
     { id: "BTG-000125", cod_btg: "BTG-000125", cod_cliente: "A.01.0806.005.GG", produto: "Polo Masculino Piquet Preto", tamanho: "GG", customer_code: BTG, barcode: "7891234567890" },
     { id: "BTG-000126", cod_btg: "BTG-000126", cod_cliente: "A.01.0806.005.XG", produto: "Polo Masculino Piquet Preto", tamanho: "XG", customer_code: BTG, status: "archived" },
     { id: "BTG-000300", cod_btg: "BTG-000300", cod_cliente: "B.0572.003.U.B", produto: "Copo Beercup em Inox", customer_code: BTG },
-    // O produto sem customer_code é do legado (a BTG); o do Itaú não entra.
+    // O produto sem customer_code é do legado (a BTG); o do DEMO-Banco Aurora não entra.
     { id: "BTG-000001", cod_btg: "BTG-000001", cod_cliente: "A.02.0001.001.U", produto: "Caneca Térmica" },
-    { id: "ITAU-000001", cod_btg: "ITAU-000001", cod_cliente: "I.01", produto: "Polo Itaú", customer_code: "Itau" },
+    { id: "ITAU-000001", cod_btg: "ITAU-000001", cod_cliente: "I.01", produto: "Polo DEMO-Banco Aurora", customer_code: "DEMO-Banco Aurora" },
   ];
 
   it("os produtos do cliente, o arquivado também (o servidor o reativa)", () => {

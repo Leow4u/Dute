@@ -87,7 +87,7 @@ describe("registro de modelos", () => {
 
   it("o pacote é encontrado pelo código operacional", () => {
     expect(packForCustomer("BTG Pactual")?.key).toBe("btg");
-    expect(packForCustomer("Itaú")).toBeNull();
+    expect(packForCustomer("DEMO-Banco Aurora")).toBeNull();
     expect(packForCustomer("")).toBeNull();
   });
 });
@@ -114,13 +114,13 @@ describe("perfil de operação", () => {
 
   it("registro publicado define modelo, sigla e portal", () => {
     const profile = resolveOperationProfile({
-      customer_code: "Itaú",
-      name: "Itaú Unibanco",
+      customer_code: "DEMO-Banco Aurora",
+      name: "DEMO-Banco Aurora",
       operation_template: "mobiliario",
       sku_prefix: "ITAU",
       portal_status: "active",
     });
-    expect(profile.customerName).toBe("Itaú Unibanco");
+    expect(profile.customerName).toBe("DEMO-Banco Aurora");
     expect(profile.template.key).toBe("mobiliario");
     expect(profile.pack).toBeNull();
     expect(profile.skuPrefix).toBe("ITAU");
@@ -144,11 +144,11 @@ describe("perfil de operação", () => {
 
   it("o portal desligado é o corte do cadastro (pergunta 69), como no servidor; o modelo sem portal não corta", () => {
     expect(resolveOperationProfile(null).portalDesligado).toBe(false);
-    expect(resolveOperationProfile({ customer_code: "Itaú", portal_status: "active" }).portalDesligado).toBe(false);
-    expect(resolveOperationProfile({ customer_code: "Itaú" }).portalDesligado).toBe(false);
-    expect(resolveOperationProfile({ customer_code: "Itaú", portal_status: "inactive" }).portalDesligado).toBe(true);
-    expect(resolveOperationProfile({ customer_code: "Itaú", archived: true, portal_status: "active" }).portalDesligado).toBe(true);
-    expect(resolveOperationProfile({ customer_code: "Itaú", status: "archived" }).portalDesligado).toBe(true);
+    expect(resolveOperationProfile({ customer_code: "DEMO-Banco Aurora", portal_status: "active" }).portalDesligado).toBe(false);
+    expect(resolveOperationProfile({ customer_code: "DEMO-Banco Aurora" }).portalDesligado).toBe(false);
+    expect(resolveOperationProfile({ customer_code: "DEMO-Banco Aurora", portal_status: "inactive" }).portalDesligado).toBe(true);
+    expect(resolveOperationProfile({ customer_code: "DEMO-Banco Aurora", archived: true, portal_status: "active" }).portalDesligado).toBe(true);
+    expect(resolveOperationProfile({ customer_code: "DEMO-Banco Aurora", status: "archived" }).portalDesligado).toBe(true);
     const semPortal = resolveOperationProfile({ customer_code: "Dutelog", operation_template: "insumos", portal_status: "active" });
     expect([semPortal.portalStatus, semPortal.portalDesligado]).toEqual(["inactive", false]);
   });
@@ -225,7 +225,7 @@ describe("telas do portal pelos módulos contratados (parte 2.7)", () => {
 
 describe("sigla do SKU", () => {
   it("normaliza e valida como as Functions", () => {
-    expect(canonicalSkuPrefix(" itaú ")).toBe("ITAU");
+    expect(canonicalSkuPrefix(" áurora ")).toBe("AURORA");
     expect(skuPrefixProblem("btg")).toBeNull();
     expect(skuPrefixProblem("")).toMatch(/Informe a sigla/);
     expect(skuPrefixProblem("B")).toMatch(/2 a 6/);
@@ -234,12 +234,12 @@ describe("sigla do SKU", () => {
   });
 
   it("sugere a sigla pelo nome e mostra o exemplo de SKU", () => {
-    expect(suggestSkuPrefix("Itaú Unibanco")).toBe("ITAU");
+    expect(suggestSkuPrefix("DEMO-Banco Aurora")).toBe("DEMOBA");
     expect(suggestSkuPrefix("BTG Pactual")).toBe("BTG");
     expect(suggestSkuPrefix("Dutelog")).toBe("DUTELO");
     expect(suggestSkuPrefix("3M do Brasil")).toBe("DO");
     expect(suggestSkuPrefix("")).toBe("");
-    expect(skuExample("itau")).toBe("ITAU-000001");
+    expect(skuExample("aurora")).toBe("AURORA-000001");
     expect(skuExample("")).toBe("SIGLA-000001");
   });
 });
@@ -251,8 +251,8 @@ describe("módulos contratados no perfil (Fase 2)", () => {
   });
 
   it("perfil publicado traz os módulos do cadastro", () => {
-    expect(resolveOperationProfile({ customer_code: "Itaú", modules: ["operacao"] }).modules).toEqual(["operacao"]);
-    expect(resolveOperationProfile({ customer_code: "Itaú", modules: ["financeiro", "wms"] }).modules).toEqual([
+    expect(resolveOperationProfile({ customer_code: "DEMO-Banco Aurora", modules: ["operacao"] }).modules).toEqual(["operacao"]);
+    expect(resolveOperationProfile({ customer_code: "DEMO-Banco Aurora", modules: ["financeiro", "wms"] }).modules).toEqual([
       "wms",
       "financeiro",
     ]);

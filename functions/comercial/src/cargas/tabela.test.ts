@@ -64,7 +64,7 @@ describe("argumentos da carga", () => {
       "--cliente",
       "ITAU",
       "--contrato",
-      "itau-2026",
+      "aurora-2026",
       "--variante",
       "Noturna",
       "--vigente-de",
@@ -82,7 +82,7 @@ describe("argumentos da carga", () => {
     ]);
     assert.equal(args.nome, "LPU v2.0");
     assert.equal(args.cliente, "ITAU");
-    assert.equal(args.contrato, "itau-2026");
+    assert.equal(args.contrato, "aurora-2026");
     assert.equal(args.variante, "Noturna");
     assert.equal(args.vigente_ate, "2027-06-30");
     assert.equal(args.rodape, "Conforme o aditivo 4.");
@@ -97,13 +97,13 @@ describe("argumentos da carga", () => {
       [["--arquivo", "x.csv", "--variante", "Comercial", "--vigente-de", "2026-06-30"], /--nome/],
       [["--arquivo", "x.csv", "--nome", "x", "--vigente-de", "2026-06-30"], /--variante/],
       [["--arquivo", "x.csv", "--nome", "x", "--variante", "Comercial"], /--vigente-de/],
-      [["--arquivo", "x.csv", ...ARGS, "--contrato", "itau-2026"], /--contrato exige --cliente/],
+      [["--arquivo", "x.csv", ...ARGS, "--contrato", "aurora-2026"], /--contrato exige --cliente/],
       [["--arquivo", "x.csv", ...ARGS, "--vigente-ate", "2026-06-29"], /antes do início/],
       [["--arquivo", "x.csv", "--nome", "x", "--variante", "Comercial", "--vigente-de", "2026-02-30"], /data/i],
       [["--arquivo", "x.csv", ...ARGS, "--validade-dias", "30.5"], /--validade-dias/],
       [["--arquivo", "x.csv", ...ARGS, "--validade-dias", "0"], /--validade-dias/],
       [["--arquivo", "x.csv", ...ARGS, "--projeto", "Dute Prod"], /--projeto/],
-      [["--arquivo", "x.csv", ...ARGS, "--contrato", "itau 2026", "--cliente", "ITAU"], /--contrato/],
+      [["--arquivo", "x.csv", ...ARGS, "--contrato", "aurora 2026", "--cliente", "ITAU"], /--contrato/],
       [["--arquivo", "x.csv", ...ARGS, "--forcar"], /desconhecid/],
       [["--arquivo", "x.csv", ...ARGS, "--nome"], /--nome/],
       [["--arquivo", "x.csv", "--nome", "x", "--variante", "Noturna 2", "--vigente-de", "2026-06-30"], /variante/i],

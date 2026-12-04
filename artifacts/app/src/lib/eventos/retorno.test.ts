@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { NECTON_PARA_RETORNO, NECTON_RETORNADA } from "@/test/eventos-ficha";
+import { DEMO_CERRADO_PARA_RETORNO, DEMO_CERRADO_RETORNADA } from "@/test/eventos-ficha";
 
 import {
   comDiferenca,
@@ -25,15 +25,15 @@ import {
  * O retorno da edição ao estoque na ficha da Armazenagem (eventos, parte 9;
  * prancha docs/mockups/EventosWmsFicha.dc.html): as linhas do que foi, o que
  * voltou e as avariadas, a conta do rodapé e o que vai a receiveEventReturn.
- * A Necton é a da T1 do servidor: 1000, 700 e 300 peças e a coleta de 2.190.
+ * A DEMO-Banco Cerrado é a da T1 do servidor: 1000, 700 e 300 peças e a coleta de 2.190.
  * Dados sintéticos (src/test/eventos-ficha.ts).
  */
 
-const POLO = NECTON_PARA_RETORNO.itens[0]!.sku_code;
-const SACOLA = NECTON_PARA_RETORNO.itens[1]!.sku_code;
-const CANECA = NECTON_PARA_RETORNO.itens[2]!.sku_code;
+const POLO = DEMO_CERRADO_PARA_RETORNO.itens[0]!.sku_code;
+const SACOLA = DEMO_CERRADO_PARA_RETORNO.itens[1]!.sku_code;
+const CANECA = DEMO_CERRADO_PARA_RETORNO.itens[2]!.sku_code;
 
-const comPolo = () => mudarLinha(mudarLinha(linhasIniciais(NECTON_PARA_RETORNO), POLO, { voltou: 996 }), POLO, { avariadas: 2 });
+const comPolo = () => mudarLinha(mudarLinha(linhasIniciais(DEMO_CERRADO_PARA_RETORNO), POLO, { voltou: 996 }), POLO, { avariadas: 2 });
 const conferidas = (): LinhaDaTela[] =>
   [
     [POLO, 996, 2, ""],
@@ -46,12 +46,12 @@ const conferidas = (): LinhaDaTela[] =>
         avariadas: avariadas as number,
         observacao: observacao as string,
       }),
-    linhasIniciais(NECTON_PARA_RETORNO),
+    linhasIniciais(DEMO_CERRADO_PARA_RETORNO),
   );
 
 describe("o retorno já recebido", () => {
   it("aceita os dois números do mesmo pedido e exclui devoluções com vínculo ou outro pedido explícito", () => {
-    const pedido = { ...NECTON_PARA_RETORNO.pedido!, order_number: "SOL-A1234567", request_number: "PED-0042" };
+    const pedido = { ...DEMO_CERRADO_PARA_RETORNO.pedido!, order_number: "SOL-A1234567", request_number: "PED-0042" };
     const fonte = { id: "livre", received_at: "2026-11-24T12:00:00Z", reference: "PED-0042", qty_total: 10 };
     const opcoes = devolucoesParaLigar([
       fonte, { ...fonte, id: "legada", reference: "SOL-A1234567", order_number: "PED-0042" },
@@ -66,14 +66,14 @@ describe("o retorno já recebido", () => {
   it("descreve a devolução e preserva a chegada completa para o registro histórico", () => {
     const d = { id: "ret_1", reference: "PED-0042", received_at: "2027-01-30T12:30:00.000Z", qty_total: 1994 };
     expect(devolucoesParaLigar([d])).toEqual([{ id: d.id, texto: "PED-0042 · 30/01/2027 · 1.994 peças", recebidaEm: d.received_at }]);
-    const pedido = { ...NECTON_PARA_RETORNO.pedido!, order_number: "PED-0042" };
+    const pedido = { ...DEMO_CERRADO_PARA_RETORNO.pedido!, order_number: "PED-0042" };
     const candidatas = devolucoesParaLigar([
       { ...d, id: "livre", reference: null }, { ...d, id: "outro", reference: "PED-00420" },
       { ...d, id: "pendente", status: "draft" }, { ...d, id: "ja-ligada", source: "retorno_do_evento" },
       { ...d, id: "recebida", reference: "Devolução ped-0042", status: "completed" },
     ], pedido);
     expect(candidatas.map((item) => item.id)).toEqual(["livre", "recebida"]);
-    expect(podeSemEstoque(NECTON_PARA_RETORNO)).toBe(false);
+    expect(podeSemEstoque(DEMO_CERRADO_PARA_RETORNO)).toBe(false);
     const dados = { editionId: "ced_1", chegouEm: new Date(d.received_at), linhas: conferidas(), coletaVoltou: 1930, observacao: "" };
     expect(entradaDoRetorno(dados)).not.toHaveProperty("sem_estoque");
     expect(entradaDoRetorno({ ...dados, semEstoque: { return_id: d.id } }).sem_estoque).toEqual({ return_id: d.id });
@@ -84,11 +84,11 @@ describe("o retorno já recebido", () => {
 
 describe("as linhas do retorno", () => {
   it("nascem dos itens que foram, com o nome e o tamanho, todas por conferir", () => {
-    const linhas = linhasIniciais(NECTON_PARA_RETORNO);
+    const linhas = linhasIniciais(DEMO_CERRADO_PARA_RETORNO);
     expect(linhas.map((linha) => [linha.nome, linha.client_item_code, linha.foi, linha.voltou, linha.avariadas, linha.tocada])).toEqual([
       ["Polo Masculino Piquet Arpoador · G", "A.01.0809.002.G", 1000, null, null, false],
       ["Sacola Quadrada BTG · N1", "J.0149.003.N1", 700, null, null, false],
-      ["Caneca Necton", "B.0412.001.U", 300, null, null, false],
+      ["Caneca DEMO-Banco Cerrado", "B.0412.001.U", 300, null, null, false],
     ]);
     expect(contagens(linhas)).toEqual({
       todos: 3,
@@ -99,15 +99,15 @@ describe("as linhas do retorno", () => {
 
   it("o item que não foi (foi 0 ou nulo) fica de fora; a gravada nasce com o que voltou", () => {
     const semFoi = {
-      ...NECTON_PARA_RETORNO,
+      ...DEMO_CERRADO_PARA_RETORNO,
       itens: [
-        ...NECTON_PARA_RETORNO.itens,
-        { ...NECTON_PARA_RETORNO.itens[0]!, sku_code: "BTG-009999", foi: 0 },
-        { ...NECTON_PARA_RETORNO.itens[0]!, sku_code: "BTG-009998", foi: null },
+        ...DEMO_CERRADO_PARA_RETORNO.itens,
+        { ...DEMO_CERRADO_PARA_RETORNO.itens[0]!, sku_code: "BTG-009999", foi: 0 },
+        { ...DEMO_CERRADO_PARA_RETORNO.itens[0]!, sku_code: "BTG-009998", foi: null },
       ],
     };
     expect(linhasIniciais(semFoi)).toHaveLength(3);
-    const gravadas = linhasIniciais(NECTON_RETORNADA);
+    const gravadas = linhasIniciais(DEMO_CERRADO_RETORNADA);
     expect(gravadas.map((linha) => [linha.voltou, linha.avariadas, linha.observacao, linha.tocada])).toEqual([
       [996, 2, "", true],
       [699, 1, "alça quebrada", true],
@@ -140,7 +140,7 @@ describe("as linhas do retorno", () => {
   });
 
   it("'os outros voltaram iguais' mantém as avariadas já digitadas na linha sem o voltou", () => {
-    const linhas = mudarLinha(linhasIniciais(NECTON_PARA_RETORNO), SACOLA, { avariadas: 1 });
+    const linhas = mudarLinha(linhasIniciais(DEMO_CERRADO_PARA_RETORNO), SACOLA, { avariadas: 1 });
     expect(contagens(linhas).porConferir).toBe(3);
     const iguais = preencherIguais(linhas);
     expect(iguais.map((linha) => [linha.voltou, linha.avariadas])).toEqual([
@@ -150,11 +150,11 @@ describe("as linhas do retorno", () => {
     ]);
     expect(contagens(iguais)).toEqual({ todos: 3, comDiferenca: 1, porConferir: 0 });
     // As avariadas que passam do que foi não deixam o voltou negativo.
-    expect(preencherIguais(mudarLinha(linhasIniciais(NECTON_PARA_RETORNO), CANECA, { avariadas: 400 }))[2]).toMatchObject({ voltou: 0, avariadas: 400 });
+    expect(preencherIguais(mudarLinha(linhasIniciais(DEMO_CERRADO_PARA_RETORNO), CANECA, { avariadas: 400 }))[2]).toMatchObject({ voltou: 0, avariadas: 400 });
   });
 
   it("o voltou digitado na linha sem avariadas as põe em 0; o vazio volta a por conferir", () => {
-    const linhas = mudarLinha(linhasIniciais(NECTON_PARA_RETORNO), SACOLA, {
+    const linhas = mudarLinha(linhasIniciais(DEMO_CERRADO_PARA_RETORNO), SACOLA, {
       voltou: 700,
     });
     expect(linhas[1]).toMatchObject({
@@ -246,14 +246,14 @@ describe("o confirmar", () => {
 
   it("a entrada: o instante em ISO, uma linha por item, a observação só preenchida, a coleta só com quantidade e nenhum undefined", () => {
     const entrada = entradaDoRetorno({
-      editionId: NECTON_PARA_RETORNO.id,
+      editionId: DEMO_CERRADO_PARA_RETORNO.id,
       chegouEm: new Date("2027-01-30T09:30:00-03:00"),
       linhas: conferidas(),
       coletaVoltou: 1930,
       observacao: " ",
     });
     expect(entrada).toEqual({
-      edition_id: NECTON_PARA_RETORNO.id,
+      edition_id: DEMO_CERRADO_PARA_RETORNO.id,
       chegou_em: "2027-01-30T12:30:00.000Z",
       itens: [
         {

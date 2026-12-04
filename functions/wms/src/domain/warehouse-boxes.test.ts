@@ -448,7 +448,7 @@ describe("a ordem do mover", () => {
   it("a origem, a inativa, a de outra zona e a de fora não entram", () => {
     const destinos = destinosDoMover(
       caixa,
-      [shelf("A-01", 1), shelf("B-01", 2, { status: "blocked" }), shelf("B-02", 3, { status: "review" }), shelf("I-01", 4, { customer_code: "Itaú" }), shelf("B-10", 5), shelf("C-02", 6)],
+      [shelf("A-01", 1), shelf("B-01", 2, { status: "blocked" }), shelf("B-02", 3, { status: "review" }), shelf("I-01", 4, { customer_code: "DEMO-Banco Aurora" }), shelf("B-10", 5), shelf("C-02", 6)],
       new Map(),
       { origem: "A-01", fora: new Set(["B-10"]), nomeDoItem },
     );
@@ -474,7 +474,7 @@ describe("a ordem do mover", () => {
     const soAOrigem = destinosDoMover(caixa, [shelf("A-01", 1)], new Map(), { origem: "A-01", nomeDoItem });
     assert.deepEqual(soAOrigem.prateleiras, []);
     assert.equal(soAOrigem.rejected, "Nenhuma outra prateleira da zona de BTG Pactual recebe esta caixa agora.");
-    const semZona = destinosDoMover(caixa, [shelf("I-01", 1, { customer_code: "Itaú" })], new Map(), { origem: "A-01", nomeDoItem });
+    const semZona = destinosDoMover(caixa, [shelf("I-01", 1, { customer_code: "DEMO-Banco Aurora" })], new Map(), { origem: "A-01", nomeDoItem });
     assert.equal(semZona.rejected, "Nenhuma prateleira está na zona de BTG Pactual. Atribua uma rua a esse cliente em Estoque › Posições.");
   });
 });

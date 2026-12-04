@@ -59,7 +59,7 @@ beforeEach(async () => {
   await fetch(`http://${host}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, { method: "DELETE" });
   const batch = db.batch();
   const set = (path: string, data: Record<string, unknown>) => batch.set(db.doc(path), data);
-  set("customers/ITAU", { code: "ITAU", customer_code: "ITAU", name: "Itaú Unibanco", status: "active" });
+  set("customers/ITAU", { code: "ITAU", customer_code: "ITAU", name: "DEMO-Banco Aurora", status: "active" });
   set("customer_locations/loc_faria", { customer_code: "ITAU", nome: "Faria Lima", endereco: { logradouro: "Av. Brig. Faria Lima", numero: "3500" } });
   set("customer_locations/loc_cat", { customer_code: "ITAU", nome: "CAT", endereco: { logradouro: "Av. do Estado", numero: "5533" } });
   set("lpu_items/lpu_cadeira", { item: "Cadeira", descricao: "Transporte de cadeira", servico: "Transporte", unidade: "UN", ativo: true, orcavel: true });
@@ -69,7 +69,7 @@ beforeEach(async () => {
   set("demands/10045", {
     numero: "10045",
     customer_code: "ITAU",
-    customer_name: "Itaú Unibanco",
+    customer_name: "DEMO-Banco Aurora",
     entrada: "comercial",
     etapa: "para_planejar",
     escopo_rv: 0,

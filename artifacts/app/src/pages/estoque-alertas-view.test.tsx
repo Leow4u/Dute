@@ -29,7 +29,7 @@ const ITAU: AlertaProposto = {
 };
 const SAFRA: AlertaProposto = { ...ITAU, id: "alerta_fedcba9876543210fedcba98", customerCode: "SAFRA", itens: ITAU.itens.slice(0, 1) };
 
-const nomes: Record<string, string> = { ITAU: "Itaú Unibanco", SAFRA: "Banco Safra" };
+const nomes: Record<string, string> = { ITAU: "DEMO-Banco Aurora", SAFRA: "DEMO-Banco Horizonte" };
 
 /** A leitura que falhou sem nada lido (a `falhaDasLeituras`): a falha e a nova tentativa. */
 const falhaCom = (erro: Error) => ({ erro, leitura: { error: erro, refetch: async () => undefined } as never });
@@ -90,7 +90,7 @@ describe("Estoque › Alertas na v3", () => {
   it("o alerta do cliente com os itens, os dias e as duas ações", () => {
     expect(textosDaTela(tela())).toEqual([
       "Alertas de itens parados",
-      "Itaú Unibanco",
+      "DEMO-Banco Aurora",
       "2 itens parados",
       "Parado 90+ dias",
       "Itens do alerta",
@@ -147,7 +147,7 @@ describe("Estoque › Alertas na v3", () => {
   });
 
   it("com mais de um cliente, a escolha do cliente com a contagem", () => {
-    expect(textosDaTela(tela({ alertas: [SAFRA, ITAU] })).slice(0, 4)).toEqual(["Alertas de itens parados", "Banco Safra", "1", "Itaú Unibanco"]);
+    expect(textosDaTela(tela({ alertas: [SAFRA, ITAU] })).slice(0, 4)).toEqual(["Alertas de itens parados", "DEMO-Banco Horizonte", "1", "DEMO-Banco Aurora"]);
   });
 
   it("sem alerta, carregando, com erro e com erro da decisão", () => {
@@ -167,7 +167,7 @@ describe("Estoque › Alertas na v3", () => {
 
   it("a linha de estado sob o título diz de quando é a lista (parte 7b)", async () => {
     const html = tela({ leitura: [LEITURA] });
-    expect(textosDaTela(html).slice(0, 3)).toEqual(["Alertas de itens parados", "Atualizado às 10:42", "Itaú Unibanco"]);
+    expect(textosDaTela(html).slice(0, 3)).toEqual(["Alertas de itens parados", "Atualizado às 10:42", "DEMO-Banco Aurora"]);
     expect(html).toContain('data-linha-de-estado=""');
     expect(await violacoesDeAcessibilidade(html)).toEqual([]);
   });
@@ -198,10 +198,10 @@ describe("Estoque › Alertas sem conexão", () => {
   it("com a lista lida: o alerta fica, com a hora da leitura na linha de estado", () => {
     const textos = textosDaTela(naConexao("sem-conexao", comFalta));
     expect(textos.slice(0, 3)).toEqual(["Alertas de itens parados", "Sem conexão · lista de 10:42", "Tentar de novo"]);
-    expect(textos).toContain("Itaú Unibanco");
+    expect(textos).toContain("DEMO-Banco Aurora");
     const reconectando = textosDaTela(naConexao("reconectando", comFalta));
     expect(reconectando.slice(0, 4)).toEqual(["Alertas de itens parados", "Reconectando…", "· lista de 10:42", "Tentar de novo"]);
-    expect(reconectando).toContain("Itaú Unibanco");
+    expect(reconectando).toContain("DEMO-Banco Aurora");
   });
 
   it("sem nada lido: o aviso, nunca \"Nenhum alerta para aprovar\"", () => {

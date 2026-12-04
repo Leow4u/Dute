@@ -142,7 +142,7 @@ describe("lista de demandas", () => {
   ];
   const ordens = [os("10053-01", "aberta")];
   const linhas = (extra: Partial<Parameters<typeof linhasDeDemandas>[0]> = {}) =>
-    linhasDeDemandas({ demandas, ordens, nomesClientes: { ITAU: "Itaú Unibanco", SAFRA: "Banco Safra" }, hoje: HOJE, agora: AGORA, filtros: SEM_FILTRO_DE_DEMANDAS, busca: "", ...extra });
+    linhasDeDemandas({ demandas, ordens, nomesClientes: { ITAU: "DEMO-Banco Aurora", SAFRA: "DEMO-Banco Horizonte" }, hoje: HOJE, agora: AGORA, filtros: SEM_FILTRO_DE_DEMANDAS, busca: "", ...extra });
 
   it("mais recentes primeiro, com etapa, OS, próximo passo e o prazo da direta", () => {
     const lista = linhas();
@@ -152,7 +152,7 @@ describe("lista de demandas", () => {
       ["10043", "para_planejar", "Nenhuma", "Planejar OS"],
     ]);
     expect(lista[0].prazo).toEqual({ texto: "Hoje até 19:00", falta: "faltam 4h40", atrasada: false });
-    expect(lista[0].cliente).toBe("Banco Safra");
+    expect(lista[0].cliente).toBe("DEMO-Banco Horizonte");
   });
 
   it("filtra por tipo, entrada, cliente e etapa, e busca por número, OS, cliente e título", () => {
@@ -162,7 +162,7 @@ describe("lista de demandas", () => {
     expect(numeros({ filtros: { ...SEM_FILTRO_DE_DEMANDAS, cliente: "ITAU" } })).toEqual(["10049", "10043"]);
     expect(numeros({ filtros: { ...SEM_FILTRO_DE_DEMANDAS, etapa: "para_planejar" } })).toEqual(["10043"]);
     expect(numeros({ busca: "10053-01" })).toEqual(["10053"]);
-    expect(numeros({ busca: "safra" })).toEqual(["10053"]);
+    expect(numeros({ busca: "horizonte" })).toEqual(["10053"]);
     expect(numeros({ busca: "instalacao" })).toEqual(["10043"]);
   });
 
@@ -175,9 +175,9 @@ describe("lista de demandas", () => {
   });
 
   it("as opções de cliente são os das demandas, por nome", () => {
-    expect(clientesDasDemandas(demandas, { ITAU: "Itaú Unibanco", SAFRA: "Banco Safra" })).toEqual([
-      { valor: "SAFRA", rotulo: "Banco Safra" },
-      { valor: "ITAU", rotulo: "Itaú Unibanco" },
+    expect(clientesDasDemandas(demandas, { ITAU: "DEMO-Banco Aurora", SAFRA: "DEMO-Banco Horizonte" })).toEqual([
+      { valor: "SAFRA", rotulo: "DEMO-Banco Horizonte" },
+      { valor: "ITAU", rotulo: "DEMO-Banco Aurora" },
     ]);
   });
 });

@@ -50,7 +50,7 @@ const HOJE = "2026-10-23";
 function demanda(numero: string, extra: Record<string, unknown> = {}): DemandaDoFinanceiro {
   const lida = demandaDoFinanceiro(numero, {
     customer_code: "ITAU",
-    customer_name: "Itaú Unibanco",
+    customer_name: "DEMO-Banco Aurora",
     contrato_id: "ctr_itau",
     titulo: `Serviço ${numero}`,
     etapa: "a_faturar",
@@ -74,7 +74,7 @@ const ITAU = autorizacoes([
 
 describe("a demanda na fila do Financeiro", () => {
   it("lê só A faturar e Aguardando autorização; faturada, perdida e as outras ficam fora", () => {
-    expect(demanda("10045")).toMatchObject({ numero: "10045", customerCode: "ITAU", cliente: "Itaú Unibanco", rv: 2, autorizacao: "pedido_aceite", autorizacaoIds: ["aut_itau"] });
+    expect(demanda("10045")).toMatchObject({ numero: "10045", customerCode: "ITAU", cliente: "DEMO-Banco Aurora", rv: 2, autorizacao: "pedido_aceite", autorizacaoIds: ["aut_itau"] });
     for (const etapa of ["faturada", "perdida", "para_planejar", "cancelada"]) expect(demandaDoFinanceiro("1", { etapa }), etapa).toBeNull();
     // O campo antigo autorizacao_id também vale, sem repetir.
     expect(demanda("10046", { autorizacao_id: "aut_itau", autorizacao_ids: ["aut_itau", "aut_2"] }).autorizacaoIds).toEqual(["aut_itau", "aut_2"]);
@@ -118,41 +118,41 @@ describe("a demanda na fila do Financeiro", () => {
 });
 
 describe("a NF", () => {
-  const prontaItau = linhaAFaturar(demanda("10045"), ITAU, 1_234_500);
-  const outraItau = linhaAFaturar(demanda("10046", { validacao: { rv: 0, autorizacao: "pedido_aceite" } }), ITAU, 250_000);
-  const safra = linhaAFaturar(demanda("10060", { customer_code: "SAFRA", customer_name: "Banco Safra", validacao: { rv: 0, autorizacao: "nenhuma" }, autorizacao_ids: [] }), new Map(), 50_000);
+  const prontaAurora = linhaAFaturar(demanda("10045"), ITAU, 1_234_500);
+  const outraAurora = linhaAFaturar(demanda("10046", { validacao: { rv: 0, autorizacao: "pedido_aceite" } }), ITAU, 250_000);
+  const horizonte = linhaAFaturar(demanda("10060", { customer_code: "SAFRA", customer_name: "DEMO-Banco Horizonte", validacao: { rv: 0, autorizacao: "nenhuma" }, autorizacao_ids: [] }), new Map(), 50_000);
 
   it("é de um cliente só: com uma demanda marcada, só as prontas do mesmo cliente entram", () => {
-    expect(podeMarcarNaNf(prontaItau, [])).toBe(true);
-    expect(podeMarcarNaNf(outraItau, [prontaItau])).toBe(true);
-    expect(podeMarcarNaNf(safra, [prontaItau])).toBe(false);
+    expect(podeMarcarNaNf(prontaAurora, [])).toBe(true);
+    expect(podeMarcarNaNf(outraAurora, [prontaAurora])).toBe(true);
+    expect(podeMarcarNaNf(horizonte, [prontaAurora])).toBe(false);
     expect(podeMarcarNaNf(linhaAFaturar(demanda("10047"), new Map(), 100), [])).toBe(false);
   });
 
   it("os grupos vêm por cliente, com o total; a busca acha número, cliente, título ou pedido", () => {
-    expect(gruposPorCliente([safra, outraItau, prontaItau]).map((grupo) => [grupo.cliente, grupo.linhas.map((linha) => linha.demanda.numero), grupo.totalCents])).toEqual([
-      ["Banco Safra", ["10060"], 50_000],
-      ["Itaú Unibanco", ["10045", "10046"], 1_484_500],
+    expect(gruposPorCliente([horizonte, outraAurora, prontaAurora]).map((grupo) => [grupo.cliente, grupo.linhas.map((linha) => linha.demanda.numero), grupo.totalCents])).toEqual([
+      ["DEMO-Banco Aurora", ["10045", "10046"], 1_484_500],
+      ["DEMO-Banco Horizonte", ["10060"], 50_000],
     ]);
-    expect(filtrarLinhas([prontaItau, safra], "safra").map((linha) => linha.demanda.numero)).toEqual(["10060"]);
-    expect(filtrarLinhas([prontaItau, safra], "4500000009").map((linha) => linha.demanda.numero)).toEqual(["10045"]);
-    expect(filtrarLinhas([prontaItau, safra], "  ")).toHaveLength(2);
+    expect(filtrarLinhas([prontaAurora, horizonte], "horizonte").map((linha) => linha.demanda.numero)).toEqual(["10060"]);
+    expect(filtrarLinhas([prontaAurora, horizonte], "4500000009").map((linha) => linha.demanda.numero)).toEqual(["10045"]);
+    expect(filtrarLinhas([prontaAurora, horizonte], "  ")).toHaveLength(2);
   });
 
   it("o formulário confere número, série, emissão (não no futuro), vencimento depois da emissão e a observação", () => {
     const form: FormDaNf = { ...formInicial(HOJE, null), numero: "1234", vencimento: "2026-11-20" };
-    expect(problemasDaNf(form, [prontaItau], HOJE)).toEqual([]);
+    expect(problemasDaNf(form, [prontaAurora], HOJE)).toEqual([]);
     expect(problemasDaNf({ ...form, numero: "12a" }, [], HOJE)).toEqual(["Marque ao menos uma demanda.", "Informe o número da NF, só dígitos."]);
-    expect(problemasDaNf({ ...form, emissao: "2026-10-24" }, [prontaItau], HOJE)).toEqual(["A data de emissão ainda não chegou."]);
-    expect(problemasDaNf({ ...form, vencimento: "2026-10-22" }, [prontaItau], HOJE)).toEqual(["O vencimento vem depois da emissão."]);
-    expect(problemasDaNf({ ...form, vencimento: "2026-02-31" }, [prontaItau], HOJE)).toEqual(["Informe o vencimento."]);
-    expect(problemasDaNf({ ...form, serie: "" }, [prontaItau], HOJE)).toEqual(["Informe a série da NF."]);
-    expect(problemasDaNf({ ...form, observacao: "x".repeat(301) }, [prontaItau], HOJE)).toEqual(["Use até 300 caracteres na observação."]);
+    expect(problemasDaNf({ ...form, emissao: "2026-10-24" }, [prontaAurora], HOJE)).toEqual(["A data de emissão ainda não chegou."]);
+    expect(problemasDaNf({ ...form, vencimento: "2026-10-22" }, [prontaAurora], HOJE)).toEqual(["O vencimento vem depois da emissão."]);
+    expect(problemasDaNf({ ...form, vencimento: "2026-02-31" }, [prontaAurora], HOJE)).toEqual(["Informe o vencimento."]);
+    expect(problemasDaNf({ ...form, serie: "" }, [prontaAurora], HOJE)).toEqual(["Informe a série da NF."]);
+    expect(problemasDaNf({ ...form, observacao: "x".repeat(301) }, [prontaAurora], HOJE)).toEqual(["Use até 300 caracteres na observação."]);
   });
 
   it("o pedido para registerNf leva as demandas e a NF, nunca o valor", () => {
     const form: FormDaNf = { ...formInicial(HOJE, null), numero: " 1234 ", serie: "a1", vencimento: "2026-11-20", forma: "pix", observacao: "  " };
-    const pedido = pedidoDaNf(form, [prontaItau, outraItau], "chave-1");
+    const pedido = pedidoDaNf(form, [prontaAurora, outraAurora], "chave-1");
     expect(pedido).toEqual({
       idempotency_key: "chave-1",
       demandas: ["10045", "10046"],
@@ -197,9 +197,9 @@ describe("o Início do Financeiro", () => {
       linhaAFaturar(demanda("10047", { medicao_pendente: true }), ITAU, 100),
     ];
     expect(pendenciasDoFinanceiro(linhas, AGORA, "/financeiro/a-faturar").map((item) => [item.tone, item.title, item.detail, item.actionLabel, item.href])).toEqual([
-      ["attention", "1 demanda a faturar", reais("Itaú Unibanco · R$ 1.000,00"), "Faturar", "/financeiro/a-faturar"],
-      ["info", "1 demanda aguardando autorização", "Itaú Unibanco", "Ver", "/financeiro/a-faturar"],
-      ["info", "1 demanda sem valor para faturar", "Itaú Unibanco", "Ver", "/financeiro/a-faturar"],
+      ["attention", "1 demanda a faturar", reais("DEMO-Banco Aurora · R$ 1.000,00"), "Faturar", "/financeiro/a-faturar"],
+      ["info", "1 demanda aguardando autorização", "DEMO-Banco Aurora", "Ver", "/financeiro/a-faturar"],
+      ["info", "1 demanda sem valor para faturar", "DEMO-Banco Aurora", "Ver", "/financeiro/a-faturar"],
     ]);
     const antiga = pronta("10040", new Date(AGORA.getTime() - (DIAS_PARA_FATURAR + 1) * 86_400_000).toISOString());
     expect(pendenciasDoFinanceiro([antiga], AGORA, "/x")[0].tone).toBe("critical");
@@ -219,7 +219,7 @@ describe("a armazenagem do WMS na fila (parte 7.2b)", () => {
     invoice_snapshot: { competencia: "2026-09", status: "emitido", total_cents: 7_508 },
   };
   const armazenagem = linhaDaArmazenagem(competenciaDoFinanceiro("ITAU__2026-09", EMITIDA)!);
-  const demanda = linhaAFaturar(demandaDoFinanceiro("10060", { customer_code: "ITAU", customer_name: "Itaú Unibanco", etapa: "a_faturar", validacao: { rv: 0, autorizacao: "nenhuma" } })!, new Map(), 50_000);
+  const demanda = linhaAFaturar(demandaDoFinanceiro("10060", { customer_code: "ITAU", customer_name: "DEMO-Banco Aurora", etapa: "a_faturar", validacao: { rv: 0, autorizacao: "nenhuma" } })!, new Map(), 50_000);
 
   it("só a emitida e fora de NF entra, pelo total da foto da emissão", () => {
     expect(competenciaDoFinanceiro("ITAU__2026-09", EMITIDA)).toEqual({ periodoId: "ITAU__2026-09", customerCode: "ITAU", competencia: "2026-09", emitidaEm: "2026-10-02T12:00:00.000Z", valorCents: 7_508, emissaoNf: null });
@@ -242,10 +242,10 @@ describe("a armazenagem do WMS na fila (parte 7.2b)", () => {
 
   it("entra na NF com as demandas do mesmo cliente, no grupo dele e com o nome da demanda", () => {
     expect(podeMarcarNaNf(armazenagem, [demanda])).toBe(true);
-    const safra = linhaDaArmazenagem(competenciaDoFinanceiro("SAFRA__2026-09", { ...EMITIDA, customer_code: "SAFRA" })!);
-    expect(podeMarcarNaNf(safra, [demanda])).toBe(false);
+    const horizonte = linhaDaArmazenagem(competenciaDoFinanceiro("SAFRA__2026-09", { ...EMITIDA, customer_code: "SAFRA" })!);
+    expect(podeMarcarNaNf(horizonte, [demanda])).toBe(false);
     const [grupo] = gruposPorCliente([armazenagem, demanda]);
-    expect([grupo.cliente, grupo.totalCents, grupo.linhas.length]).toEqual(["Itaú Unibanco", 57_508, 2]);
+    expect([grupo.cliente, grupo.totalCents, grupo.linhas.length]).toEqual(["DEMO-Banco Aurora", 57_508, 2]);
   });
 
   it("o pedido leva a armazenagem à parte, e só quando há", () => {
@@ -280,8 +280,8 @@ describe("as callables", () => {
 
 describe("a NFS-e pela Omie na fila (parte 7.4e)", () => {
   const RESERVA = { emissao_nf: { id: "nfe_0123456789abcdef0123", desde: "2026-10-23T14:00:00.000Z" } };
-  const pronta = linhaAFaturar(demandaDoFinanceiro("10060", { customer_code: "ITAU", customer_name: "Itaú Unibanco", etapa: "a_faturar", validacao: { rv: 0, autorizacao: "nenhuma" } })!, new Map(), 50_000);
-  const reservada = linhaAFaturar(demandaDoFinanceiro("10061", { customer_code: "ITAU", customer_name: "Itaú Unibanco", etapa: "a_faturar", validacao: { rv: 0, autorizacao: "nenhuma" }, ...RESERVA })!, new Map(), 70_000);
+  const pronta = linhaAFaturar(demandaDoFinanceiro("10060", { customer_code: "ITAU", customer_name: "DEMO-Banco Aurora", etapa: "a_faturar", validacao: { rv: 0, autorizacao: "nenhuma" } })!, new Map(), 50_000);
+  const reservada = linhaAFaturar(demandaDoFinanceiro("10061", { customer_code: "ITAU", customer_name: "DEMO-Banco Aurora", etapa: "a_faturar", validacao: { rv: 0, autorizacao: "nenhuma" }, ...RESERVA })!, new Map(), 70_000);
   const armazenagem = linhaDaArmazenagem(competenciaDoFinanceiro("ITAU__2026-09", { customer_code: "ITAU", competencia: "2026-09", status: "emitido", invoice_snapshot: { total_cents: 7_508 } })!);
   const armazenagemReservada = linhaDaArmazenagem(competenciaDoFinanceiro("ITAU__2026-08", { customer_code: "ITAU", competencia: "2026-08", status: "emitido", invoice_snapshot: { total_cents: 6_000 }, ...RESERVA })!);
 
@@ -340,7 +340,7 @@ describe("a medição aprovada na fila (pergunta 64)", () => {
   const daMedicao = (numero: string, extra: Record<string, unknown> = {}) =>
     demanda(numero, {
       customer_code: "SAFRA",
-      customer_name: "Banco Safra",
+      customer_name: "DEMO-Banco Horizonte",
       medicao_id: ID,
       validacao: { autorizacao: "medicao_aprovada", medicao_id: ID },
       autorizacao_ids: [`aut_${ID}`],
@@ -382,7 +382,7 @@ describe("a medição aprovada na fila (pergunta 64)", () => {
       "Contrato CT-2026-007",
       "Medição aprovada 21/10",
       "2 demandas, equipe fixa e sem serviço",
-      "Banco Safra",
+      "DEMO-Banco Horizonte",
     ]);
     expect(linha.composicao.map((item) => [item.rotulo, item.detalhe, item.valorCents])).toEqual([
       ["Demanda 10051", "Serviço 10051", 99_000],
@@ -426,7 +426,7 @@ describe("a medição aprovada na fila (pergunta 64)", () => {
     expect(textoDaEmissao([linha])).toBe("NFS-e pedida à Omie: a medição de 10/2026");
     expect(pendenciasDoFinanceiro([linha], AGORA, "/x")[0]?.title).toBe("1 medição a faturar");
     const pendente = linhaDaMedicao(lida, fila(daMedicao("10050")), AUTORIZADA);
-    expect(pendenciasDoFinanceiro([pendente], AGORA, "/x").map((item) => [item.title, item.detail])).toEqual([["1 medição aguardando autorização", "Banco Safra"]]);
+    expect(pendenciasDoFinanceiro([pendente], AGORA, "/x").map((item) => [item.title, item.detail])).toEqual([["1 medição aguardando autorização", "DEMO-Banco Horizonte"]]);
   });
 });
 

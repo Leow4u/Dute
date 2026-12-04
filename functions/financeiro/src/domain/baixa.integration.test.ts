@@ -54,7 +54,7 @@ const demanda = (numero: string) => ({
   numero,
   titulo: `Desmontagem ${numero}`,
   customer_code: "ITAU",
-  customer_name: "Itaú Unibanco",
+  customer_name: "DEMO-Banco Aurora",
   etapa: "a_faturar",
   etapa_desde: "2026-10-20T12:00:00.000Z",
   marcos: [],
@@ -331,7 +331,7 @@ describe("a baixa na tela (parte 7.4h)", () => {
     const { baixas } = await listNfSettlementsFor(db, financeiro);
     assert.deepEqual(
       baixas.map((item) => [item.id, item.etapa, item.customer_name, item.nf_numero, item.valor_cents, item.recebido_em]),
-      [[idDaBaixa(segundo!), "na_fila", "Itaú Unibanco", "815", 200_000, "2026-10-22"]],
+      [[idDaBaixa(segundo!), "na_fila", "DEMO-Banco Aurora", "815", 200_000, "2026-10-22"]],
     );
     assert.ok(!baixas.some((item) => item.id === idDaBaixa(primeiro!)));
     await recusa(listNfSettlementsFor(db, { uid: "op-1", role: "interno" }), "permission-denied", /.+/);

@@ -32,7 +32,7 @@ const GUILHERME = { uid: "wms-1", name: "Guilherme Dantas", role: "wms" };
 
 const previsto = (data: string, hora: string | null, ate: string | null = null) => ({ data, hora, ate, local: null, observacao: null });
 
-/** A Necton com os sete momentos: a Montagem com fim previsto (19:00), a Desmontagem sem ele. */
+/** A DEMO-Banco Cerrado com os sete momentos: a Montagem com fim previsto (19:00), a Desmontagem sem ele. */
 const CRONOGRAMA = [
   { id: "mo_00000001", tipo: "coleta_no_cliente", previsto: previsto("2027-01-27", "07:00") },
   { id: "mo_00000002", tipo: "entrega_no_local", previsto: previsto("2027-01-28", "08:00") },
@@ -43,10 +43,10 @@ const CRONOGRAMA = [
   { id: "mo_00000007", tipo: "outro", rotulo: "Ensaio", previsto: previsto("2027-01-27", "15:00") },
 ];
 
-function necton(status: string, extra: Record<string, unknown> = {}): EdicaoView {
+function demoCerrado(status: string, extra: Record<string, unknown> = {}): EdicaoView {
   return viewDaEdicao("ced_0123456789abcdef", {
     customer_code: "BTG Pactual",
-    event_name: "B2B Conference Necton",
+    event_name: "B2B Conference DEMO-Banco Cerrado",
     label: "2027",
     status,
     edicao: 3,
@@ -55,10 +55,10 @@ function necton(status: string, extra: Record<string, unknown> = {}): EdicaoView
   });
 }
 
-const confirmada = necton("confirmado");
-const fechada = necton("fechado");
-const enviada = necton("enviado");
-const separada = necton("separado", { pedido: { request_id: "req_1", order_id: "ord_req_1", order_number: "PED-0001" } });
+const confirmada = demoCerrado("confirmado");
+const fechada = demoCerrado("fechado");
+const enviada = demoCerrado("enviado");
+const separada = demoCerrado("separado", { pedido: { request_id: "req_1", order_id: "ord_req_1", order_number: "PED-0001" } });
 
 const doTipo = (edicao: EdicaoView, tipo: string) => edicao.cronograma.find((momento) => momento.tipo === tipo)!;
 
@@ -82,8 +82,8 @@ const retorno = doTipo(confirmada, "retorno_ao_estoque");
 const entrega = doTipo(separada, "entrega_no_local");
 const ensaio = doTipo(confirmada, "outro");
 
-/** A Necton no evento: a entrega no local registrada pelo gancho da entrega do pedido. */
-const noEvento = necton("no_evento", { pedido: { request_id: "req_1", order_id: "ord_req_1", order_number: "PED-0001" } });
+/** A DEMO-Banco Cerrado no evento: a entrega no local registrada pelo gancho da entrega do pedido. */
+const noEvento = demoCerrado("no_evento", { pedido: { request_id: "req_1", order_id: "ord_req_1", order_number: "PED-0001" } });
 const entregaDoPedido = comFeito(doTipo(noEvento, "entrega_no_local"), registrado(T1, { origem: "pedido" }));
 
 const base: RegistrarMomento = { edition_id: "ced_0123456789abcdef", momento_id: "mo_00000003", idempotency_key: "registrar-0001" };
@@ -119,7 +119,7 @@ describe("o registro dos momentos da edição", () => {
 
   it("as recusas dizem o momento", () => {
     assert.equal(problemaDoRegistro(fechada, montagem, { ...base, inicio: T1 }, null), "A edição já está fechada.");
-    assert.equal(problemaDoRegistro(necton("cancelado"), montagem, { ...base, inicio: T1 }, null), "A edição já está fechada.");
+    assert.equal(problemaDoRegistro(demoCerrado("cancelado"), montagem, { ...base, inicio: T1 }, null), "A edição já está fechada.");
     assert.equal(problemaDoRegistro(enviada, montagem, { ...base, inicio: T1 }, null), "A edição ainda não foi confirmada.");
     assert.equal(problemaDoRegistro(confirmada, retorno, { ...base, inicio: T1 }, null), "O retorno ao estoque é registrado em Registrar o retorno.");
     assert.equal(problemaDoRegistro(confirmada, montagem, { ...base, fim: T2 }, null), "Registre o início de Montagem antes do fim.");

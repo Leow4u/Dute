@@ -179,7 +179,7 @@ describe("o envio do e-mail que segue o Aceitar convite", () => {
 });
 
 describe("a troca de tela do convite", () => {
-  const CONVITE = { token: TOKEN, email: "ana@example.com", nome: "Ana", role: "cliente", cliente: "Itaú Unibanco" } as never;
+  const CONVITE = { token: TOKEN, email: "ana@example.com", nome: "Ana", role: "cliente", cliente: "DEMO-Banco Aurora" } as never;
   const NADA = () => undefined;
   const ACOES: AcoesDoConvite = {
     lerDeNovo: NADA, nome: NADA, senha: NADA, aceitar: NADA, jaConfirmei: NADA, reenviar: NADA, sair: NADA,

@@ -14,7 +14,7 @@ const reais = (texto: string) => texto.replace(/R\$ /g, "R$ ");
 
 const FATURA: FaturaDoFinanceiro = faturaDoFinanceiro("fat_000000000000000000001234", {
   customer_code: "ITAU",
-  customer_name: "Itaú Unibanco",
+  customer_name: "DEMO-Banco Aurora",
   status: "emitida",
   valor_cents: 1_076_500,
   nf: { numero: "1234", serie: "1", emitida_em: "2026-10-20" },
@@ -73,7 +73,7 @@ function fontes(extra: Partial<FontesDoDemonstrativo> = {}): FontesDoDemonstrati
 describe("a via comercial da NF", () => {
   it("o valor de cada demanda e o total são os da fatura; as linhas da RV e da medição batem com eles", () => {
     const documento = demonstrativoDaNf(FATURA, fontes());
-    expect([documento.titulo, documento.cliente, documento.total, documento.observacao]).toEqual(["NF 1234", "Itaú Unibanco", reais("R$ 10.765,00"), "Depósito na conta 1234-5"]);
+    expect([documento.titulo, documento.cliente, documento.total, documento.observacao]).toEqual(["NF 1234", "DEMO-Banco Aurora", reais("R$ 10.765,00"), "Depósito na conta 1234-5"]);
     expect(documento.campos).toEqual([
       { rotulo: "Emissão", valor: "20/10/2026" },
       { rotulo: "Vencimento", valor: "20/11/2026" },
@@ -105,7 +105,7 @@ describe("a via comercial da NF", () => {
   });
 
   it("o nome do PDF tem a NF e o cliente, sem caracteres que o sistema de arquivos recusa", () => {
-    expect(demonstrativoDaNf(FATURA, fontes()).nomeDoArquivo).toBe("NF 1234 - Itaú Unibanco");
+    expect(demonstrativoDaNf(FATURA, fontes()).nomeDoArquivo).toBe("NF 1234 - DEMO-Banco Aurora");
     const comSerie = faturaDoFinanceiro("fat_x", { customer_name: "A/B: Cia", nf: { numero: "77", serie: "2", emitida_em: "2026-10-20" }, vencimento: "2026-11-20", demandas: [] })!;
     expect(demonstrativoDaNf(comSerie, fontes()).nomeDoArquivo).toBe("NF 77 série 2 - A B  Cia");
   });
@@ -113,7 +113,7 @@ describe("a via comercial da NF", () => {
   it("a NF da medição traz as linhas sem demanda num bloco da medição, que confere com a fatura (pergunta 64)", () => {
     const daMedicao = faturaDoFinanceiro("fat_000000000000000000002318", {
       customer_code: "ITAU",
-      customer_name: "Itaú Unibanco",
+      customer_name: "DEMO-Banco Aurora",
       status: "emitida",
       valor_cents: 254_500,
       nf: { numero: "2318", serie: "1", emitida_em: "2026-11-06" },

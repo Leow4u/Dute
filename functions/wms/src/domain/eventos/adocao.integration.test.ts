@@ -54,7 +54,7 @@ const PRODUTOS = [
     ] as const,
   },
   { sku: SACOLA, codigo: "J.0149.003", nome: "Sacola Quadrada BTG", tamanho: "N1", saldos: [["A-02", 700]] as const },
-  { sku: CANECA, codigo: "B.0412.001", nome: "Caneca Necton", tamanho: null, saldos: [["A-01", 300]] as const },
+  { sku: CANECA, codigo: "B.0412.001", nome: "Caneca DEMO-Banco Cerrado", tamanho: null, saldos: [["A-01", 300]] as const },
 ];
 
 beforeEach(async () => {
@@ -151,8 +151,8 @@ async function separarEEmbalar(orderId: string, pickTaskId: string) {
   return { packTaskId, shipmentId: String(embalado.shipment_id) };
 }
 
-/** A entrada certa da Necton: 996 + 2, 699 + 1 (a alça quebrada), 299 + 0 e 1.930 da coleta. */
-function entradaDaNecton(id: string, chave: string): Record<string, unknown> {
+/** A entrada certa da DEMO-Banco Cerrado: 996 + 2, 699 + 1 (a alça quebrada), 299 + 0 e 1.930 da coleta. */
+function entradaDaDemoCerrado(id: string, chave: string): Record<string, unknown> {
   return {
     edition_id: id,
     chegou_em: CHEGOU,
@@ -173,7 +173,7 @@ async function edicaoEnviada(chave = "primeira") {
     {
       ...entradaDoSalvar({
         idempotency_key: `criar-edicao-${chave}`,
-        name: `B2B Conference Necton ${chave}`,
+        name: `B2B Conference DEMO-Banco Cerrado ${chave}`,
         patch: {
           label: "2027",
           onde: { local: "Hotel Unique" },
@@ -217,7 +217,7 @@ async function solicitar() {
       destination: "Hotel Unique",
       customer_code: BTG,
       items: itensSolicitados,
-      idempotency_key: "necton-24-11-simulada",
+      idempotency_key: "demo-cerrado-24-11-simulada",
     },
     cliente,
   );
@@ -226,7 +226,7 @@ async function solicitar() {
 async function aprovar(request_id: string) {
   const result = (await decideCustomerRequestTransaction(
     db,
-    { request_id, action: "approve", expected_status: "open", idempotency_key: "aprovar-necton-simulada" },
+    { request_id, action: "approve", expected_status: "open", idempotency_key: "aprovar-demo-cerrado-simulada" },
     coordenacao,
   )) as Record<string, unknown>;
   return { orderId: String(result.order_id), pickTaskId: String(result.pick_task_id) };
@@ -244,7 +244,7 @@ async function pedidoDoWms(entregar: boolean) {
   }
   return { requestId, orderId };
 }
-function adotar(edition_id: string, request_id: string, idempotency_key = "adotar-necton-simulada") {
+function adotar(edition_id: string, request_id: string, idempotency_key = "adotar-demo-cerrado-simulada") {
   return adoptOrderIntoEditionTransaction(db, { edition_id, request_id, idempotency_key }, coordenacao);
 }
 
@@ -423,7 +423,7 @@ describe("a adoção do pedido existente", () => {
     const id = await edicaoEnviada();
     const { requestId } = await pedidoDoWms(true);
     await adotar(id, requestId);
-    const raw = entradaDaNecton(id, "retorno-convencional");
+    const raw = entradaDaDemoCerrado(id, "retorno-convencional");
     const r = await receiveEventReturnTransaction(db, entradaDe(ReceberRetornoSchema, raw, ROTULOS_DO_RETORNO), armazem);
     assert.equal(r.status, "retornado");
     assert.ok((await db.collection("movements").where("source", "==", "functions_event_return").get()).size > 0);
@@ -432,7 +432,7 @@ describe("a adoção do pedido existente", () => {
       "fechado",
     );
   });
-  it("7. a história simulada da Necton fecha pelo fluxo real sem alterar a devolução ou movimentar o estoque de novo", async () => {
+  it("7. a história simulada da DEMO-Banco Cerrado fecha pelo fluxo real sem alterar a devolução ou movimentar o estoque de novo", async () => {
     const id = await edicaoEnviada();
     const { requestId } = await pedidoDoWms(true);
     const existente = await createReturnReceiptTransaction(
@@ -440,8 +440,8 @@ describe("a adoção do pedido existente", () => {
       {
         customer_code: BTG,
         source: "cliente",
-        reference: "recebimento simulado Necton",
-        idempotency_key: "devolucao-necton-simulada",
+        reference: "recebimento simulado DEMO-Banco Cerrado",
+        idempotency_key: "devolucao-demo-cerrado-simulada",
         items: itensSolicitados.map((i, pos) => ({ ...i, quantity: [996, 699, 299][pos] })),
       },
       armazem,
@@ -472,16 +472,16 @@ describe("a adoção do pedido existente", () => {
         bucket,
       );
     }
-    const raw = { ...entradaDaNecton(id, "retorno-historico"), sem_estoque: { return_id: existente.return_id } };
+    const raw = { ...entradaDaDemoCerrado(id, "retorno-historico"), sem_estoque: { return_id: existente.return_id } };
     const r = await receiveEventReturnTransaction(db, entradaDe(ReceberRetornoSchema, raw, ROTULOS_DO_RETORNO), armazem);
     assert.equal(r.status, "retornado");
     await setEventEditionPriceTransaction(
       db,
-      { edition_id: id, fechado_cents: 980000, fechado_observacao: null, idempotency_key: "preco-necton-simulada" },
+      { edition_id: id, fechado_cents: 980000, fechado_observacao: null, idempotency_key: "preco-demo-cerrado-simulada" },
       { ...coordenacao, role: "financeiro" },
       bucket,
     );
-    await closeEventEditionTransaction(db, { edition_id: id, idempotency_key: "fechar-necton-simulada" }, coordenacao);
+    await closeEventEditionTransaction(db, { edition_id: id, idempotency_key: "fechar-demo-cerrado-simulada" }, coordenacao);
     const dados = await gravada(id);
     const edicao = viewDaEdicao(id, dados);
     assert.deepEqual(

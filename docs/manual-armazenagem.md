@@ -282,7 +282,7 @@ Se a solicitação ainda aguarda aprovação, ela segue pela fila de Pedidos.
 Quando o pedido já está separado, a ficha traz o que foi, os volumes e o
 lacre registrados. Quando já foi entregue, a edição passa a **No evento**
 com a entrega registrada. A adoção preserva o pedido e os saldos.
-[Roteiro da Necton 2027](plataforma/eventos-necton-2027.md)
+[Roteiro da DEMO-Banco Cerrado 2027](plataforma/eventos-demo-cerrado-2027.md)
 
 ## Receber
 

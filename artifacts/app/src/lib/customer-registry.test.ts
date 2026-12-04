@@ -40,26 +40,26 @@ import {
 const btg = { id: "BTG_Pactual", code: "BTG Pactual", name: "BTG Pactual", status: "active", notes: "interno" };
 
 describe("cadastro com armazenagem (sigla do SKU)", () => {
-  const itau = { id: "Ita_", code: "Itaú", name: "Itaú", sku_prefix: "ITAU", status: "active", portal_status: "active" };
+  const aurora = { id: "aurora_", code: "DEMO-Banco Aurora", name: "DEMO-Banco Aurora", sku_prefix: "ITAU", status: "active", portal_status: "active" };
   const semSigla = { id: "Mudancas", code: "Mudancas", name: "Mudanças SP", status: "active", portal_status: "active" };
 
   it("Posições lista só cadastro com sigla; a BTG sem sigla continua", () => {
-    expect(zoneCustomers([btg, itau, semSigla]).map((customer) => customer.code)).toEqual(["BTG Pactual", "Itaú"]);
+    expect(zoneCustomers([btg, aurora, semSigla]).map((customer) => customer.code)).toEqual(["BTG Pactual", "DEMO-Banco Aurora"]);
     expect(zoneCustomers([{ ...semSigla, sku_prefix: " " }])).toEqual([]);
-    expect(zoneCustomers([{ ...itau, status: "inactive" }, { ...itau, code: "" }])).toEqual([]);
+    expect(zoneCustomers([{ ...aurora, status: "inactive" }, { ...aurora, code: "" }])).toEqual([]);
   });
 
   it("o convite oferece só cliente com portal e sigla; a BTG sem sigla continua", () => {
-    expect(inviteCustomers([btg, itau, semSigla]).map((customer) => customer.code)).toEqual(["BTG Pactual", "Itaú"]);
-    expect(inviteCustomers([{ ...itau, portal_status: "inactive" }, { ...itau, archived: true }])).toEqual([]);
+    expect(inviteCustomers([btg, aurora, semSigla]).map((customer) => customer.code)).toEqual(["BTG Pactual", "DEMO-Banco Aurora"]);
+    expect(inviteCustomers([{ ...aurora, portal_status: "inactive" }, { ...aurora, archived: true }])).toEqual([]);
   });
 
   it("Configurações › Clientes mostra \"Convidar\" só para quem pode receber convite; a BTG sem sigla continua", () => {
-    const antigo = { ...itau, id: "Antigo", code: "Antigo", name: "Antigo", archived: true, status: "archived" };
-    const rows = buildCustomerRows([btg, itau, semSigla, antigo], [], []);
+    const antigo = { ...aurora, id: "Antigo", code: "Antigo", name: "Antigo", archived: true, status: "archived" };
+    const rows = buildCustomerRows([btg, aurora, semSigla, antigo], [], []);
     expect(Object.fromEntries(rows.map((row) => [row.code, row.invitable]))).toEqual({
       "BTG Pactual": true,
-      Itaú: true,
+      "DEMO-Banco Aurora": true,
       Mudancas: false,
       Antigo: false,
     });
@@ -117,8 +117,8 @@ describe("formulário do cliente", () => {
 
   it("cadastro novo abre com o que foi salvo", () => {
     const form = customerFormFrom({
-      code: "Itaú",
-      name: "Itaú Unibanco",
+      code: "DEMO-Banco Aurora",
+      name: "DEMO-Banco Aurora",
       operation_template: "mobiliario",
       sku_prefix: "ITAU",
       portal_status: "inactive",
@@ -137,13 +137,13 @@ describe("formulário do cliente", () => {
   });
 
   it("aponta o primeiro problema antes de salvar", () => {
-    const form = { ...emptyCustomerForm(), name: "Itaú Unibanco" };
+    const form = { ...emptyCustomerForm(), name: "DEMO-Banco Aurora" };
     // A mesma frase das Functions (customer-profile.ts): diz o que corrigir, sem explicar.
     expect(customerFormProblem(form, "create")).toBe("Informe o código operacional do cliente.");
-    expect(customerFormProblem({ ...form, code: "Itaú" }, "create")).toMatch(/Informe a sigla/);
-    expect(customerFormProblem({ ...form, code: "Itaú", sku_prefix: "I" }, "create")).toMatch(/2 a 6/);
-    expect(customerFormProblem({ ...form, code: "Itaú", sku_prefix: "ITAU", primary_contact_email: "x" }, "create")).toMatch(/E-mail/);
-    expect(customerFormProblem({ ...form, code: "Itaú", sku_prefix: "ITAU" }, "create")).toBeNull();
+    expect(customerFormProblem({ ...form, code: "DEMO-Banco Aurora" }, "create")).toMatch(/Informe a sigla/);
+    expect(customerFormProblem({ ...form, code: "DEMO-Banco Aurora", sku_prefix: "I" }, "create")).toMatch(/2 a 6/);
+    expect(customerFormProblem({ ...form, code: "DEMO-Banco Aurora", sku_prefix: "ITAU", primary_contact_email: "x" }, "create")).toMatch(/E-mail/);
+    expect(customerFormProblem({ ...form, code: "DEMO-Banco Aurora", sku_prefix: "ITAU" }, "create")).toBeNull();
     // Na edição o código já existe e não é digitado.
     expect(customerFormProblem({ ...form, sku_prefix: "ITAU" }, "edit")).toBeNull();
   });
@@ -151,18 +151,18 @@ describe("formulário do cliente", () => {
   it("payload: create leva código e cobrança padrão; update não leva código", () => {
     const form = {
       ...emptyCustomerForm(),
-      code: " Itaú ",
-      name: " Itaú Unibanco ",
-      sku_prefix: "itaú",
+      code: " DEMO-Banco Aurora ",
+      name: " DEMO-Banco Aurora ",
+      sku_prefix: "áurora",
       operation_template: "mobiliario" as const,
-      primary_contact_email: "Facilities@Itau.com ",
+      primary_contact_email: "Facilities@aurora.example ",
     };
     const create = customerPayload(form, "create");
-    expect(create.code).toBe("Itaú");
-    expect(create.name).toBe("Itaú Unibanco");
-    expect(create.sku_prefix).toBe("ITAU");
+    expect(create.code).toBe("DEMO-Banco Aurora");
+    expect(create.name).toBe("DEMO-Banco Aurora");
+    expect(create.sku_prefix).toBe("AURORA");
     expect(create.billing_mode).toBe("lpu");
-    expect(create.primary_contact_email).toBe("facilities@itau.com");
+    expect(create.primary_contact_email).toBe("facilities@aurora.example");
     const update = customerPayload(form, "edit");
     expect("code" in update).toBe(false);
     expect("billing_mode" in update).toBe(false);
@@ -177,7 +177,7 @@ describe("formulário do cliente", () => {
 describe("linhas da lista", () => {
   const customers = [
     { id: "Antigo", code: "Antigo", name: "Cliente antigo", status: "archived", archived: true },
-    { id: "Itau", code: "Itaú", name: "Itaú Unibanco", operation_template: "mobiliario", sku_prefix: "ITAU", status: "paused" },
+    { id: "DEMO-Banco Aurora", code: "DEMO-Banco Aurora", name: "DEMO-Banco Aurora", operation_template: "mobiliario", sku_prefix: "ITAU", status: "paused" },
     btg,
     { id: "Dutelog", code: "Dutelog", name: "Dutelog", operation_template: "insumos", sku_prefix: "DUT" },
   ];
@@ -191,7 +191,7 @@ describe("linhas da lista", () => {
     { role: "cliente", customer_code: "BTG Pactual" },
     { role: "cliente" }, // convite antigo, sem código: é da BTG
     { role: "cliente", customer_code: "BTG Pactual", access_disabled: true },
-    { role: "cliente", customer_code: "Itaú" },
+    { role: "cliente", customer_code: "DEMO-Banco Aurora" },
     { role: "admin", customer_code: "Dutelog" },
   ];
 
@@ -199,7 +199,7 @@ describe("linhas da lista", () => {
     expect(buildCustomerRows(customers, positions, people).map((row) => row.name)).toEqual([
       "BTG Pactual",
       "Dutelog",
-      "Itaú Unibanco",
+      "DEMO-Banco Aurora",
       "Cliente antigo",
     ]);
   });
@@ -211,11 +211,11 @@ describe("linhas da lista", () => {
     expect(byCode["BTG Pactual"].profile.pack?.key).toBe("btg");
     expect(byCode["BTG Pactual"].zone).toEqual({ positions: 3, aisles: ["A", "B"] });
     expect(byCode["BTG Pactual"].people).toBe(2);
-    expect(byCode["Itaú"].profile.template.key).toBe("mobiliario");
-    expect(byCode["Itaú"].profile.pack).toBeNull();
-    expect(byCode["Itaú"].zone).toBeNull();
-    expect(byCode["Itaú"].people).toBe(1);
-    expect(byCode["Itaú"].paused).toBe(true);
+    expect(byCode["DEMO-Banco Aurora"].profile.template.key).toBe("mobiliario");
+    expect(byCode["DEMO-Banco Aurora"].profile.pack).toBeNull();
+    expect(byCode["DEMO-Banco Aurora"].zone).toBeNull();
+    expect(byCode["DEMO-Banco Aurora"].people).toBe(1);
+    expect(byCode["DEMO-Banco Aurora"].paused).toBe(true);
     expect(byCode["Dutelog"].profile.portalStatus).toBe("inactive");
     expect(byCode["Dutelog"].people).toBe(0);
     expect(byCode["Antigo"].archived).toBe(true);
@@ -262,9 +262,9 @@ describe("módulos contratados no cadastro (Fase 2)", () => {
 
 describe("o cartão e a página de Configurações › Clientes", () => {
   it("abre com a sigla do nome: duas palavras ou as duas letras de uma só", () => {
-    expect(customerInitials("Itaú Unibanco")).toBe("IU");
+    expect(customerInitials("DEMO-Banco Aurora")).toBe("DA");
     expect(customerInitials("BTG")).toBe("BT");
-    expect(customerInitials("  banco  safra s.a. ")).toBe("BS");
+    expect(customerInitials("  banco  horizonte s.a. ")).toBe("BH");
     expect(customerInitials("123")).toBe("?");
     expect(customerInitials("")).toBe("?");
   });
@@ -282,8 +282,8 @@ describe("a galeria: cor, filtros e busca", () => {
   const rows = buildCustomerRows(
     [
       { ...btg, sku_prefix: "BTG", portal_status: "active", legal_name: "Banco BTG Pactual S.A.", document: "30.306.294/0001-45" },
-      { id: "ITAU", code: "ITAU", name: "Itaú Unibanco", sku_prefix: "", status: "paused", portal_status: "inactive" },
-      { id: "SAFRA", code: "SAFRA", name: "Banco Safra", sku_prefix: "SAFRA", status: "archived", archived: true },
+      { id: "ITAU", code: "ITAU", name: "DEMO-Banco Aurora", sku_prefix: "", status: "paused", portal_status: "inactive" },
+      { id: "SAFRA", code: "SAFRA", name: "DEMO-Banco Horizonte", sku_prefix: "SAFRA", status: "archived", archived: true },
     ],
     [],
     [],
@@ -291,7 +291,7 @@ describe("a galeria: cor, filtros e busca", () => {
 
   it("a cor do cliente sai do código: a mesma sempre, entre as quatro do quadro", () => {
     expect(customerTone("BTG Pactual")).toBe(customerTone("BTG Pactual"));
-    const cores = new Set(["BTG Pactual", "ITAU", "SAFRA", "DUTELOG", "Banco Inter", "XP"].map(customerTone));
+    const cores = new Set(["BTG Pactual", "ITAU", "SAFRA", "DUTELOG", "DEMO-Banco Campo", "DEMO-Banco Vale"].map(customerTone));
     expect([...cores].every((cor) => ["info", "teal", "violet", "amber"].includes(cor))).toBe(true);
     expect(cores.size).toBeGreaterThan(1);
   });
@@ -304,7 +304,7 @@ describe("a galeria: cor, filtros e busca", () => {
 
   it("busca por nome, código e razão social sem acento, e pelo CNPJ com ou sem pontuação", () => {
     const codigos = (term: string) => searchCustomerRows(rows, term).map((row) => row.code);
-    expect(codigos("itau")).toEqual(["ITAU"]);
+    expect(codigos("aurora")).toEqual(["ITAU"]);
     expect(codigos("pactual s.a")).toEqual(["BTG Pactual"]);
     expect(codigos("30306294")).toEqual(["BTG Pactual"]);
     expect(codigos("30.306.294/0001")).toEqual(["BTG Pactual"]);
@@ -332,12 +332,12 @@ describe("a página: dados que vêm de outras telas", () => {
   it("as pessoas do portal: só o perfil cliente com acesso, por cliente, em ordem; sem código é da BTG", () => {
     const nomes = peopleNamesByCustomer([
       { role: "cliente", customer_code: "ITAU", nome: "Rita" },
-      { role: "cliente", customer_code: "ITAU", nome: "", email: "ana@itau.example" },
+      { role: "cliente", customer_code: "ITAU", nome: "", email: "ana@aurora.example" },
       { role: "cliente", customer_code: "ITAU", nome: "Zeca", access_disabled: true },
       { role: "admin", customer_code: "ITAU", nome: "Leo" },
       { role: "cliente", nome: "Bia" },
     ]);
-    expect(Object.fromEntries(nomes)).toEqual({ ITAU: ["ana@itau.example", "Rita"], "BTG Pactual": ["Bia"] });
+    expect(Object.fromEntries(nomes)).toEqual({ ITAU: ["ana@aurora.example", "Rita"], "BTG Pactual": ["Bia"] });
   });
 
   it("as telas do portal: o modelo dentro do contrato, na ordem do menu; sem portal, nenhuma", () => {

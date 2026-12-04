@@ -397,9 +397,9 @@ describe("linha alterada, avulsa e de ajuste", () => {
 
 const DEMANDA = {
   numero: "10045",
-  customer_code: "ITAU-UNIBANCO",
-  customer_name: "Itaú Unibanco",
-  contrato_id: "ct-itau",
+  customer_code: "DEMO-BANCO-AURORA",
+  customer_name: "DEMO-Banco Aurora",
+  contrato_id: "ct-aurora",
   titulo: "Remanejamento do 12º andar",
   ref_cliente: "CE8977",
   solicitante: { contato_id: "ct_renata", empresa: "Souza & Lopes" },
@@ -420,7 +420,7 @@ const ORCAMENTO = {
   status: "rascunho",
   edicao: 4,
   data_base: "2026-10-14",
-  tabela: { id: "pt_itau_com", nome: "LPU Itaú v2.0", variante: "Comercial" },
+  tabela: { id: "pt_itau_com", nome: "LPU DEMO-Banco Aurora v2.0", variante: "Comercial" },
   linhas: [
     { id: "ln_1", lpu_item_id: "lpu_est_tran", codigo: "3.02", item: E, descricao: "x", servico: "Transporte", unidade: "UN", quantidade: "24", preco: "21", preco_tabela: "21", origem: "tabela", motivo: null, origem_local: null, destino_local: null, total_cents: 50_400, preco_anterior: null },
     { id: "ln_2", lpu_item_id: "lpu_cad_tran", codigo: "4.12", item: "Cadeira giratória", descricao: "x", servico: "Transporte", unidade: "UN", quantidade: "60", preco: "8.5", preco_tabela: "11.4", origem: "alterado", motivo: "Volume acima de 50 un.", origem_local: "loc_os", destino_local: null, total_cents: 51_000, preco_anterior: null },
@@ -430,7 +430,7 @@ const ORCAMENTO = {
   subtotal_cents: 226_400,
   ajustes_cents: -40_000,
   total_cents: 186_400,
-  condicoes: "Valores pela LPU Itaú v2.0.",
+  condicoes: "Valores pela LPU DEMO-Banco Aurora v2.0.",
   observacoes_internas: "Elevador reservado.",
   autor_uid: "u-gui",
 };
@@ -449,7 +449,7 @@ describe("formulário do orçamento", () => {
       execucao: { modo: "intervalo", data: "", de: "2026-10-24", ate: "2026-10-25", visitaTecnica: "2026-10-17" },
       origem: { localId: "loc_os", complemento: "Torre A · 12º andar" },
       destino: { localId: "loc_conc", complemento: "" },
-      condicoes: "Valores pela LPU Itaú v2.0.",
+      condicoes: "Valores pela LPU DEMO-Banco Aurora v2.0.",
       observacoes: "Elevador reservado.",
     });
     expect(form.linhas.map((linha) => [linha.chave, linha.origem, linha.quantidade, linha.preco, linha.precoTabela])).toEqual([
@@ -574,11 +574,11 @@ describe("saveQuote e advanceQuote", () => {
   });
 
   it("criar: cliente, contrato opcional e a variante", () => {
-    expect(payloadCriar({ customerCode: "ITAU-UNIBANCO", contratoId: "ct-itau", variante: "Noturna" }, "req-2")).toEqual({
+    expect(payloadCriar({ customerCode: "DEMO-BANCO-AURORA", contratoId: "ct-aurora", variante: "Noturna" }, "req-2")).toEqual({
       action: "create",
       request_id: "req-2",
-      customer_code: "ITAU-UNIBANCO",
-      contrato_id: "ct-itau",
+      customer_code: "DEMO-BANCO-AURORA",
+      contrato_id: "ct-aurora",
       variante: "Noturna",
     });
     expect(payloadCriar({ customerCode: "GRUPO-SBF", contratoId: null, variante: "Comercial" }, "req-3").contrato_id).toBeNull();
@@ -774,7 +774,7 @@ describe("erros do servidor", () => {
   it("outra recusa do servidor, mesmo failed-precondition, mostra a mensagem e mantém o que a pessoa digitou", () => {
     for (const [codigo, mensagem] of [
       ["failed-precondition", "O contato está inativo."],
-      ["failed-precondition", "Mais de uma tabela vale em 2026-10-14 para o contrato ct-itau (Noturna)."],
+      ["failed-precondition", "Mais de uma tabela vale em 2026-10-14 para o contrato ct-aurora (Noturna)."],
       ["failed-precondition", "A tabela pt_itau do orçamento não existe mais. Confira as tabelas antes de editar."],
       ["failed-precondition", "Falta Para para enviar para aprovação."],
       ["not-found", "Contato ct_renata não encontrado."],
@@ -885,7 +885,7 @@ describe("sair sem salvar e Ctrl+S", () => {
     expect(saidaPedeConfirmacao("/comercial", aqui)).toBe(true);
     expect(saidaPedeConfirmacao("/comercial/clientes", aqui)).toBe(true);
     expect(saidaPedeConfirmacao("/comercial/orcamento?numero=10046", aqui)).toBe(true);
-    expect(saidaPedeConfirmacao("https://app.dutelog.com.br/comercial/contratos?id=ct-itau", aqui)).toBe(true);
+    expect(saidaPedeConfirmacao("https://app.dutelog.com.br/comercial/contratos?id=ct-aurora", aqui)).toBe(true);
   });
 
   it("a mesma tela, link externo ou sem endereço não pedem", () => {

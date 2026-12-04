@@ -30,15 +30,15 @@ import { semCamadasEscondidas, travadoNoHtml } from "@/test/botoes";
  */
 
 const HOJE = "2026-10-21";
-const ITAU = "ITAU-UNIBANCO";
+const ITAU = "DEMO-BANCO-AURORA";
 const BTG = "BTG_Pactual";
 const NOMES = new Map([
-  [ITAU, "Itaú Unibanco"],
+  [ITAU, "DEMO-Banco Aurora"],
   [BTG, "BTG Pactual"],
 ]);
 
 const CONTRATOS = [
-  contratoDoRegistro("itau-2026", {
+  contratoDoRegistro("aurora-2026", {
     customer_code: ITAU,
     nome: "Gestão de Mudanças",
     vigente_de: "2026-07-01",
@@ -59,7 +59,7 @@ function registro(numero: string, extra: Record<string, unknown> = {}): Record<s
   return {
     numero,
     customer_code: ITAU,
-    contrato_id: btg ? "btg-2026" : "itau-2026",
+    contrato_id: btg ? "btg-2026" : "aurora-2026",
     etapa: "aguardando_autorizacao",
     titulo: `Serviço ${numero}`,
     ref_cliente: `CE${numero.slice(-4)}`,
@@ -99,7 +99,7 @@ const LINHAS = linhasDaFila(DEMANDAS, { nomes: NOMES, valores: VALORES, hoje: HO
 const AUTORIZACOES = [
   autorizacaoDoRegistro("aut_1", {
     customer_code: ITAU,
-    contrato_id: "itau-2026",
+    contrato_id: "aurora-2026",
     tipo: "pedido_aceite",
     pedido: "4500000001",
     aceite: "1000000001",
@@ -199,7 +199,7 @@ const FILA = [
   "2",
   "Mais de 60",
   "1",
-  "Itaú Unibanco",
+  "DEMO-Banco Aurora",
   "6",
   "R$ 75.299,70",
   "10029 – RV02",
@@ -246,7 +246,7 @@ const FILA = [
 const PAINEL = [
   "Registrar autorização de faturamento",
   "Cliente",
-  "Itaú Unibanco",
+  "DEMO-Banco Aurora",
   "Contrato até 30/06/2027",
   "Pedido",
   "Aceite",
@@ -289,7 +289,7 @@ const AUTORIZADAS_TEXTOS = [
   "Cancelar",
   "4500000001",
   "Aceite 1000000001",
-  "Itaú Unibanco",
+  "DEMO-Banco Aurora",
   "10033 – RV02",
   "10035 – RV02",
   "CC 41220",
@@ -320,7 +320,7 @@ describe("tela de autorizações", () => {
   it("a autorização da medição aprovada aparece junto das outras, com Cancelar e sem legenda", () => {
     const daMedicao = autorizacaoDoRegistro("aut_safra-2026_2026-10", {
       customer_code: ITAU,
-      contrato_id: "itau-2026",
+      contrato_id: "aurora-2026",
       tipo: "medicao_aprovada",
       origem: "medicao",
       status: "registrada",
@@ -329,7 +329,7 @@ describe("tela de autorizações", () => {
       demandas: [],
       demanda_numeros: ["10050", "10051"],
       competencia: "2026-09",
-      medicao_id: "itau-2026_2026-09",
+      medicao_id: "aurora-2026_2026-09",
       registrada_em: "2026-10-20T13:30:00.000Z",
     })!;
     const lista = autorizadasAFaturar([...AUTORIZACOES, daMedicao], { nomes: NOMES, demandas: A_FATURAR, contratos: CONTRATOS, hoje: HOJE });
@@ -339,7 +339,7 @@ describe("tela de autorizações", () => {
     expect(secaoAutorizadas.slice(inicio, inicio + 8)).toEqual([
       "Medição 09/2026",
       "Medição aprovada",
-      "Itaú Unibanco",
+      "DEMO-Banco Aurora",
       "10050",
       "10051",
       "R$ 4.800,00",
@@ -502,7 +502,7 @@ describe("tela de autorizações", () => {
   it("o prazo de faturamento vencido: a demanda, a etapa, o dia e a ação, sem legenda e no axe (parte 7.5b)", async () => {
     const vencidos = [
       { numero: "10040", rv: 0, etapa: "a_faturar" as const, rotulo: "10040 – RV00", titulo: "Guarda de arquivo", cliente: "BTG Pactual", limite: "2026-09-18" },
-      { numero: "10051", rv: 2, etapa: "aguardando_autorizacao" as const, rotulo: "10051 – RV02", titulo: "", cliente: "Itaú Unibanco", limite: "2026-10-01" },
+      { numero: "10051", rv: 2, etapa: "aguardando_autorizacao" as const, rotulo: "10051 – RV02", titulo: "", cliente: "DEMO-Banco Aurora", limite: "2026-10-01" },
     ];
     const html = render({ vencidos, painel: { ...props().painel, aberto: false } });
     const secaoInicio = html.indexOf('aria-label="Prazo de faturamento vencido"');
@@ -518,7 +518,7 @@ describe("tela de autorizações", () => {
       "Venceu em 18/09/2026",
       "Perder por prazo",
       "10051 – RV02",
-      "Itaú Unibanco",
+      "DEMO-Banco Aurora",
       "Aguardando autorização",
       "Venceu em 01/10/2026",
       "Perder por prazo",

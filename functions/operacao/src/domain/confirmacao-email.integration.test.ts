@@ -197,11 +197,11 @@ describe("confirmação de e-mail pelo convite", () => {
     await db.collection("client_access").doc("BTG Pactual").set({ portal_ativo: false });
     await assert.rejects(rodar(), acessoRecusado);
     await db.collection("invites").doc(TOKEN).update({ customer_code: "ITAU" });
-    await db.collection("customers").doc("itau").set({ code: "ITAU", sku_prefix: "ITAU", portal_status: "inactive" });
+    await db.collection("customers").doc("aurora").set({ code: "ITAU", sku_prefix: "ITAU", portal_status: "inactive" });
     await assert.rejects(rodar(), acessoRecusado);
-    await db.collection("customers").doc("itau").update({ portal_status: "active", archived: true });
+    await db.collection("customers").doc("aurora").update({ portal_status: "active", archived: true });
     await assert.rejects(rodar(), acessoRecusado);
-    await db.collection("customers").doc("itau").update({ archived: false });
+    await db.collection("customers").doc("aurora").update({ archived: false });
     assert.deepEqual(await rodar(), { ok: true, status: "sent" });
   });
 

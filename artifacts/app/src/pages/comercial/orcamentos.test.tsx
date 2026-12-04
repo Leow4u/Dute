@@ -51,9 +51,9 @@ import { rotuloDoBotao } from "@/test/botoes";
 function demanda(numero: string, extra: Registro = {}): Registro {
   return {
     numero,
-    customer_code: "ITAU-UNIBANCO",
-    customer_name: "Itaú Unibanco",
-    contrato_id: "ct-itau",
+    customer_code: "DEMO-BANCO-AURORA",
+    customer_name: "DEMO-Banco Aurora",
+    contrato_id: "ct-aurora",
     entrada: "comercial",
     canal: "email",
     tipo: "planejada",
@@ -76,13 +76,13 @@ function orcamento(numero: string, extra: Registro = {}): Registro {
   return {
     numero,
     rotulo: numero,
-    customer_code: "ITAU-UNIBANCO",
+    customer_code: "DEMO-BANCO-AURORA",
     rv: 0,
     tipo_rv: "proposta",
     status: "aprovado",
     edicao: 4,
     data_base: "2026-10-20",
-    tabela: { id: "pt_itau_com", nome: "LPU Itaú v2.0", variante: "Comercial" },
+    tabela: { id: "pt_itau_com", nome: "LPU DEMO-Banco Aurora v2.0", variante: "Comercial" },
     linhas: [{ id: "ln_1", origem: "tabela", total_cents: 1_000_000, quantidade: "1", preco: "10000" }],
     subtotal_cents: 1_000_000,
     ajustes_cents: 0,

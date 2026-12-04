@@ -61,14 +61,14 @@ beforeEach(async () => {
   set("users/com-1", { role: "comercial", nome: "Guilherme" });
   set("users/com-2", { role: "comercial", nome: "Outro" });
 
-  set("customers/ITAU", { code: "ITAU", customer_code: "ITAU", name: "Itaú Unibanco", stage: "cliente", status: "active" });
+  set("customers/ITAU", { code: "ITAU", customer_code: "ITAU", name: "DEMO-Banco Aurora", stage: "cliente", status: "active" });
   set("customers/PROSP", { code: "PROSP", customer_code: "PROSP", name: "Prospect Novo", stage: "prospect", status: "active" });
   set("customers/ARQ", { code: "ARQ", customer_code: "ARQ", name: "Arquivado", status: "archived", archived: true });
-  set("customers/SAFRA", { code: "SAFRA", customer_code: "SAFRA", name: "Safra", stage: "cliente", status: "active" });
+  set("customers/SAFRA", { code: "SAFRA", customer_code: "SAFRA", name: "DEMO-Banco Horizonte", stage: "cliente", status: "active" });
 
-  set("contracts/itau-2026", { id: "itau-2026", customer_code: "ITAU", regime_padrao: "por_demanda", status: "vigente", edicao: 1 });
-  set("contracts/itau-antigo", { id: "itau-antigo", customer_code: "ITAU", regime_padrao: "por_demanda", status: "encerrado", edicao: 2 });
-  set("contracts/safra-2026", { id: "safra-2026", customer_code: "SAFRA", regime_padrao: "medicao_mensal", status: "vigente", edicao: 1 });
+  set("contracts/aurora-2026", { id: "aurora-2026", customer_code: "ITAU", regime_padrao: "por_demanda", status: "vigente", edicao: 1 });
+  set("contracts/aurora-antigo", { id: "aurora-antigo", customer_code: "ITAU", regime_padrao: "por_demanda", status: "encerrado", edicao: 2 });
+  set("contracts/horizonte-2026", { id: "horizonte-2026", customer_code: "SAFRA", regime_padrao: "medicao_mensal", status: "vigente", edicao: 1 });
 
   set("customer_contacts/ct_renata", { id: "ct_renata", customer_code: "ITAU", nome: "Renata", empresa: "Souza & Lopes", ativo: true });
   set("customer_contacts/ct_safra", { id: "ct_safra", customer_code: "SAFRA", nome: "Fulano", empresa: null, ativo: true });
@@ -83,25 +83,25 @@ beforeEach(async () => {
   item("lpu_cofre", "Cofre", { servico: "Içamento", unidade: "VB" });
   item("lpu_armaz", "Armazenagem", { servico: "Armazenagem", unidade: "M3", orcavel: false });
 
-  // A v1 da LPU do Itaú ainda é a ativa; a v2 entra no meio do teste de data-base.
+  // A v1 da LPU do DEMO-Banco Aurora ainda é a ativa; a v2 entra no meio do teste de data-base.
   set("price_tables/pt_itau_v1", {
     id: "pt_itau_v1",
-    nome: "LPU Itaú v1",
+    nome: "LPU DEMO-Banco Aurora v1",
     customer_code: "ITAU",
-    contract_id: "itau-2026",
+    contract_id: "aurora-2026",
     variante: "Comercial",
     vigente_de: "2025-07-01",
     vigente_ate: null,
     status: "ativa",
-    condicoes: "Condições da LPU do Itaú.",
+    condicoes: "Condições da LPU do DEMO-Banco Aurora.",
     validade_dias: null,
     precos: precos("40.00", "18.50"),
   });
   set("price_tables/pt_itau_noturna", {
     id: "pt_itau_noturna",
-    nome: "LPU Itaú v1",
+    nome: "LPU DEMO-Banco Aurora v1",
     customer_code: "ITAU",
-    contract_id: "itau-2026",
+    contract_id: "aurora-2026",
     variante: "Noturna",
     vigente_de: "2025-07-01",
     vigente_ate: null,
@@ -129,9 +129,9 @@ async function carregarV2(extra: { precos?: Record<string, unknown>; condicoes?:
   await db.doc("price_tables/pt_itau_v1").update({ status: "encerrada", vigente_ate: "2026-06-29", encerrada_por: "pt_itau_v2" });
   await db.doc("price_tables/pt_itau_v2").set({
     id: "pt_itau_v2",
-    nome: "LPU Itaú v2.0",
+    nome: "LPU DEMO-Banco Aurora v2.0",
     customer_code: "ITAU",
-    contract_id: "itau-2026",
+    contract_id: "aurora-2026",
     variante: "Comercial",
     vigente_de: "2026-06-30",
     vigente_ate: null,
@@ -153,7 +153,7 @@ function criar(overrides: Record<string, unknown> = {}) {
     action: "create",
     request_id: key(),
     customer_code: "ITAU",
-    contrato_id: "itau-2026",
+    contrato_id: "aurora-2026",
     canal: "email",
     tipo: "planejada",
     titulo: "Mudança de layout · 12º andar",
@@ -230,8 +230,8 @@ describe("criar: demanda e orçamento com o mesmo número", () => {
     const demanda = await doc("demands/10001");
     assert.equal(demanda.numero, "10001");
     assert.equal(demanda.customer_code, "ITAU");
-    assert.equal(demanda.customer_name, "Itaú Unibanco");
-    assert.equal(demanda.contrato_id, "itau-2026");
+    assert.equal(demanda.customer_name, "DEMO-Banco Aurora");
+    assert.equal(demanda.contrato_id, "aurora-2026");
     assert.equal(demanda.cobranca, "por_demanda");
     assert.equal(demanda.entrada, "comercial");
     assert.equal(demanda.canal, "email");
@@ -266,7 +266,7 @@ describe("criar: demanda e orçamento com o mesmo número", () => {
     assert.equal(quote.status, "rascunho");
     assert.equal(quote.edicao, 1);
     assert.equal(quote.data_base, "2026-06-20");
-    assert.deepEqual(quote.tabela, { id: "pt_itau_v1", nome: "LPU Itaú v1", variante: "Comercial" });
+    assert.deepEqual(quote.tabela, { id: "pt_itau_v1", nome: "LPU DEMO-Banco Aurora v1", variante: "Comercial" });
     assert.deepEqual(
       linhasDe(quote).map((linha) => [linha.lpu_item_id, linha.codigo, linha.preco, linha.origem, linha.total_cents]),
       [
@@ -278,7 +278,7 @@ describe("criar: demanda e orçamento com o mesmo número", () => {
     assert.equal(quote.ajustes_cents, 0);
     assert.equal(quote.total_cents, 184800);
     assert.deepEqual(quote.marcas, []);
-    assert.equal(quote.condicoes, "Condições da LPU do Itaú.");
+    assert.equal(quote.condicoes, "Condições da LPU do DEMO-Banco Aurora.");
     assert.equal(quote.validade_dias, null);
     assert.equal(quote.autor_uid, "com-1");
     // O nome de quem montou, para o documento ("Orçamento elaborado por"): o comercial não lê `users`.
@@ -295,7 +295,7 @@ describe("criar: demanda e orçamento com o mesmo número", () => {
     for (const event of events) {
       assert.equal(event.customer_code, "ITAU");
       assert.equal(event.source, "functions_comercial");
-      assert.doesNotMatch(JSON.stringify(event.payload), /cents|preco|40\.00|Renata|Souza|CE8977|Itaú/);
+      assert.doesNotMatch(JSON.stringify(event.payload), /cents|preco|40\.00|Renata|Souza|CE8977|DEMO-Banco Aurora/);
     }
     const created = events.find((event) => event.type === "quote.created");
     assert.deepEqual((created?.payload as Record<string, unknown>).linhas, { tabela: 2, alterado: 0, avulso: 0, ajuste: 0 });
@@ -318,8 +318,8 @@ describe("criar: demanda e orçamento com o mesmo número", () => {
   });
 
   it("contrato, contato e locais são do mesmo cliente; contrato encerrado não vale; a cobrança vem do contrato", async () => {
-    await rejeita(saveQuoteFor(db, comercial, criar({ contrato_id: "safra-2026" })), "failed-precondition", /outro cliente/);
-    await rejeita(saveQuoteFor(db, comercial, criar({ contrato_id: "itau-antigo" })), "failed-precondition", /encerrado/);
+    await rejeita(saveQuoteFor(db, comercial, criar({ contrato_id: "horizonte-2026" })), "failed-precondition", /outro cliente/);
+    await rejeita(saveQuoteFor(db, comercial, criar({ contrato_id: "aurora-antigo" })), "failed-precondition", /encerrado/);
     await rejeita(saveQuoteFor(db, comercial, criar({ contrato_id: "nao-existe" })), "not-found");
     await rejeita(saveQuoteFor(db, comercial, criar({ contato_id: "ct_safra" })), "failed-precondition", /outro cliente/);
     await rejeita(saveQuoteFor(db, comercial, criar({ origem: { local_id: "loc_safra", complemento: null } })), "failed-precondition", /outro cliente/);
@@ -331,15 +331,15 @@ describe("criar: demanda e orçamento com o mesmo número", () => {
     assert.equal(await count("demands"), 0);
     assert.equal(await count("quotes"), 0);
 
-    const safra = await saveQuoteFor(
+    const horizonte = await saveQuoteFor(
       db,
       comercial,
-      criar({ customer_code: "SAFRA", contrato_id: "safra-2026", contato_id: "ct_safra", origem: null, destino: null, linhas: [] }),
+      criar({ customer_code: "SAFRA", contrato_id: "horizonte-2026", contato_id: "ct_safra", origem: null, destino: null, linhas: [] }),
       { agora: JUNHO },
     );
-    assert.equal((await doc(`demands/${safra.numero}`)).cobranca, "medicao_mensal");
-    // Safra sem tabela própria e com contrato: cai na Padrão (sem tabela nessa variante em contrato nenhum).
-    assert.equal(((await doc(`quotes/${safra.numero}`)).tabela as Record<string, unknown>).id, "pt_padrao");
+    assert.equal((await doc(`demands/${horizonte.numero}`)).cobranca, "medicao_mensal");
+    // DEMO-Banco Horizonte sem tabela própria e com contrato: cai na Padrão (sem tabela nessa variante em contrato nenhum).
+    assert.equal(((await doc(`quotes/${horizonte.numero}`)).tabela as Record<string, unknown>).id, "pt_padrao");
   });
 
   it("criações em paralelo recebem números seguidos, sem buraco nem repetição", async () => {
@@ -579,7 +579,7 @@ describe("data-base", () => {
     assert.equal(resultado.total_cents, antes.total_cents);
     const atualizada = await doc(`quotes/${numero}`);
     assert.equal(atualizada.data_base, antes.data_base);
-    assert.deepEqual(atualizada.tabela, { id: "pt_itau_v1", nome: "LPU Itaú v1", variante: "Comercial" });
+    assert.deepEqual(atualizada.tabela, { id: "pt_itau_v1", nome: "LPU DEMO-Banco Aurora v1", variante: "Comercial" });
     assert.deepEqual(linhasDe(atualizada).map((linha) => [linha.id, linha.preco, linha.preco_tabela, linha.origem, linha.motivo]), [
       [linhasDe(antes)[0].id, "30.00", "40.00", "alterado", "Valor combinado"],
       [linhasDe(antes)[1].id, "7.00", null, "avulso", "Fora da LPU"],
@@ -635,9 +635,9 @@ describe("data-base", () => {
     const atualizar = () => saveQuoteFor(db, comercial, {
       action: "update", request_id: key(), numero, expected_edicao: 1, atualizar_tabela: true,
     }, { agora: JULHO });
-    await db.doc("contracts/itau-2026").update({ customer_code: "SAFRA" });
+    await db.doc("contracts/aurora-2026").update({ customer_code: "SAFRA" });
     await rejeita(atualizar(), "failed-precondition", /outro cliente/);
-    await db.doc("contracts/itau-2026").update({ customer_code: "ITAU", status: "encerrado" });
+    await db.doc("contracts/aurora-2026").update({ customer_code: "ITAU", status: "encerrado" });
     await rejeita(atualizar(), "failed-precondition", /encerrado/);
     assert.deepEqual(await doc(`quotes/${numero}`), antes);
   });
@@ -674,7 +674,7 @@ describe("data-base", () => {
     );
     const quote = await doc(`quotes/${numero}`);
     assert.equal(quote.data_base, "2026-06-20");
-    assert.deepEqual(quote.tabela, { id: "pt_itau_v1", nome: "LPU Itaú v1", variante: "Comercial" });
+    assert.deepEqual(quote.tabela, { id: "pt_itau_v1", nome: "LPU DEMO-Banco Aurora v1", variante: "Comercial" });
     assert.deepEqual(linhasDe(quote).map((linha) => linha.preco), ["40.00", "18.50"]);
     // A v1 foi encerrada pela v2, mas cobre a data-base (20/06): o orçamento está certo e não ganha marca.
     assert.deepEqual(quote.marcas, []);
@@ -682,7 +682,7 @@ describe("data-base", () => {
     // Trocar a variante só em rascunho, reprecificando pela data-base (não por hoje).
     await saveQuoteFor(db, comercial, { action: "update", request_id: key(), numero, expected_edicao: 2, variante: "Noturna" }, { agora: JULHO });
     const noturna = await doc(`quotes/${numero}`);
-    assert.deepEqual(noturna.tabela, { id: "pt_itau_noturna", nome: "LPU Itaú v1", variante: "Noturna" });
+    assert.deepEqual(noturna.tabela, { id: "pt_itau_noturna", nome: "LPU DEMO-Banco Aurora v1", variante: "Noturna" });
     assert.deepEqual(linhasDe(noturna).map((linha) => [linha.preco, linha.origem]), [["60.00", "tabela"], ["25.00", "tabela"]]);
     await saveQuoteFor(db, comercial, { action: "update", request_id: key(), numero, expected_edicao: 3, variante: "Comercial" }, { agora: JULHO });
     assert.equal(((await doc(`quotes/${numero}`)).tabela as Record<string, unknown>).id, "pt_itau_v1");
@@ -763,7 +763,7 @@ describe("duplicar", () => {
     assert.equal(quote.edicao, 1);
     assert.equal(quote.rv, 0);
     assert.equal(quote.autor_uid, "com-1");
-    assert.deepEqual(quote.tabela, { id: "pt_itau_v2", nome: "LPU Itaú v2.0", variante: "Comercial" });
+    assert.deepEqual(quote.tabela, { id: "pt_itau_v2", nome: "LPU DEMO-Banco Aurora v2.0", variante: "Comercial" });
     assert.deepEqual(
       linhasDe(quote).map((linha) => [linha.lpu_item_id, linha.preco, linha.origem, linha.preco_anterior]),
       [
@@ -832,13 +832,13 @@ describe("duplicar", () => {
 
   it("contrato encerrado não impede: a cópia sai sem contrato, e o contrato vigente entra depois, no rascunho", async () => {
     const origem = await saveQuoteFor(db, comercial, criar(), { agora: JUNHO });
-    await db.doc("contracts/itau-2026").update({ status: "encerrado" });
+    await db.doc("contracts/aurora-2026").update({ status: "encerrado" });
 
     const copia = await saveQuoteFor(db, comercial, { action: "duplicate", request_id: key(), origem_numero: origem.numero }, { agora: JULHO });
     const demanda = await doc(`demands/${copia.numero}`);
     assert.equal(demanda.contrato_id, null);
     assert.equal(demanda.cobranca, "por_demanda");
-    // O Itaú só tem tabela de contrato: sem contrato, fica sem tabela, e as linhas guardam o preço e o item.
+    // O DEMO-Banco Aurora só tem tabela de contrato: sem contrato, fica sem tabela, e as linhas guardam o preço e o item.
     const quote = await doc(`quotes/${copia.numero}`);
     assert.equal((quote.tabela as Record<string, unknown>).id, null);
     assert.deepEqual(
@@ -851,11 +851,11 @@ describe("duplicar", () => {
     assert.deepEqual(quote.marcas, ["item_avulso", "sem_tabela"]);
 
     // Com um contrato vigente, escolhê-lo no rascunho devolve as linhas à tabela da data-base.
-    await db.doc("contracts/itau-2026").update({ status: "vigente" });
+    await db.doc("contracts/aurora-2026").update({ status: "vigente" });
     await saveQuoteFor(
       db,
       comercial,
-      { action: "update", request_id: key(), numero: copia.numero, expected_edicao: 1, contrato_id: "itau-2026" },
+      { action: "update", request_id: key(), numero: copia.numero, expected_edicao: 1, contrato_id: "aurora-2026" },
       { agora: JULHO },
     );
     const comContrato = await doc(`quotes/${copia.numero}`);

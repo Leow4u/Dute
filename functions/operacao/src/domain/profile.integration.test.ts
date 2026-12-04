@@ -30,10 +30,10 @@ beforeEach(async () => {
     users.doc("comercial-1").set({ role: "comercial", nome: "Guilherme" }),
     users.doc("painel-1").set({ role: "painel", nome: "TV da sala" }),
     users.doc("off-1").set({ role: "interno", nome: "Desligado", access_disabled: true }),
-    users.doc("cli-itau").set({ role: "cliente", nome: "Roberto Souza", customer_code: "ITAU" }),
+    users.doc("cli-aurora").set({ role: "cliente", nome: "Roberto Souza", customer_code: "ITAU" }),
     users.doc("wms-1").set({ role: "wms", nome: "Sandra Melo" }),
     users.doc("cli-btg").set({ role: "cliente", nome: "Cristiane", customer_code: "BTG" }),
-    users.doc("cli-safra").set({ role: "cliente", nome: "Carla", customer_code: "SAFRA" }),
+    users.doc("cli-horizonte").set({ role: "cliente", nome: "Carla", customer_code: "SAFRA" }),
     users.doc("cli-sem-codigo").set({ role: "cliente", nome: "Convite antigo" }),
     db.doc("client_access/ITAU").set({ customer_code: "ITAU", modules: ["wms", "operacao", "financeiro"] }),
     db.doc("client_access/SAFRA").set({ customer_code: "SAFRA", modules: ["wms", "financeiro"] }),
@@ -111,13 +111,13 @@ describe("o painel da TV (parte 3.12)", () => {
 
 describe("o cliente no portal (parte 4.4a)", () => {
   it("a callable do portal atende o cliente com a Operação no contrato, com o código do perfil", async () => {
-    const roberto = await requireOperacaoCaller(db, request("cli-itau"), "dute-homolog", { portal: true });
+    const roberto = await requireOperacaoCaller(db, request("cli-aurora"), "dute-homolog", { portal: true });
     assert.deepEqual([roberto.role, roberto.customer_code, roberto.name], ["cliente", "ITAU", "Roberto Souza"]);
   });
 
   it("sem a Operação no contrato (ou sem client_access, que vale o padrão), sem código ou da equipe, recusa", async () => {
     for (const [uid, mensagem] of [
-      ["cli-safra", "A Operação não está no contrato do seu acesso."],
+      ["cli-horizonte", "A Operação não está no contrato do seu acesso."],
       ["cli-btg", "A Operação não está no contrato do seu acesso."],
       ["cli-sem-codigo", "Seu acesso não está ligado a um cliente."],
       ["interno-1", "Só o cliente pede OS pelo portal."],
@@ -131,16 +131,16 @@ describe("o cliente no portal (parte 4.4a)", () => {
 
   it("com o portal desligado (arquivado ou \"Sem portal\"), recusa antes do contrato (pergunta 69)", async () => {
     await db.doc("client_access/ITAU").set({ customer_code: "ITAU", modules: ["wms", "operacao", "financeiro"], portal_ativo: false });
-    const error = await rejection(getProfile(db, request("cli-itau"), { portal: true }));
+    const error = await rejection(getProfile(db, request("cli-aurora"), { portal: true }));
     assert.deepEqual([error.code, error.message], ["permission-denied", "O portal do seu cliente está desligado."]);
     // Sem o campo (a projeção de antes), o portal segue ligado.
     await db.doc("client_access/ITAU").set({ customer_code: "ITAU", modules: ["wms", "operacao", "financeiro"] });
-    assert.equal((await getProfile(db, request("cli-itau"), { portal: true })).customer_code, "ITAU");
+    assert.equal((await getProfile(db, request("cli-aurora"), { portal: true })).customer_code, "ITAU");
   });
 
   it("nenhuma outra callable atende o cliente, nem com a Operação no contrato", async () => {
     for (const opcoes of [{}, { campo: true as const }, { painel: true as const }]) {
-      const error = await rejection(getProfile(db, request("cli-itau"), opcoes));
+      const error = await rejection(getProfile(db, request("cli-aurora"), opcoes));
       assert.equal(error.code, "permission-denied");
     }
   });
@@ -148,7 +148,7 @@ describe("o cliente no portal (parte 4.4a)", () => {
 
 describe("o cliente no sino do portal (parte 4.6c)", () => {
   it("atende o cliente com o código, com qualquer módulo no contrato", async () => {
-    for (const [uid, codigo] of [["cli-itau", "ITAU"], ["cli-safra", "SAFRA"], ["cli-btg", "BTG"]] as const) {
+    for (const [uid, codigo] of [["cli-aurora", "ITAU"], ["cli-horizonte", "SAFRA"], ["cli-btg", "BTG"]] as const) {
       const cliente = await requireOperacaoCaller(db, request(uid), "dute-homolog", { sino: true });
       assert.deepEqual([cliente.role, cliente.customer_code], ["cliente", codigo], uid);
     }
@@ -156,9 +156,9 @@ describe("o cliente no sino do portal (parte 4.6c)", () => {
 
   it("com o portal desligado (arquivado ou \"Sem portal\"), recusa (pergunta 69)", async () => {
     await db.doc("client_access/SAFRA").set({ customer_code: "SAFRA", modules: ["wms", "financeiro"], portal_ativo: false });
-    const error = await rejection(getProfile(db, request("cli-safra"), { sino: true }));
+    const error = await rejection(getProfile(db, request("cli-horizonte"), { sino: true }));
     assert.deepEqual([error.code, error.message], ["permission-denied", "O portal do seu cliente está desligado."]);
-    assert.equal((await getProfile(db, request("cli-itau"), { sino: true })).customer_code, "ITAU");
+    assert.equal((await getProfile(db, request("cli-aurora"), { sino: true })).customer_code, "ITAU");
   });
 
   it("sem código ou da equipe, recusa; fora da liberação, também", async () => {
@@ -172,7 +172,7 @@ describe("o cliente no sino do portal (parte 4.6c)", () => {
       assert.equal(error.code, "permission-denied", uid);
       assert.equal(error.message, mensagem, uid);
     }
-    assert.equal((await rejection(requireOperacaoCaller(db, request("cli-itau"), "dute-btg", { sino: true }))).code, "failed-precondition");
+    assert.equal((await rejection(requireOperacaoCaller(db, request("cli-aurora"), "dute-btg", { sino: true }))).code, "failed-precondition");
   });
 });
 
@@ -184,7 +184,7 @@ describe("a operação do armazém (parte 4.5b)", () => {
       const error = await rejection(getProfile(db, request("wms-1"), opcoes));
       assert.equal(error.code, "permission-denied");
     }
-    for (const uid of ["campo-1", "comercial-1", "cli-itau"]) {
+    for (const uid of ["campo-1", "comercial-1", "cli-aurora"]) {
       const error = await rejection(getProfile(db, request(uid), { wms: true }));
       assert.equal(error.code, "permission-denied", uid);
     }

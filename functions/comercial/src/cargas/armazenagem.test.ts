@@ -29,7 +29,7 @@ const LPU = [
   { id: "btg_4", dados: { id: 4, grupo: "Movimentação", item: "Movimento", valor_unit: 0.5, auto_source: "mov_count" } },
   { id: "btg_7", dados: { id: 7, customer_code: BTG, grupo: "Serviços", item: "Hora  extra", unidade: "h", valor_unit: 3.333 } },
   { id: "btg_8", dados: { id: 8, customer_code: BTG, grupo: "Serviços", item: "Inativo", valor_unit: 99, ativo: false } },
-  { id: "safra_1", dados: { id: 1, customer_code: "Banco Safra", grupo: "Movimentação", item: "Entrada por peça", valor_unit: 1 } },
+  { id: "safra_1", dados: { id: 1, customer_code: "DEMO-Banco Horizonte", grupo: "Movimentação", item: "Entrada por peça", valor_unit: 1 } },
 ];
 
 describe("levar a cobrança do WMS ao Comercial", () => {
@@ -67,7 +67,7 @@ describe("levar a cobrança do WMS ao Comercial", () => {
       ["4", "Movimento", "Movimentação", "UN", "0.5"],
       ["7", "Hora extra", "Serviços", "h", "3.333"],
     ]);
-    assert.deepEqual(itensDaCobranca("Banco Safra", LPU).map((item) => item.doc_id), ["safra_1"]);
+    assert.deepEqual(itensDaCobranca("DEMO-Banco Horizonte", LPU).map((item) => item.doc_id), ["safra_1"]);
   });
 
   it("o CSV exportado é o da carga de tabela, com o código WMS- e a categoria Armazenagem", () => {
@@ -109,7 +109,7 @@ describe("levar a cobrança do WMS ao Comercial", () => {
 
   it("recusa o outro cliente, a outra variante, o item fora da tabela, o preço diferente e o já ligado a outro item", () => {
     const itens = itensDaCobranca(BTG, LPU);
-    assert.match(planejarLigacao(BTG, TABELA({ customer_code: "Banco Safra" }), itens, []).erros.join(" "), /é de Banco Safra, não de BTG Pactual/);
+    assert.match(planejarLigacao(BTG, TABELA({ customer_code: "DEMO-Banco Horizonte" }), itens, []).erros.join(" "), /é de DEMO-Banco Horizonte, não de BTG Pactual/);
     assert.match(planejarLigacao(BTG, TABELA({ variante: "Comercial" }), itens, []).erros.join(" "), /variante Comercial/);
     const semHora = TABELA({ precos: { lpu_entrada: { codigo: "WMS-2", preco: "1.25" }, lpu_mov: { codigo: "WMS-4", preco: "0.5" } } });
     assert.match(planejarLigacao(BTG, semHora, itens, []).erros.join(" "), /Hora extra \(WMS-7\) não está na tabela/);

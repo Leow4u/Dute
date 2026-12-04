@@ -4,7 +4,7 @@ import type { ProdutoDoEstoque } from "@/lib/eventos/itens";
 import type { EdicaoView, FeitoDoMomentoView, ItemView, MomentoView } from "@/lib/eventos/tipos";
 
 /**
- * A edição da B2B Conference Necton como dado dos testes do portal dos
+ * A edição da B2B Conference DEMO-Banco Cerrado como dado dos testes do portal dos
  * Eventos (docs/mockups/EventosPortalNovo.dc.html e EventosPortalItens.dc.html):
  * sete momentos, todos com hora, 100 itens em 40 famílias (2.000 peças, Polo
  * 28, Camiseta 22, Brindes 31, Móveis 19), a coleta de 2.190 produtos e os
@@ -41,7 +41,7 @@ const PRIMEIRAS: Familia[] = [
   { nome: "Camiseta Feminina Piquet Preto", codigo: "A.02.0311.006", categoria: "Camiseta", tamanhos: [["P", 40], ["M", 60], ["G", 40]], reaisPorPeca: 30 },
   { nome: "Sacola Quadrada BTG", codigo: "J.0149.003", categoria: "Brindes", tamanhos: [["N1", 300]], reaisPorPeca: 20 },
   { nome: "Balcão de Recepção", codigo: "MAT-021", categoria: "Móveis", tamanhos: [[null, 1]], reaisPorPeca: 5000 },
-  { nome: "Caneca Necton", codigo: "B.0412.001", categoria: "Brindes", tamanhos: [["U", 150]], reaisPorPeca: 30 },
+  { nome: "Caneca DEMO-Banco Cerrado", codigo: "B.0412.001", categoria: "Brindes", tamanhos: [["U", 150]], reaisPorPeca: 30 },
   { nome: "Toalha de Academia", codigo: "C.0659.001", categoria: "Brindes", tamanhos: [["U", 100]], reaisPorPeca: 25 },
   { nome: "Poltrona Lounge Preta", codigo: "MAT-034", categoria: "Móveis", tamanhos: [[null, 4]], reaisPorPeca: 4550 },
   { nome: "Mesa Bistrô Branca", codigo: "MAT-040", categoria: "Móveis", tamanhos: [[null, 2]], reaisPorPeca: 0 },
@@ -52,7 +52,7 @@ function familiasSeguintes(): Familia[] {
   const grupos: Array<{ categoria: string; nome: string; prefixo: string; de3: number; de2: number }> = [
     { categoria: "Polo", nome: "Polo Masculino Piquet Cor", prefixo: "A.01.09", de3: 7, de2: 0 },
     { categoria: "Camiseta", nome: "Camiseta Masculina Básica", prefixo: "A.02.04", de3: 5, de2: 2 },
-    { categoria: "Brindes", nome: "Caderno Necton Modelo", prefixo: "D.05.", de3: 8, de2: 2 },
+    { categoria: "Brindes", nome: "Caderno DEMO-Banco Cerrado Modelo", prefixo: "D.05.", de3: 8, de2: 2 },
     { categoria: "Móveis", nome: "Pufe Redondo Modelo", prefixo: "M.07.", de3: 2, de2: 5 },
   ];
   const familias: Familia[] = [];
@@ -83,7 +83,7 @@ function codigoDoTamanho(familia: Familia, tamanho: string | null): string {
 
 type Linha = { item: ItemView; reaisPorPeca: number };
 
-function linhasDaNecton(): Linha[] {
+function linhasDaDemoCerrado(): Linha[] {
   let sku = 1;
   return [...PRIMEIRAS, ...familiasSeguintes()].flatMap((familia) =>
     familia.tamanhos.map(([tamanho, quantidade]) => ({
@@ -105,7 +105,7 @@ function linhasDaNecton(): Linha[] {
   );
 }
 
-export const OBSERVACOES_DA_NECTON = [
+export const OBSERVACOES_DA_DEMO_CERRADO = [
   "Separação dos móveis que estão no estoque Dutelog.",
   "Coleta dos produtos que vão ser separados no BTG no dia anterior ou no próprio dia 28/01 às 05:00.",
   "Montagem do evento: 2 estoquistas e 2 pessoas do cliente, das 10:00 às 19:00.",
@@ -113,8 +113,8 @@ export const OBSERVACOES_DA_NECTON = [
   "Coleta dos produtos no evento no dia 29/01 às 20:00, contagem no estoque Dutelog e entrega do que voltou no BTG.",
 ].join("\n");
 
-/** O cronograma da Necton, com os ids fixos `mo_00000001` a `mo_00000007`. */
-export function cronogramaDaNecton(): MomentoView[] {
+/** O cronograma da DEMO-Banco Cerrado, com os ids fixos `mo_00000001` a `mo_00000007`. */
+export function cronogramaDaDemoCerrado(): MomentoView[] {
   const equipe = "2 estoquistas Dutelog e 2 pessoas do cliente";
   return [
     momento("coleta_no_cliente", { data: "2027-01-28", hora: "05:00", observacao: "Produtos separados no BTG, Faria Lima" }, { id: "mo_00000001" }),
@@ -167,29 +167,29 @@ export function edicao(extra: Partial<EdicaoView> = {}): EdicaoView {
   };
 }
 
-/** O rascunho da Necton, como a leitura o entrega. */
-export function edicaoDaNecton(extra: Partial<EdicaoView> = {}): EdicaoView {
-  const itens = linhasDaNecton().map((linha) => linha.item);
+/** O rascunho da DEMO-Banco Cerrado, como a leitura o entrega. */
+export function edicaoDaDemoCerrado(extra: Partial<EdicaoView> = {}): EdicaoView {
+  const itens = linhasDaDemoCerrado().map((linha) => linha.item);
   return edicao({
     id: "ced_0123456789abcdef",
     event_id: "cve_0123456789abcdef",
-    event_name: "B2B Conference Necton",
+    event_name: "B2B Conference DEMO-Banco Cerrado",
     label: "2027",
     status: "rascunho",
     edicao: 3,
     onde: { local: "Hotel Unique", endereco: "Av. Brigadeiro Luís Antônio, 4700", contato: { nome: "Cristiane", telefone: null } },
-    cronograma: cronogramaDaNecton(),
+    cronograma: cronogramaDaDemoCerrado(),
     itens,
     coleta: { onde: "BTG Pactual · Av. Brigadeiro Faria Lima, 3477", quantidade: 2190, voltou: null, distribuidos: null },
-    observacoes: OBSERVACOES_DA_NECTON,
+    observacoes: OBSERVACOES_DA_DEMO_CERRADO,
     updated_at: "2026-11-27T17:32:00.000Z",
     ...extra,
   });
 }
 
-/** Os produtos do Estoque da Necton: cada SKU com 100 livres além do que vai, e o valor que dá R$ 86.400,00 em peças. */
-export function produtosDaNecton(): ProdutoDoEstoque[] {
-  return linhasDaNecton().map(({ item, reaisPorPeca }) => {
+/** Os produtos do Estoque da DEMO-Banco Cerrado: cada SKU com 100 livres além do que vai, e o valor que dá R$ 86.400,00 em peças. */
+export function produtosDaDemoCerrado(): ProdutoDoEstoque[] {
+  return linhasDaDemoCerrado().map(({ item, reaisPorPeca }) => {
     const total = item.quantity + 100;
     return {
       sku: item.sku_code,

@@ -55,7 +55,7 @@ it("recusa o estado, o vínculo e o cliente antes de conferir o cronograma", () 
   const pedido = pedidoAdotado(entregue, "no_evento", agora, por);
   assert.equal(problemaDaAdocao({ ...edicao, pedido }, aberta), "A edição já tem pedido.");
   for (const [mudanca, mensagem] of [
-    [{ customer_code: "Itaú" }, "A solicitação é de outro cliente."],
+    [{ customer_code: "DEMO-Banco Aurora" }, "A solicitação é de outro cliente."],
     [{ event_edition_id: "outra" }, "A solicitação já pertence a uma edição."],
     [{ type: "recebimento" }, "Só uma solicitação de saída vira pedido do evento."],
     [{ status: "rejected" }, "A solicitação foi recusada ou cancelada."],

@@ -13,7 +13,7 @@ import { isPlatformRole, type PlatformRole } from "./platform-roles.js";
  *
  * - `lookupInvite` responde sem login: o token do link é a credencial. Dá o
  *   e-mail, o nome, o perfil e, no convite de cliente, o nome do cliente,
- *   para a tela mostrar "Cliente · Itaú Unibanco". Nada além do convite.
+ *   para a tela mostrar "Cliente · DEMO-Banco Aurora". Nada além do convite.
  * - `acceptInvite` (pergunta 68, docs/plataforma/fase-2-nucleo.md) pede o
  *   login com o e-mail do convite já confirmado, mas não o perfil: quem
  *   aceita ainda não tem. Numa transação, confere o convite e o cliente, cria

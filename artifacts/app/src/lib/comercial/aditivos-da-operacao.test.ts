@@ -14,7 +14,7 @@ const PEDIDO_EM = "2026-10-22T21:10:00.000Z";
 const DEMANDA = {
   numero: "10045",
   customer_code: "ITAU",
-  customer_name: "Itaú Unibanco",
+  customer_name: "DEMO-Banco Aurora",
   etapa: "execucao_a_orcar",
   aditivos_recusados: [],
   operacao: {
@@ -35,7 +35,7 @@ describe("aditivo a fazer", () => {
   it("o pedido da Operação espera o Comercial", () => {
     expect(aditivoAFazer("10045", DEMANDA, QUOTE_FECHADA)).toEqual({
       numero: "10045",
-      cliente: "Itaú Unibanco",
+      cliente: "DEMO-Banco Aurora",
       pedidoEm: PEDIDO_EM,
       itens: [{ item: "Mesa", quantidade: "4", unidade: "UN", os: "10045-01" }],
     });
@@ -56,7 +56,7 @@ describe("aditivo a fazer", () => {
     const [item] = pendenciasDoComercial({ role: "comercial", aditivos: [aditivo], comercialLiberado: true });
     expect([item.title, item.detail, item.href, item.actionLabel]).toEqual([
       "Aditivo a fazer · 10045",
-      "Itaú Unibanco · +4 Mesa · pedido pela Operação 22/10/2026",
+      "DEMO-Banco Aurora · +4 Mesa · pedido pela Operação 22/10/2026",
       "/comercial/orcamento?numero=10045",
       "Abrir orçamento",
     ]);

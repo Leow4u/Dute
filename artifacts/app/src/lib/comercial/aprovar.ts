@@ -55,7 +55,7 @@ export function filaDeAprovacao(demandas: readonly Documento[], orcamentos: read
     .map((item) => ({ item, linhas: linhasGravadas(porNumero.get(item.numero)?.linhas) }));
 }
 
-/** O orçamento no item do Início: o número e o cliente ("10045 · Itaú Unibanco"). */
+/** O orçamento no item do Início: o número e o cliente ("10045 · DEMO-Banco Aurora"). */
 export type OrcamentoParaAprovarNoInicio = { numero: string; cliente: string };
 
 /** As demandas em "Para aprovar" para o Início, de quem espera há mais tempo. */

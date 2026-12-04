@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ItemDaEdicao } from "@/lib/eventos/tipos";
 import type { ProdutoDoEstoque } from "@/lib/eventos/itens";
 import { violacoesDeAcessibilidade } from "@/test/acessibilidade";
-import { edicaoDaNecton, produtosDaNecton } from "@/test/eventos-necton";
+import { edicaoDaDemoCerrado, produtosDaDemoCerrado } from "@/test/eventos-demo-cerrado";
 import { textosForaDaLista } from "@/test/textos";
 
 import { ItensDoEventoDialogo } from "./evento-itens-dialogo";
@@ -15,21 +15,21 @@ import { ItensDoEventoDialogo } from "./evento-itens-dialogo";
  * Os itens do evento (docs/mockups/EventosPortalItens.dc.html): o diálogo com
  * a lista inteira por família e tamanho, a busca, o filtro por tipo, o "Ver
  * mais", a quantidade de cada tamanho, a família que sai e a falta de saldo.
- * Os 100 itens da Necton em 40 famílias; dados sintéticos.
+ * Os 100 itens da DEMO-Banco Cerrado em 40 famílias; dados sintéticos.
  */
 
-const NECTON = edicaoDaNecton();
-const PRODUTOS = produtosDaNecton();
+const DEMO_CERRADO = edicaoDaDemoCerrado();
+const PRODUTOS = produtosDaDemoCerrado();
 
 let raiz: Root | null = null;
 let container: HTMLDivElement | null = null;
 const chamadas = { mudou: [] as ItemDaEdicao[][], fechou: 0, escolheu: 0 };
 
 function Tela({ produtos }: { produtos?: ProdutoDoEstoque[] }) {
-  const [itens, setItens] = useState(NECTON.itens as ItemDaEdicao[]);
+  const [itens, setItens] = useState(DEMO_CERRADO.itens as ItemDaEdicao[]);
   return (
     <ItensDoEventoDialogo
-      edicao={{ ...NECTON, itens: itens as typeof NECTON.itens }}
+      edicao={{ ...DEMO_CERRADO, itens: itens as typeof DEMO_CERRADO.itens }}
       produtos={produtos}
       onMudar={(novos) => {
         chamadas.mudou.push(novos);
@@ -100,7 +100,7 @@ afterEach(() => {
 });
 
 const TEXTOS = [
-  "Itens do evento · B2B Conference Necton",
+  "Itens do evento · B2B Conference DEMO-Banco Cerrado",
   // O textosDaTela junta o espaço duro do R$ ao espaço comum.
   "100 itens · 2.000 peças · R$ 86.400,00 em peças",
   "Todos",
@@ -122,7 +122,7 @@ const TEXTOS = [
   "J.0149.003",
   "Balcão de Recepção",
   "MAT-021",
-  "Caneca Necton",
+  "Caneca DEMO-Banco Cerrado",
   "B.0412.001",
   "Toalha de Academia",
   "C.0659.001",
@@ -155,7 +155,7 @@ describe("Os itens do evento", () => {
     expect(dialogo().querySelector('input[aria-label="Buscar entre os 100 itens"]')).not.toBeNull();
     expect(dialogo().querySelector('select[aria-label="Ordem dos itens"]')).not.toBeNull();
     expect(dialogo().querySelector('input[aria-label="Polo Masculino Piquet Arpoador GG"]')?.getAttribute("inputmode")).toBe("numeric");
-    expect(dialogo().querySelector('input[aria-label="Caneca Necton"]')).not.toBeNull();
+    expect(dialogo().querySelector('input[aria-label="Caneca DEMO-Banco Cerrado"]')).not.toBeNull();
     expect(dialogo().querySelector('[aria-invalid="true"]')).toBeNull();
   });
 
@@ -178,7 +178,7 @@ describe("Os itens do evento", () => {
     await clicar("Todos · 100");
     await buscar("Caneca");
     expect(texto()).toContain("Mostrando 1 de 1 item");
-    expect(texto()).toContain("Caneca Necton");
+    expect(texto()).toContain("Caneca DEMO-Banco Cerrado");
     expect(texto()).not.toContain("Polo Masculino Piquet Arpoador");
   });
 
@@ -200,7 +200,7 @@ describe("Os itens do evento", () => {
   });
 
   it("com o GG acima do disponível, o campo dele tem aria-invalid e a linha 'Falta saldo em 1 item: …' aparece; sem produtos, nenhum campo marcado", async () => {
-    const gg = NECTON.itens[3].sku_code;
+    const gg = DEMO_CERRADO.itens[3].sku_code;
     await abrir(PRODUTOS.map((produto) => (produto.sku === gg ? { ...produto, available: 60 } : produto)));
     expect(dialogo().querySelector('input[aria-label="Polo Masculino Piquet Arpoador GG"]')?.getAttribute("aria-invalid")).toBe("true");
     expect(dialogo().querySelectorAll('[aria-invalid="true"]')).toHaveLength(1);

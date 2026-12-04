@@ -17,7 +17,7 @@ legado quanto a exposição das edições em `dute-prod` e `dute-btg`.
 - **Depois (T3 e etapa de produção da T4).** A produção continua no build
   implantado com os modelos. A liberação de `dute-prod` nas duas listas, a
   retirada manual lá e a publicação única exigem novo OK expresso do
-  Leonardo. A migração de dados e a adoção do pedido da Necton ficam fora
+  Leonardo. A migração de dados e a adoção do pedido da DEMO-Banco Cerrado ficam fora
   do corte de homologação.
 
 O detalhamento abaixo registra o plano original para consulta. As instruções
@@ -101,7 +101,7 @@ Leonardo registrado, com a data; a T4 só com o CI do PR verde.
    pode continuar a passá-las (T1).
 4. `eventosLiberado("dute-btg")` continua falso com o `dute-prod` na lista; o
    caso que lança em `liberacao.test.ts` passa de `dute-prod` a `dute-btg` (T3).
-5. O modelo da Necton 2027 em `client_event_templates` não é recriado: a
+5. O modelo da DEMO-Banco Cerrado 2027 em `client_event_templates` não é recriado: a
    edição dela entra pela parte 13 (decisão 8); a BTG recria só os outros
    modelos ativos, se houver (T4).
 6. O app sem a liberação dos Eventos: nenhum `EVENTOS_LIBERADO` sobra (a
@@ -444,7 +444,7 @@ verde.
 
 1. No console do Firestore do `dute-prod`, coleção `client_event_templates`,
    filtro `status == "active"`: contar e anotar nome, local, data e itens de
-   cada um. O da Necton 2027 fica como está (parte 13). Os outros, se houver,
+   cada um. O da DEMO-Banco Cerrado 2027 fica como está (parte 13). Os outros, se houver,
    a BTG recria em Eventos › "Novo evento" com os dados que a Dutelog manda;
    passando de dez, param aqui e viram script em `tools/`, em PR próprio
    (spec, "Fora do escopo").
@@ -476,7 +476,7 @@ edição ainda); Pedidos, Estoque e o Faturamento da BTG como antes.
 
 No bullet do CLAUDE.md: "na produção desde DD/MM/2026 (commit `…`, HH:MM
 UTC, conferências verdes); o legado tinha N modelos ativos: <o que a BTG
-recriou, e o da Necton à espera da parte 13>". Em `docs/mockups/README.md`,
+recriou, e o da DEMO-Banco Cerrado à espera da parte 13>". Em `docs/mockups/README.md`,
 a data da produção. Em `docs/deploy-functions-manual.md`, o que aconteceu
 nos dois projetos. Num PR só de documentação, depois da publicação:
 
@@ -492,6 +492,6 @@ git commit -m "docs(plataforma): a publicação dos Eventos na produção e a fu
 `ClientEventTemplate`, e o app sem `EVENTOS_LIBERADO` (só a trava o cita);
 a homologação e a produção publicadas com as conferências verdes e sem as
 três functions; a BTG com o Eventos novo e os modelos que tinha recriados
-(fora o da Necton); a parte 13 pode começar.
+(fora o da DEMO-Banco Cerrado); a parte 13 pode começar.
 
 </details>

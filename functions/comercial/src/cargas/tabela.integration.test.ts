@@ -248,44 +248,44 @@ describe("carga de tabela: --executar", () => {
 
   it("tabela de cliente exige o cliente no cadastro; contrato de outro cliente é recusado", async () => {
     const caminho = arquivo(...V1);
-    const itau = ["--cliente", "ITAU", "--contrato", "itau-2026", "--vigente-de", "2026-06-30", "--executar"];
+    const aurora = ["--cliente", "ITAU", "--contrato", "aurora-2026", "--vigente-de", "2026-06-30", "--executar"];
 
-    const semCliente = await carga([...padrao(caminho, ...itau)]);
+    const semCliente = await carga([...padrao(caminho, ...aurora)]);
     assert.equal(semCliente.ok, false);
     assert.match(semCliente.erros.join(" | "), /ITAU.*não está no cadastro/);
     assert.deepEqual(await contagem(), VAZIO);
 
-    await db.collection("customers").doc("itau").set({ code: "ITAU", customer_code: "ITAU", name: "Itaú", stage: "cliente" });
-    await db.collection("customers").doc("safra").set({ code: "SAFRA", customer_code: "SAFRA", name: "Safra" });
-    await db.collection("contracts").doc("itau-2026").set({ customer_code: "SAFRA" });
-    const contratoAlheio = await carga([...padrao(caminho, ...itau)]);
+    await db.collection("customers").doc("aurora").set({ code: "ITAU", customer_code: "ITAU", name: "DEMO-Banco Aurora", stage: "cliente" });
+    await db.collection("customers").doc("horizonte").set({ code: "SAFRA", customer_code: "SAFRA", name: "DEMO-Banco Horizonte" });
+    await db.collection("contracts").doc("aurora-2026").set({ customer_code: "SAFRA" });
+    const contratoAlheio = await carga([...padrao(caminho, ...aurora)]);
     assert.equal(contratoAlheio.ok, false);
-    assert.match(contratoAlheio.erros.join(" | "), /contrato itau-2026 é de outro cliente/);
+    assert.match(contratoAlheio.erros.join(" | "), /contrato aurora-2026 é de outro cliente/);
     assert.deepEqual(await contagem(), VAZIO);
 
-    await db.collection("contracts").doc("itau-2026").set({ customer_code: "ITAU" });
-    const certo = await carga([...padrao(caminho, ...itau)]);
+    await db.collection("contracts").doc("aurora-2026").set({ customer_code: "ITAU" });
+    const certo = await carga([...padrao(caminho, ...aurora)]);
     assert.equal(certo.ok, true, certo.erros.join(" | "));
     const tabela = (await db.collection("price_tables").doc(String(certo.tabela_id)).get()).data() ?? {};
     assert.equal(tabela.customer_code, "ITAU");
-    assert.equal(tabela.contract_id, "itau-2026");
+    assert.equal(tabela.contract_id, "aurora-2026");
     const evento = (await db.collection("events").get()).docs[0].data();
     assert.equal(evento.customer_code, "ITAU");
-    assert.equal(evento.payload.contrato_id, "itau-2026");
+    assert.equal(evento.payload.contrato_id, "aurora-2026");
   });
 
   it("contrato que ainda não está em contracts: o dry-run avisa e o --executar recusa sem gravar", async () => {
-    await db.collection("customers").doc("itau").set({ code: "ITAU", customer_code: "ITAU", name: "Itaú" });
+    await db.collection("customers").doc("aurora").set({ code: "ITAU", customer_code: "ITAU", name: "DEMO-Banco Aurora" });
     const caminho = arquivo(...V1);
-    const itau = ["--cliente", "ITAU", "--contrato", "itau-2026", "--vigente-de", "2026-06-30"];
-    const dry = await carga([...padrao(caminho, ...itau)]);
+    const aurora = ["--cliente", "ITAU", "--contrato", "aurora-2026", "--vigente-de", "2026-06-30"];
+    const dry = await carga([...padrao(caminho, ...aurora)]);
     assert.equal(dry.ok, true, dry.erros.join(" | "));
-    assert.match(dry.avisos.join(" | "), /itau-2026 ainda não está em contracts/);
+    assert.match(dry.avisos.join(" | "), /aurora-2026 ainda não está em contracts/);
 
-    const executar = await carga([...padrao(caminho, ...itau, "--executar")]);
+    const executar = await carga([...padrao(caminho, ...aurora, "--executar")]);
     assert.equal(executar.ok, false);
     assert.equal(executar.gravou, false);
-    assert.match(executar.erros.join(" | "), /itau-2026 não está em contracts/);
+    assert.match(executar.erros.join(" | "), /aurora-2026 não está em contracts/);
     assert.deepEqual(await contagem(), VAZIO);
   });
 
@@ -335,10 +335,10 @@ describe("carga de tabela: a transação confere o estado de novo", () => {
   });
 
   it("o cliente sai do cadastro antes da gravação: nada gravado", async () => {
-    await db.collection("customers").doc("itau").set({ code: "ITAU", customer_code: "ITAU", name: "Itaú" });
+    await db.collection("customers").doc("aurora").set({ code: "ITAU", customer_code: "ITAU", name: "DEMO-Banco Aurora" });
     const resultado = await cargaComIntervalo(
       padrao(arquivo(...V1), "--cliente", "ITAU", "--vigente-de", "2026-06-30", "--executar"),
-      () => db.collection("customers").doc("itau").delete(),
+      () => db.collection("customers").doc("aurora").delete(),
     );
     assert.equal(resultado.ok, false);
     assert.equal(resultado.gravou, false);
@@ -347,14 +347,14 @@ describe("carga de tabela: a transação confere o estado de novo", () => {
   });
 
   it("o contrato passa a ser de outro cliente antes da gravação: nada gravado", async () => {
-    await db.collection("customers").doc("itau").set({ code: "ITAU", customer_code: "ITAU", name: "Itaú" });
-    await db.collection("contracts").doc("itau-2026").set({ customer_code: "ITAU" });
+    await db.collection("customers").doc("aurora").set({ code: "ITAU", customer_code: "ITAU", name: "DEMO-Banco Aurora" });
+    await db.collection("contracts").doc("aurora-2026").set({ customer_code: "ITAU" });
     const resultado = await cargaComIntervalo(
-      padrao(arquivo(...V1), "--cliente", "ITAU", "--contrato", "itau-2026", "--vigente-de", "2026-06-30", "--executar"),
-      () => db.collection("contracts").doc("itau-2026").set({ customer_code: "SAFRA" }),
+      padrao(arquivo(...V1), "--cliente", "ITAU", "--contrato", "aurora-2026", "--vigente-de", "2026-06-30", "--executar"),
+      () => db.collection("contracts").doc("aurora-2026").set({ customer_code: "SAFRA" }),
     );
     assert.equal(resultado.ok, false);
-    assert.match(resultado.erros.join(" | "), /contrato itau-2026 é de outro cliente/);
+    assert.match(resultado.erros.join(" | "), /contrato aurora-2026 é de outro cliente/);
     assert.deepEqual(await contagem(), VAZIO);
   });
 

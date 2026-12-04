@@ -220,17 +220,17 @@ describe("rotas do Comercial", () => {
 
 describe("link para a medição de um contrato e competência", () => {
   it("com a tela de Medições, leva ao contrato e à competência", () => {
-    expect(hrefDaMedicao("safra", "2026-09")).toBe("/comercial/medicoes?contrato=safra&competencia=2026-09");
+    expect(hrefDaMedicao("horizonte", "2026-09")).toBe("/comercial/medicoes?contrato=horizonte&competencia=2026-09");
     expect(hrefDaMedicao("a b/c", "2026-09")).toBe("/comercial/medicoes?contrato=a%20b%2Fc&competencia=2026-09");
-    expect(hrefDaMedicao("safra")).toBe("/comercial/medicoes?contrato=safra");
+    expect(hrefDaMedicao("horizonte")).toBe("/comercial/medicoes?contrato=horizonte");
   });
 
   it("sem a tela de Medições, não há link", () => {
-    expect(hrefDaMedicao("safra", "2026-09", [ROTA_CLIENTES])).toBeNull();
+    expect(hrefDaMedicao("horizonte", "2026-09", [ROTA_CLIENTES])).toBeNull();
   });
 
   it("o contrato e a competência abertos vêm da busca da URL; competência inválida é ignorada", () => {
-    expect(medicaoDaBusca("?contrato=safra&competencia=2026-09")).toEqual({ contrato: "safra", competencia: "2026-09" });
+    expect(medicaoDaBusca("?contrato=horizonte&competencia=2026-09")).toEqual({ contrato: "horizonte", competencia: "2026-09" });
     expect(medicaoDaBusca("contrato=a%20b%2Fc")).toEqual({ contrato: "a b/c", competencia: null });
     expect(medicaoDaBusca("?competencia=2026-13")).toEqual({ contrato: null, competencia: null });
     expect(medicaoDaBusca("")).toEqual({ contrato: null, competencia: null });
@@ -244,16 +244,16 @@ describe("link para a medição de um contrato e competência", () => {
 
 describe("link para a ficha do contrato", () => {
   it("com a tela de Contratos, o link leva à ficha pelo id", () => {
-    expect(hrefDoContrato("itau-2026")).toBe("/comercial/contratos?id=itau-2026");
+    expect(hrefDoContrato("aurora-2026")).toBe("/comercial/contratos?id=aurora-2026");
     expect(hrefDoContrato("a b/c")).toBe("/comercial/contratos?id=a%20b%2Fc");
   });
 
   it("sem a tela de Contratos, não há link", () => {
-    expect(hrefDoContrato("itau-2026", [ROTA_CLIENTES])).toBeNull();
+    expect(hrefDoContrato("aurora-2026", [ROTA_CLIENTES])).toBeNull();
   });
 
   it("a ficha aberta vem do id da busca da URL", () => {
-    expect(contratoDaBusca("?id=itau-2026")).toBe("itau-2026");
+    expect(contratoDaBusca("?id=aurora-2026")).toBe("aurora-2026");
     expect(contratoDaBusca("id=a%20b%2Fc")).toBe("a b/c");
     expect(contratoDaBusca("")).toBeNull();
     expect(contratoDaBusca("?id=")).toBeNull();
@@ -316,10 +316,10 @@ describe("menu do Comercial", () => {
     const aceso = (path: string) => getActiveModule(items, path).label;
     expect(aceso(ROTA_CLIENTES)).toBe("Clientes");
     expect(aceso(ROTA_CONTRATOS)).toBe("Contratos");
-    expect(aceso(hrefDoContrato("itau-2026")!)).toBe("Contratos");
+    expect(aceso(hrefDoContrato("aurora-2026")!)).toBe("Contratos");
     expect(aceso(ROTA_AUTORIZACOES)).toBe("Autorizações");
     expect(aceso(ROTA_MEDICOES)).toBe("Medições");
-    expect(aceso(hrefDaMedicao("safra", "2026-09")!)).toBe("Medições");
+    expect(aceso(hrefDaMedicao("horizonte", "2026-09")!)).toBe("Medições");
     expect(aceso(ROTA_COMERCIAL)).toBe("Início");
     expect(aceso(ROTA_ORCAMENTOS)).toBe("Orçamentos");
     expect(aceso(ROTA_ORCAMENTO)).toBe("Orçamentos");

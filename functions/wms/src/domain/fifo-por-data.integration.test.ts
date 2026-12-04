@@ -29,7 +29,7 @@ import {
 
 const PROJECT_ID = "demo-dute-operations";
 const BTG = "BTG Pactual";
-const ITAU = "Itaú";
+const ITAU = "DEMO-Banco Aurora";
 const SKU = "BTG-POLO-M";
 const coordenacao: OperationalActor = { uid: "coord-1", email: "coord@dutelog.com.br", name: "Mariana Lopes", role: "interno", customer_code: "Dutelog" };
 const armazem: OperationalActor = { uid: "wms-1", email: "wms@dutelog.com.br", name: "Rafael", role: "wms", customer_code: "Dutelog" };
@@ -267,7 +267,7 @@ describe("o pedido sai pela data de guarda mais antiga (FIFO por data, parte 4)"
   });
 
   it("(e) a contagem de abertura vale o dia em que a sessão começou, mesmo contada em dois dias; a chegada no meio dela vale o dia dela", async () => {
-    await db.collection("customers").doc("Itau").set({ code: ITAU, customer_code: ITAU, name: "Itaú Unibanco", sku_prefix: "ITAU", status: "active" });
+    await db.collection("customers").doc("DEMO-Banco Aurora").set({ code: ITAU, customer_code: ITAU, name: "DEMO-Banco Aurora", sku_prefix: "ITAU", status: "active" });
     const sessao = await createOpeningInventorySessionTransaction(db, { customer_code: ITAU, idempotency_key: "fifo-abertura" }, armazem);
     const sessionId = String(sessao.session_id);
     const contar = (local: string, extra: Record<string, unknown>) =>
@@ -329,8 +329,8 @@ describe("o pedido sai pela data de guarda mais antiga (FIFO por data, parte 4)"
     // Pela abertura, B-01 e C-01 são de 15/10 (empate: B-01), antes da chegada de 16/10 em A-01.
     // Só o started_at explica B-01: pelo created_at, ou pelo dia da primeira entrada da
     // abertura, A-01 empataria em 16/10 e sairia na frente pela ordem do location_id.
-    const clienteItau: OperationalActor = { uid: "client-itau", name: "Compras Itaú", role: "cliente", customer_code: ITAU };
-    const criado = await pedir([{ quantity: 30 }], "fifo-e", clienteItau, ITAU, sku);
+    const clienteAurora: OperationalActor = { uid: "client-aurora", name: "Compras DEMO-Banco Aurora", role: "cliente", customer_code: ITAU };
+    const criado = await pedir([{ quantity: 30 }], "fifo-e", clienteAurora, ITAU, sku);
     assert.deepEqual(await reservas("customer_request_id", criado.id), { "B-01": 30 });
   });
 

@@ -11,7 +11,7 @@ import type { EdicaoView, PrecoView } from "@/lib/eventos/tipos";
 import { violacoesDeAcessibilidade } from "@/test/acessibilidade";
 import { botaoPeloRotulo, rotuloDoBotao } from "@/test/botoes";
 import { pedidoDaEdicao } from "@/test/eventos-agenda";
-import { NECTON_FECHADA, NECTON_NO_EVENTO, NECTON_PARA_RETORNO, NECTON_RETORNADA, PRECO, SO_COLETA_CONFIRMADA, cronogramaNoEvento } from "@/test/eventos-ficha";
+import { DEMO_CERRADO_FECHADA, DEMO_CERRADO_NO_EVENTO, DEMO_CERRADO_PARA_RETORNO, DEMO_CERRADO_RETORNADA, PRECO, SO_COLETA_CONFIRMADA, cronogramaNoEvento } from "@/test/eventos-ficha";
 import { textosForaDaLista } from "@/test/textos";
 
 /**
@@ -59,7 +59,7 @@ vi.mock("@/lib/active-customer-context", () => ({
     falhou: false,
     options: [
       { code: "BTG", name: "BTG Pactual" },
-      { code: "Itau", name: "Itaú" },
+      { code: "DEMO-Banco Aurora", name: "DEMO-Banco Aurora" },
     ],
   }),
 }));
@@ -120,19 +120,19 @@ function adiada<T = unknown>() {
   return { promessa, resolver };
 }
 
-/** A Necton separada pela bancada, por entregar: nenhum momento feito. */
-const NECTON_SEPARADA: EdicaoView = {
-  ...NECTON_NO_EVENTO,
+/** A DEMO-Banco Cerrado separada pela bancada, por entregar: nenhum momento feito. */
+const DEMO_CERRADO_SEPARADA: EdicaoView = {
+  ...DEMO_CERRADO_NO_EVENTO,
   status: "separado",
   edicao: 7,
   cronograma: cronogramaNoEvento().map((item) => ({ ...item, feito: null })),
-  pedido: { ...NECTON_NO_EVENTO.pedido!, entregue_em: null, entregue_por: null, comprovante: null },
+  pedido: { ...DEMO_CERRADO_NO_EVENTO.pedido!, entregue_em: null, entregue_por: null, comprovante: null },
   fotos: [],
 };
 
-/** A Necton confirmada: o pedido por separar, nenhum momento feito. */
-const NECTON_CONFIRMADA: EdicaoView = {
-  ...NECTON_SEPARADA,
+/** A DEMO-Banco Cerrado confirmada: o pedido por separar, nenhum momento feito. */
+const DEMO_CERRADO_CONFIRMADA: EdicaoView = {
+  ...DEMO_CERRADO_SEPARADA,
   status: "confirmado",
   edicao: 6,
   pedido: pedidoDaEdicao({ request_id: "creq_0000000000000007", request_number: "PED-0007", order_id: "ord_creq_0000000000000007", order_number: "PED-0007" }),
@@ -140,14 +140,14 @@ const NECTON_CONFIRMADA: EdicaoView = {
 
 /** A confirmada com a Desmontagem lida sem a hora prevista. */
 const SEM_HORA: EdicaoView = {
-  ...NECTON_CONFIRMADA,
-  cronograma: NECTON_CONFIRMADA.cronograma.map((item) => (item.tipo === "desmontagem" ? { ...item, previsto: { ...item.previsto, hora: null } } : item)),
+  ...DEMO_CERRADO_CONFIRMADA,
+  cronograma: DEMO_CERRADO_CONFIRMADA.cronograma.map((item) => (item.tipo === "desmontagem" ? { ...item, previsto: { ...item.previsto, hora: null } } : item)),
 };
 
-/** A Necton no evento com três fotos: uma na Coleta no cliente e duas na Montagem. */
-const fotoEm = (id: string, momentoId: string) => ({ ...NECTON_NO_EVENTO.fotos[0]!, id, caminho: `eventos/BTG/${NECTON_NO_EVENTO.id}/fotos/${id}.jpg`, momento_id: momentoId });
+/** A DEMO-Banco Cerrado no evento com três fotos: uma na Coleta no cliente e duas na Montagem. */
+const fotoEm = (id: string, momentoId: string) => ({ ...DEMO_CERRADO_NO_EVENTO.fotos[0]!, id, caminho: `eventos/BTG/${DEMO_CERRADO_NO_EVENTO.id}/fotos/${id}.jpg`, momento_id: momentoId });
 const COM_TRES_FOTOS: EdicaoView = {
-  ...NECTON_NO_EVENTO,
+  ...DEMO_CERRADO_NO_EVENTO,
   fotos: [fotoEm("ft_0000000000000001", "mo_00000001"), fotoEm("ft_0000000000000002", "mo_00000003"), fotoEm("ft_0000000000000003", "mo_00000003")],
 };
 
@@ -288,7 +288,7 @@ describe("a ficha da edição pela página", () => {
     ];
     const resposta = adiada<{ docs: { data: () => object }[]; metadata: { fromCache: boolean } }>();
     estado.lerVinculos.mockReturnValueOnce(resposta.promessa);
-    await montar({ ...NECTON_PARA_RETORNO, pedido: { ...NECTON_PARA_RETORNO.pedido!, adotado_em: base.received_at, order_number: "SOL-A1234567", request_number: "PED-0042" } });
+    await montar({ ...DEMO_CERRADO_PARA_RETORNO, pedido: { ...DEMO_CERRADO_PARA_RETORNO.pedido!, adotado_em: base.received_at, order_number: "SOL-A1234567", request_number: "PED-0042" } });
     expect(estado.lerVinculos).not.toHaveBeenCalled();
     await tocar(container.querySelector('input[type="checkbox"]'));
     expect(estado.lerVinculos).toHaveBeenCalledWith({ colecao: "client_event_editions", campo: "retorno.return_id", operador: "in", ids: ["somente-na-edicao", "disponivel"] });
@@ -303,7 +303,7 @@ describe("a ficha da edição pela página", () => {
     const recebida = "2026-11-24T12:00:00Z";
     estado.devolucoes = Array.from({ length: 32 }, (_, i) => ({ id: `ret_${i}`, received_at: recebida, qty_total: 10 }));
     estado.lerVinculos.mockRejectedValueOnce(new Error("Indisponível")).mockResolvedValue({ docs: [], metadata: { fromCache: false } });
-    await montar({ ...NECTON_PARA_RETORNO, pedido: { ...NECTON_PARA_RETORNO.pedido!, adotado_em: recebida } });
+    await montar({ ...DEMO_CERRADO_PARA_RETORNO, pedido: { ...DEMO_CERRADO_PARA_RETORNO.pedido!, adotado_em: recebida } });
     await tocar(container.querySelector('input[type="checkbox"]'));
     expect(container.textContent).toContain("Não foi possível carregar as devoluções.");
     const opcoes = () => container.querySelectorAll("#retorno-devolucao option");
@@ -318,13 +318,13 @@ describe("a ficha da edição pela página", () => {
 
   it("abre a proposta no clique e leva a aba ao arquivo quando o Storage responde; a falha fecha a aba e avisa", async () => {
     estado.preco = PRECO;
-    await montar(NECTON_NO_EVENTO);
+    await montar(DEMO_CERRADO_NO_EVENTO);
     const aba = { opener: window, location: { href: "" }, close: vi.fn() };
     const abrir = vi.spyOn(window, "open").mockReturnValue(aba as unknown as Window);
     try {
       const resposta = adiada<string>();
       estado.url.mockReturnValueOnce(resposta.promessa);
-      await tocar(botaoPeloRotulo(container, "proposta-necton-2027.pdf"));
+      await tocar(botaoPeloRotulo(container, "proposta-demo-cerrado-2027.pdf"));
       expect(abrir).toHaveBeenCalledWith("", "_blank");
       expect(aba.opener).toBeNull();
       expect(aba.location.href).toBe("");
@@ -332,7 +332,7 @@ describe("a ficha da edição pela página", () => {
       await act(async () => resposta.resolver("https://documentos.test/proposta"));
       expect(aba.location.href).toBe("https://documentos.test/proposta");
       estado.url.mockRejectedValueOnce(new Error("Sem conexão"));
-      await tocar(botaoPeloRotulo(container, "proposta-necton-2027.pdf"));
+      await tocar(botaoPeloRotulo(container, "proposta-demo-cerrado-2027.pdf"));
       expect(aba.close).toHaveBeenCalledOnce();
       expect(estado.toast).toHaveBeenCalledWith({ title: "Não foi possível abrir o documento.", variant: "destructive" });
     } finally {
@@ -344,7 +344,7 @@ describe("a ficha da edição pela página", () => {
     estado.preco = PRECO;
     const gravacao = adiada();
     estado.fecharPreco.mockRejectedValueOnce(recusa("Sem resposta.", "unavailable")).mockReturnValueOnce(gravacao.promessa);
-    await montar(NECTON_RETORNADA);
+    await montar(DEMO_CERRADO_RETORNADA);
     await tocar(botaoPeloRotulo(container, "Alterar"));
     expect(campo("Preço fechado").value.replace(/\s/g, " ")).toBe("R$ 9.800,00");
     expect(campo("Cobre").value).toBe("Frete, equipe e montagem");
@@ -354,11 +354,11 @@ describe("a ficha da edição pela página", () => {
     await act(async () => { seletor.dispatchEvent(new Event("change", { bubbles: true })); });
     await tocar(botaoPeloRotulo(dialogo()!, "Fechar preço"));
     const [primeira] = estado.fecharPreco.mock.calls[0]!;
-    expect(primeira).toEqual({ edition_id: NECTON_RETORNADA.id, fechado_cents: 980000, fechado_observacao: "Frete, equipe e montagem",
+    expect(primeira).toEqual({ edition_id: DEMO_CERRADO_RETORNADA.id, fechado_cents: 980000, fechado_observacao: "Frete, equipe e montagem",
       proposta: { nome: "segunda-proposta.pdf", arquivo: expect.stringMatching(/^dc_[0-9a-f]{16}\.pdf$/) }, idempotency_key: expect.any(String) });
     await tocar(botaoPeloRotulo(dialogo()!, "Tentar de novo"));
     expect(estado.fecharPreco.mock.calls[1]?.[0]).toEqual(primeira);
-    expect(estado.enviar.mock.calls.map(([alvo]) => alvo.fullPath)).toEqual(Array(2).fill(`eventos/BTG/${NECTON_RETORNADA.id}/valores/${primeira.proposta.arquivo}`));
+    expect(estado.enviar.mock.calls.map(([alvo]) => alvo.fullPath)).toEqual(Array(2).fill(`eventos/BTG/${DEMO_CERRADO_RETORNADA.id}/valores/${primeira.proposta.arquivo}`));
     expect(dialogo()?.textContent).toContain("Fechando preço…");
     await escapar();
     expect(dialogo()).not.toBeNull();
@@ -372,14 +372,14 @@ describe("a ficha da edição pela página", () => {
     estado.papel.atual = "interno";
     const gravacao = adiada();
     estado.fecharEdicao.mockRejectedValueOnce(recusa("Sem resposta.", "unavailable")).mockReturnValueOnce(gravacao.promessa);
-    await montar(NECTON_RETORNADA);
+    await montar(DEMO_CERRADO_RETORNADA);
     expect(estado.leuPreco).not.toHaveBeenCalled();
     await tocar(botaoPeloRotulo(container, "Fechar edição"));
     expect(dialogo()?.textContent).toContain("Faltam desmontagem, entrega de volta e as fotos do retorno");
     await tocar(botaoPeloRotulo(dialogo()!, "Fechar edição"));
     await tocar(botaoPeloRotulo(dialogo()!, "Tentar de novo"));
     const [primeira] = estado.fecharEdicao.mock.calls[0]!;
-    expect(primeira).toEqual({ edition_id: NECTON_RETORNADA.id, idempotency_key: expect.any(String) });
+    expect(primeira).toEqual({ edition_id: DEMO_CERRADO_RETORNADA.id, idempotency_key: expect.any(String) });
     expect(estado.fecharEdicao.mock.calls[1]?.[0]).toEqual(primeira);
     expect(dialogo()?.textContent).toContain("Fechando…");
     await escapar();
@@ -394,7 +394,7 @@ describe("a ficha da edição pela página", () => {
     estado.papel.atual = "wms";
     estado.historicoDoPreco = true;
     estado.preco = PRECO;
-    await montar(NECTON_RETORNADA);
+    await montar(DEMO_CERRADO_RETORNADA);
     expect(estado.leuPreco).not.toHaveBeenCalled();
     expect(container.textContent).not.toMatch(/R\$|proposta|preço fechado|Fechar edição/i);
   });
@@ -429,8 +429,8 @@ describe("a ficha da edição pela página", () => {
   });
 
   it("Entrega no local com o pedido separado e sem entregue_em: Quem levou, Placa e Quem recebeu; sem a placa não manda; manda entrega e não manda inicio", async () => {
-    estado.registrar.mockResolvedValue({ id: NECTON_SEPARADA.id });
-    await montar(NECTON_SEPARADA);
+    estado.registrar.mockResolvedValue({ id: DEMO_CERRADO_SEPARADA.id });
+    await montar(DEMO_CERRADO_SEPARADA);
     await tocar(peloNome("Registrar Entrega no local"));
     expect(() => campo("Início")).toThrow();
     await escrever("Quem levou", "Rafael");
@@ -443,7 +443,7 @@ describe("a ficha da edição pela página", () => {
     expect(estado.registrar).toHaveBeenCalledTimes(1);
     const [entrada] = estado.registrar.mock.calls[0]!;
     expect(entrada).toEqual({
-      edition_id: NECTON_SEPARADA.id,
+      edition_id: DEMO_CERRADO_SEPARADA.id,
       momento_id: "mo_00000002",
       entrega: { quem_levou: "Rafael", placa: "DUT-0001", quem_recebeu: "Ana" },
       idempotency_key: expect.any(String),
@@ -453,12 +453,12 @@ describe("a ficha da edição pela página", () => {
   });
 
   it("'Registrar fim' manda fim; 'Editar' do feito manda corrigir e expected_edicao; a recusa 'A edição mudou em outra aba' aparece no diálogo", async () => {
-    estado.registrar.mockResolvedValueOnce({ id: NECTON_NO_EVENTO.id }).mockRejectedValueOnce(recusa("A edição mudou em outra aba"));
-    await montar(NECTON_NO_EVENTO);
+    estado.registrar.mockResolvedValueOnce({ id: DEMO_CERRADO_NO_EVENTO.id }).mockRejectedValueOnce(recusa("A edição mudou em outra aba"));
+    await montar(DEMO_CERRADO_NO_EVENTO);
     await tocar(peloNome("Registrar fim de Evento"));
     await escrever("Fim", "2027-01-29T19:30");
     await tocar(botaoPeloRotulo(dialogo()!, "Salvar"));
-    expect(estado.registrar.mock.calls[0]![0]).toEqual({ edition_id: NECTON_NO_EVENTO.id, momento_id: "mo_00000004", fim: "2027-01-29T19:30:00-03:00", idempotency_key: expect.any(String) });
+    expect(estado.registrar.mock.calls[0]![0]).toEqual({ edition_id: DEMO_CERRADO_NO_EVENTO.id, momento_id: "mo_00000004", fim: "2027-01-29T19:30:00-03:00", idempotency_key: expect.any(String) });
     expect(dialogo()).toBeNull();
 
     await tocar(peloNome("Editar Montagem"));
@@ -469,7 +469,7 @@ describe("a ficha da edição pela página", () => {
     await tocar(botaoPeloRotulo(dialogo()!, "Salvar"));
     const correcao = estado.registrar.mock.calls[1]![0];
     expect(correcao).toEqual({
-      edition_id: NECTON_NO_EVENTO.id,
+      edition_id: DEMO_CERRADO_NO_EVENTO.id,
       momento_id: "mo_00000003",
       inicio: "2027-01-28T10:00:00-03:00",
       fim: "2027-01-28T18:40:00-03:00",
@@ -484,8 +484,8 @@ describe("a ficha da edição pela página", () => {
   });
 
   it("'Adicionar fotos' pede o momento, compacta, sobe em eventos/<code>/<edition>/fotos/ft_<16 hex>.jpg e chama anexarFoto com edition_id, arquivo (o ft_<16 hex>.jpg), momento_id e a chave; a callable que falha deixa 'Tentar de novo' com o mesmo arquivo e a mesma chave", async () => {
-    estado.anexarFoto.mockRejectedValueOnce(recusa("Sem conexão.", "unavailable")).mockResolvedValueOnce({ id: NECTON_NO_EVENTO.id });
-    await montar(NECTON_NO_EVENTO);
+    estado.anexarFoto.mockRejectedValueOnce(recusa("Sem conexão.", "unavailable")).mockResolvedValueOnce({ id: DEMO_CERRADO_NO_EVENTO.id });
+    await montar(DEMO_CERRADO_NO_EVENTO);
     await escolher("Adicionar fotos", [new File(["x"], "IMG_0001.jpg", { type: "image/jpeg" })]);
     expect(dialogo()?.textContent).toContain("Adicionar fotos");
     expect(estado.compactar).not.toHaveBeenCalled();
@@ -499,7 +499,7 @@ describe("a ficha da edição pela página", () => {
     const arquivo = caminho.split("/").at(-1);
     expect(estado.anexarFoto).toHaveBeenCalledTimes(1);
     const [primeira] = estado.anexarFoto.mock.calls[0]!;
-    expect(primeira).toEqual({ edition_id: NECTON_NO_EVENTO.id, arquivo, momento_id: "mo_00000003", idempotency_key: expect.any(String) });
+    expect(primeira).toEqual({ edition_id: DEMO_CERRADO_NO_EVENTO.id, arquivo, momento_id: "mo_00000003", idempotency_key: expect.any(String) });
     expect(semUndefined(primeira)).toBe(true);
 
     // A foto já subiu: a nova tentativa chama só a callable, com o mesmo arquivo e a mesma chave.
@@ -512,8 +512,8 @@ describe("a ficha da edição pela página", () => {
 
   it("a nova tentativa da foto que já subiu e cujo envio falhou depois do bucket: storage/unauthorized conta como subida, com o mesmo arquivo", async () => {
     estado.enviar.mockRejectedValueOnce(recusa("Sem conexão.", "storage/retry-limit-exceeded")).mockRejectedValueOnce(recusa("Sem permissão.", "storage/unauthorized"));
-    estado.anexarFoto.mockResolvedValue({ id: NECTON_NO_EVENTO.id });
-    await montar(NECTON_NO_EVENTO);
+    estado.anexarFoto.mockResolvedValue({ id: DEMO_CERRADO_NO_EVENTO.id });
+    await montar(DEMO_CERRADO_NO_EVENTO);
     await escolher("Adicionar fotos", [new File(["x"], "IMG_0002.jpg", { type: "image/jpeg" })]);
     await tocar(botaoPeloRotulo(dialogo()!, "Enviar"));
     expect(estado.anexarFoto).not.toHaveBeenCalled();
@@ -525,8 +525,8 @@ describe("a ficha da edição pela página", () => {
   });
 
   it("'Anexar' sobe o .xlsx em eventos/<code>/<edition>/docs/dc_<16 hex>.xlsx e chama anexarDocumento com edition_id, arquivo e nome, sem tipo, tamanho nem momento; o .exe recusa antes de subir com 'Use PDF, imagem ou planilha (.xlsx).'", async () => {
-    estado.anexarDocumento.mockResolvedValue({ id: NECTON_NO_EVENTO.id });
-    await montar(NECTON_NO_EVENTO);
+    estado.anexarDocumento.mockResolvedValue({ id: DEMO_CERRADO_NO_EVENTO.id });
+    await montar(DEMO_CERRADO_NO_EVENTO);
     await escolher("Anexar", [new File(["x"], "programa.exe", { type: "application/x-msdownload" })]);
     expect(estado.enviar).not.toHaveBeenCalled();
     expect(estado.anexarDocumento).not.toHaveBeenCalled();
@@ -539,13 +539,13 @@ describe("a ficha da edição pela página", () => {
     expect(caminho).toMatch(/^eventos\/BTG\/ced_0123456789abcdef\/docs\/dc_[a-f0-9]{16}\.xlsx$/);
     expect(estado.enviar.mock.calls[0]![2]).toEqual({ contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
     const [entrada] = estado.anexarDocumento.mock.calls[0]!;
-    expect(entrada).toEqual({ edition_id: NECTON_NO_EVENTO.id, arquivo: caminho.split("/").at(-1), nome: "Lista de produtos.xlsx", idempotency_key: expect.any(String) });
+    expect(entrada).toEqual({ edition_id: DEMO_CERRADO_NO_EVENTO.id, arquivo: caminho.split("/").at(-1), nome: "Lista de produtos.xlsx", idempotency_key: expect.any(String) });
     expect(semUndefined(entrada)).toBe(true);
     expect(estado.toast).toHaveBeenLastCalledWith(expect.objectContaining({ title: "Documento anexado." }));
   });
 
   it("recusa o documento que ultrapassa 10 MiB após remover os metadados", async () => {
-    await montar(NECTON_NO_EVENTO);
+    await montar(DEMO_CERRADO_NO_EVENTO);
     estado.compactar.mockResolvedValueOnce(new File([new Uint8Array(10 * 1024 * 1024 + 1)], "teste.png", { type: "image/png" }));
     await escolher("Anexar", [new File(["foto de teste"], "teste.png", { type: "image/png" })]);
     expect(estado.enviar).not.toHaveBeenCalled();
@@ -566,7 +566,7 @@ describe("a ficha da edição pela página", () => {
     expect(entrada).toEqual({
       id: SO_COLETA_CONFIRMADA.id,
       expected_edicao: 5,
-      customer_code: "Itau",
+      customer_code: "DEMO-Banco Aurora",
       patch: { onde: { local: "Casa Fasano", endereco: "Rua Vittorio Fasano, 88 · portão 2", contato: { nome: "Marina" } } },
     });
     expect(semUndefined(entrada)).toBe(true);
@@ -574,12 +574,12 @@ describe("a ficha da edição pela página", () => {
   });
 
   it("'Editar' do 'Separar até' manda salvarEdicao com expected_edicao e patch.separar_ate; o do previsto manda patch.cronograma com o id de cada momento e só o previsto da linha mudado", async () => {
-    estado.salvarEdicao.mockResolvedValue({ id: NECTON_CONFIRMADA.id });
-    await montar(NECTON_CONFIRMADA);
+    estado.salvarEdicao.mockResolvedValue({ id: DEMO_CERRADO_CONFIRMADA.id });
+    await montar(DEMO_CERRADO_CONFIRMADA);
     await tocar(peloNome("Editar o Separar até"));
     await escrever("Separar até", "2027-01-25");
     await tocar(botaoPeloRotulo(dialogo()!, "Salvar"));
-    expect(estado.salvarEdicao.mock.calls[0]![0]).toEqual({ id: NECTON_CONFIRMADA.id, expected_edicao: 6, customer_code: NECTON_CONFIRMADA.customer_code, patch: { separar_ate: "2027-01-25" } });
+    expect(estado.salvarEdicao.mock.calls[0]![0]).toEqual({ id: DEMO_CERRADO_CONFIRMADA.id, expected_edicao: 6, customer_code: DEMO_CERRADO_CONFIRMADA.customer_code, patch: { separar_ate: "2027-01-25" } });
 
     await tocar(peloNome("Editar o previsto de Montagem"));
     await escrever("Até", "20:00");
@@ -588,8 +588,8 @@ describe("a ficha da edição pela página", () => {
     expect(semUndefined(entrada)).toBe(true);
     expect(Object.keys(entrada.patch)).toEqual(["cronograma"]);
     const cronograma = entrada.patch.cronograma as Array<Record<string, unknown>>;
-    expect(cronograma.map((item) => item.id)).toEqual(NECTON_CONFIRMADA.cronograma.map((item) => item.id));
-    for (const [indice, lido] of NECTON_CONFIRMADA.cronograma.entries()) {
+    expect(cronograma.map((item) => item.id)).toEqual(DEMO_CERRADO_CONFIRMADA.cronograma.map((item) => item.id));
+    for (const [indice, lido] of DEMO_CERRADO_CONFIRMADA.cronograma.entries()) {
       const esperado = { data: lido.previsto.data, hora: lido.previsto.hora, ate: lido.previsto.ate, local: lido.previsto.local, observacao: lido.previsto.observacao };
       expect(cronograma[indice]).toEqual({ id: lido.id, tipo: lido.tipo, ...esperado, ...(lido.tipo === "montagem" ? { ate: "20:00" } : {}) });
     }
@@ -625,8 +625,8 @@ describe("a ficha da edição pela página", () => {
   });
 
   it("'Editar' da equipe manda salvarEquipe com expected_edicao e os quatro campos, null no vazio", async () => {
-    estado.salvarEquipe.mockResolvedValue({ id: NECTON_NO_EVENTO.id, edicao: 10 });
-    await montar(NECTON_NO_EVENTO);
+    estado.salvarEquipe.mockResolvedValue({ id: DEMO_CERRADO_NO_EVENTO.id, edicao: 10 });
+    await montar(DEMO_CERRADO_NO_EVENTO);
     await tocar(peloNome("Editar a equipe"));
     expect((campo("Estoquistas") as HTMLInputElement).value).toBe("Rafael, Marcos");
     await escrever("Do cliente", "");
@@ -634,7 +634,7 @@ describe("a ficha da edição pela página", () => {
     await tocar(botaoPeloRotulo(dialogo()!, "Salvar"));
     const [entrada] = estado.salvarEquipe.mock.calls[0]!;
     expect(entrada).toEqual({
-      edition_id: NECTON_NO_EVENTO.id,
+      edition_id: DEMO_CERRADO_NO_EVENTO.id,
       expected_edicao: 9,
       equipe: { estoquistas: "Rafael, Marcos", do_cliente: null, veiculo: "Fiorino · ABC-1D23", contato_no_local: "Cristiane" },
       observacoes_dutelog: "Levar a escada",
@@ -644,14 +644,14 @@ describe("a ficha da edição pela página", () => {
 
   it("a equipe aberta na edição 9 salva com expected_edicao 9 mesmo depois de a leitura ao vivo trazer a 10 com outra equipe; a recusa do servidor fica no diálogo", async () => {
     estado.salvarEquipe.mockRejectedValue(recusa("A edição mudou em outra aba"));
-    await montar(NECTON_NO_EVENTO);
+    await montar(DEMO_CERRADO_NO_EVENTO);
     await tocar(peloNome("Editar a equipe"));
     await escrever("Veículo", "Van · XYZ-9A87");
-    await relerAoVivo({ ...NECTON_NO_EVENTO, edicao: 10, equipe: { ...NECTON_NO_EVENTO.equipe, estoquistas: "Bruno" } });
+    await relerAoVivo({ ...DEMO_CERRADO_NO_EVENTO, edicao: 10, equipe: { ...DEMO_CERRADO_NO_EVENTO.equipe, estoquistas: "Bruno" } });
     expect((campo("Estoquistas") as HTMLInputElement).value).toBe("Rafael, Marcos");
     await tocar(botaoPeloRotulo(dialogo()!, "Salvar"));
     expect(estado.salvarEquipe).toHaveBeenCalledTimes(1);
-    expect(estado.salvarEquipe.mock.calls[0]![0]).toMatchObject({ edition_id: NECTON_NO_EVENTO.id, expected_edicao: 9 });
+    expect(estado.salvarEquipe.mock.calls[0]![0]).toMatchObject({ edition_id: DEMO_CERRADO_NO_EVENTO.id, expected_edicao: 9 });
     expect(dialogo()?.querySelector('[role="alert"]')?.textContent).toBe("A edição mudou em outra aba");
   });
 
@@ -660,7 +660,7 @@ describe("a ficha da edição pela página", () => {
     const casos: Array<[EdicaoView, string]> = [
       [SO_COLETA_CONFIRMADA, "Editar onde"],
       [SO_COLETA_CONFIRMADA, "Editar o previsto de Montagem"],
-      [NECTON_CONFIRMADA, "Editar o Separar até"],
+      [DEMO_CERRADO_CONFIRMADA, "Editar o Separar até"],
     ];
     for (const [indice, [lida, nome]] of casos.entries()) {
       await montar(lida);
@@ -675,15 +675,15 @@ describe("a ficha da edição pela página", () => {
 
   it("a correção aberta na edição 9 manda expected_edicao 9 depois de a leitura ao vivo trazer a 10; depois do resultado incerto, 'Tentar de novo' repete a mesma chave e a mesma versão; a recusa fica no diálogo", async () => {
     estado.registrar.mockRejectedValueOnce(recusa("Sem conexão.", "unavailable")).mockRejectedValueOnce(recusa("A edição mudou em outra aba"));
-    await montar(NECTON_NO_EVENTO);
+    await montar(DEMO_CERRADO_NO_EVENTO);
     await tocar(peloNome("Editar Montagem"));
     await escrever("Observação", "Doca B");
-    await relerAoVivo({ ...NECTON_NO_EVENTO, edicao: 10 });
+    await relerAoVivo({ ...DEMO_CERRADO_NO_EVENTO, edicao: 10 });
     await tocar(botaoPeloRotulo(dialogo()!, "Salvar"));
     const primeira = estado.registrar.mock.calls[0]![0];
     expect(primeira).toMatchObject({ corrigir: true, observacao: "Doca B", expected_edicao: 9 });
     // A primeira pode ter valido: a leitura ao vivo vai a 11, e a repetição leva a mesma chave e a versão 9.
-    await relerAoVivo({ ...NECTON_NO_EVENTO, edicao: 11 });
+    await relerAoVivo({ ...DEMO_CERRADO_NO_EVENTO, edicao: 11 });
     await tocar(botaoPeloRotulo(dialogo()!, "Tentar de novo"));
     expect(estado.registrar).toHaveBeenCalledTimes(2);
     expect(estado.registrar.mock.calls[1]![0]).toEqual(primeira);
@@ -691,7 +691,7 @@ describe("a ficha da edição pela página", () => {
   });
 
   it("o 'Fim' só aparece no momento com fim previsto (ou no outro): Registrar Desmontagem e Editar Coleta no cliente, sem o 'Até', não têm Fim; Editar Montagem e Registrar fim de Evento têm", async () => {
-    await montar(NECTON_NO_EVENTO);
+    await montar(DEMO_CERRADO_NO_EVENTO);
     await tocar(peloNome("Registrar Desmontagem e coleta"));
     expect((campo("Início") as HTMLInputElement).value).toBe("");
     expect(() => campo("Fim")).toThrow();
@@ -709,13 +709,13 @@ describe("a ficha da edição pela página", () => {
 
   it("o suporte não vê Registrar, Adicionar fotos, Anexar nem Editar; a fechada não tem ação", async () => {
     estado.papel.atual = "suporte";
-    await montar(NECTON_NO_EVENTO);
-    expect(container.textContent).toContain("B2B Conference Necton");
+    await montar(DEMO_CERRADO_NO_EVENTO);
+    expect(container.textContent).toContain("B2B Conference DEMO-Banco Cerrado");
     expect(nomesDasAcoes().filter((nome) => SEM_ACAO.test(nome))).toEqual([]);
     act(() => raiz?.unmount());
 
     estado.papel.atual = "admin";
-    await montar(NECTON_FECHADA);
+    await montar(DEMO_CERRADO_FECHADA);
     expect(nomesDasAcoes().filter((nome) => SEM_ACAO.test(nome))).toEqual([]);
   });
 
@@ -773,11 +773,11 @@ describe("a ficha da edição pela página", () => {
     expect(nomesDasAcoes()).toContain("Adicionar fotos");
   });
 
-  it("com as onze fotos da Necton, 'Ver as 11 fotos' deixa as onze com o botão de retirar", async () => {
-    await montar(NECTON_NO_EVENTO);
+  it("com as onze fotos da DEMO-Banco Cerrado, 'Ver as 11 fotos' deixa as onze com o botão de retirar", async () => {
+    await montar(DEMO_CERRADO_NO_EVENTO);
     await tocar(botaoPeloRotulo(container, "Ver as 11 fotos"));
     const nomes = new Set(nomesDasAcoes().filter((nome) => nome.startsWith("Retirar foto")));
-    expect([...nomes].sort()).toEqual(NECTON_NO_EVENTO.fotos.map((foto) => `Retirar ${rotuloDaFoto(NECTON_NO_EVENTO, foto.id)}`).sort());
+    expect([...nomes].sort()).toEqual(DEMO_CERRADO_NO_EVENTO.fotos.map((foto) => `Retirar ${rotuloDaFoto(DEMO_CERRADO_NO_EVENTO, foto.id)}`).sort());
     expect(nomes.size).toBe(11);
   });
 
@@ -830,14 +830,14 @@ describe("a ficha da edição pela página", () => {
       abertos.push(html);
       await tocar(botaoPeloRotulo(dialogo()!, "Voltar"));
     };
-    await montar(NECTON_SEPARADA);
+    await montar(DEMO_CERRADO_SEPARADA);
     await conferir(() => tocar(peloNome("Registrar Entrega no local")));
     await conferir(() => tocar(peloNome("Registrar Montagem")));
     await conferir(() => tocar(peloNome("Editar o Separar até")));
     await conferir(() => tocar(peloNome("Editar a equipe")));
     await conferir(() => escolher("Adicionar fotos", [new File(["x"], "IMG.jpg", { type: "image/jpeg" })]));
     act(() => raiz?.unmount());
-    await montar(NECTON_NO_EVENTO);
+    await montar(DEMO_CERRADO_NO_EVENTO);
     await conferir(() => tocar(peloNome("Registrar fim de Evento")));
     await conferir(() => tocar(peloNome("Editar Montagem")));
     act(() => raiz?.unmount());
@@ -845,7 +845,7 @@ describe("a ficha da edição pela página", () => {
     await conferir(() => tocar(peloNome("Editar o previsto de Montagem")));
     await conferir(() => tocar(peloNome("Editar onde")));
     act(() => raiz?.unmount());
-    await montar(NECTON_RETORNADA);
+    await montar(DEMO_CERRADO_RETORNADA);
     await conferir(() => tocar(botaoPeloRotulo(container, "Fechar preço")));
     await conferir(() => tocar(botaoPeloRotulo(container, "Fechar edição")));
     act(() => raiz?.unmount());
@@ -868,8 +868,8 @@ describe("a ficha da edição pela página", () => {
   }, 60_000);
 
   it("o retorno ao estoque: 'Registrar retorno' da linha leva o foco a 'Chegou em'; 'Confirmar retorno' manda receberRetorno com a entrada da tela e a chave, sem campo undefined; o resultado incerto deixa 'Tentar de novo' com a mesma chave; no sucesso, o toast", async () => {
-    estado.receberRetorno.mockRejectedValueOnce(recusa("Sem conexão.", "unavailable")).mockResolvedValueOnce({ ok: true, edition_id: NECTON_PARA_RETORNO.id, status: "retornado" });
-    await montar(NECTON_PARA_RETORNO);
+    estado.receberRetorno.mockRejectedValueOnce(recusa("Sem conexão.", "unavailable")).mockResolvedValueOnce({ ok: true, edition_id: DEMO_CERRADO_PARA_RETORNO.id, status: "retornado" });
+    await montar(DEMO_CERRADO_PARA_RETORNO);
     await tocar(botaoPeloRotulo(container, "Registrar retorno"));
     expect(document.activeElement?.id).toBe("retorno-chegou-em");
     await tocar(botaoPeloRotulo(container, "Os outros 3 voltaram iguais"));
@@ -882,9 +882,9 @@ describe("a ficha da edição pela página", () => {
     expect(estado.receberRetorno).toHaveBeenCalledTimes(1);
     const [primeira] = estado.receberRetorno.mock.calls[0]!;
     expect(primeira).toEqual({
-      edition_id: NECTON_PARA_RETORNO.id,
+      edition_id: DEMO_CERRADO_PARA_RETORNO.id,
       chegou_em: "2027-01-28T13:00:00.000Z",
-      itens: NECTON_PARA_RETORNO.itens.map((item) => ({ sku_code: item.sku_code, client_item_code: item.client_item_code, voltou: item.foi, avariadas: 0 })),
+      itens: DEMO_CERRADO_PARA_RETORNO.itens.map((item) => ({ sku_code: item.sku_code, client_item_code: item.client_item_code, voltou: item.foi, avariadas: 0 })),
       coleta: { voltou: 1930 },
       idempotency_key: expect.any(String),
     });
@@ -897,8 +897,8 @@ describe("a ficha da edição pela página", () => {
 
   it("a recusa do servidor fica no rodapé do bloco; 'Fotos do retorno' abre as fotos no momento do retorno", async () => {
     estado.receberRetorno.mockRejectedValueOnce(recusa("O pedido ainda não foi entregue."));
-    estado.anexarFoto.mockResolvedValue({ id: NECTON_PARA_RETORNO.id });
-    await montar({ ...NECTON_PARA_RETORNO, coleta: { ...NECTON_PARA_RETORNO.coleta, quantidade: 0 } });
+    estado.anexarFoto.mockResolvedValue({ id: DEMO_CERRADO_PARA_RETORNO.id });
+    await montar({ ...DEMO_CERRADO_PARA_RETORNO, coleta: { ...DEMO_CERRADO_PARA_RETORNO.coleta, quantidade: 0 } });
     await tocar(botaoPeloRotulo(container, "Os outros 3 voltaram iguais"));
     await tocar(botaoPeloRotulo(container, "Confirmar retorno"));
     expect(container.querySelector('[role="alert"]')?.textContent).toBe("O pedido ainda não foi entregue.");
@@ -910,7 +910,7 @@ describe("a ficha da edição pela página", () => {
 
   it("o suporte não vê o bloco do retorno nem o 'Registrar retorno'", async () => {
     estado.papel.atual = "suporte";
-    await montar(NECTON_PARA_RETORNO);
+    await montar(DEMO_CERRADO_PARA_RETORNO);
     expect(container.textContent).not.toContain("Registrar o retorno ao estoque");
     expect(nomesDasAcoes()).not.toContain("Registrar retorno");
   });

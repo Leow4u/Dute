@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { EDICAO_DA_NECTON, EDICAO_ENVIADA_SO_COLETA } from "@/test/edicao-da-necton";
+import { EDICAO_DA_DEMO_CERRADO, EDICAO_ENVIADA_SO_COLETA } from "@/test/edicao-da-demo-cerrado";
 import { hrefDoRomaneioDaEdicao } from "./navegacao";
 import { estadoDoRomaneioDaEdicao, folhaDoRomaneioDaEdicao } from "./romaneio";
 
 describe("Romaneio da edição no portal", () => {
   it("mostra apenas a cópia dos volumes, o destino e os horários da edição", () => {
-    const folha = folhaDoRomaneioDaEdicao(EDICAO_DA_NECTON, "BTG Pactual")!;
+    const folha = folhaDoRomaneioDaEdicao(EDICAO_DA_DEMO_CERRADO, "BTG Pactual")!;
     expect(folha).toMatchObject({
       numero: "PED-0007", cliente: "BTG Pactual",
       destino: "Hotel Unique · Av. Brigadeiro Luís Antônio, 4700 · Jardim Paulista · São Paulo/SP",
@@ -18,9 +18,9 @@ describe("Romaneio da edição no portal", () => {
   });
 
   it("mantém as unidades de um volume antigo sem detalhe e ordena os volumes pelo número", () => {
-    const pedido = EDICAO_DA_NECTON.pedido!;
+    const pedido = EDICAO_DA_DEMO_CERRADO.pedido!;
     const volumes = [{ numero: 2, unidades: 7, peso_kg: 1.5, itens: [] }, pedido.volumes[0]!];
-    const folha = folhaDoRomaneioDaEdicao({ ...EDICAO_DA_NECTON, pedido: { ...pedido, volumes } }, "BTG Pactual")!;
+    const folha = folhaDoRomaneioDaEdicao({ ...EDICAO_DA_DEMO_CERRADO, pedido: { ...pedido, volumes } }, "BTG Pactual")!;
     expect(folha.volumes.map((v) => v.numero)).toEqual([1, 2]);
     expect(folha.unidades).toBe(207);
   });
@@ -28,12 +28,12 @@ describe("Romaneio da edição no portal", () => {
   it("distingue edição ausente, falha, leitura, pedido sem volumes e edição só de coleta", () => {
     expect(folhaDoRomaneioDaEdicao(EDICAO_ENVIADA_SO_COLETA, "BTG")).toBeNull();
     expect(estadoDoRomaneioDaEdicao(EDICAO_ENVIADA_SO_COLETA, false)).toBe("sem_pedido");
-    const semVolumes = { ...EDICAO_DA_NECTON, pedido: { ...EDICAO_DA_NECTON.pedido!, volumes: [] } };
+    const semVolumes = { ...EDICAO_DA_DEMO_CERRADO, pedido: { ...EDICAO_DA_DEMO_CERRADO.pedido!, volumes: [] } };
     expect(estadoDoRomaneioDaEdicao(semVolumes, false)).toBe("em_separacao");
     expect(folhaDoRomaneioDaEdicao(semVolumes, "BTG")).toBeNull();
     expect(estadoDoRomaneioDaEdicao(undefined, false)).toBe("carregando");
     expect(estadoDoRomaneioDaEdicao(null, false)).toBe("nao_encontrada");
     expect(estadoDoRomaneioDaEdicao(undefined, true)).toBe("erro");
-    expect(estadoDoRomaneioDaEdicao(EDICAO_DA_NECTON, false)).toBe("pronto");
+    expect(estadoDoRomaneioDaEdicao(EDICAO_DA_DEMO_CERRADO, false)).toBe("pronto");
   });
 });

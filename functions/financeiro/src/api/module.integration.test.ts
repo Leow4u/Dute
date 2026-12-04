@@ -28,9 +28,9 @@ after(async () => { if (app) await deleteApp(app); });
 beforeEach(async () => {
   const response = await fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/emulator/v1/projects/${PROJECT}/databases/(default)/documents`, { method: "DELETE" });
   assert.equal(response.ok, true);
-  await db.doc("demands/10045").set({ numero: "10045", customer_code: "ITAU", etapa: "a_faturar", marcos: [], validacao: { rv: 1, autorizacao: "pedido_aceite" }, autorizacao_ids: ["auth-itau"], private_note: "não expor" });
+  await db.doc("demands/10045").set({ numero: "10045", customer_code: "ITAU", etapa: "a_faturar", marcos: [], validacao: { rv: 1, autorizacao: "pedido_aceite" }, autorizacao_ids: ["auth-aurora"], private_note: "não expor" });
   await db.doc("quotes/10045/revisoes/1").set({ total_cents: 10000 });
-  await db.doc("client_authorizations/auth-itau").set({ customer_code: "ITAU", tipo: "pedido_aceite", status: "registrada", demandas: [{ numero: "10045", rv: 1 }], demanda_numeros: ["10045"], nf_ids: [] });
+  await db.doc("client_authorizations/auth-aurora").set({ customer_code: "ITAU", tipo: "pedido_aceite", status: "registrada", demandas: [{ numero: "10045", rv: 1 }], demanda_numeros: ["10045"], nf_ids: [] });
 });
 
 describe("Financeiro REST no emulador: domínio real", () => {
@@ -83,7 +83,7 @@ describe("Financeiro REST no emulador: domínio real", () => {
   it("nega cliente/escopo e autorização cruzada antes de qualquer efeito", async () => {
     await assert.rejects(run("POST", "/faturas", payload, "no", ["SAFRA"]), code("permission-denied"));
     await assert.rejects(run("POST", "/faturas", payload, "no", ["ITAU"], {}, ["financeiro:ler"]), code("permission-denied"));
-    await db.doc("client_authorizations/auth-itau").update({ customer_code: "SAFRA" });
+    await db.doc("client_authorizations/auth-aurora").update({ customer_code: "SAFRA" });
     await assert.rejects(run("POST", "/faturas", payload, "cross", ["ITAU", "SAFRA"]), code("permission-denied"));
     assert.equal((await db.collection("faturas").get()).size, 0);
     assert.equal((await db.collection("financeiro_operations").get()).size, 0);

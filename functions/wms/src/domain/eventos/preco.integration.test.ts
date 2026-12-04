@@ -168,11 +168,11 @@ async function enviar(id: string, chave: string) {
   });
 }
 
-/** A Necton só com a coleta no cliente, enviada: sem pedido, a confirmação é a da transação própria. */
+/** A DEMO-Banco Cerrado só com a coleta no cliente, enviada: sem pedido, a confirmação é a da transação própria. */
 async function enviadaSoColeta(sufixo: string) {
   const criada = await criar({
-    idempotency_key: `necton-preco-${sufixo}`,
-    name: "B2B Conference Necton",
+    idempotency_key: `demo-cerrado-preco-${sufixo}`,
+    name: "B2B Conference DEMO-Banco Cerrado",
     patch: {
       onde: { local: "Hotel Unique" },
       coleta: { quantidade: 300 },
@@ -184,11 +184,11 @@ async function enviadaSoColeta(sufixo: string) {
   return { id: criada.id };
 }
 
-/** A Necton com a polo G e o boné do estoque, enviada: a solicitação aberta, com a reserva. */
+/** A DEMO-Banco Cerrado com a polo G e o boné do estoque, enviada: a solicitação aberta, com a reserva. */
 async function enviadaComPedido(sufixo: string) {
   const criada = await criar({
-    idempotency_key: `necton-preco-${sufixo}`,
-    name: "B2B Conference Necton",
+    idempotency_key: `demo-cerrado-preco-${sufixo}`,
+    name: "B2B Conference DEMO-Banco Cerrado",
     patch: {
       onde: { local: "Hotel Unique" },
       cronograma: [
@@ -253,7 +253,7 @@ describe("o preço fechado e o fechamento da edição do evento", () => {
       id,
       expected_edicao: 2,
       idempotency_key: "confirmar-preco-0001",
-      preco: { fechado_cents: 980000, fechado_observacao: "Frete, equipe e montagem", proposta: { arquivo: PROPOSTA, nome: "proposta-necton-2027.pdf" } },
+      preco: { fechado_cents: 980000, fechado_observacao: "Frete, equipe e montagem", proposta: { arquivo: PROPOSTA, nome: "proposta-demo-cerrado-2027.pdf" } },
     };
 
     const confirmada = await confirmar(entrada);
@@ -281,7 +281,7 @@ describe("o preço fechado e o fechamento da edição do evento", () => {
       {
         id: "dc_0000000000000001",
         caminho: `eventos/${BTG}/${id}/valores/${PROPOSTA}`,
-        nome: "proposta-necton-2027.pdf",
+        nome: "proposta-demo-cerrado-2027.pdf",
         tipo: "application/pdf",
         tamanho: 1234,
         registrado_por: autorDe(leonardo),
@@ -297,7 +297,7 @@ describe("o preço fechado e o fechamento da edição do evento", () => {
     assert.equal(fechamentos.length, 1);
     assert.deepEqual(fechamentos[0].payload, { edition_id: id });
     assert.equal(fechamentos[0].title, "Preço fechado");
-    assert.equal(fechamentos[0].description, "B2B Conference Necton · 2027");
+    assert.equal(fechamentos[0].description, "B2B Conference DEMO-Banco Cerrado · 2027");
 
     // Nada de valor na edição, nos eventos nem no recibo.
     for (const campo of ["fechado_cents", "fechado_observacao", "fechado_por", "fechado_em"]) assert.equal(campo in edicao, false, campo);
@@ -376,7 +376,7 @@ describe("o preço fechado e o fechamento da edição do evento", () => {
       idempotency_key: "preco-0004a",
       fechado_cents: 980000,
       fechado_observacao: "Frete, equipe e montagem",
-      proposta: { arquivo: PROPOSTA, nome: "proposta-necton-2027.pdf" },
+      proposta: { arquivo: PROPOSTA, nome: "proposta-demo-cerrado-2027.pdf" },
     };
 
     const fechado = await fecharPreco(entrada);
@@ -529,7 +529,7 @@ describe("o preço fechado e o fechamento da edição do evento", () => {
       expected_edicao: 2,
       separar_ate: "2027-01-26",
       idempotency_key: "confirmar-preco-0009",
-      preco: { fechado_cents: 980000, fechado_observacao: "Frete, equipe e montagem", proposta: { arquivo: PROPOSTA, nome: "proposta-necton-2027.pdf" } },
+      preco: { fechado_cents: 980000, fechado_observacao: "Frete, equipe e montagem", proposta: { arquivo: PROPOSTA, nome: "proposta-demo-cerrado-2027.pdf" } },
     };
     const entrada = entradaDe(ConfirmarEdicaoSchema, raw, ROTULOS_DO_CONFIRMAR);
 

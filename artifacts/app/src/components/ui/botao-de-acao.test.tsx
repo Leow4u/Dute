@@ -833,7 +833,7 @@ describe("a ação de uma linha entre várias (o objeto) e o botão que sai", ()
           <Anunciador />
           <section aria-labelledby="precisam">
             <h2 id="precisam">Precisam de você</h2>
-            {mostrar ? <BotaoDeAcao estado={estado} rotulo="Tentar de novo" andamento="Retomando…" objeto="Itaú Unibanco" {...extra} /> : null}
+            {mostrar ? <BotaoDeAcao estado={estado} rotulo="Tentar de novo" andamento="Retomando…" objeto="DEMO-Banco Aurora" {...extra} /> : null}
           </section>
         </>,
       ),
@@ -843,17 +843,17 @@ describe("a ação de uma linha entre várias (o objeto) e o botão que sai", ()
 
   it("o nome é o rótulo à vista com o objeto, também em andamento (2.5.3), e aos 300 ms o Anunciador diz o gerúndio com ele", () => {
     linha("repouso");
-    expect(nome()).toBe("Tentar de novo, Itaú Unibanco");
+    expect(nome()).toBe("Tentar de novo, DEMO-Banco Aurora");
     linha("andamento");
-    expect(nome()).toBe("Tentar de novo, Itaú Unibanco");
+    expect(nome()).toBe("Tentar de novo, DEMO-Banco Aurora");
     expect(fala()).toBe("");
     passar(CARREGANDO.atrasoMs);
-    expect(nome()).toBe("Retomando…, Itaú Unibanco");
-    expect(fala()).toBe("Retomando, Itaú Unibanco");
+    expect(nome()).toBe("Retomando…, DEMO-Banco Aurora");
+    expect(fala()).toBe("Retomando, DEMO-Banco Aurora");
     passar(CARREGANDO.minimoMs);
     linha("repouso");
     passar(FIM_DA_TROCA_MS);
-    expect(nome()).toBe("Tentar de novo, Itaú Unibanco");
+    expect(nome()).toBe("Tentar de novo, DEMO-Banco Aurora");
   });
 
   it("a ação que volta antes dos 300 ms não fala nada", () => {

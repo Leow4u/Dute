@@ -30,7 +30,7 @@ function document(id: string, data: Record<string, unknown>) {
 const customers = [
   document("ACME", { code: "ACME", name: "Acme Ltda", stage: "prospect", status: "active" }),
   document("BTG_Pactual", { code: "BTG Pactual", name: "BTG Pactual", status: "active" }),
-  document("Ita_", { code: "Itaú", name: "Itaú Unibanco", sku_prefix: "ITAU", stage: "cliente", status: "active" }),
+  document("aurora_", { code: "DEMO-Banco Aurora", name: "DEMO-Banco Aurora", sku_prefix: "ITAU", stage: "cliente", status: "active" }),
   document("Antigo", { code: "Antigo", name: "Antigo", status: "archived", archived: true }),
 ];
 
@@ -60,16 +60,16 @@ async function codes(path: string): Promise<string[]> {
 
 describe("lista de clientes do WMS", () => {
   it("esconde o prospect do Comercial (Configurações › Clientes, convite e Posições)", async () => {
-    expect(await codes("/api/customers?limit=500")).toEqual(["BTG Pactual", "Itaú"]);
-    expect(await codes("/api/customers?status=active&limit=250")).toEqual(["BTG Pactual", "Itaú"]);
+    expect(await codes("/api/customers?limit=500")).toEqual(["BTG Pactual", "DEMO-Banco Aurora"]);
+    expect(await codes("/api/customers?status=active&limit=250")).toEqual(["BTG Pactual", "DEMO-Banco Aurora"]);
   });
 
   it("mostra o prospect só com include_prospects=true", async () => {
-    expect(await codes("/api/customers?limit=500&include_prospects=true")).toEqual(["ACME", "BTG Pactual", "Itaú"]);
+    expect(await codes("/api/customers?limit=500&include_prospects=true")).toEqual(["ACME", "BTG Pactual", "DEMO-Banco Aurora"]);
     expect(await codes("/api/customers?limit=500&include_prospects=true&include_archived=true")).toEqual([
       "ACME",
       "BTG Pactual",
-      "Itaú",
+      "DEMO-Banco Aurora",
       "Antigo",
     ]);
   });
@@ -104,15 +104,15 @@ describe("lista de clientes do WMS", () => {
     );
     const reais = [
       document("BTG_Pactual", { code: "BTG Pactual", name: "BTG Pactual", status: "active" }),
-      document("Ita_", { code: "Itaú", name: "Itaú Unibanco", stage: "cliente", status: "active" }),
+      document("aurora_", { code: "DEMO-Banco Aurora", name: "DEMO-Banco Aurora", stage: "cliente", status: "active" }),
       document("Antigo", { code: "Antigo", name: "Zzz Antigo", status: "archived", archived: true }),
     ];
     servir([...prospects, ...reais]);
-    expect(await codes("/api/customers?limit=500")).toEqual(["BTG Pactual", "Itaú"]);
+    expect(await codes("/api/customers?limit=500")).toEqual(["BTG Pactual", "DEMO-Banco Aurora"]);
     expect(await codes("/api/customers?limit=1")).toEqual(["BTG Pactual"]);
     expect(await codes("/api/customers?limit=500&include_archived=true")).toEqual([
       "BTG Pactual",
-      "Itaú",
+      "DEMO-Banco Aurora",
       "Antigo",
     ]);
   });

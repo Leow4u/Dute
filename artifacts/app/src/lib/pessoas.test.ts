@@ -26,8 +26,8 @@ const USUARIOS: Array<Record<string, unknown>> = [
   { id: "marina", nome: "Marina Alves", email: "marina@dutelog.example", role: "interno" },
   { id: "ana", nome: "Ana Souza", email: "ana@btg.example", role: "cliente", customer_code: "BTG Pactual" },
   { id: "legado", nome: "Pessoa antiga", email: "antiga@btg.example", role: "cliente" },
-  { id: "bia", nome: "Bia Lima", email: "bia@itau.example", role: "cliente", customer_code: "ITAU", access_disabled: true },
-  { id: "oculta", nome: "Oculta", email: "oculta@itau.example", role: "cliente", customer_code: "ITAU", access_disabled: true, directory_hidden: true },
+  { id: "bia", nome: "Bia Lima", email: "bia@aurora.example", role: "cliente", customer_code: "ITAU", access_disabled: true },
+  { id: "oculta", nome: "Oculta", email: "oculta@aurora.example", role: "cliente", customer_code: "ITAU", access_disabled: true, directory_hidden: true },
 ];
 const CONVITES: Invite[] = [
   { id: "t1", nome: "Tiago Moreira", email: "tiago@btg.example", role: "cliente", customer_code: "BTG Pactual", status: "pending", email_status: "sent", email_requested_at: "2026-10-20T12:00:00.000Z" },
@@ -86,8 +86,8 @@ describe("os clientes", () => {
   const CLIENTES = [
     { code: "BTG Pactual", name: "BTG", archived: false, portalActive: true },
     { code: "TECH", name: "TechPrime Escritórios", archived: false, portalActive: true },
-    { code: "ITAU", name: "Itaú Unibanco", archived: false, portalActive: false },
-    { code: "SAFRA", name: "Banco Safra", archived: true, portalActive: false },
+    { code: "ITAU", name: "DEMO-Banco Aurora", archived: false, portalActive: false },
+    { code: "SAFRA", name: "DEMO-Banco Horizonte", archived: true, portalActive: false },
   ];
 
   it("o índice: uma linha por cliente com portal, com quem entra e os convites; o sem portal só com gente", () => {

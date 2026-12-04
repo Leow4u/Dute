@@ -90,7 +90,7 @@ function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : value == null ? "" : String(value).trim();
 }
 
-/** Maiúsculas, sem acento e sem separadores: "itaú " vira "ITAU". */
+/** Maiúsculas, sem acento e sem separadores: "áurora " vira "AURORA". */
 export function canonicalSkuPrefix(value: unknown): string {
   return text(value)
     .normalize("NFD")
@@ -420,7 +420,7 @@ export async function assertSkuPrefixAvailable(
 
 /**
  * Código comparado na unicidade: sem acento, sem diferenciar maiúsculas e sem
- * separador (espaço, hífen, ponto). "Itau" e "ITAÚ" são o mesmo código, e
+ * separador (espaço, hífen, ponto). "DEMO-Banco Aurora" e "DEMOÁ" são o mesmo código, e
  * "BTG Pactual" (WMS) e "BTG-PACTUAL" (o Comercial só usa letras, números e
  * hífen) também. O acento vira `_` no id do documento, então só o id não
  * pegaria a colisão.
@@ -460,7 +460,7 @@ function isValidCnpj(cnpj: string): boolean {
  * Vale o CNPJ numérico e o alfanumérico, só com os dígitos verificadores
  * certos: CPF, texto livre, número incompleto ou preenchimento provisório
  * ("00.000.000/0000-00") não têm raiz e não entram na comparação. A raiz
- * 00000000 existe (Banco do Brasil) e conta.
+ * 00000000 existe e conta.
  */
 export function cnpjRoot(value: unknown): string | null {
   const raw = text(value).toUpperCase();

@@ -41,7 +41,7 @@ export function ehPlanilha(documento: Pick<DocumentoView, "tipo">): boolean {
   return documento.tipo === PLANILHA;
 }
 
-/** "layout-necton-2027.pdf · 1,2 MB". */
+/** "layout-demo-cerrado-2027.pdf · 1,2 MB". */
 export function linhaDoDocumento(documento: Pick<DocumentoView, "nome" | "tamanho">): string {
   const tamanho = fileSize(documento.tamanho);
   return tamanho ? `${documento.nome} · ${tamanho}` : documento.nome;

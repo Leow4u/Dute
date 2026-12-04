@@ -46,8 +46,8 @@ const posicao = (code: string, sequence: number, customer_code = BTG) => ({
   customer_code,
 });
 
-// A zona da BTG (A e B) e uma prateleira da zona do Itaú, sem nada da BTG.
-const POSICOES = [posicao("A-01", 1), posicao("A-02", 2), posicao("A-03", 3), posicao("A-04", 4), posicao("B-05", 20), posicao("B-06", 21), posicao("C-01", 30, "Itau")];
+// A zona da BTG (A e B) e uma prateleira da zona do DEMO-Banco Aurora, sem nada da BTG.
+const POSICOES = [posicao("A-01", 1), posicao("A-02", 2), posicao("A-03", 3), posicao("A-04", 4), posicao("B-05", 20), posicao("B-06", 21), posicao("C-01", 30, "DEMO-Banco Aurora")];
 
 const caixa = (code: string, location_id: string, extra: Record<string, unknown> = {}) =>
   warehouseBoxFromRecord({ code, customer_code: BTG, status: "stored", location_id, stored_at: "2026-10-20T12:00:00.000Z", unit_count: 0, origin: { kind: "opening_inventory", session_id: "s1" }, ...extra });
@@ -79,7 +79,7 @@ const CAIXAS = [
   // B-06: a caixa cadastrada à mão, sem conteúdo registrado.
   caixa("CX-000077", "B-06", { origin: { kind: "manual" } }),
   // A caixa de outro cliente na mesma prateleira não entra.
-  caixa("CX-000099", "A-01", { customer_code: "Itau", unit_count: 9 }),
+  caixa("CX-000099", "A-01", { customer_code: "DEMO-Banco Aurora", unit_count: 9 }),
 ];
 
 const PIMA = { client_item_code: "A.02.0813.005.G", product_name: "Camiseta Pima Masculino Preta", size: "G" };
@@ -110,7 +110,7 @@ const SALDOS = [
   // O local fora do cadastro entra, depois das prateleiras.
   { location_id: "DEVOLUCAO", sku_code: "BTG-000301", qty_on_hand: 1, customer_code: BTG },
   // O saldo de outro cliente não entra.
-  { location_id: "A-01", sku_code: "ITAU-000001", qty_on_hand: 9, customer_code: "Itau" },
+  { location_id: "A-01", sku_code: "ITAU-000001", qty_on_hand: 9, customer_code: "DEMO-Banco Aurora" },
 ];
 
 const CATALOGO = catalogoDaContagem([
@@ -293,7 +293,7 @@ describe("as contagens do dia", () => {
     const contagens = [
       contagemLida("cc_1", registro)!,
       contagemLida("cc_2", { ...registro, occurred_at: "2026-11-17T12:10:00.000Z" })!,
-      contagemLida("cc_3", { ...registro, customer_code: "Itau" })!,
+      contagemLida("cc_3", { ...registro, customer_code: "DEMO-Banco Aurora" })!,
     ];
     expect(contagensDoCliente(contagens, BTG).map((item) => item.id)).toEqual(["cc_2", "cc_1"]);
     expect(contagensDoCliente(contagens, null)).toEqual([]);

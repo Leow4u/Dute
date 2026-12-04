@@ -247,7 +247,7 @@ describe("Operação › Demanda sem conexão (revisão da 13j)", () => {
             estado={situacao}
             numero="10045"
             demanda={situacao === "pronto" ? DEMANDA : null}
-            cliente="Itaú Unibanco"
+            cliente="DEMO-Banco Aurora"
             etapa="para_planejar"
             escopo={[]}
             ordens={[]}

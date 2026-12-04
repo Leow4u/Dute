@@ -43,11 +43,11 @@ beforeEach(async () => {
   await fetch(`http://${host}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, { method: "DELETE" });
   const batch = db.batch();
   const set = (path: string, data: Record<string, unknown>) => batch.set(db.doc(path), data);
-  // A 10045 do Itaú fechou: o escopo na RV 1, validada a RV 2.
+  // A 10045 do DEMO-Banco Aurora fechou: o escopo na RV 1, validada a RV 2.
   set("demands/10045", {
     numero: "10045",
     customer_code: "ITAU",
-    customer_name: "Itaú Unibanco",
+    customer_name: "DEMO-Banco Aurora",
     etapa: "a_faturar",
     escopo_rv: 1,
     validacao: { rv: 2, etapa: "a_faturar", em: "2026-10-20T15:00:00.000Z" },
@@ -58,10 +58,10 @@ beforeEach(async () => {
   set("service_orders/10045-01", { demanda: "10045", customer_code: "ITAU", status: "revisada", tipo: "servico", etapas: ETAPAS, revisao: { pessoas: 2 } });
   // Uma OS com o número da demanda mas de outro cliente nunca entra.
   set("service_orders/10045-09", { demanda: "10045", customer_code: "SAFRA", status: "revisada", tipo: "servico", etapas: ETAPAS, revisao: { pessoas: 5 } });
-  // A 20001 do Safra já foi paga, validada a mesma RV do escopo.
+  // A 20001 do DEMO-Banco Horizonte já foi paga, validada a mesma RV do escopo.
   set("demands/20001", { numero: "20001", customer_code: "SAFRA", etapa: "paga", escopo_rv: 0, validacao: { rv: 0, etapa: "a_faturar" } });
   set("quotes/20001/revisoes/0", { rv: 0, linhas: [linha("lpu_cadeira", "Cadeira", "40")], total_cents: 80000 });
-  // A 30001 do Itaú ainda está em planejamento.
+  // A 30001 do DEMO-Banco Aurora ainda está em planejamento.
   set("demands/30001", { numero: "30001", customer_code: "ITAU", etapa: "para_planejar", escopo_rv: 0 });
   set("quotes/30001/revisoes/0", { rv: 0, linhas: [linha("lpu_mesa", "Mesa", "3")], total_cents: 30000 });
   await batch.commit();
@@ -83,13 +83,13 @@ describe("a rotina das lembranças", () => {
     assert.deepEqual([rodada.recalculou, rodada.demandas, rodada.gravadas, rodada.apagadas], [true, 2, 2, 0]);
     const casos = await lembrancas();
     assert.deepEqual(Object.keys(casos).sort(), ["10045", "20001"]);
-    const itau = casos["10045"];
+    const aurora = casos["10045"];
     assert.deepEqual(
-      [itau.customer_code, itau.os, itau.minutos_de_trabalho, itau.homem_minutos, itau.orcado_cents, itau.realizado_cents, itau.itens, itau.vetor],
+      [aurora.customer_code, aurora.os, aurora.minutos_de_trabalho, aurora.homem_minutos, aurora.orcado_cents, aurora.realizado_cents, aurora.itens, aurora.vetor],
       ["ITAU", ["10045-01"], 120, 240, 120000, 140000, [{ lpu_item_id: "lpu_mesa", item: "Mesa", unidade: "UN", orcado: "12", realizado: "14" }], { lpu_mesa: 2.708 }],
     );
     assert.deepEqual([casos["20001"].customer_code, casos["20001"].rv_orcada, casos["20001"].rv_realizada, casos["20001"].os], ["SAFRA", 0, 0, []]);
-    assert.equal(itau.calculada_em, "2026-10-23T12:00:00.000Z");
+    assert.equal(aurora.calculada_em, "2026-10-23T12:00:00.000Z");
     assert.ok((await db.collection(AI_CURSORS_COLLECTION).doc(CURSOR_DAS_LEMBRANCAS).get()).exists);
 
     // Sem evento novo, não refaz nada.

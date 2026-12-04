@@ -51,7 +51,7 @@ export function canonicalSkuPrefix(value: unknown): string {
 
 /**
  * Código comparado na unicidade: sem acento, sem diferenciar maiúsculas e sem
- * separador. "Itau" e "ITAÚ" são o mesmo código, e "BTG Pactual" (WMS) e
+ * separador. "DEMO-Banco Aurora" e "DEMOÁ" são o mesmo código, e "BTG Pactual" (WMS) e
  * "BTG-PACTUAL" (Comercial) também.
  */
 export function canonicalCustomerCode(value: unknown): string {
@@ -167,8 +167,8 @@ const SUFIXOS_SOCIETARIOS = new Set(["LTDA", "SA", "ME", "EPP", "EIRELI", "MEI",
 
 /**
  * Código sugerido a partir do nome: sem acento, em maiúsculas, palavras
- * ligadas por hífen, sem o sufixo societário do fim ("Itaú Unibanco S.A." vira
- * ITAU-UNIBANCO) e cortado em palavra inteira até 20 caracteres. Vazio quando
+ * ligadas por hífen, sem o sufixo societário do fim ("DEMO-Banco Aurora S.A." vira
+ * DEMO-BANCO-AURORA) e cortado em palavra inteira até 20 caracteres. Vazio quando
  * o nome não rende um código válido; a tela pede para digitar.
  */
 export function sugerirCodigo(nome: unknown): string {
@@ -267,7 +267,7 @@ export function cadastroDoWms(record: Record<string, unknown>, temProjecao: bool
 /**
  * entity_id do evento a partir do id do documento: o contrato dos eventos
  * aceita letras, números, `_` e `-`. O id que o WMS deu a um código com ponto
- * ("Itaú S.A." vira `Ita__S.A.`) ganha `_` no lugar do ponto; o código real
+ * ("DEMO-Banco Aurora S.A." vira `DEMO-Banco_Aurora_S.A.`) ganha `_` no lugar do ponto; o código real
  * vai em customer_code.
  */
 export function entityIdDoCadastro(documentId: string): string {

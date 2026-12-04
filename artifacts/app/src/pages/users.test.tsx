@@ -126,7 +126,7 @@ async function abrirOConvite(busca: string) {
   await abrirPessoas(busca);
   await esperar(() => criar() !== null, "o formulário do convite");
   await digitar("invite-nome", "Paula Souza");
-  await digitar("invite-email", "paula@itau.com.br");
+  await digitar("invite-email", "paula@aurora.example");
   // A lista de clientes chegou (ou falhou).
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 30));
@@ -312,9 +312,9 @@ beforeEach(() => {
         return json({
           items: [
             {
-              id: "Itau",
-              code: "Itau",
-              name: "Itaú Unibanco",
+              id: "DEMO-Banco Aurora",
+              code: "DEMO-Banco Aurora",
+              name: "DEMO-Banco Aurora",
               sku_prefix: "ITAU",
             },
             {
@@ -379,12 +379,12 @@ const EQUIPE_E_CLIENTES = {
     { id: "owner-a", nome: "Leonardo", email: "diretoria@dutelog.com.br", role: "owner" },
     { id: "ana", nome: "Ana ativa", email: "ana@dutelog.com.br", role: "wms" },
     { id: "caio", nome: "Caio removido", email: "caio@dutelog.com.br", role: "suporte", access_disabled: true },
-    { id: "bia", nome: "Bia removida", email: "bia@itau.com.br", role: "cliente", customer_code: "Itau", access_disabled: true },
+    { id: "bia", nome: "Bia removida", email: "bia@aurora.example", role: "cliente", customer_code: "DEMO-Banco Aurora", access_disabled: true },
     { id: "duda", nome: "Duda Lima", email: "duda@btg.com.br", role: "cliente", customer_code: "BTG Pactual" },
-    { id: "oculta", nome: "Pessoa oculta", email: "oculta@itau.com.br", role: "cliente", access_disabled: true, directory_hidden: true },
+    { id: "oculta", nome: "Pessoa oculta", email: "oculta@aurora.example", role: "cliente", access_disabled: true, directory_hidden: true },
   ],
   convites: [
-    { id: "a".repeat(36), nome: "Paula Souza", email: "paula@itau.com.br", role: "cliente", customer_code: "Itau", status: "pending", email_status: "sent" },
+    { id: "a".repeat(36), nome: "Paula Souza", email: "paula@aurora.example", role: "cliente", customer_code: "DEMO-Banco Aurora", status: "pending", email_status: "sent" },
     { id: "c".repeat(36), nome: "Carla Mendes", email: "carla@dutelog.com.br", role: "campo", status: "pending", email_status: "sent" },
   ],
 };
@@ -405,7 +405,7 @@ const TEXTOS_DOS_CLIENTES = [
   "Pessoas e acessos", "Convidar pessoa", "Equipe Dutelog", "Clientes", /^\d+$/,
   "Cliente", "Pessoas", "Convites pendentes",
   "BP", "BTG Pactual", "DL", "1 pessoa", "—",
-  "IU", "Itaú Unibanco", "Itau", "Ninguém no portal", "1 convite pendente",
+  "DA", "DEMO-Banco Aurora", "Ninguém no portal", "1 convite pendente",
 ];
 
 describe("Pessoas e acessos, a tela", () => {
@@ -439,11 +439,11 @@ describe("Pessoas e acessos, a tela", () => {
     await esperar(() => linhas("Clientes com portal").length === 2, "o índice dos clientes");
     expect(linhas("Clientes com portal")).toEqual([
       "BPBTG PactualDL1 pessoa—",
-      "IUItaú UnibancoItauNinguém no portal1 convite pendente",
+      "DADEMO-Banco AuroraNinguém no portal1 convite pendente",
     ]);
     expect(
       [...document.querySelectorAll<HTMLAnchorElement>('ul[aria-label="Clientes com portal"] a')].map((item) => item.getAttribute("href")),
-    ).toEqual(["/configuracoes/clientes?cliente=BTG%20Pactual", "/configuracoes/clientes?cliente=Itau"]);
+    ).toEqual(["/configuracoes/clientes?cliente=BTG%20Pactual", "/configuracoes/clientes?cliente=DEMO-Banco%20Aurora"]);
     expect(textosForaDaLista(container!.innerHTML, TEXTOS_DOS_CLIENTES)).toEqual([]);
     expect(await violacoesDeAcessibilidade(document.body.innerHTML)).toEqual([]);
   });
@@ -464,22 +464,22 @@ describe("Pessoas e acessos, a tela", () => {
   it("a busca acha na equipe e nos clientes, o arquivado também, e diz onde a pessoa está; sem resultado, diz isso", async () => {
     await abrirPessoas();
     await esperar(() => container!.textContent!.includes("Ana ativa"), "a equipe");
-    await digitar("people-search", "PAULA@ITAU");
+    await digitar("people-search", "PAULA@AURORA");
     expect(document.querySelector('[role="tab"]')).toBeNull();
     expect(linhas("Resultados")).toEqual([expect.stringContaining("Paula Souza")]);
     const onde = document.querySelector<HTMLAnchorElement>('ul[aria-label="Resultados"] a');
-    expect(onde?.textContent).toBe("Itaú Unibanco");
-    expect(onde?.getAttribute("href")).toBe("/configuracoes/clientes?cliente=Itau");
+    expect(onde?.textContent).toBe("DEMO-Banco Aurora");
+    expect(onde?.getAttribute("href")).toBe("/configuracoes/clientes?cliente=DEMO-Banco%20Aurora");
     await digitar("people-search", "removid");
     expect(linhas("Resultados")).toEqual([
       expect.stringContaining("Caio removidocaio@dutelog.com.brEquipe DutelogSuporteAcesso removido"),
-      expect.stringContaining("Bia removidabia@itau.com.brItaú UnibancoClienteAcesso removido"),
+      expect.stringContaining("Bia removidabia@aurora.exampleDEMO-Banco AuroraClienteAcesso removido"),
     ]);
     expect(
       textosForaDaLista(container!.innerHTML, [
         "Pessoas e acessos", "Convidar pessoa", "Resultados", /^\d+$/, "Pessoa", "Onde", "Perfil", "Situação",
         "CR", "Caio removido", "caio@dutelog.com.br", "Equipe Dutelog", "Suporte", "Acesso removido",
-        "BR", "Bia removida", "bia@itau.com.br", "Itaú Unibanco", "Cliente",
+        "BR", "Bia removida", "bia@aurora.example", "DEMO-Banco Aurora", "Cliente",
       ]),
     ).toEqual([]);
     expect(await violacoesDeAcessibilidade(document.body.innerHTML)).toEqual([]);
@@ -587,10 +587,10 @@ describe("Pessoas e acessos, a tela", () => {
     await esperar(() => criar() !== null, "o formulário preenchido");
     expect(dialogo().textContent).toContain("Convidar para o portal");
     expect(document.querySelector<HTMLInputElement>("#invite-nome")!.value).toBe("Bia removida");
-    expect(document.querySelector<HTMLInputElement>("#invite-email")!.value).toBe("bia@itau.com.br");
+    expect(document.querySelector<HTMLInputElement>("#invite-email")!.value).toBe("bia@aurora.example");
     expect(estado.convites).toEqual([]);
     await tentarCriar();
-    expect(estado.convites[0]).toMatchObject({ nome: "Bia removida", email: "bia@itau.com.br", role: "cliente", customer_code: "Itau" });
+    expect(estado.convites[0]).toMatchObject({ nome: "Bia removida", email: "bia@aurora.example", role: "cliente", customer_code: "DEMO-Banco Aurora" });
   });
 
   it("convidar novamente alguém da equipe volta com o perfil de antes", async () => {
@@ -622,14 +622,14 @@ describe("Pessoas e acessos, a tela", () => {
 
 describe("o cliente do convite", () => {
   it("o endereço de Clientes abre o convite do portal com o cliente, sem legenda", async () => {
-    await abrirOConvite("?convidar=cliente&cliente=Itau");
+    await abrirOConvite("?convidar=cliente&cliente=DEMO-Banco Aurora");
     expect(criar()!.querySelector(".botao-acao-camada[data-atual]")?.textContent).toBe("Enviar convite");
     expect(dialogo().textContent).toContain("Convidar para o portal");
     expect(dialogo().textContent).not.toContain("O convite chega por e-mail");
   });
 
   it("confirma o agendamento do e-mail e preserva o link para compartilhar", async () => {
-    await abrirOConvite("?convidar=cliente&cliente=Itau");
+    await abrirOConvite("?convidar=cliente&cliente=DEMO-Banco Aurora");
     await tentarCriar();
     await esperar(
       () => estado.notificacoes.some((item) => item.title === "Convite criado"),
@@ -646,7 +646,7 @@ describe("o cliente do convite", () => {
 
   it("mantém a confirmação do agendamento quando o navegador bloqueia a cópia", async () => {
     estado.copiaFalha = true;
-    await abrirOConvite("?convidar=cliente&cliente=Itau");
+    await abrirOConvite("?convidar=cliente&cliente=DEMO-Banco Aurora");
     await tentarCriar();
     await esperar(
       () => estado.notificacoes.some((item) => item.title === "Convite criado"),
@@ -675,10 +675,10 @@ describe("o cliente do convite", () => {
   });
 
   it("o cliente que vem do Convidar de Configurações › Clientes vale como escolhido", async () => {
-    await abrirOConvite("?convidar=cliente&cliente=Itau");
+    await abrirOConvite("?convidar=cliente&cliente=DEMO-Banco Aurora");
     await tentarCriar();
     expect(estado.convites.map((convite) => convite.customer_code)).toEqual([
-      "Itau",
+      "DEMO-Banco Aurora",
     ]);
   });
 });
@@ -763,7 +763,7 @@ describe("o envio do convite pendente", () => {
 describe("repetir uma tentativa sem duplicar efeitos", () => {
   it("mantém token e recibo da criação após falha, e deixa corrigir campos inválidos", async () => {
     estado.criacaoFalha = true;
-    await abrirOConvite("?convidar=cliente&cliente=Itau");
+    await abrirOConvite("?convidar=cliente&cliente=DEMO-Banco Aurora");
     await tentarCriar();
     expect(estado.convites.length).toBeGreaterThan(0);
     estado.criacaoFalha = false;

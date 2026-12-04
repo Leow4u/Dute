@@ -14,7 +14,7 @@ incorporadas). Registro definitivo, quando entrar, no CLAUDE.md
 ## Intenção e porquê
 
 Em 24/11/2026 a BTG tentou criar o primeiro evento no portal (B2B Conference
-Necton, 28 e 29/01/2027, Hotel Unique) e o "Salvar como evento" do carrinho
+DEMO-Banco Cerrado, 28 e 29/01/2027, Hotel Unique) e o "Salvar como evento" do carrinho
 recusou duas vezes, com a mensagem genérica "Dê um nome ao evento, informe o
 local e escolha ao menos um item.": as observações passavam do limite de 300
 caracteres do campo `schedule`. O pedido entrou, com o escopo inteiro do
@@ -59,7 +59,7 @@ Guilherme, operador do WMS, registra pela Armazenagem; o cliente lê.
    mostra. Os gates ficam os de sempre (confirmar e fechar: owner, admin,
    interno; preço: owner, admin, financeiro; registrar: owner, admin,
    interno, wms); `admin` passa em todos.
-8. **A Necton de 28 e 29/01/2027 fica fora da v1** (26/11): o pedido dela
+8. **A DEMO-Banco Cerrado de 28 e 29/01/2027 fica fora da v1** (26/11): o pedido dela
    segue o caminho de hoje, e a edição entra depois como história, pela
    parte 13 (a adoção do pedido existente). O conserto mínimo do "Salvar
    como evento" de hoje (limite de 2000 e a recusa dizendo o campo) sai
@@ -139,7 +139,7 @@ Guilherme, operador do WMS, registra pela Armazenagem; o cliente lê.
   Dutelog preenchendo em nome do cliente): decisão 9. O desenho prevê o
   lugar (o formulário do portal aberto pela equipe com o cliente ativo,
   rotas internas e leituras da equipe), não a parte.
-- **A edição da Necton 2027 na v1**: decisão 8. A parte 13 a traz depois
+- **A edição da DEMO-Banco Cerrado 2027 na v1**: decisão 8. A parte 13 a traz depois
   como história.
 - **O que não voltou e aparece depois.** Entra pela devolução manual de
   Devoluções (`createReturnReceipt`), com a referência da edição no texto;
@@ -881,20 +881,20 @@ registro de que entrou).
 | Parte | O que entra | Pronto quando |
 |---|---|---|
 | 0 | Esta spec e as oito pranchas de `docs/mockups/` commitadas | PR mergeado |
-| 0b | O conserto mínimo do legado, à parte e sem esperar o resto: `description`, `address`, `schedule` e `logistics` de `ClientEventInputSchema` sobem para 2000 e a recusa de `saveClientEventTemplate` diz o campo e o limite (decisão 8; sessão já proposta) | A cliente salva o evento da Necton como modelo hoje |
+| 0b | O conserto mínimo do legado, à parte e sem esperar o resto: `description`, `address`, `schedule` e `logistics` de `ClientEventInputSchema` sobem para 2000 e a recusa de `saveClientEventTemplate` diz o campo e o limite (decisão 8; sessão já proposta) | A cliente salva o evento da DEMO-Banco Cerrado como modelo hoje |
 | 1 | `lib/dominio/src/eventos.ts` e a cópia no WMS; as três coleções nas regras, os índices, a tupla da zeragem e a origem preservada, os testes das regras e da zeragem; a liberação `EVENTOS_AMBIENTES_LIBERADOS` (`dute-homolog`) nas duas cópias e em `platform-lists.test.ts` | CI verde; nada muda no app |
 | 2 | `saveEventEdition` (com a cópia de tamanho, tipo e foto), `sendEventEdition` (sem pedido ainda: só `enviado`), `cancelEventEdition` (cliente: excluir e cancelar), `archiveClientEvent`; o domínio da edição e do cronograma; recibos e eventos; a matriz; `lib/wms/eventos.ts` | Integração verde; o rascunho nasce, muda, envia, cancela e some no emulador |
 | 3 | `storage.rules` com os quatro caminhos e os helpers; `attachEventDocument`, `removeEventDocument`, `attachEventPhoto`; a conferência no bucket; o teste das regras do Storage; as linhas da LGPD | Teste das regras verde; anexo e foto gravados no emulador |
-| 4 | Portal: `/portal/eventos` e o formulário da edição (`novo` e `edicao?id=` em rascunho), com "Ver os N itens", os anexos, o nascimento do rascunho e a exclusão; rotas, `ROUTE_ACCESS`, títulos, `realtime-sync`, `CONSULTAS_DAS_TELAS`; só com a liberação | Textos e `axe` verdes; a edição da Necton (100 itens) sai do formulário no emulador |
+| 4 | Portal: `/portal/eventos` e o formulário da edição (`novo` e `edicao?id=` em rascunho), com "Ver os N itens", os anexos, o nascimento do rascunho e a exclusão; rotas, `ROUTE_ACCESS`, títulos, `realtime-sync`, `CONSULTAS_DAS_TELAS`; só com a liberação | Textos e `axe` verdes; a edição da DEMO-Banco Cerrado (100 itens) sai do formulário no emulador |
 | 5 | Estoque do portal, modo "montando o evento"; o "Salvar como evento" e o `applyEvent` saem com a liberação | Os oito testes do Estoque verdes; 100 itens escolhidos no emulador |
 | 6 | O envio com pedido: `event_edition_id` na solicitação e no pedido, `sendEventEdition` criando a solicitação, o cancelamento pelo cliente cancelando a solicitação, a recusa de `receiveOrderReturn`, a linha "Evento · …" em Pedidos | `customer-request`, `order-return` e a régua verdes; o pedido nasce ligado à edição |
 | 7 | Armazenagem: `/eventos` (agenda de todos os clientes), `confirmEventEdition` com o "separar até" (o preço fica para a 10), a confirmação e a recusa a partir de Pedidos, o cancelamento pela coordenação, o packing concluído (volumes e foi) e a entrega escrevendo a edição, o item "Evento para confirmar"; `TELAS_DO_WMS_NA_V3`, menu | A edição vai de enviada a no evento só pelo pedido, no emulador |
 | 8 | Armazenagem: a ficha `/eventos/edicao`, `registerEventMoment` (com a entrega do pedido e a correção), `saveEventEditionTeam`, `removeEventPhoto` (a retirada de foto pela coordenação), as fotos por momento e os documentos | A ficha registra, corrige e fotografa os sete momentos no emulador, no celular também; a coordenação retira uma foto anexada por engano |
-| 9 | O retorno: `receiveEventReturn`, a ENTRADA na EXPEDICAO com a guarda de volta, a devolução das avariadas para Devoluções, não voltaram, a coleta; o bloco do retorno na ficha; o item "Retorno do evento para registrar"; a linha da régua | Retorno da Necton no emulador: de 2.000, 1.994 voltaram, 3 avariadas em Devoluções, 3 não voltaram; o Mapa e o Estoque batem |
+| 9 | O retorno: `receiveEventReturn`, a ENTRADA na EXPEDICAO com a guarda de volta, a devolução das avariadas para Devoluções, não voltaram, a coleta; o bloco do retorno na ficha; o item "Retorno do evento para registrar"; a linha da régua | Retorno da DEMO-Banco Cerrado no emulador: de 2.000, 1.994 voltaram, 3 avariadas em Devoluções, 3 não voltaram; o Mapa e o Estoque batem |
 | 10 | O preço: `client_event_prices` nas regras, `setEventEditionPrice`, o preço e a proposta no "Confirmar" de quem escreve valores, o caminho `valores/`; `closeEventEdition` com o que falta como dado; o bloco do preço na ficha (só para quem lê valores); o item "Edição para fechar" | O `wms` não vê o preço nem a proposta no emulador (regra e tela); a edição fecha |
-| 11 | Portal: a edição registrada (`EventosPortalEvento`), o romaneio do cliente, o preço, o valor declarado e a proposta, as fotos, os documentos e "Nova edição a partir desta" | Textos e `axe` verdes; a Necton lida de ponta a ponta no emulador |
+| 11 | Portal: a edição registrada (`EventosPortalEvento`), o romaneio do cliente, o preço, o valor declarado e a proposta, as fotos, os documentos e "Nova edição a partir desta" | Textos e `axe` verdes; a DEMO-Banco Cerrado lida de ponta a ponta no emulador |
 | 12 | Desligar o legado: as três callables de `client_event_templates` e o `events-api.ts` antigo saem; os manuais, o CLAUDE.md, o contrato de eventos, a cobertura da API; `dute-prod` na liberação com o OK do Leonardo | Publicação pelo roteiro, conferências verdes, a BTG recria o modelo que tiver |
-| 13 | A história da Necton (decisão 8), sem prazo: `adoptOrderIntoEdition` (coordenação) liga um pedido existente a uma edição em `enviado` (grava `event_edition_id` na solicitação, no pedido e nas projeções, copia os volumes e o `foi` se já separado, e deduz o status da edição do status do pedido); `receiveEventReturn` com `sem_estoque: true`, só numa edição adotada cujo pedido já teve o retorno registrado por Devoluções, grava voltou, avariadas e não voltaram sem mexer no estoque | A edição 2027 da Necton registrada com o pedido de 24/11, as fotos e o retorno, lida no portal |
+| 13 | A história da DEMO-Banco Cerrado (decisão 8), sem prazo: `adoptOrderIntoEdition` (coordenação) liga um pedido existente a uma edição em `enviado` (grava `event_edition_id` na solicitação, no pedido e nas projeções, copia os volumes e o `foi` se já separado, e deduz o status da edição do status do pedido); `receiveEventReturn` com `sem_estoque: true`, só numa edição adotada cujo pedido já teve o retorno registrado por Devoluções, grava voltou, avariadas e não voltaram sem mexer no estoque | A edição 2027 da DEMO-Banco Cerrado registrada com o pedido de 24/11, as fotos e o retorno, lida no portal |
 
 As partes 2 a 5 e 7 a 11 dependem da anterior do mesmo lado; a 4 pode
 andar em paralelo com a 3; a 7 precisa da 6; a 0b anda sozinha, antes de
@@ -909,15 +909,15 @@ as respostas são as decisões 7, 8 e 9, acima.
    As alternativas eram `interno` (confirma e fecha sem ver preço) e `wms`
    (só registra); se um dia ele precisar do Comercial, é uma segunda conta
    ou uma decisão de plataforma sobre o papel `comercial` no WMS.
-2. **A Necton de 2027 no Eventos novo**: não. O conserto mínimo do legado
-   sai agora (parte 0b) e a história da Necton entra pela parte 13, sem
+2. **A DEMO-Banco Cerrado de 2027 no Eventos novo**: não. O conserto mínimo do legado
+   sai agora (parte 0b) e a história da DEMO-Banco Cerrado entra pela parte 13, sem
    prazo. A alternativa era subir as partes 1 a 9 até 20/01.
 3. **A Dutelog preencher em nome do cliente na v1**: depois. A alternativa
    era a parte 4b, o formulário do portal aberto pela equipe.
 
 ## Pronto quando
 
-No emulador, de ponta a ponta com a edição da Necton: o cliente cria a
+No emulador, de ponta a ponta com a edição da DEMO-Banco Cerrado: o cliente cria a
 edição com 100 itens e 2.000 peças escolhidos no Estoque, o cronograma de
 sete momentos e a coleta de 2.190 produtos, anexa o layout e envia; o
 Guilherme, admin, confirma com o "separar até", o preço e a proposta; a bancada

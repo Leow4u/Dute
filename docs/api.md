@@ -21,7 +21,7 @@ conforme a política de escrita da chave.
 
 ```json
 {
-  "nome": "LPU Itaú — horário comercial",
+  "nome": "LPU DEMO-Banco Aurora — horário comercial",
   "codigo": "LPU-4900030161",
   "variante": "Comercial",
   "itens": [

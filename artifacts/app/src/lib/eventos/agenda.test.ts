@@ -6,13 +6,13 @@ import {
   ENCONTRO_RETORNADO,
   FEIRA_EM_RASCUNHO,
   HOJE_DA_AGENDA,
-  NECTON_ENVIADA_COM_PEDIDO,
+  DEMO_CERRADO_ENVIADA_COM_PEDIDO,
   WORKSHOP_NO_EVENTO,
   pedidoDaEdicao,
 } from "@/test/eventos-agenda";
 import { PRECO, retornada } from "@/test/eventos-ficha";
 import { itensDeTeste } from "@/test/eventos-lista";
-import { edicao, feito, momento } from "@/test/eventos-necton";
+import { edicao, feito, momento } from "@/test/eventos-demo-cerrado";
 
 import {
   CONFIRMA_EDICAO_ROLES,
@@ -48,7 +48,7 @@ function comPrevisto(view: EdicaoView, tipo: MomentoView["tipo"], previsto: Part
 
 describe("a linha da agenda: os momentos", () => {
   it("nos cinco status da prancha: a montagem e a desmontagem previstas, o evento que começou e o retorno", () => {
-    expect(momentosDaLinha(NECTON_ENVIADA_COM_PEDIDO)).toBe("Montagem 28/01 10:00 · Desmontagem 29/01 20:00");
+    expect(momentosDaLinha(DEMO_CERRADO_ENVIADA_COM_PEDIDO)).toBe("Montagem 28/01 10:00 · Desmontagem 29/01 20:00");
     expect(momentosDaLinha(CONVENCAO_CONFIRMADA)).toBe("Montagem 11/03 14:00");
     expect(momentosDaLinha(FEIRA_EM_RASCUNHO)).toBe("Montagem 13/05 08:00");
     expect(momentosDaLinha(WORKSHOP_NO_EVENTO)).toBe("Evento começou 25/11 08:00");
@@ -56,7 +56,7 @@ describe("a linha da agenda: os momentos", () => {
   });
 
   it("o previsto sem hora mostra só o dia; sem a montagem e a desmontagem, o evento", () => {
-    expect(momentosDaLinha(comPrevisto(NECTON_ENVIADA_COM_PEDIDO, "montagem", { hora: null }))).toBe("Montagem 28/01 · Desmontagem 29/01 20:00");
+    expect(momentosDaLinha(comPrevisto(DEMO_CERRADO_ENVIADA_COM_PEDIDO, "montagem", { hora: null }))).toBe("Montagem 28/01 · Desmontagem 29/01 20:00");
     const soOEvento = edicao({ status: "enviado", cronograma: [momento("evento", { data: "2027-01-28", hora: "10:00" })] });
     expect(momentosDaLinha(soOEvento)).toBe("Evento 28/01 10:00");
     expect(momentosDaLinha(comPrevisto(soOEvento, "evento", { hora: null }))).toBe("Evento 28/01");
@@ -78,8 +78,8 @@ describe("a linha da agenda: os momentos", () => {
 describe("a linha da agenda: o resumo", () => {
   it("nos cinco status da prancha", () => {
     // A enviada tem a solicitação, ainda sem o pedido: o número é o dela.
-    expect(NECTON_ENVIADA_COM_PEDIDO.pedido?.order_number).toBeNull();
-    expect(resumoDaLinha(NECTON_ENVIADA_COM_PEDIDO)).toBe("PED-0007 · 100 itens · 2.000 peças · coleta no cliente 2.190");
+    expect(DEMO_CERRADO_ENVIADA_COM_PEDIDO.pedido?.order_number).toBeNull();
+    expect(resumoDaLinha(DEMO_CERRADO_ENVIADA_COM_PEDIDO)).toBe("PED-0007 · 100 itens · 2.000 peças · coleta no cliente 2.190");
     expect(resumoDaLinha(CONVENCAO_CONFIRMADA)).toBe("PED-0009 · 14 itens · 38 peças");
     expect(resumoDaLinha(FEIRA_EM_RASCUNHO)).toBe("Edição 2027 · 18 itens · ainda sem envio");
     expect(resumoDaLinha(WORKSHOP_NO_EVENTO)).toBe("9 itens · 22 peças · 4 fotos");
@@ -91,19 +91,19 @@ describe("a linha da agenda: o resumo", () => {
     expect(resumoDaLinha(CONVENCAO_CONFIRMADA, preco)).toBe(reais("PED-0009 · 14 itens · 38 peças · R$ 6.200,00"));
     expect(resumoDaLinha({ ...CONVENCAO_CONFIRMADA, status: "separado" }, preco)).toBe(reais("PED-0009 · 14 itens · 38 peças · R$ 6.200,00"));
     expect(resumoDaLinha(ENCONTRO_RETORNADO, preco)).toBe(reais("7 itens · voltaram 7 · R$ 6.200,00"));
-    expect(linhaDaAgenda(CONVENCAO_CONFIRMADA, "Itaú", HOJE_DA_AGENDA, preco).resumo).toBe(reais("PED-0009 · 14 itens · 38 peças · R$ 6.200,00"));
+    expect(linhaDaAgenda(CONVENCAO_CONFIRMADA, "DEMO-Banco Aurora", HOJE_DA_AGENDA, preco).resumo).toBe(reais("PED-0009 · 14 itens · 38 peças · R$ 6.200,00"));
     // Sem o preço fechado, e para quem não lê valores, o resumo de sempre.
     expect(resumoDaLinha(CONVENCAO_CONFIRMADA, { ...preco, fechado_cents: null })).toBe("PED-0009 · 14 itens · 38 peças");
     expect(resumoDaLinha(CONVENCAO_CONFIRMADA, null)).toBe("PED-0009 · 14 itens · 38 peças");
-    expect(linhaDaAgenda(CONVENCAO_CONFIRMADA, "Itaú", HOJE_DA_AGENDA).resumo).toBe("PED-0009 · 14 itens · 38 peças");
+    expect(linhaDaAgenda(CONVENCAO_CONFIRMADA, "DEMO-Banco Aurora", HOJE_DA_AGENDA).resumo).toBe("PED-0009 · 14 itens · 38 peças");
     // Para confirmar e Em andamento ficam como a prancha, sem o preço.
-    expect(resumoDaLinha(NECTON_ENVIADA_COM_PEDIDO, preco)).toBe("PED-0007 · 100 itens · 2.000 peças · coleta no cliente 2.190");
+    expect(resumoDaLinha(DEMO_CERRADO_ENVIADA_COM_PEDIDO, preco)).toBe("PED-0007 · 100 itens · 2.000 peças · coleta no cliente 2.190");
     expect(resumoDaLinha(WORKSHOP_NO_EVENTO, preco)).toBe("9 itens · 22 peças · 4 fotos");
   });
 
   it("o rascunho sem label, a enviada sem número e a que só tem coleta", () => {
     expect(resumoDaLinha({ ...FEIRA_EM_RASCUNHO, label: null })).toBe("18 itens · ainda sem envio");
-    expect(resumoDaLinha({ ...NECTON_ENVIADA_COM_PEDIDO, pedido: null })).toBe("sem pedido · 100 itens · 2.000 peças · coleta no cliente 2.190");
+    expect(resumoDaLinha({ ...DEMO_CERRADO_ENVIADA_COM_PEDIDO, pedido: null })).toBe("sem pedido · 100 itens · 2.000 peças · coleta no cliente 2.190");
     const soColeta = edicao({ status: "enviado", coleta: { onde: null, quantidade: 300, voltou: null, distribuidos: null } });
     expect(resumoDaLinha(soColeta)).toBe("sem pedido · coleta no cliente 300");
     expect(resumoDaLinha({ ...WORKSHOP_NO_EVENTO, fotos: [] })).toBe("9 itens · 22 peças");
@@ -134,7 +134,7 @@ describe("a linha da agenda: o prazo", () => {
   });
 
   it("a enviada: a proposta da confirmação, a véspera da entrega no local; sem proposta, nada", () => {
-    expect(prazoDaLinha(NECTON_ENVIADA_COM_PEDIDO, HOJE_DA_AGENDA)).toBe("Separar até Qua 27/01");
+    expect(prazoDaLinha(DEMO_CERRADO_ENVIADA_COM_PEDIDO, HOJE_DA_AGENDA)).toBe("Separar até Qua 27/01");
     expect(prazoDaLinha(edicao({ status: "enviado" }), HOJE_DA_AGENDA)).toBeNull();
   });
 
@@ -166,12 +166,12 @@ describe("a linha da agenda: o prazo", () => {
 
 describe("a linha da agenda inteira", () => {
   it("a enviada com a solicitação: o pedido é a solicitação, ainda sem o pedido aprovado; o separar até proposto", () => {
-    expect(linhaDaAgenda(NECTON_ENVIADA_COM_PEDIDO, "Cliente da Necton", HOJE_DA_AGENDA)).toEqual({
-      id: NECTON_ENVIADA_COM_PEDIDO.id,
-      evento: "B2B Conference Necton",
+    expect(linhaDaAgenda(DEMO_CERRADO_ENVIADA_COM_PEDIDO, "Cliente da DEMO-Banco Cerrado", HOJE_DA_AGENDA)).toEqual({
+      id: DEMO_CERRADO_ENVIADA_COM_PEDIDO.id,
+      evento: "B2B Conference DEMO-Banco Cerrado",
       label: "2027",
-      cliente: "Cliente da Necton",
-      codigoDoCliente: NECTON_ENVIADA_COM_PEDIDO.customer_code,
+      cliente: "Cliente da DEMO-Banco Cerrado",
+      codigoDoCliente: DEMO_CERRADO_ENVIADA_COM_PEDIDO.customer_code,
       local: "Hotel Unique",
       datas: "28 e 29/01/2027",
       momentos: "Montagem 28/01 10:00 · Desmontagem 29/01 20:00",
@@ -201,8 +201,8 @@ describe("a linha da agenda inteira", () => {
   });
 
   it("a confirmada: o pedido aprovado; o rascunho é do cliente", () => {
-    const confirmada = linhaDaAgenda(CONVENCAO_CONFIRMADA, "Itaú", HOJE_DA_AGENDA);
-    expect(confirmada).toMatchObject({ cliente: "Itaú", local: "Centro de convenções Rebouças", datas: "11 e 12/03/2027", selo: "Confirmado", pedidoId: "creq_0000000000000009", href: "/eventos/edicao?id=ced_00000000000000a7" });
+    const confirmada = linhaDaAgenda(CONVENCAO_CONFIRMADA, "DEMO-Banco Aurora", HOJE_DA_AGENDA);
+    expect(confirmada).toMatchObject({ cliente: "DEMO-Banco Aurora", local: "Centro de convenções Rebouças", datas: "11 e 12/03/2027", selo: "Confirmado", pedidoId: "creq_0000000000000009", href: "/eventos/edicao?id=ced_00000000000000a7" });
     expect(confirmada).not.toHaveProperty("orderId");
     expect(linhaDaAgenda(FEIRA_EM_RASCUNHO, "Cliente da feira", HOJE_DA_AGENDA)).toMatchObject({ selo: "Rascunho do cliente", datas: "13 a 16/05/2027", pedidoId: null, href: "/eventos/edicao?id=ced_00000000000000a8" });
     expect(linhaDaAgenda({ ...WORKSHOP_NO_EVENTO, onde: { ...WORKSHOP_NO_EVENTO.onde, local: null } }, "Cliente", HOJE_DA_AGENDA).local).toBeNull();
@@ -212,20 +212,20 @@ describe("a linha da agenda inteira", () => {
 
 describe("a busca da agenda", () => {
   const linhas = [
-    linhaDaAgenda(NECTON_ENVIADA_COM_PEDIDO, "Cliente da Necton", HOJE_DA_AGENDA),
-    linhaDaAgenda(CONVENCAO_CONFIRMADA, "Itaú", HOJE_DA_AGENDA),
+    linhaDaAgenda(DEMO_CERRADO_ENVIADA_COM_PEDIDO, "Cliente da DEMO-Banco Cerrado", HOJE_DA_AGENDA),
+    linhaDaAgenda(CONVENCAO_CONFIRMADA, "DEMO-Banco Aurora", HOJE_DA_AGENDA),
     linhaDaAgenda({ ...FEIRA_EM_RASCUNHO, onde: { ...FEIRA_EM_RASCUNHO.onde, local: null } }, "Cliente da feira", HOJE_DA_AGENDA),
   ];
   const eventos = (busca: string) => filtrarLinhas(linhas, busca).map((linha) => linha.evento);
 
   it("pelo evento, pelo cliente e pelo local, sem acento e sem diferença de maiúscula", () => {
-    expect(eventos("")).toEqual(["B2B Conference Necton", "Convenção regional", "Feira de Investimentos"]);
-    expect(eventos("   ")).toEqual(["B2B Conference Necton", "Convenção regional", "Feira de Investimentos"]);
-    expect(eventos("necton")).toEqual(["B2B Conference Necton"]);
+    expect(eventos("")).toEqual(["B2B Conference DEMO-Banco Cerrado", "Convenção regional", "Feira de Investimentos"]);
+    expect(eventos("   ")).toEqual(["B2B Conference DEMO-Banco Cerrado", "Convenção regional", "Feira de Investimentos"]);
+    expect(eventos("cerrado")).toEqual(["B2B Conference DEMO-Banco Cerrado"]);
     expect(eventos("convencao")).toEqual(["Convenção regional"]);
-    expect(eventos("ITAU")).toEqual(["Convenção regional"]);
+    expect(eventos("aurora")).toEqual(["Convenção regional"]);
     expect(eventos("rebouças")).toEqual(["Convenção regional"]);
-    expect(eventos("unique")).toEqual(["B2B Conference Necton"]);
+    expect(eventos("unique")).toEqual(["B2B Conference DEMO-Banco Cerrado"]);
     expect(eventos("da feira")).toEqual(["Feira de Investimentos"]);
     expect(eventos("expo")).toEqual([]);
   });

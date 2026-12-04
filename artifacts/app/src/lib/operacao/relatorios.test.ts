@@ -26,7 +26,7 @@ const os = (numero: string, extra: Record<string, unknown> = {}) =>
   osDoRelatorio(numero, {
     numero,
     customer_code: "ITAU",
-    cliente_nome: "Itaú Unibanco",
+    cliente_nome: "DEMO-Banco Aurora",
     status: "revisada",
     tipo: "servico",
     servicos: ["transporte", "montagem"],
@@ -42,7 +42,7 @@ const os = (numero: string, extra: Record<string, unknown> = {}) =>
 const OSS: OsDoRelatorio[] = [
   os("10050-01"),
   os("10050-02", { janela: { data: "2026-10-07", fim: "10:00" }, conclusao: { instante: "2026-10-07T14:00:00.000Z" } }), // 11:00, depois do fim
-  os("10051-01", { customer_code: "SAFRA", cliente_nome: "Banco Safra", servicos: ["transporte"], janela: { data: "2026-10-13" }, conclusao: { instante: "2026-10-14T12:00:00.000Z" }, equipe: [{ colaborador_id: "col_bruno", nome: "Bruno Teixeira" }, { colaborador_id: "col_ana", nome: "Ana Lima" }] }),
+  os("10051-01", { customer_code: "SAFRA", cliente_nome: "DEMO-Banco Horizonte", servicos: ["transporte"], janela: { data: "2026-10-13" }, conclusao: { instante: "2026-10-14T12:00:00.000Z" }, equipe: [{ colaborador_id: "col_bruno", nome: "Bruno Teixeira" }, { colaborador_id: "col_ana", nome: "Ana Lima" }] }),
   os("10052-01", { status: "cancelada", conclusao: null, janela: { data: "2026-10-14" }, veiculos: [] }),
   os("10053-01", { status: "agendada", conclusao: null, tipo: "vistoria", servicos: ["vistoria"], janela: { data: "2026-10-15" } }),
 ];
@@ -52,7 +52,7 @@ describe("a OS no relatório", () => {
     expect(OSS[0]).toEqual({
       numero: "10050-01",
       customerCode: "ITAU",
-      cliente: "Itaú Unibanco",
+      cliente: "DEMO-Banco Aurora",
       status: "revisada",
       tipo: "servico",
       servicos: ["transporte", "montagem"],
@@ -103,8 +103,8 @@ describe("as tabelas", () => {
 
   it("por cliente, do maior para o menor", () => {
     expect(tabelaPorCliente(OSS).linhas.map((linha) => linha.celulas)).toEqual([
-      ["Itaú Unibanco", 4, 2, 1, 50],
-      ["Banco Safra", 1, 1, 0, 0],
+      ["DEMO-Banco Aurora", 4, 2, 1, 50],
+      ["DEMO-Banco Horizonte", 1, 1, 0, 0],
     ]);
   });
 
@@ -129,21 +129,21 @@ describe("as tabelas", () => {
 
   it("as solicitações do portal por cliente", () => {
     const solicitacoes = [
-      solicitacaoDoRelatorio("sol_1", { status: "aceita", customer_code: "ITAU", customer_name: "Itaú Unibanco", recebida_em: "2026-10-06T12:00:00.000Z" })!,
-      solicitacaoDoRelatorio("sol_2", { status: "recebida", customer_code: "ITAU", customer_name: "Itaú Unibanco", recebida_em: "2026-10-07T12:00:00.000Z" })!,
-      solicitacaoDoRelatorio("sol_3", { status: "recusada", customer_code: "SAFRA", customer_name: "Banco Safra", recebida_em: "2026-10-08T12:00:00.000Z" })!,
+      solicitacaoDoRelatorio("sol_1", { status: "aceita", customer_code: "ITAU", customer_name: "DEMO-Banco Aurora", recebida_em: "2026-10-06T12:00:00.000Z" })!,
+      solicitacaoDoRelatorio("sol_2", { status: "recebida", customer_code: "ITAU", customer_name: "DEMO-Banco Aurora", recebida_em: "2026-10-07T12:00:00.000Z" })!,
+      solicitacaoDoRelatorio("sol_3", { status: "recusada", customer_code: "SAFRA", customer_name: "DEMO-Banco Horizonte", recebida_em: "2026-10-08T12:00:00.000Z" })!,
     ];
     expect(solicitacaoDoRelatorio("x", { status: "outra", recebida_em: "2026-10-06T12:00:00.000Z" })).toBeNull();
     const tabela = tabelaDasSolicitacoes(solicitacoes);
     expect(tabela.colunas).toEqual(["Cliente", "Recebidas", "Viraram demanda", "Recusadas", "Em aberto"]);
     expect(tabela.linhas.map((linha) => linha.celulas)).toEqual([
-      ["Itaú Unibanco", 2, 1, 0, 1],
-      ["Banco Safra", 1, 0, 1, 0],
+      ["DEMO-Banco Aurora", 2, 1, 0, 1],
+      ["DEMO-Banco Horizonte", 1, 0, 1, 0],
     ]);
     expect(tabela.total).toEqual(["Total", 3, 1, 1, 1]);
     expect(clientesDoPeriodo(OSS, solicitacoes)).toEqual([
-      { code: "SAFRA", nome: "Banco Safra" },
-      { code: "ITAU", nome: "Itaú Unibanco" },
+      { code: "SAFRA", nome: "DEMO-Banco Horizonte" },
+      { code: "ITAU", nome: "DEMO-Banco Aurora" },
     ]);
   });
 

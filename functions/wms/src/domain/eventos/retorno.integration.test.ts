@@ -21,7 +21,7 @@ const { ROTULOS_DO_RETORNO, ReceberRetornoSchema, receiveEventReturnTransaction 
 
 /**
  * O retorno da edição do evento ao estoque (eventos, parte 9), no emulador:
- * a Necton nasce pelo caminho real (salvar, enviar, aprovar, separar,
+ * a DEMO-Banco Cerrado nasce pelo caminho real (salvar, enviar, aprovar, separar,
  * embalar e entregar) e volta numa transação só: a ENTRADA do que voltou na
  * EXPEDICAO, a guarda de volta à prateleira de onde cada SKU saiu mais, o
  * que voltou da coleta, o feito do momento retorno_ao_estoque, a edição
@@ -56,7 +56,7 @@ after(async () => {
 const PRODUTOS = [
   { sku: POLO, codigo: "A.01.0809.002", nome: "Polo Masculino Piquet Arpoador", tamanho: "G", saldos: [["A-01", 600], ["A-02", 400]] as const },
   { sku: SACOLA, codigo: "J.0149.003", nome: "Sacola Quadrada BTG", tamanho: "N1", saldos: [["A-02", 700]] as const },
-  { sku: CANECA, codigo: "B.0412.001", nome: "Caneca Necton", tamanho: null, saldos: [["A-01", 300]] as const },
+  { sku: CANECA, codigo: "B.0412.001", nome: "Caneca DEMO-Banco Cerrado", tamanho: null, saldos: [["A-01", 300]] as const },
 ];
 
 beforeEach(async () => {
@@ -161,7 +161,7 @@ function enviar(id: string, chave: string) {
 }
 
 /**
- * A Necton pelo caminho real, até o evento: salva pela cliente, enviada (a
+ * A DEMO-Banco Cerrado pelo caminho real, até o evento: salva pela cliente, enviada (a
  * solicitação com os três itens), aprovada pela coordenação sem opção (o
  * gancho confirma), separada e embalada (o gancho grava o que foi) e, com
  * `entregue`, entregue (o gancho a leva ao evento). Sem `entregue`, a
@@ -172,8 +172,8 @@ async function edicaoNoEvento({ entregue = true }: { entregue?: boolean } = {}) 
     db,
     {
       ...entradaDoSalvar({
-        idempotency_key: "necton-retorno-0001",
-        name: "B2B Conference Necton",
+        idempotency_key: "demo-cerrado-retorno-0001",
+        name: "B2B Conference DEMO-Banco Cerrado",
         patch: {
           label: "2027",
           onde: { local: "Hotel Unique" },
@@ -215,8 +215,8 @@ async function edicaoNoEvento({ entregue = true }: { entregue?: boolean } = {}) 
   return { id: criada.id, requestId: String(enviada.request_id), orderId, orderNumber: String(pedido.order_number), shipmentId };
 }
 
-/** A entrada certa da Necton: 996 + 2, 699 + 1 (a alça quebrada), 299 + 0 e 1.930 da coleta. */
-function entradaDaNecton(id: string, chave: string): Record<string, unknown> {
+/** A entrada certa da DEMO-Banco Cerrado: 996 + 2, 699 + 1 (a alça quebrada), 299 + 0 e 1.930 da coleta. */
+function entradaDaDemoCerrado(id: string, chave: string): Record<string, unknown> {
   return {
     edition_id: id,
     chegou_em: CHEGOU,
@@ -263,14 +263,14 @@ async function retrato(id: string) {
 }
 
 describe("o retorno da edição do evento ao estoque", () => {
-  it("1. o retorno da Necton: a ENTRADA na EXPEDICAO, a guarda de volta à origem, a edição retornada e o evento", async () => {
+  it("1. o retorno da DEMO-Banco Cerrado: a ENTRADA na EXPEDICAO, a guarda de volta à origem, a edição retornada e o evento", async () => {
     const { id, requestId, orderId, orderNumber } = await edicaoNoEvento();
     const antes = await gravada(id);
     const compromisso = eventReservationRef(db, requestId, POLO);
     const fora = await compromisso.get();
     assert.deepEqual([fora.get("status"), fora.get("outstanding_qty"), fora.get("physical_qty")], ["dispatched", 1000, 0]);
 
-    const resultado = await retornar(entradaDaNecton(id, "retorno-0001"));
+    const resultado = await retornar(entradaDaDemoCerrado(id, "retorno-0001"));
     assert.equal(resultado.ok, true);
     assert.equal(resultado.edition_id, id);
     assert.equal(resultado.status, "retornado");
@@ -345,12 +345,12 @@ describe("o retorno da edição do evento ao estoque", () => {
 
   it("2. a mesma chave devolve o mesmo; outra chave recusa 'O retorno desta edição já foi registrado.' e os movimentos continuam três", async () => {
     const { id } = await edicaoNoEvento();
-    const primeiro = await retornar(entradaDaNecton(id, "retorno-0002"));
-    const repetido = await retornar(entradaDaNecton(id, "retorno-0002"));
+    const primeiro = await retornar(entradaDaDemoCerrado(id, "retorno-0002"));
+    const repetido = await retornar(entradaDaDemoCerrado(id, "retorno-0002"));
     assert.deepEqual(repetido, primeiro);
-    await recusa(retornar(entradaDaNecton(id, "retorno-0003")), "failed-precondition", "O retorno desta edição já foi registrado.");
+    await recusa(retornar(entradaDaDemoCerrado(id, "retorno-0003")), "failed-precondition", "O retorno desta edição já foi registrado.");
     await recusa(
-      retornar({ ...entradaDaNecton(id, "retorno-0002"), observacao: "outra" }),
+      retornar({ ...entradaDaDemoCerrado(id, "retorno-0002"), observacao: "outra" }),
       "already-exists",
       "A chave de idempotência já foi usada com outro conteúdo.",
     );
@@ -362,16 +362,16 @@ describe("o retorno da edição do evento ao estoque", () => {
     assert.equal((await db.collection("orders").doc(orderId).get()).get("status"), "EXPEDIDO");
     await db.collection(EDICOES_COLLECTION).doc(id).update({ status: "no_evento" });
     const antes = await retrato(id);
-    await recusa(retornar(entradaDaNecton(id, "retorno-0004")), "failed-precondition", "O pedido ainda não foi entregue.");
+    await recusa(retornar(entradaDaDemoCerrado(id, "retorno-0004")), "failed-precondition", "O pedido ainda não foi entregue.");
     assert.deepEqual(await retrato(id), antes);
   });
 
   it("4. a linha que falta e a que passa do que foi recusam dizendo o item", async () => {
     const { id } = await edicaoNoEvento();
     const antes = await retrato(id);
-    const entrada = entradaDaNecton(id, "retorno-0005");
+    const entrada = entradaDaDemoCerrado(id, "retorno-0005");
     const itens = entrada.itens as Array<Record<string, unknown>>;
-    await recusa(retornar({ ...entrada, itens: itens.slice(0, 2) }), "failed-precondition", "Falta a linha do retorno de Caneca Necton");
+    await recusa(retornar({ ...entrada, itens: itens.slice(0, 2) }), "failed-precondition", "Falta a linha do retorno de Caneca DEMO-Banco Cerrado");
     await recusa(
       retornar({ ...entrada, itens: [{ ...itens[0], voltou: 999 }, ...itens.slice(1)] }),
       "failed-precondition",
@@ -383,7 +383,7 @@ describe("o retorno da edição do evento ao estoque", () => {
   it("5. a observação de 121 caracteres e a coleta sem o que voltou recusam dizendo o campo", async () => {
     const { id } = await edicaoNoEvento();
     const antes = await retrato(id);
-    const entrada = entradaDaNecton(id, "retorno-0006");
+    const entrada = entradaDaDemoCerrado(id, "retorno-0006");
     const itens = entrada.itens as Array<Record<string, unknown>>;
     await recusa(
       retornar({ ...entrada, itens: [{ ...itens[0], observacao: "x".repeat(121) }, ...itens.slice(1)] }),
@@ -449,7 +449,7 @@ describe("o retorno da edição do evento ao estoque", () => {
     const { id, requestId } = await edicaoNoEvento();
     // A A-02 não recebe mais guarda: a sacola, que saiu só dela, volta sem destino.
     await db.collection("warehouse_positions").doc("A-02").update({ status: "blocked" });
-    const resultado = await retornar(entradaDaNecton(id, "retorno-0007"));
+    const resultado = await retornar(entradaDaDemoCerrado(id, "retorno-0007"));
     const polo = resultado.guardas.find((guarda) => guarda.sku_code === POLO)!;
     const sacola = resultado.guardas.find((guarda) => guarda.sku_code === SACOLA)!;
     assert.equal(polo.destination, "A-01");
@@ -478,7 +478,7 @@ describe("o retorno da edição do evento ao estoque", () => {
     await db.collection("system_controls").doc("inventory").set({ movements_frozen: true });
     const antes = await retrato(id);
     await recusa(
-      retornar(entradaDaNecton(id, "retorno-0008")),
+      retornar(entradaDaDemoCerrado(id, "retorno-0008")),
       "failed-precondition",
       "Movimentações de estoque estão temporariamente bloqueadas para reconciliação.",
     );
@@ -487,7 +487,7 @@ describe("o retorno da edição do evento ao estoque", () => {
 
   it("9. as 3 avariadas nascem como devolução para triagem, com a referência da edição e do pedido, e a edição guarda o return_id", async () => {
     const { id, orderNumber } = await edicaoNoEvento();
-    const resultado = await retornar({ ...entradaDaNecton(id, "retorno-0009"), observacao: "Voltou no caminhão da Dutelog" });
+    const resultado = await retornar({ ...entradaDaDemoCerrado(id, "retorno-0009"), observacao: "Voltou no caminhão da Dutelog" });
     assert.ok(resultado.return_id);
 
     const devolucoes = (await db.collection("returns").get()).docs;
@@ -496,7 +496,7 @@ describe("o retorno da edição do evento ao estoque", () => {
     assert.equal(devolucoes[0]!.id, resultado.return_id);
     assert.deepEqual(
       [devolucao.customer_code, devolucao.source, devolucao.reference, devolucao.notes, devolucao.status, devolucao.item_count, devolucao.qty_total, devolucao.qty_pending_disposition, devolucao.received_at],
-      [BTG, "retorno_do_evento", `Evento B2B Conference Necton · 2027 · ${orderNumber}`, "Voltou no caminhão da Dutelog", "received", 2, 3, 3, CHEGOU],
+      [BTG, "retorno_do_evento", `Evento B2B Conference DEMO-Banco Cerrado · 2027 · ${orderNumber}`, "Voltou no caminhão da Dutelog", "received", 2, 3, 3, CHEGOU],
     );
     const itens = (await db.collection("return_items").where("return_id", "==", resultado.return_id).get()).docs.map((documento) => documento.data());
     assert.deepEqual(
@@ -521,7 +521,7 @@ describe("o retorno da edição do evento ao estoque", () => {
 
   it("a triagem repõe apenas as recuperadas e mantém a baixa das descartadas", async () => {
     const { id, requestId } = await edicaoNoEvento();
-    const recebido = await retornar(entradaDaNecton(id, "triagem-periodo"));
+    const recebido = await retornar(entradaDaDemoCerrado(id, "triagem-periodo"));
     const linhas = await db.collection("return_items").where("return_id", "==", recebido.return_id).get();
     for (const linha of linhas.docs) {
       const recuperar = linha.get("sku_code") === POLO;
@@ -543,7 +543,7 @@ describe("o retorno da edição do evento ao estoque", () => {
 
   it("10. a devolução tem os campos da devolução de sempre (paridade com createReturnReceiptTransaction)", async () => {
     const { id } = await edicaoNoEvento();
-    const resultado = await retornar(entradaDaNecton(id, "retorno-0010"));
+    const resultado = await retornar(entradaDaDemoCerrado(id, "retorno-0010"));
     await db.collection("skus").doc(POLO).set({ sku_code: POLO, cod_btg: POLO, cod_cliente: "A.01.0809.002", customer_code: BTG });
     const avulsa = await createReturnReceiptTransaction(
       db,
@@ -582,7 +582,7 @@ describe("o retorno da edição do evento ao estoque", () => {
       items: PRODUTOS.map((p, i) => ({ sku_code: p.sku, client_item_code: p.codigo, product_name: p.nome, quantity: [996, 699, 299][i]! })),
     }, armazem);
     const returnId = String(criada.return_id);
-    const entrada = { ...entradaDaNecton(fixture.id, "retorno-historico"), sem_estoque: { return_id: returnId } };
+    const entrada = { ...entradaDaDemoCerrado(fixture.id, "retorno-historico"), sem_estoque: { return_id: returnId } };
     return { ...fixture, entrada, returnId, recebidaEm };
   }
 
@@ -668,7 +668,7 @@ describe("o retorno da edição do evento ao estoque", () => {
   it("quando o operador escolhe o retorno comum numa edição adotada, conserva ENTRADA e guarda", async () => {
     const { id } = await edicaoNoEvento();
     await db.collection(EDICOES_COLLECTION).doc(id).update({ "pedido.adotado_em": CHEGOU });
-    const resultado = await retornar(entradaDaNecton(id, "retorno-comum-adotado"));
+    const resultado = await retornar(entradaDaDemoCerrado(id, "retorno-comum-adotado"));
     assert.equal(resultado.guardas.length, 3);
     assert.equal((await movimentosDoRetorno()).length, 3);
     assert.equal((await gravada(id)).retorno.sem_estoque, false);
@@ -687,7 +687,7 @@ describe("o retorno da edição do evento ao estoque", () => {
 
   it("11. sem avariadas não nasce devolução e return_id é null", async () => {
     const { id } = await edicaoNoEvento();
-    const entrada = entradaDaNecton(id, "retorno-0011");
+    const entrada = entradaDaDemoCerrado(id, "retorno-0011");
     const itens = (entrada.itens as Array<Record<string, unknown>>).map((linha) => ({ ...linha, avariadas: 0 }));
     const resultado = await retornar({ ...entrada, itens });
     assert.equal(resultado.return_id, null);

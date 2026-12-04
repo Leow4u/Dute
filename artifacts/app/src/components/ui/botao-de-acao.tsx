@@ -51,9 +51,9 @@ export interface BotaoDeAcaoProps extends Omit<ButtonProps, "children" | "disabl
   perigo?: boolean;
   /**
    * A ação de uma linha entre várias iguais ("Tentar de novo" de cada
-   * emissão): o objeto ("Itaú Unibanco") entra no nome acessível depois do
-   * rótulo atual, que continua sendo o começo do nome ("Retomando…, Itaú
-   * Unibanco"; WCAG 2.5.3), e, quando o em andamento aparece, aos 300 ms, o
+   * emissão): o objeto ("DEMO-Banco Aurora") entra no nome acessível depois do
+   * rótulo atual, que continua sendo o começo do nome ("Retomando…, DEMO-Banco Aurora";
+   * WCAG 2.5.3), e, quando o em andamento aparece, aos 300 ms, o
    * Anunciador diz o gerúndio com ele (momento 4). No lugar do `aria-label`
    * fixo, que diria a ação parada durante a espera.
    */

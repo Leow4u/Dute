@@ -46,7 +46,7 @@ vi.mock("@/lib/active-customer-context", async () => {
   const { activeCustomerOptions } = await vi.importActual<typeof import("@/lib/active-customer")>("@/lib/active-customer");
   const options = activeCustomerOptions([
     { customer_code: "BTG", name: "BTG Pactual", operation_template: "uniformes", sku_prefix: "BTG" },
-    { customer_code: "ITAU", name: "Itaú", operation_template: "uniformes", sku_prefix: "ITA" },
+    { customer_code: "ITAU", name: "DEMO-Banco Aurora", operation_template: "uniformes", sku_prefix: "ITA" },
   ] as never);
   return {
     useActiveCustomer: () => {
@@ -77,7 +77,7 @@ function avisos(codigo: string) {
         status: "open",
         customer_code: codigo,
         request_number: `AV-${codigo}-1`,
-        supplier: codigo === "BTG" ? "Malharia Sul" : "Fornecedor Itaú",
+        supplier: codigo === "BTG" ? "Malharia Sul" : "Fornecedor DEMO-Banco Aurora",
         invoice_number: "9000",
         items: [{ sku_code: "BTG-000001", quantity: 10 }],
       },
@@ -190,7 +190,7 @@ describe("Receber: trocar o cliente mantém a lista anterior", () => {
 
     await passar(2_100);
     expect(listaEmTroca()).toBeNull();
-    expect(container.textContent).toContain("AV-ITAU-1 · Fornecedor Itaú");
+    expect(container.textContent).toContain("AV-ITAU-1 · Fornecedor DEMO-Banco Aurora");
     expect(container.textContent).not.toContain("AV-BTG-1");
     expect(naLinha()).toBe("Atualizado às 10:43");
     expect(lerContagens("receber", "ITAU")).toEqual(expect.objectContaining({ conferir: 2 }));
@@ -247,7 +247,7 @@ describe("Receber: a revisão da troca de cliente", () => {
     expect(document.activeElement).toBe(botao("Tentando de novo…"));
     await passar(1_000);
     expect(container.textContent).not.toContain("Não consegui carregar as chegadas.");
-    expect(container.textContent).toContain("AV-ITAU-1 · Fornecedor Itaú");
+    expect(container.textContent).toContain("AV-ITAU-1 · Fornecedor DEMO-Banco Aurora");
     expect(document.activeElement).toBe(linha());
   });
 });

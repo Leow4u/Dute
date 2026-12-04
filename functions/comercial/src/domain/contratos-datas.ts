@@ -199,7 +199,7 @@ export function alertasDoContrato(contrato: ContratoParaAlertas, hoje: string): 
 
 /**
  * Data prevista do pagamento de uma NF, pela regra do contrato:
- * - faixas do dia em que a NF foi recebida (no Itaú, 1–10 → dia 30 do mesmo
+ * - faixas do dia em que a NF foi recebida (no DEMO-Banco Aurora, 1–10 → dia 30 do mesmo
  *   mês; 11–20 → dia 10 do mês seguinte; 21–31 → dia 30 do mês seguinte). O
  *   mês sem o dia (fevereiro sem 30) paga no último dia;
  * - um número de dias corridos depois do recebimento da NF;

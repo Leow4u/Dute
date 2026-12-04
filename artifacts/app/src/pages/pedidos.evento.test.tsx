@@ -80,7 +80,7 @@ function solicitacao(numero: string, unidades: number) {
 }
 
 function solicitacaoDoEvento() {
-  return { ...solicitacao("evento", 1200), title: "Evento · B2B Conference Necton · 2027", description: "Evento B2B Conference Necton, edição 2027: entrega em Hotel Unique", event_edition_id: "ced_0123456789abcdef", items: [{ sku_code: "BTG-000001", quantity: 1200 }] };
+  return { ...solicitacao("evento", 1200), title: "Evento · B2B Conference DEMO-Banco Cerrado · 2027", description: "Evento B2B Conference DEMO-Banco Cerrado, edição 2027: entrega em Hotel Unique", event_edition_id: "ced_0123456789abcdef", items: [{ sku_code: "BTG-000001", quantity: 1200 }] };
 }
 
 function resposta(corpo: unknown, status = 200) {
@@ -249,11 +249,11 @@ describe("a solicitação do evento em Para aprovar", () => {
 
   it("a solicitação do evento diz 'Evento · nome · label' em Para aprovar; a comum continua pela descrição", async () => {
     const grupo = grupoParaAprovar();
-    expect(grupo.contains(linha("Evento · B2B Conference Necton · 2027"))).toBe(true);
+    expect(grupo.contains(linha("Evento · B2B Conference DEMO-Banco Cerrado · 2027"))).toBe(true);
     expect(grupo.textContent).not.toContain("entrega em Hotel Unique");
     expect(grupo.contains(linha("Pedido 1042"))).toBe(true);
     expect(grupo.textContent).not.toContain("Kit boas-vindas");
-    expect(textosForaDaLista(grupo.outerHTML, [...PERMITIDOS, "Evento", "Evento · B2B Conference Necton · 2027", /^Retirada · BTG Pactual · 1 item · 1\.200 un\.$/])).toEqual([]);
+    expect(textosForaDaLista(grupo.outerHTML, [...PERMITIDOS, "Evento", "Evento · B2B Conference DEMO-Banco Cerrado · 2027", /^Retirada · BTG Pactual · 1 item · 1\.200 un\.$/])).toEqual([]);
     const html = grupo.outerHTML;
     // O axe usa o relógio de verdade.
     vi.useRealTimers();

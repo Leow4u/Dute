@@ -124,7 +124,7 @@ describe("exceção resolvida não deixa a tarefa com exceção", () => {
   it("as filas contam só a exceção em aberto, como o servidor", async () => {
     const porColecao: Record<string, ReturnType<typeof document>[]> = {
       pick_tasks: [
-        document("pick_1", { id: "pick_1", order_id: "ord_1", order_number: "PED-1", status: "planned", customer_code: "Itaú" }),
+        document("pick_1", { id: "pick_1", order_id: "ord_1", order_number: "PED-1", status: "planned", customer_code: "DEMO-Banco Aurora" }),
       ],
       quality_exceptions: [
         document("exc_1", { id: "exc_1", pick_task_id: "pick_1", status: "resolved" }),

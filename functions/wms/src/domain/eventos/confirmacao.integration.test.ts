@@ -129,11 +129,11 @@ async function criar(raw: Record<string, unknown>, ator: Ator = cliente) {
   return saveEventEditionTransaction(db, { ...entradaDoSalvar(raw), customer_code: BTG }, ator);
 }
 
-/** A Necton de 28/01/2027 com a polo G e o boné do estoque: a entrega, o evento e o retorno. */
-async function necton(chave: string) {
+/** A DEMO-Banco Cerrado de 28/01/2027 com a polo G e o boné do estoque: a entrega, o evento e o retorno. */
+async function demoCerrado(chave: string) {
   return criar({
     idempotency_key: chave,
-    name: "B2B Conference Necton",
+    name: "B2B Conference DEMO-Banco Cerrado",
     patch: {
       onde: { local: "Hotel Unique" },
       cronograma: [
@@ -156,9 +156,9 @@ async function enviar(id: string, chave: string) {
   });
 }
 
-/** A Necton enviada: a solicitação aberta, com a reserva, e a edição na versão 2. */
+/** A DEMO-Banco Cerrado enviada: a solicitação aberta, com a reserva, e a edição na versão 2. */
 async function enviadaComPedido(sufixo: string) {
-  const criada = await necton(`necton-confirma-${sufixo}`);
+  const criada = await demoCerrado(`demo-cerrado-confirma-${sufixo}`);
   const enviada = await enviar(criada.id, `enviar-confirma-${sufixo}`);
   return { id: criada.id, requestId: String(enviada.request_id) };
 }
@@ -267,7 +267,7 @@ async function linhasDoPedido(orderId: string) {
   return { pickTaskId, linhaPolo: linhaDe(POLO), linhaBone: linhaDe(BONE) };
 }
 
-/** A Necton enviada e confirmada pela agenda, com o separar até padrão: o pedido aprovado, por separar. */
+/** A DEMO-Banco Cerrado enviada e confirmada pela agenda, com o separar até padrão: o pedido aprovado, por separar. */
 async function confirmadaComPedido(sufixo: string) {
   const { id, requestId } = await enviadaComPedido(sufixo);
   const confirmada = await confirmar({ id, expected_edicao: 2, idempotency_key: `confirmar-${sufixo}` });
@@ -426,7 +426,7 @@ describe("a confirmação da edição do evento", () => {
 
   it("4. fora de enviado recusa 'A edição não está enviada.'; a solicitação de outra edição recusa 'O pedido não é desta edição.'", async () => {
     // O rascunho com itens, ainda sem envio: a rota própria.
-    const rascunho = await necton("necton-confirma-0004r");
+    const rascunho = await demoCerrado("demo-cerrado-confirma-0004r");
     await recusa(confirmar({ id: rascunho.id, expected_edicao: 1, idempotency_key: "confirmar-0004r" }), "failed-precondition", "A edição não está enviada.");
     assert.equal((await gravada(rascunho.id)).status, "rascunho");
 
@@ -452,7 +452,7 @@ describe("a confirmação da edição do evento", () => {
   });
 
   it("4b. a edição com itens enviada antes da parte 6, sem pedido, recusa 'Esta edição foi enviada antes do pedido: cancele e envie de novo.'", async () => {
-    const criada = await necton("necton-confirma-0004b");
+    const criada = await demoCerrado("demo-cerrado-confirma-0004b");
     // Como a callable antes da parte 6: o envio sem a solicitação.
     await sendEventEditionTransaction(db, { id: criada.id, expected_edicao: 1, idempotency_key: "enviar-confirma-0004b", customer_code: BTG }, cliente);
 
@@ -511,8 +511,8 @@ describe("a confirmação da edição do evento", () => {
 
   it("5. sem itens do estoque (só coleta): confirmada na transação própria, com o recibo op_evento_confirm_ e o separar_ate da véspera do evento", async () => {
     const criada = await criar({
-      idempotency_key: "necton-confirma-0005",
-      name: "B2B Conference Necton",
+      idempotency_key: "demo-cerrado-confirma-0005",
+      name: "B2B Conference DEMO-Banco Cerrado",
       patch: {
         onde: { local: "Hotel Unique" },
         coleta: { quantidade: 300 },
@@ -1019,8 +1019,8 @@ describe("a confirmação da edição do evento", () => {
 
   it("18. a coordenação cancela a edição confirmada sem pedido, com o motivo; a cliente não", async () => {
     const criada = await criar({
-      idempotency_key: "necton-confirma-0018",
-      name: "B2B Conference Necton",
+      idempotency_key: "demo-cerrado-confirma-0018",
+      name: "B2B Conference DEMO-Banco Cerrado",
       patch: {
         onde: { local: "Hotel Unique" },
         coleta: { quantidade: 300 },
@@ -1066,8 +1066,8 @@ describe("a confirmação da edição do evento", () => {
     // A criação com a linha repetida: nem a edição nem o evento nascem.
     await recusa(
       criar({
-        idempotency_key: "necton-confirma-0019",
-        name: "B2B Conference Necton",
+        idempotency_key: "demo-cerrado-confirma-0019",
+        name: "B2B Conference DEMO-Banco Cerrado",
         patch: {
           onde: { local: "Hotel Unique" },
           cronograma: [momento("entrega_no_local", "2027-01-28", "08:00"), momento("evento", "2027-01-28", "10:00", { ate: "18:00" })],
@@ -1081,7 +1081,7 @@ describe("a confirmação da edição do evento", () => {
     assert.equal(await eventosDosEventos(), 0);
 
     // O patch do rascunho com a linha repetida, pela cliente: a edição não muda.
-    const criada = await necton("necton-confirma-0019b");
+    const criada = await demoCerrado("demo-cerrado-confirma-0019b");
     await recusa(mudar(criada.id, 1, { itens: comARepetida }, cliente), "invalid-argument", frase);
     const rascunho = await gravada(criada.id);
     assert.equal(rascunho.edicao, 1);
@@ -1129,19 +1129,19 @@ describe("a confirmação da edição do evento", () => {
     assert.equal((await dados(`client_request_status/${requestId}`)).decision_reason, motivo);
   });
 
-  it("21. a solicitação da BTG gravada direto com o event_edition_id da edição enviada do Itaú, que aponta de volta para ela: a aprovação sem opção recusa 'O pedido não é desta edição.' pelo cliente da edição, e nada grava", async () => {
-    const ITAU = "Itaú";
+  it("21. a solicitação da BTG gravada direto com o event_edition_id da edição enviada do DEMO-Banco Aurora, que aponta de volta para ela: a aprovação sem opção recusa 'O pedido não é desta edição.' pelo cliente da edição, e nada grava", async () => {
+    const ITAU = "DEMO-Banco Aurora";
     const CAMISETA = "ITAU-CAMISETA-M";
-    const clienteDoItau = { uid: "client-itau", email: "eventos@itau.com.br", name: "Eventos Itaú", role: "cliente", customer_code: ITAU };
-    // O Itaú, com o saldo da camiseta: o envio da edição dele cria a solicitação dele, com a reserva.
+    const clienteDoAurora = { uid: "client-aurora", email: "eventos@aurora.example", name: "Eventos DEMO-Banco Aurora", role: "cliente", customer_code: ITAU };
+    // O DEMO-Banco Aurora, com o saldo da camiseta: o envio da edição dele cria a solicitação dele, com a reserva.
     await Promise.all([
-      db.collection("customers").doc("Itau").set({ code: ITAU, customer_code: ITAU, name: "Itaú Unibanco", sku_prefix: "ITAU", status: "active" }),
-      db.collection("stock_balances").doc("bal-itau-camiseta").set({
-        id: "bal-itau-camiseta",
+      db.collection("customers").doc("DEMO-Banco Aurora").set({ code: ITAU, customer_code: ITAU, name: "DEMO-Banco Aurora", sku_prefix: "ITAU", status: "active" }),
+      db.collection("stock_balances").doc("bal-aurora-camiseta").set({
+        id: "bal-aurora-camiseta",
         customer_code: ITAU,
         sku_code: CAMISETA,
         client_item_code: CAMISETA,
-        product_name: "Camiseta Itaú",
+        product_name: "Camiseta DEMO-Banco Aurora",
         category: "UNIFORMES",
         location_id: "A-03",
         qty_on_hand: 10,
@@ -1150,11 +1150,11 @@ describe("a confirmação da edição do evento", () => {
         unit_cost: 30,
       }),
     ]);
-    const doItau = await saveEventEditionTransaction(
+    const doAurora = await saveEventEditionTransaction(
       db,
       {
         ...entradaDoSalvar({
-          idempotency_key: "convencao-itau-0021",
+          idempotency_key: "convencao-aurora-0021",
           name: "Convenção regional",
           patch: {
             onde: { local: "Expo Center Norte" },
@@ -1163,33 +1163,33 @@ describe("a confirmação da edição do evento", () => {
               momento("evento", "2027-02-10", "10:00", { ate: "18:00" }),
               momento("retorno_ao_estoque", "2027-02-12", "09:00"),
             ],
-            itens: [{ sku_code: CAMISETA, client_item_code: CAMISETA, product_name: "Camiseta Itaú", size: "M", quantity: 3 }],
+            itens: [{ sku_code: CAMISETA, client_item_code: CAMISETA, product_name: "Camiseta DEMO-Banco Aurora", size: "M", quantity: 3 }],
           },
         }),
         customer_code: ITAU,
       },
-      clienteDoItau,
+      clienteDoAurora,
     );
-    const enviadaDoItau = await sendEventEditionTransaction(db, { id: doItau.id, expected_edicao: 1, idempotency_key: "enviar-itau-0021", customer_code: ITAU }, clienteDoItau, {
-      criarSolicitacao: criarSolicitacaoDaEdicao(db, clienteDoItau),
+    const enviadaDoAurora = await sendEventEditionTransaction(db, { id: doAurora.id, expected_edicao: 1, idempotency_key: "enviar-aurora-0021", customer_code: ITAU }, clienteDoAurora, {
+      criarSolicitacao: criarSolicitacaoDaEdicao(db, clienteDoAurora),
     });
-    assert.ok(enviadaDoItau.request_id);
+    assert.ok(enviadaDoAurora.request_id);
 
-    // A solicitação da BTG aponta a edição do Itaú, e a edição aponta de volta para ela: a volta que o gancho confere
+    // A solicitação da BTG aponta a edição do DEMO-Banco Aurora, e a edição aponta de volta para ela: a volta que o gancho confere
     // passa, e só o cliente da edição separa as duas. Sem a volta, o gancho recusaria com a mesma frase.
     const requestId = await solicitacaoComum("0021");
-    await db.doc(`customer_requests/${requestId}`).update({ event_edition_id: doItau.id });
-    await db.collection(EDICOES_COLLECTION).doc(doItau.id).update({ "pedido.request_id": requestId });
+    await db.doc(`customer_requests/${requestId}`).update({ event_edition_id: doAurora.id });
+    await db.collection(EDICOES_COLLECTION).doc(doAurora.id).update({ "pedido.request_id": requestId });
 
     await recusa(aprovar(requestId, "aprova-0021"), "failed-precondition", "O pedido não é desta edição.");
     assert.equal((await dados(`customer_requests/${requestId}`)).status, "open");
     assert.equal((await db.doc(`orders/ord_${requestId}`).get()).exists, false);
     assert.equal(await quantos("orders"), 0);
-    const doItauDepois = await gravada(doItau.id);
-    assert.equal(doItauDepois.status, "enviado");
-    assert.equal(doItauDepois.edicao, 2);
-    assert.equal(doItauDepois.pedido.order_id, null);
-    assert.equal((await eventosDoTipo(doItau.id, "evento.edicao_confirmada")).length, 0);
+    const doAuroraDepois = await gravada(doAurora.id);
+    assert.equal(doAuroraDepois.status, "enviado");
+    assert.equal(doAuroraDepois.edicao, 2);
+    assert.equal(doAuroraDepois.pedido.order_id, null);
+    assert.equal((await eventosDoTipo(doAurora.id, "evento.edicao_confirmada")).length, 0);
   });
 
   it("22. a solicitação comum da BTG gravada direto com o event_edition_id da edição enviada de outra solicitação: a aprovação sem opção recusa 'O pedido não é desta edição.' no gancho, e nada grava", async () => {
@@ -1234,8 +1234,8 @@ describe("a confirmação da edição do evento", () => {
     await db.collection("stock_balances").doc("bal-polo").set({ ...polo, qty_on_hand: 6, qty_available: 6 });
     await db.collection("stock_balances").doc("bal-polo-a02").set({ ...polo, id: "bal-polo-a02", location_id: "A-02", qty_on_hand: 4, qty_available: 4 });
     const criada = await criar({
-      idempotency_key: "necton-duas-prateleiras-0024",
-      name: "B2B Conference Necton",
+      idempotency_key: "demo-cerrado-duas-prateleiras-0024",
+      name: "B2B Conference DEMO-Banco Cerrado",
       patch: {
         onde: { local: "Hotel Unique" },
         cronograma: [

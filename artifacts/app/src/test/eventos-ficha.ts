@@ -1,11 +1,11 @@
 import type { ActorRef, DocumentoView, EdicaoView, FeitoDoMomentoView, FotoView, MomentoView, PrecoView } from "@/lib/eventos/tipos";
 
 import { pedidoDaEdicao } from "./eventos-agenda";
-import { edicao, edicaoDaNecton, momento } from "./eventos-necton";
+import { edicao, edicaoDaDemoCerrado, momento } from "./eventos-demo-cerrado";
 
 /**
  * A ficha da edição na Armazenagem como dado dos testes
- * (docs/mockups/EventosWmsFicha.dc.html; eventos, parte 8): a Necton no
+ * (docs/mockups/EventosWmsFicha.dc.html; eventos, parte 8): a DEMO-Banco Cerrado no
  * evento, como a prancha (a coleta, a entrega do pedido e a montagem feitas, o
  * evento começado, 11 fotos), e as edições dos outros estados da ficha. Os
  * instantes em UTC; a tela os mostra na hora de São Paulo. Dados sintéticos.
@@ -59,8 +59,8 @@ export function cronogramaNoEvento(): MomentoView[] {
   ];
 }
 
-/** A Necton no evento, a da prancha. */
-export const NECTON_NO_EVENTO: EdicaoView = edicaoDaNecton({
+/** A DEMO-Banco Cerrado no evento, a da prancha. */
+export const DEMO_CERRADO_NO_EVENTO: EdicaoView = edicaoDaDemoCerrado({
   status: "no_evento",
   edicao: 9,
   cronograma: cronogramaNoEvento(),
@@ -84,21 +84,21 @@ export const NECTON_NO_EVENTO: EdicaoView = edicaoDaNecton({
   equipe: { estoquistas: "Rafael, Marcos", do_cliente: "2", veiculo: "Fiorino · ABC-1D23", contato_no_local: "Cristiane" },
 });
 
-/** A Necton enviada: o pedido só com a solicitação, sem confirmação nem separar até. */
-export const NECTON_ENVIADA: EdicaoView = edicaoDaNecton({
+/** A DEMO-Banco Cerrado enviada: o pedido só com a solicitação, sem confirmação nem separar até. */
+export const DEMO_CERRADO_ENVIADA: EdicaoView = edicaoDaDemoCerrado({
   status: "enviado",
   edicao: 4,
   enviada_em: "2026-11-24T18:14:00.000Z",
   pedido: pedidoDaEdicao({ request_id: "creq_0000000000000007", request_number: "PED-0007" }),
 });
 
-/** O rascunho da Necton, ainda do cliente. */
-export const NECTON_RASCUNHO: EdicaoView = edicaoDaNecton();
+/** O rascunho da DEMO-Banco Cerrado, ainda do cliente. */
+export const DEMO_CERRADO_RASCUNHO: EdicaoView = edicaoDaDemoCerrado();
 
 /** Uma edição confirmada sem pedido, só com a coleta; a montagem sem a hora prevista. */
 export const SO_COLETA_CONFIRMADA: EdicaoView = edicao({
   id: "ced_00000000000000b2",
-  customer_code: "Itau",
+  customer_code: "DEMO-Banco Aurora",
   event_id: "cve_00000000000000b2",
   event_name: "Encontro de clientes",
   label: "2027",
@@ -110,23 +110,23 @@ export const SO_COLETA_CONFIRMADA: EdicaoView = edicao({
     momento("montagem", { data: "2027-01-28", hora: null, ate: "19:00" }, { id: "mo_000000b2" }),
     momento("evento", { data: "2027-01-29", hora: "08:00" }, { id: "mo_000000b3" }),
   ],
-  coleta: { onde: "Itaú · Faria Lima", quantidade: 120, voltou: null, distribuidos: null },
+  coleta: { onde: "DEMO-Banco Aurora · Faria Lima", quantidade: 120, voltou: null, distribuidos: null },
   separar_ate: "2027-01-26",
   confirmada_em: "2026-12-05T14:02:00.000Z",
 });
 
-/** A Necton fechada: tudo registrado. */
-export const NECTON_FECHADA: EdicaoView = {
-  ...NECTON_NO_EVENTO,
+/** A DEMO-Banco Cerrado fechada: tudo registrado. */
+export const DEMO_CERRADO_FECHADA: EdicaoView = {
+  ...DEMO_CERRADO_NO_EVENTO,
   status: "fechado",
-  cronograma: NECTON_NO_EVENTO.cronograma.map((item) => (item.feito ? item : { ...item, feito: feitoPor("2027-01-30T12:00:00.000Z") })),
+  cronograma: DEMO_CERRADO_NO_EVENTO.cronograma.map((item) => (item.feito ? item : { ...item, feito: feitoPor("2027-01-30T12:00:00.000Z") })),
   fechada_em: "2027-02-03T12:00:00.000Z",
 };
 
-/** Os três itens da Necton que voltam do evento (eventos, parte 9): o polo G, a sacola e a caneca, com o que foi. */
+/** Os três itens da DEMO-Banco Cerrado que voltam do evento (eventos, parte 9): o polo G, a sacola e a caneca, com o que foi. */
 function itensQueForam(): EdicaoView["itens"] {
   const quantos: Record<string, number> = { "A.01.0809.002.G": 1000, "J.0149.003.N1": 700, "B.0412.001.U": 300 };
-  return NECTON_NO_EVENTO.itens
+  return DEMO_CERRADO_NO_EVENTO.itens
     .filter((item) => item.client_item_code && quantos[item.client_item_code])
     .map((item) => {
       const quantidade = quantos[item.client_item_code!]!;
@@ -134,41 +134,41 @@ function itensQueForam(): EdicaoView["itens"] {
     });
 }
 
-/** A Necton no evento com o pedido entregue e o que foi gravado na separação: 2.000 peças em três itens e a coleta de 2.190. */
-export const NECTON_PARA_RETORNO: EdicaoView = { ...NECTON_NO_EVENTO, itens: itensQueForam(), itens_total: 3, pecas_total: 2000 };
+/** A DEMO-Banco Cerrado no evento com o pedido entregue e o que foi gravado na separação: 2.000 peças em três itens e a coleta de 2.190. */
+export const DEMO_CERRADO_PARA_RETORNO: EdicaoView = { ...DEMO_CERRADO_NO_EVENTO, itens: itensQueForam(), itens_total: 3, pecas_total: 2000 };
 
-const RETORNO_DA_NECTON: ReadonlyArray<readonly [number, number, string | null]> = [
+const RETORNO_DA_DEMO_CERRADO: ReadonlyArray<readonly [number, number, string | null]> = [
   [996, 2, null],
   [699, 1, "alça quebrada"],
   [299, 0, null],
 ];
 
-/** O retorno da Necton gravado: 996 + 2, 699 + 1 (a alça quebrada), 299 + 0 e 1.930 da coleta. */
-export const NECTON_RETORNADA: EdicaoView = {
-  ...NECTON_PARA_RETORNO,
+/** O retorno da DEMO-Banco Cerrado gravado: 996 + 2, 699 + 1 (a alça quebrada), 299 + 0 e 1.930 da coleta. */
+export const DEMO_CERRADO_RETORNADA: EdicaoView = {
+  ...DEMO_CERRADO_PARA_RETORNO,
   status: "retornado",
   edicao: 10,
-  itens: NECTON_PARA_RETORNO.itens.map((item, indice) => {
-    const [voltou, avariadas, observacao] = RETORNO_DA_NECTON[indice]!;
+  itens: DEMO_CERRADO_PARA_RETORNO.itens.map((item, indice) => {
+    const [voltou, avariadas, observacao] = RETORNO_DA_DEMO_CERRADO[indice]!;
     return { ...item, voltou, avariadas, nao_voltaram: item.quantity - voltou - avariadas, observacao };
   }),
-  coleta: { ...NECTON_PARA_RETORNO.coleta, voltou: 1930, distribuidos: 260 },
-  cronograma: NECTON_PARA_RETORNO.cronograma.map((item) => (item.tipo === "retorno_ao_estoque" ? { ...item, feito: feitoPor("2027-01-30T12:30:00.000Z", null, { origem: "retorno" }) } : item)),
+  coleta: { ...DEMO_CERRADO_PARA_RETORNO.coleta, voltou: 1930, distribuidos: 260 },
+  cronograma: DEMO_CERRADO_PARA_RETORNO.cronograma.map((item) => (item.tipo === "retorno_ao_estoque" ? { ...item, feito: feitoPor("2027-01-30T12:30:00.000Z", null, { origem: "retorno" }) } : item)),
   retorno: { chegou_em: "2027-01-30T12:30:00.000Z", registrado_por: GUILHERME, registrado_em: "2027-01-30T12:41:00.000Z", observacao: null, return_id: "ret_evt_0123456789abcdef" },
 };
 
 /**
- * A Necton retornada com os outros momentos registrados (a desmontagem e a
+ * A DEMO-Banco Cerrado retornada com os outros momentos registrados (a desmontagem e a
  * entrega de volta): falta só o que a parte 10 conta, o preço e as fotos do
  * retorno; com `fotoDoRetorno`, uma foto no momento do retorno.
  */
 export function retornada({ fotoDoRetorno = false }: { fotoDoRetorno?: boolean } = {}): EdicaoView {
-  const cronograma = NECTON_RETORNADA.cronograma.map((item) => (item.feito ? item : { ...item, feito: feitoPor("2027-01-30T12:00:00.000Z") }));
+  const cronograma = DEMO_CERRADO_RETORNADA.cronograma.map((item) => (item.feito ? item : { ...item, feito: feitoPor("2027-01-30T12:00:00.000Z") }));
   const retorno = cronograma.find((item) => item.tipo === "retorno_ao_estoque")!;
-  return { ...NECTON_RETORNADA, cronograma, fotos: fotoDoRetorno ? [...NECTON_RETORNADA.fotos, ...fotosDo(retorno.id, 1, 20)] : NECTON_RETORNADA.fotos };
+  return { ...DEMO_CERRADO_RETORNADA, cronograma, fotos: fotoDoRetorno ? [...DEMO_CERRADO_RETORNADA.fotos, ...fotosDo(retorno.id, 1, 20)] : DEMO_CERRADO_RETORNADA.fotos };
 }
 
-/** O preço fechado da Necton na confirmação, como a prancha (parte 10): R$ 9.800,00, o que cobre e a proposta. */
+/** O preço fechado da DEMO-Banco Cerrado na confirmação, como a prancha (parte 10): R$ 9.800,00, o que cobre e a proposta. */
 export const PRECO: PrecoView = {
   valor_declarado_cents: null,
   fechado_cents: 980_000,
@@ -179,7 +179,7 @@ export const PRECO: PrecoView = {
     {
       id: "dc_00000000000000b7",
       caminho: "eventos/BTG/ced_0123456789abcdef/valores/dc_00000000000000b7.pdf",
-      nome: "proposta-necton-2027.pdf",
+      nome: "proposta-demo-cerrado-2027.pdf",
       tipo: "application/pdf",
       tamanho: 240_000,
       registrado_por: GUILHERME,

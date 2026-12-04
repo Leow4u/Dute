@@ -79,13 +79,13 @@ describe("a demanda recebe vistoria", () => {
       agora: new Date("2026-10-27T12:00:00.000Z"),
       demandas: [DEMANDA],
       ordens: [],
-      nomesClientes: { ITAU: "Itaú Unibanco" },
+      nomesClientes: { ITAU: "DEMO-Banco Aurora" },
       nomesPessoas: {},
       placas: {},
       filtros: SEM_FILTRO,
       busca: "",
     });
-    expect(quadro.paraPlanejar.map((cartao) => [cartao.demanda.numero, cartao.cliente, cartao.vistoria])).toEqual([["10045", "Itaú Unibanco", "2026-10-28"]]);
+    expect(quadro.paraPlanejar.map((cartao) => [cartao.demanda.numero, cartao.cliente, cartao.vistoria])).toEqual([["10045", "DEMO-Banco Aurora", "2026-10-28"]]);
     const comVistoria = quadroDoHoje({ hoje: "2026-10-27", agora: new Date(), demandas: [DEMANDA], ordens: [os("10045-01")], nomesClientes: {}, nomesPessoas: {}, placas: {}, filtros: SEM_FILTRO, busca: "" });
     expect([comVistoria.paraPlanejar.length, comVistoria.paraAgendar.map((cartao) => cartao.os.numero)]).toEqual([0, ["10045-01"]]);
   });

@@ -97,7 +97,7 @@ describe("iguais ao Comercial", () => {
     const documento = documentoDaDemandaDireta({
       numero: "10053",
       customer_code: "ITAU",
-      customer_name: "Itaú Unibanco",
+      customer_name: "DEMO-Banco Aurora",
       pedido: interpretarDemandaDireta(PEDIDO),
       tipo: "paraquedas",
       tipo_calculado: "paraquedas",
@@ -205,7 +205,7 @@ describe("documento da demanda direta", () => {
   const base = {
     numero: "10053",
     customer_code: "ITAU",
-    customer_name: "Itaú Unibanco",
+    customer_name: "DEMO-Banco Aurora",
     pedido: interpretarDemandaDireta(PEDIDO),
     itens: [],
     iso: "2026-10-20T16:06:00.000Z",

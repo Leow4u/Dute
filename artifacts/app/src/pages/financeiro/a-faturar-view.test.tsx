@@ -36,7 +36,7 @@ const AUTORIZACOES = new Map([
 function linha(numero: string, extra: Record<string, unknown>, valor: number | null): LinhaAFaturar {
   const demanda = demandaDoFinanceiro(numero, {
     customer_code: "ITAU",
-    customer_name: "Itaú Unibanco",
+    customer_name: "DEMO-Banco Aurora",
     titulo: `Serviço ${numero}`,
     etapa: "a_faturar",
     etapa_desde: "2026-10-20T12:00:00.000Z",
@@ -50,10 +50,10 @@ function linha(numero: string, extra: Record<string, unknown>, valor: number | n
 const LINHAS: LinhaAFaturar[] = [
   linha("10045", { titulo: "Desmontagem e transporte de mobiliário" }, 1_234_500),
   linha("10046", { validacao: { rv: 0, autorizacao: "pedido_aceite" }, etapa_desde: "2026-10-01T12:00:00.000Z" }, 250_000),
-  linha("10060", { customer_code: "SAFRA", customer_name: "Banco Safra", validacao: { rv: 0, autorizacao: "nenhuma" }, autorizacao_ids: [], titulo: null }, 50_000),
+  linha("10060", { customer_code: "SAFRA", customer_name: "DEMO-Banco Horizonte", validacao: { rv: 0, autorizacao: "nenhuma" }, autorizacao_ids: [], titulo: null }, 50_000),
   linha("10047", { etapa: "aguardando_autorizacao", titulo: "Transporte de arquivo deslizante" }, 90_000),
   // A demanda do contrato por medição validada antes de entrar numa medição: espera a medição.
-  linha("10050", { customer_code: "SAFRA", customer_name: "Banco Safra", medicao_pendente: true, validacao: { autorizacao: "medicao_aprovada" }, autorizacao_ids: [], titulo: "Medição de outubro" }, null),
+  linha("10050", { customer_code: "SAFRA", customer_name: "DEMO-Banco Horizonte", medicao_pendente: true, validacao: { autorizacao: "medicao_aprovada" }, autorizacao_ids: [], titulo: "Medição de outubro" }, null),
 ];
 
 const noop = () => undefined;
@@ -84,13 +84,7 @@ const PRONTAS = [
   "Prontas para faturar",
   "3",
   "R$ 15.345,00",
-  "Banco Safra",
-  "1",
-  "R$ 500,00",
-  "10060",
-  "RV 0 · Sem exigência de autorização",
-  "3 dias",
-  "Itaú Unibanco",
+  "DEMO-Banco Aurora",
   "2",
   "R$ 14.845,00",
   "10046",
@@ -102,6 +96,12 @@ const PRONTAS = [
   "Desmontagem e transporte de mobiliário",
   "RV 2 · Pedido 4500000009 · aceite ACE-1",
   "R$ 12.345,00",
+  "3 dias",
+  "DEMO-Banco Horizonte",
+  "1",
+  "R$ 500,00",
+  "10060",
+  "RV 0 · Sem exigência de autorização",
 ];
 
 // Os textos repetidos (o cliente, a demanda marcada e o valor dela) já apareceram na fila.
@@ -126,16 +126,16 @@ const PAINEL = [
 
 const ESPERANDO = [
   "Esperando",
-  "10050",
-  "Medição de outubro",
-  "Banco Safra · Sem RV validada · Sem exigência de autorização",
-  "—",
-  "Medição pendente",
   "10047 – RV02",
   "Transporte de arquivo deslizante",
-  "Itaú Unibanco · RV 2 · Pedido 4500000009 · aceite ACE-1",
+  "DEMO-Banco Aurora · RV 2 · Pedido 4500000009 · aceite ACE-1",
   "R$ 900,00",
   "Aguardando autorização",
+  "10050",
+  "Medição de outubro",
+  "DEMO-Banco Horizonte · Sem RV validada · Sem exigência de autorização",
+  "—",
+  "Medição pendente",
 ];
 
 const PRINCIPAL = /<button[^>]*class="[^"]*bg-primary text-primary-foreground[^"]*"[^>]*>[\s\S]*?<\/button>/g;
@@ -165,8 +165,8 @@ describe("A faturar", () => {
       "—",
       /^\d+( – RV\d{2})?$/,
       /^(Serviço \d+|Desmontagem e transporte de mobiliário|Transporte de arquivo deslizante|Medição de outubro)$/,
-      /^(Itaú Unibanco|Banco Safra)$/,
-      /^((Itaú Unibanco|Banco Safra) · )?(RV \d+|Sem RV validada) · (Pedido \d+ · aceite [\w-]+|Sem exigência de autorização|Sem autorização registrada)$/,
+      /^(DEMO-Banco Aurora|DEMO-Banco Horizonte)$/,
+      /^((DEMO-Banco Aurora|DEMO-Banco Horizonte) · )?(RV \d+|Sem RV validada) · (Pedido \d+ · aceite [\w-]+|Sem exigência de autorização|Sem autorização registrada)$/,
       /^\d+ dias?$/,
       "Medição pendente",
       "Aguardando autorização",
@@ -182,7 +182,7 @@ describe("A faturar", () => {
     expect(textosVisiveis(principais[0] ?? "")).toEqual(["Registrar NF"]);
   });
 
-  it("com uma demanda do Itaú marcada, só as prontas do Itaú têm caixa; a do Safra espera outra NF", () => {
+  it("com uma demanda do DEMO-Banco Aurora marcada, só as prontas do DEMO-Banco Aurora têm caixa; a do DEMO-Banco Horizonte espera outra NF", () => {
     const prontas = secao(render(), "Prontas para faturar");
     expect([...prontas.matchAll(/aria-label="Incluir ([^"]+)"/g)].map(([, rotulo]) => rotulo)).toEqual(["10046", "10045 – RV02"]);
     const caixa = (rotulo: string) => prontas.match(new RegExp(`<button[^>]*aria-label="Incluir ${rotulo}"[^>]*>`))?.[0] ?? "";
@@ -224,7 +224,7 @@ describe("A faturar", () => {
   });
 
   it("a busca filtra as prontas e as que esperam", () => {
-    const textos = textosVisiveis(render({ busca: "safra", painel: FECHADO }));
+    const textos = textosVisiveis(render({ busca: "horizonte", painel: FECHADO }));
     expect(textos).toContain("10060");
     expect(textos).toContain("10050");
     expect(textos).not.toContain("10046");
@@ -244,7 +244,7 @@ describe("A faturar", () => {
     const html = render({ linhas: [...LINHAS, armazenagem], painel: { ...props().painel, marcadas: ["10045", "ITAU__2026-09"] } });
     const prontas = textosVisiveis(secao(html, "Prontas para faturar"));
     expect(prontas.slice(0, 3)).toEqual(["Prontas para faturar", "4", "R$ 22.853,00"]);
-    expect(prontas).toEqual(expect.arrayContaining(["Itaú Unibanco", "3", "R$ 22.353,00", "Armazenagem 09/2026", "Fatura do WMS · Emitida na Armazenagem", "R$ 7.508,00", "21 dias"]));
+    expect(prontas).toEqual(expect.arrayContaining(["DEMO-Banco Aurora", "3", "R$ 22.353,00", "Armazenagem 09/2026", "Fatura do WMS · Emitida na Armazenagem", "R$ 7.508,00", "21 dias"]));
     const painel = textosVisiveis(secao(html, "Registrar NF"));
     expect(painel).toEqual(expect.arrayContaining(["Na NF", "2", "Armazenagem 09/2026", "R$ 7.508,00", "R$ 19.853,00"]));
     expect(html).toContain('aria-label="Tirar Armazenagem 09/2026"');
@@ -268,7 +268,7 @@ describe("A faturar com a NFS-e pela Omie (parte 7.4e)", () => {
   it("o painel escolhe a via; pela Omie, só o vencimento, a forma e a observação, e a ação é Emitir pela Omie", () => {
     const painel = secao(omie(), "Faturar");
     const textos = textosVisiveis(painel);
-    expect(textos.slice(0, 6)).toEqual(["Faturar", "Cliente", "Itaú Unibanco", "Como a NF sai", "Pela Omie", "Emitida fora"]);
+    expect(textos.slice(0, 6)).toEqual(["Faturar", "Cliente", "DEMO-Banco Aurora", "Como a NF sai", "Pela Omie", "Emitida fora"]);
     for (const fora of ["Número da NF", "Série", "Emissão"]) expect(textos).not.toContain(fora);
     expect(painel).toMatch(/id="nf-vencimento"[^>]*min="2026-10-23"|min="2026-10-23"[^>]*id="nf-vencimento"/);
     const principais = omie().match(PRINCIPAL) ?? [];
@@ -310,8 +310,8 @@ describe("A faturar com a NFS-e pela Omie (parte 7.4e)", () => {
       "—",
       /^\d+( – RV\d{2})?$/,
       /^(Serviço \d+|Desmontagem e transporte de mobiliário|Transporte de arquivo deslizante|Medição de outubro|Mudança do 3º andar)$/,
-      /^(Itaú Unibanco|Banco Safra)$/,
-      /^((Itaú Unibanco|Banco Safra) · )?(RV \d+|Sem RV validada) · (Pedido \d+ · aceite [\w-]+|Sem exigência de autorização|Sem autorização registrada)$/,
+      /^(DEMO-Banco Aurora|DEMO-Banco Horizonte)$/,
+      /^((DEMO-Banco Aurora|DEMO-Banco Horizonte) · )?(RV \d+|Sem RV validada) · (Pedido \d+ · aceite [\w-]+|Sem exigência de autorização|Sem autorização registrada)$/,
       /^\d+ dias?$/,
       "Medição pendente",
       "Aguardando autorização",
@@ -328,7 +328,7 @@ describe("a medição aprovada em A faturar (pergunta 64)", () => {
   const demandaDaMedicao = (numero: string, titulo: string, medicao = "ctr_safra_2026-10") =>
     demandaDoFinanceiro(numero, {
       customer_code: "SAFRA",
-      customer_name: "Banco Safra",
+      customer_name: "DEMO-Banco Horizonte",
       titulo,
       etapa: "a_faturar",
       etapa_desde: "2026-10-21T14:00:00.000Z",
@@ -385,7 +385,7 @@ describe("a medição aprovada em A faturar (pergunta 64)", () => {
       "Prontas para faturar",
       "1",
       "R$ 41.200,00",
-      "Banco Safra",
+      "DEMO-Banco Horizonte",
       "Medição 10/2026",
       "Contrato CT-2026-007 · Medição aprovada 21/10",
       "3 demandas e equipe fixa",
@@ -416,7 +416,7 @@ describe("a medição aprovada em A faturar (pergunta 64)", () => {
       "Esperando",
       "1",
       "Medição 09/2026",
-      "Banco Safra · Contrato CT-2026-007 · Medição aprovada 05/10",
+      "DEMO-Banco Horizonte · Contrato CT-2026-007 · Medição aprovada 05/10",
       "1 demanda e equipe fixa · pendente: 10064",
       "R$ 15.000,00",
       "Demanda pendente",
@@ -432,11 +432,11 @@ describe("a medição aprovada em A faturar (pergunta 64)", () => {
       /^R\$ [\d.]+,\d{2}$/,
       /^\d+ dias?$/,
       /^Medição \d{2}\/\d{4}$/,
-      /^(Banco Safra · )?Contrato CT-2026-007 · Medição aprovada \d{2}\/\d{2}$/,
+      /^(DEMO-Banco Horizonte · )?Contrato CT-2026-007 · Medição aprovada \d{2}\/\d{2}$/,
       /^\d+ demandas? e equipe fixa( · pendente: \d+)?$/,
       /^Demanda \d+$/,
       /^(Mudança do 5º andar|Vistoria e mudança|Montagem de estações)$/,
-      "Banco Safra",
+      "DEMO-Banco Horizonte",
       "Equipe fixa",
       "Outubro de 2026",
       "Demanda pendente",

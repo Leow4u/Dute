@@ -34,7 +34,7 @@ beforeEach(async () => {
 
 async function pedir(data: Record<string, unknown>): Promise<unknown> {
   const callable = wms.createCustomerRequest as unknown as Callable;
-  return await callable.run({ auth: { uid: "cli", token: { email: "cli@itau.com.br" } }, data, rawRequest: {} } as never);
+  return await callable.run({ auth: { uid: "cli", token: { email: "cli@aurora.example" } }, data, rawRequest: {} } as never);
 }
 
 const item = (indice: number) => ({ sku_code: `ITAU-${String(indice).padStart(6, "0")}`, product_name: `Item ${indice}`, quantity: 1 });
@@ -99,8 +99,8 @@ describe("o pedido de um evento só nasce pelo envio da edição", () => {
   // "nada nasce" prova a recusa, e não a falta de saldo.
   beforeEach(async () => {
     await Promise.all([
-      db.doc("stock_balances/bal-itau").set({
-        id: "bal-itau",
+      db.doc("stock_balances/bal-aurora").set({
+        id: "bal-aurora",
         customer_code: "ITAU",
         sku_code: "ITAU-000001",
         client_item_code: "ITEM-1",

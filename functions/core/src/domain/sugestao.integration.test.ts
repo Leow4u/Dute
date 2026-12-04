@@ -52,10 +52,10 @@ beforeEach(async () => {
   set("service_orders/10045-02", { ...OS_PLANEJADA, demanda: "10099" });
   const medida = (tipo: "duracao_item" | "erro_planejamento", customer: string | null, chave: string, dados: Record<string, unknown>) =>
     set(`${AI_MEASURES_COLLECTION}/${idDaMedida(tipo, customer, chave)}`, { tipo, escopo: customer ? "cliente" : "geral", customer_code: customer, ...dados });
-  // No Itaú, a mesa tem 6 execuções: 20 homem-minutos por unidade. Na geral, 40 execuções de 30.
+  // No DEMO-Banco Aurora, a mesa tem 6 execuções: 20 homem-minutos por unidade. Na geral, 40 execuções de 30.
   medida("duracao_item", "ITAU", "lpu_mesa", { lpu_item_id: "lpu_mesa", homem_minuto_por_unidade: 20, execucoes: 6, os_recentes: ["10040-01", "10041-01"] });
   medida("duracao_item", null, "lpu_mesa", { lpu_item_id: "lpu_mesa", homem_minuto_por_unidade: 30, execucoes: 40, os_recentes: ["20000-01"] });
-  // A cadeira só tem 3 no Itaú e 10 na geral: sem base.
+  // A cadeira só tem 3 no DEMO-Banco Aurora e 10 na geral: sem base.
   medida("duracao_item", "ITAU", "lpu_cadeira", { lpu_item_id: "lpu_cadeira", homem_minuto_por_unidade: 5, execucoes: 3, os_recentes: [] });
   medida("duracao_item", null, "lpu_cadeira", { lpu_item_id: "lpu_cadeira", homem_minuto_por_unidade: 6, execucoes: 10, os_recentes: [] });
   medida("erro_planejamento", "ITAU", "os", { execucoes: 6, erro_medio_pct: 22, acima_da_janela: 5 });
@@ -97,7 +97,7 @@ describe("a duração sugerida", () => {
     assert.equal((await db.collection(AI_SUGGESTIONS_COLLECTION).get()).size, 0);
   });
 
-  it("o cliente vem da demanda: a do Safra usa a geral, e nunca a do Itaú", async () => {
+  it("o cliente vem da demanda: a do DEMO-Banco Horizonte usa a geral, e nunca a do DEMO-Banco Aurora", async () => {
     const sugestao = await suggestDurationFor(db, interno, { ...PEDIDO, demanda: "20001" });
     // 12 × 30 ÷ 2 = 180, da geral com 40 execuções.
     assert.deepEqual([sugestao.itens[0].minutos, sugestao.itens[0].base?.escopo, sugestao.plano_otimista], [180, "geral", null]);

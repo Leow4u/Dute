@@ -24,7 +24,7 @@ import { SemConexao } from "./conexao";
 import type { HomeEventEdition } from "./eventos/agenda";
 import { useInicioDoWms, type InicioDoWms } from "./use-inicio-do-wms";
 
-const EDICAO: HomeEventEdition = { id: "ced_1", event_name: "B2B Conference Necton", label: "2027", customer_code: "BTG", status: "enviado" };
+const EDICAO: HomeEventEdition = { id: "ced_1", event_name: "B2B Conference DEMO-Banco Cerrado", label: "2027", customer_code: "BTG", status: "enviado" };
 
 let raiz: Root | null = null;
 let container: HTMLDivElement;
@@ -100,7 +100,7 @@ describe("o evento para confirmar no Início da Armazenagem", () => {
     await esperar(() => !ultimo().carregando, "as edições chegarem");
     expect(ultimo().relendo).toBe(false);
     expect(ultimo().items.map((item) => item.id)).toEqual(["triage", "event-editions"]);
-    expect(ultimo().items[1]).toEqual({ id: "event-editions", tone: "attention", title: "1 evento para confirmar", detail: "B2B Conference Necton (BTG)", href: "/eventos", actionLabel: "Confirmar" });
+    expect(ultimo().items[1]).toEqual({ id: "event-editions", tone: "attention", title: "1 evento para confirmar", detail: "B2B Conference DEMO-Banco Cerrado (BTG)", href: "/eventos", actionLabel: "Confirmar" });
     expect(ultimo().falhas).toEqual([]);
     lerEdicoes.mockResolvedValue([EDICAO]);
     await act(async () => ultimo().reler());
@@ -141,7 +141,7 @@ describe("o evento para confirmar no Início da Armazenagem", () => {
     expect(lerEdicoes).not.toHaveBeenCalled();
     expect(lerNoEvento).toHaveBeenCalledTimes(1);
     expect(ultimo().items.map((item) => item.id)).toEqual(["event-returns"]);
-    expect(ultimo().items[0]).toMatchObject({ title: "Retorno do evento para registrar", detail: "B2B Conference Necton (BTG)", actionLabel: "Registrar retorno" });
+    expect(ultimo().items[0]).toMatchObject({ title: "Retorno do evento para registrar", detail: "B2B Conference DEMO-Banco Cerrado (BTG)", actionLabel: "Registrar retorno" });
     await act(async () => ultimo().reler());
     expect(lerNoEvento).toHaveBeenCalledTimes(2);
 

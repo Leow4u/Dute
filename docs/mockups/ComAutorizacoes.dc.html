@@ -160,7 +160,7 @@ textarea.inp{height:auto;padding:10px 12px;resize:vertical;line-height:1.5}
 
           <sc-if value="{{ editing }}" hint-placeholder-val="{{ true }}">
             <div style="display: flex; flex-direction: column; gap: 14px">
-            <div class="fld"><span class="lbl">Cliente</span><div class="ro">Itaú Unibanco<span>Contrato até 30/06/2027</span></div></div>
+            <div class="fld"><span class="lbl">Cliente</span><div class="ro">DEMO-Banco Aurora<span>Contrato até 30/06/2027</span></div></div>
             <div class="g2">
               <div class="fld"><label class="lbl" for="ped">Pedido</label><input class="inp" id="ped" value="4500000412"></div>
               <div class="fld"><label class="lbl" for="ace">Aceite</label><input class="inp" id="ace" value="1000000877"></div>
@@ -232,12 +232,12 @@ class Component extends DCLogic {
       return isNaN(n) ? 0 : n;
     };
     const base = [
-      { id: '10029', grp: 'itau', n: '10029 – RV02', leg: 'nº legado 9898', title: 'Montagem de sala de treinamento · CEIC – Torre Conceição', ref: 'CE8841', ger: 'Cushman & Wakefield', ex: '12/08', days: 70, v: 22310.00 },
-      { id: '10031', grp: 'itau', n: '10031 – RV02', title: 'Mudança do 7º andar · CEIC – Torre Olavo Setubal', ref: 'CE8977', ger: 'Souza & Lopes', ex: '02/09', days: 49, v: 18420.50 },
-      { id: '10036', grp: 'itau', n: '10036 – RV02', title: 'Retirada de 22 cadeiras giratórias · CAT', ref: 'SL.260', ger: 'Souza & Lopes', ex: '15/09', days: 36, v: 3946.40 },
-      { id: '10042', grp: 'itau', n: '10042 – RV02', title: 'Remanejamento de 36 estações · CEA', ref: 'CE9006', ger: 'MGE', ex: '22/09', days: 29, v: 9874.00 },
-      { id: '10045', grp: 'itau', n: '10045 – RV03', title: 'Desmontagem e transporte de mobiliário · Faria Lima 3400', ref: 'FL9464', ger: 'Hass & Megale', ex: '06/10', days: 15, v: 14236.80 },
-      { id: '10047', grp: 'itau', n: '10047 – RV02', title: 'Transporte de arquivo deslizante · Faria Lima 3400', ref: 'FL9471', ger: 'Hass & Megale', ex: '09/10', days: 12, v: 6512.00 },
+      { id: '10029', grp: 'aurora', n: '10029 – RV02', leg: 'nº legado 9898', title: 'Montagem de sala de treinamento · CEIC – Torre Conceição', ref: 'CE8841', ger: 'Cushman & Wakefield', ex: '12/08', days: 70, v: 22310.00 },
+      { id: '10031', grp: 'aurora', n: '10031 – RV02', title: 'Mudança do 7º andar · CEIC – Torre Olavo Setubal', ref: 'CE8977', ger: 'Souza & Lopes', ex: '02/09', days: 49, v: 18420.50 },
+      { id: '10036', grp: 'aurora', n: '10036 – RV02', title: 'Retirada de 22 cadeiras giratórias · CAT', ref: 'SL.260', ger: 'Souza & Lopes', ex: '15/09', days: 36, v: 3946.40 },
+      { id: '10042', grp: 'aurora', n: '10042 – RV02', title: 'Remanejamento de 36 estações · CEA', ref: 'CE9006', ger: 'MGE', ex: '22/09', days: 29, v: 9874.00 },
+      { id: '10045', grp: 'aurora', n: '10045 – RV03', title: 'Desmontagem e transporte de mobiliário · Faria Lima 3400', ref: 'FL9464', ger: 'Hass & Megale', ex: '06/10', days: 15, v: 14236.80 },
+      { id: '10047', grp: 'aurora', n: '10047 – RV02', title: 'Transporte de arquivo deslizante · Faria Lima 3400', ref: 'FL9471', ger: 'Hass & Megale', ex: '09/10', days: 12, v: 6512.00 },
       { id: '10044', grp: 'btg', n: '10044 – RV02', title: 'Desmontagem de estande · Faria Lima 3477', ref: 'REQ 88213', ger: 'Direto', ex: '25/09', days: 26, v: 5480.00 }
     ];
     const pickedIds = Object.keys(s.picked).filter((k) => s.picked[k]);
@@ -252,7 +252,7 @@ class Component extends DCLogic {
     const pickable = s.open && !s.done;
     const mk = (r) => {
       const sel = pickable && !!s.picked[r.id];
-      const can = pickable && r.grp === 'itau';
+      const can = pickable && r.grp === 'aurora';
       return {
         n: r.n, leg: r.leg || '', hasLeg: !!r.leg, title: r.title, ref: r.ref, ger: r.ger, ex: r.ex,
         val: fmt(r.v), dtxt: r.days + ' dias', dcls: r.days > 30 ? 'badge d-late' : 'badge d-wait',
@@ -260,7 +260,7 @@ class Component extends DCLogic {
         toggle: () => this.setState({ picked: Object.assign({}, this.state.picked, { [r.id]: !this.state.picked[r.id] }) })
       };
     };
-    const groups = [{ key: 'itau', name: 'Itaú Unibanco' }, { key: 'btg', name: 'BTG Pactual' }].map((g) => {
+    const groups = [{ key: 'aurora', name: 'DEMO-Banco Aurora' }, { key: 'btg', name: 'BTG Pactual' }].map((g) => {
       const src = live.filter((r) => r.grp === g.key && age.test(r.days));
       return { name: g.name, cnt: src.length, total: fmt(src.reduce((a, r) => a + r.v, 0)), rows: src.map(mk) };
     }).filter((g) => g.cnt > 0);
@@ -275,12 +275,12 @@ class Component extends DCLogic {
     const diff = parse(s.aceite) - sum;
     const ok = Math.abs(diff) < 0.005;
     const fat = [
-      { ped: '4500000398', sub: 'Aceite 1000000861', cli: 'Itaú Unibanco', dem: [{ n: '10033 – RV02' }, { n: '10035 – RV02' }], info: 'CC 41220', v: 31204.60, when: 'autorizada 14/10' },
-      { ped: '4500000405', sub: 'Aceite 1000000870', cli: 'Itaú Unibanco', dem: [{ n: '10039 – RV02' }], info: 'CC 41305', v: 12880.00, when: 'autorizada 17/10' },
+      { ped: '4500000398', sub: 'Aceite 1000000861', cli: 'DEMO-Banco Aurora', dem: [{ n: '10033 – RV02' }, { n: '10035 – RV02' }], info: 'CC 41220', v: 31204.60, when: 'autorizada 14/10' },
+      { ped: '4500000405', sub: 'Aceite 1000000870', cli: 'DEMO-Banco Aurora', dem: [{ n: '10039 – RV02' }], info: 'CC 41305', v: 12880.00, when: 'autorizada 17/10' },
       { ped: 'PO 7781204', sub: 'Portal do fornecedor', cli: 'BTG Pactual', dem: [{ n: '10040 – RV02' }], info: 'prazo do pedido 17/01/2027', v: 7950.00, when: 'autorizada 19/10' }
     ];
     if (s.done) {
-      fat.unshift({ ped: '4500000412', sub: 'Aceite 1000000877', cli: 'Itaú Unibanco', dem: pickedRows.map((r) => ({ n: r.n })), info: 'CC 41220', v: sum, when: 'autorizada 21/10' });
+      fat.unshift({ ped: '4500000412', sub: 'Aceite 1000000877', cli: 'DEMO-Banco Aurora', dem: pickedRows.map((r) => ({ n: r.n })), info: 'CC 41220', v: sum, when: 'autorizada 21/10' });
     }
     return {
       nLive: live.length,

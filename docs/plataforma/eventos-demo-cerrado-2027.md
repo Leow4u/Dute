@@ -1,4 +1,4 @@
-# B2B Conference Necton 2027
+# B2B Conference DEMO-Banco Cerrado 2027
 
 Em 24/11/2026, a BTG enviou o pedido do evento pelo portal. A edição
 histórica permite reunir o que já está registrado nesse pedido e em
@@ -10,7 +10,7 @@ registros operacionais. [Decisão 8 do projeto](../superpowers/specs/2026-11-26-
 
 | Data | Projeto e banco | Conferência | Resultado |
 | --- | --- | --- | --- |
-| 03/12/2026 | `dute-homolog`, Firestore `(default)` | Quatro solicitações, dois pedidos, nenhuma edição e nenhuma devolução. O pedido da Necton de 24/11 não apareceu. | Vínculo e retorno reais pendentes. A conferência foi somente de leitura. |
+| 03/12/2026 | `dute-homolog`, Firestore `(default)` | Quatro solicitações, dois pedidos, nenhuma edição e nenhuma devolução. O pedido da DEMO-Banco Cerrado de 24/11 não apareceu. | Vínculo e retorno reais pendentes. A conferência foi somente de leitura. |
 
 Quando os documentos estiverem disponíveis, registre aqui a data e o
 responsável, o número do pedido, a edição, a devolução, o commit publicado
@@ -20,7 +20,7 @@ fictícios. [Capturas da agenda, retorno e portal](../mockups/eventos-adocao/REA
 ## Registro pela operação
 
 1. No portal de Uniformes da BTG, Cristiane confere se já existe a edição
-   2027 de **B2B Conference Necton**. Se precisar abri-la, usa **Novo evento**,
+   2027 de **B2B Conference DEMO-Banco Cerrado**. Se precisar abri-la, usa **Novo evento**,
    preenche Hotel Unique, endereço, contato e observações e anexa o layout
    disponível. O roteiro prevê sete momentos entre 28/01 e 02/02/2027 e uma
    coleta de 2.190 peças no cliente. Cristiane confere essas previsões com o
@@ -44,6 +44,6 @@ fictícios. [Capturas da agenda, retorno e portal](../mockups/eventos-adocao/REA
    voltou**. Os momentos, fotos, equipe, preço e fechamento seguem as etapas
    da ficha à medida que a operação tem os respectivos registros.
 
-Os Eventos estão em produção desde 03/12/2026. O vínculo da Necton
+Os Eventos estão em produção desde 03/12/2026. O vínculo da DEMO-Banco Cerrado
 continua pendente até a identificação do pedido de 24/11 e do recebimento
 correspondente em Devoluções. [Registro da publicação](../deploy-functions-manual.md#publicação-dos-eventos-em-03122026)

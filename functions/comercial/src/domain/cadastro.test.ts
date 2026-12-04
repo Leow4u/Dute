@@ -70,7 +70,7 @@ describe("entrada do saveCommercialCustomer", () => {
   it("o Comercial nunca recebe sigla, modelo, módulos, estágio nem projeção", async () => {
     for (const campo of ["sku_prefix", "operation_template", "modules", "stage", "client_profiles", "status", "portal_status", "origem"]) {
       await rejeita(
-        saveCommercialCustomerFor(intocavel, comercial, { action: "create", idempotency_key: "k", name: "Itaú", [campo]: "x" }),
+        saveCommercialCustomerFor(intocavel, comercial, { action: "create", idempotency_key: "k", name: "DEMO-Banco Aurora", [campo]: "x" }),
         "invalid-argument",
         new RegExp(`Campo não aceito: ${campo}`),
       );
@@ -94,22 +94,22 @@ describe("entrada do saveCommercialCustomer", () => {
       /Informe o nome/,
     );
     await rejeita(
-      saveCommercialCustomerFor(intocavel, comercial, { action: "create", idempotency_key: "k", name: "Itaú", code: "ITAÚ" }),
+      saveCommercialCustomerFor(intocavel, comercial, { action: "create", idempotency_key: "k", name: "DEMO-Banco Aurora", code: "DEMOÁ" }),
       "invalid-argument",
       /Código do cliente inválido/,
     );
     await rejeita(
-      saveCommercialCustomerFor(intocavel, comercial, { action: "create", idempotency_key: "k", name: "Itaú", document: "12.345.678/0001-00" }),
+      saveCommercialCustomerFor(intocavel, comercial, { action: "create", idempotency_key: "k", name: "DEMO-Banco Aurora", document: "12.345.678/0001-00" }),
       "invalid-argument",
       /CNPJ inválido/,
     );
     await rejeita(
-      saveCommercialCustomerFor(intocavel, comercial, { action: "create", idempotency_key: "k", name: "Itaú", comercial: { uf: "XX" } }),
+      saveCommercialCustomerFor(intocavel, comercial, { action: "create", idempotency_key: "k", name: "DEMO-Banco Aurora", comercial: { uf: "XX" } }),
       "invalid-argument",
       /UF inválida/,
     );
     await rejeita(
-      saveCommercialCustomerFor(intocavel, comercial, { action: "create", idempotency_key: "  ", name: "Itaú" }),
+      saveCommercialCustomerFor(intocavel, comercial, { action: "create", idempotency_key: "  ", name: "DEMO-Banco Aurora" }),
       "invalid-argument",
       /chave de idempotência/,
     );
@@ -121,7 +121,7 @@ describe("entrada do saveCommercialCustomer", () => {
         saveCommercialCustomerFor(intocavel, comercial, {
           action: "create",
           idempotency_key: "k",
-          name: "Itaú",
+          name: "DEMO-Banco Aurora",
           comercial: { responsavel_uid: uid },
         }),
         "invalid-argument",
@@ -168,7 +168,7 @@ describe("papéis do cadastro comercial", () => {
     for (const role of ["wms", "interno", "suporte", "financeiro", "campo", "cliente"] as const) {
       const caller: ComercialProfile = { uid: `${role}-1`, role };
       await rejeita(
-        saveCommercialCustomerFor(intocavel, caller, { action: "create", idempotency_key: "k", name: "Itaú" }),
+        saveCommercialCustomerFor(intocavel, caller, { action: "create", idempotency_key: "k", name: "DEMO-Banco Aurora" }),
         "permission-denied",
       );
       await rejeita(
@@ -295,7 +295,7 @@ describe("documento do prospect", () => {
       "ITAU",
       {
         code: "ITAU",
-        name: "Itaú",
+        name: "DEMO-Banco Aurora",
         legal_name: null,
         document: null,
         origem: "comercial",

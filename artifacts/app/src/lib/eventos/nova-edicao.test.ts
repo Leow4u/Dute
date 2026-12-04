@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { edicaoDaNecton } from "@/test/eventos-necton";
+import { edicaoDaDemoCerrado } from "@/test/eventos-demo-cerrado";
 import { itemDeEntrada } from "./itens";
 import { aPartirDeDaBusca, conteudoDaNovaEdicao, hrefDaNovaEdicao } from "./nova-edicao";
 
 describe("nova edição a partir da anterior", () => {
   it("leva só o local, a coleta prevista, os itens solicitados e as observações do cliente, inclusive valor declarado zero", () => {
-    const origem = edicaoDaNecton({ status: "fechado", observacoes_dutelog: "Uso interno" });
+    const origem = edicaoDaDemoCerrado({ status: "fechado", observacoes_dutelog: "Uso interno" });
     origem.coleta.voltou = 100;
     origem.itens[0] = { ...origem.itens[0], foi: 80, voltou: 70, avariadas: 2, observacao: "Avaria no retorno" };
     const nova = conteudoDaNovaEdicao(origem, { valorDeclaradoCents: 0 });

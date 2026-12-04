@@ -86,7 +86,7 @@ function tela(extra: Partial<Parameters<typeof OsView>[0]> = {}) {
         estado="pronto"
         numero="10045-01"
         ficha={FICHA}
-        cabecalho={{ cliente: "Itaú Unibanco", titulo: "Mudança do 5º andar", tipo: "planejada" }}
+        cabecalho={{ cliente: "DEMO-Banco Aurora", titulo: "Mudança do 5º andar", tipo: "planejada" }}
         hoje={HOJE}
         urls={{ "os/10045-01/fotos/ft_0000000000000001.jpg": "https://example.test/foto.jpg" }}
         {...extra}
@@ -109,7 +109,7 @@ describe("OS", () => {
       "Em execução",
       "Planejada",
       "Demanda 10045",
-      "Itaú Unibanco",
+      "DEMO-Banco Aurora",
       "Mudança do 5º andar",
       "Transporte e montagem",
       "hoje 07:30–18:00",
@@ -247,7 +247,7 @@ describe("OS", () => {
   it("sem legenda: só rótulos, dados e ações", () => {
     expect(
       textosForaDaLista(render(), [
-        /^(Hoje|OS 10045-01|Em execução|Planejada|Demanda 10045|·|Itaú Unibanco|Mudança do 5º andar|Transporte e montagem|hoje 07:30–18:00)$/,
+        /^(Hoje|OS 10045-01|Em execução|Planejada|Demanda 10045|·|DEMO-Banco Aurora|Mudança do 5º andar|Transporte e montagem|hoje 07:30–18:00)$/,
         /^(Agendar|Executar|Concluir|Revisar|Coordenação|Líder e cliente|Líder · Carlos Silva|· feito|2|3|4)$/,
         /^(3 pessoas · DEF-4G56|Montagem desde 11:20|Fotos e assinatura no local · até 18:00|Itens, fotos e divergências)$/,
         /^(Locais|Abrir no Maps|Origem · saída 10:20|Origem|Destino · chegada 11:05|Av\. .+|Faria Lima|Centro Empresarial|Contato do cliente|Renata Campos · 11987654321|Instruções|Doca pelo subsolo 2)$/,
@@ -353,7 +353,7 @@ describe("a OS de vistoria (parte 3.11d)", () => {
   }) as FichaDaOs;
 
   it("enviada ao Comercial: os três passos, a vistoria como foi, sem itens", async () => {
-    const html = render({ ficha: VISTORIA, numero: "10060-01", cabecalho: { cliente: "Itaú Unibanco", titulo: "Mudança do 12º andar", tipo: "planejada" }, urls: {} });
+    const html = render({ ficha: VISTORIA, numero: "10060-01", cabecalho: { cliente: "DEMO-Banco Aurora", titulo: "Mudança do 12º andar", tipo: "planejada" }, urls: {} });
     const textos = textosDaTela(html);
     for (const texto of ["OS 10060-01", "Enviada ao Comercial", "Vistoria", "Agendar", "Executar", "Chegada na origem 14:05", "Enviar ao Comercial", "Enviada 15:40", "Recepção", "Transporte de cadeira", "8 un", "Porta", "0,90 m", "Horário de carga", "Depois das 18h"]) {
       expect(textos, texto).toContain(texto);

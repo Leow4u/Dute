@@ -41,7 +41,7 @@ async function conversa(id: string, cliente: string, ultimaHaDias: number, extra
   await db
     .collection(CONVERSATIONS_COLLECTION)
     .doc(id)
-    .set({ id, customer_code: cliente, user_id: "u-ana", user_email: "ana@itau.com", title: "Quantas caixas?", status: "active", created_at: diasAtras(ultimaHaDias + 30), updated_at: diasAtras(ultimaHaDias), ...extra });
+    .set({ id, customer_code: cliente, user_id: "u-ana", user_email: "ana@aurora.example", title: "Quantas caixas?", status: "active", created_at: diasAtras(ultimaHaDias + 30), updated_at: diasAtras(ultimaHaDias), ...extra });
 }
 
 async function dadosDa(id: string) {
@@ -97,13 +97,13 @@ describe("a retenção do Agent Dute", () => {
       [],
     );
     assert.deepEqual([viva!.customer_code, viva!.user_id, viva!.status, viva!.updated_at.toMillis()], ["ITAU", "u-ana", "active", diasAtras(2).toMillis()]);
-    const [itau, safra, ...outros] = await eventos();
+    const [aurora, horizonte, ...outros] = await eventos();
     assert.equal(outros.length, 0);
-    assert.deepEqual([itau!.customer_code, itau!.source, itau!.entity_type, itau!.actor.role], ["ITAU", CORE_EVENT_SOURCE, "retencao_do_agente", "sistema"]);
-    assert.deepEqual(itau!.payload, { id: "ret_20261026T064000", antes_de: "2025-10-26", mensagens: 3, conversas: 1, usos: 1, conversas_limpas: 1 });
-    assert.deepEqual(safra!.payload, { id: "ret_20261026T064000", antes_de: "2025-10-26", mensagens: 1, conversas: 1, usos: 1, conversas_limpas: 0 });
-    assert.equal(JSON.stringify([itau, safra]).includes("caixas"), false);
-    assert.equal(JSON.stringify([itau, safra]).includes("ana@itau.com"), false);
+    assert.deepEqual([aurora!.customer_code, aurora!.source, aurora!.entity_type, aurora!.actor.role], ["ITAU", CORE_EVENT_SOURCE, "retencao_do_agente", "sistema"]);
+    assert.deepEqual(aurora!.payload, { id: "ret_20261026T064000", antes_de: "2025-10-26", mensagens: 3, conversas: 1, usos: 1, conversas_limpas: 1 });
+    assert.deepEqual(horizonte!.payload, { id: "ret_20261026T064000", antes_de: "2025-10-26", mensagens: 1, conversas: 1, usos: 1, conversas_limpas: 0 });
+    assert.equal(JSON.stringify([aurora, horizonte]).includes("caixas"), false);
+    assert.equal(JSON.stringify([aurora, horizonte]).includes("ana@aurora.example"), false);
   });
 
   it("a conversa da rotina fica com o título, que é o nome dela, e a conversa sem mensagem velha não muda", async () => {

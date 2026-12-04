@@ -57,7 +57,7 @@ test("pedido cria consulta aprova e controla edição", async () => {
 });
 test("o pedido de um evento não se aprova pela API: recusa antes da decisão, e a solicitação continua aberta (eventos, parte 7)", async () => {
   // Como o envio da edição a cria (domain/eventos/envio.ts): a solicitação com o id da edição.
-  const criado = await createCustomerRequestTransaction(db, { type: "solicitacao", priority: "normal", title: "Evento · B2B Conference Necton · 2027", customer_code: "A", idempotency_key: "evento-api-0001", event_edition_id: "ced_0123456789abcdef", items: [{ sku_code: "SKU-A", quantity: 1 }] }, { uid: "cliente-a", role: "cliente", customer_code: "A", name: "Cliente A" });
+  const criado = await createCustomerRequestTransaction(db, { type: "solicitacao", priority: "normal", title: "Evento · B2B Conference DEMO-Banco Cerrado · 2027", customer_code: "A", idempotency_key: "evento-api-0001", event_edition_id: "ced_0123456789abcdef", items: [{ sku_code: "SKU-A", quantity: 1 }] }, { uid: "cliente-a", role: "cliente", customer_code: "A", name: "Cliente A" });
   const requestId = String(criado.id);
   await assert.rejects(run("PATCH", "/pedidos/{id}", { action: "approve", expected_status: "open" }, { id: requestId }, "evento-api-approve"), { code: "failed-precondition", message: "O pedido de um evento se aprova na confirmação da edição." });
   assert.equal((await run("GET", "/pedidos/{id}", undefined, { id: requestId })).data.status, "open");

@@ -6,7 +6,7 @@ describe("Esqueci minha senha", () => {
   it("sem e-mail, avisa o que falta; com e-mail, segue", () => {
     expect(problemaDaRecuperacao("")).toBe("Informe o e-mail para trocar a senha.");
     expect(problemaDaRecuperacao("   ")).toBe("Informe o e-mail para trocar a senha.");
-    expect(problemaDaRecuperacao("renata@itau.com.br")).toBeNull();
+    expect(problemaDaRecuperacao("renata@aurora.example")).toBeNull();
   });
 
   it("o envio que deu certo e o que falhou têm mensagens diferentes, e só a de sucesso fala da recuperação", () => {

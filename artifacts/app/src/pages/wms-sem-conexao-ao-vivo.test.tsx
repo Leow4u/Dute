@@ -222,7 +222,7 @@ describe("Devoluções › os retornos da Operação sem conexão", () => {
 
 describe("Configurações › Clientes › Avisos por e-mail sem conexão", () => {
   const avisos = (leitura: { itens: never[] | null; erro: boolean; falta: "conexao" | "servidor" | null; lidaEm: number | null }) => (
-    <SettingsCustomerNotifications customer={{ code: "ITAU", name: "Itaú Unibanco" }} contatos={{ leitura: { ...leitura, tentando: false, tentar: tentarComPromessa }, lista: [], reler: noop }} />
+    <SettingsCustomerNotifications customer={{ code: "ITAU", name: "DEMO-Banco Aurora" }} contatos={{ leitura: { ...leitura, tentando: false, tentar: tentarComPromessa }, lista: [], reler: noop }} />
   );
 
   it("sem nada lido: o aviso da conexão no lugar dos contatos; o servidor, a falha de antes", async () => {

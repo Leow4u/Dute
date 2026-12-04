@@ -66,8 +66,8 @@ beforeEach(async () => {
   set("customers/PROSP", { code: "PROSP", customer_code: "PROSP", name: "Prospect Novo", stage: "prospect", status: "active" });
 
   // O cliente com pedido e aceite autoriza o faturamento depois da execução, com prazo de perda de 90 dias.
-  set("contracts/itau-2026", {
-    id: "itau-2026",
+  set("contracts/aurora-2026", {
+    id: "aurora-2026",
     customer_code: "ITAU",
     regime_padrao: "por_demanda",
     autorizacao: { tipo: "pedido_aceite", prazo_perda_dias: 90 },
@@ -91,7 +91,7 @@ beforeEach(async () => {
     id: "pt_itau_v1",
     nome: "LPU de teste",
     customer_code: "ITAU",
-    contract_id: "itau-2026",
+    contract_id: "aurora-2026",
     variante: "Comercial",
     vigente_de: "2025-07-01",
     vigente_ate: null,
@@ -118,7 +118,7 @@ function key(): string {
 }
 
 const CLIENTES: Record<string, { contrato_id: string | null; contato_id: string }> = {
-  ITAU: { contrato_id: "itau-2026", contato_id: "ct_renata" },
+  ITAU: { contrato_id: "aurora-2026", contato_id: "ct_renata" },
   PROSP: { contrato_id: null, contato_id: "ct_prosp" },
 };
 
@@ -288,7 +288,7 @@ describe("registrar a autorização (N:N)", () => {
       {
         id: resultado.autorizacao_id,
         customer_code: "ITAU",
-        contrato_id: "itau-2026",
+        contrato_id: "aurora-2026",
         tipo: "pedido_aceite",
         origem: "manual",
         pedido: "4500000412",
@@ -347,7 +347,7 @@ describe("registrar a autorização (N:N)", () => {
     assert.deepEqual(registrado?.payload, {
       autorizacao_id: resultado.autorizacao_id,
       tipo: "pedido_aceite",
-      contrato_id: "itau-2026",
+      contrato_id: "aurora-2026",
       demandas: [a, b],
       a_faturar: [a, b],
       marcas: [],
@@ -610,7 +610,7 @@ describe("cancelar a autorização", () => {
     assert.deepEqual(evento?.payload, {
       autorizacao_id: primeira.autorizacao_id,
       tipo: "pedido_aceite",
-      contrato_id: "itau-2026",
+      contrato_id: "aurora-2026",
       demandas: [a, b],
       devolvidas: [b],
       marcas: [],

@@ -823,7 +823,7 @@ v3 de uma caixa. Desenho em
 
 A página "Eventos · do portal ao histórico" tem canvas próprio (privado,
 https://claude.ai/artifact/H1S2s47XbVPUxvyuxXJ7NQ): a proposta de 24/11/2026,
-depois do primeiro evento da BTG no portal (B2B Conference Necton, 28 e
+depois do primeiro evento da BTG no portal (B2B Conference DEMO-Banco Cerrado, 28 e
 29/01/2027, Hotel Unique), que o "Salvar como evento" do carrinho recusou pelo
 limite de 300 caracteres das observações. O Leonardo decidiu em 24/11/2026: o
 "Novo evento" nasce na tela Eventos, não no carrinho; o evento é o registro
@@ -835,7 +835,7 @@ Prancha aprovada pelo Leonardo em 25/11/2026. As partes 1 a 11 entraram na
 estão em homologação. A parte 12 retirou os modelos antigos ali pelo PR 663.
 A parte 13 acrescenta “Adotar pedido” à agenda, o vínculo com Devoluções na
 ficha e “Pedido adotado” no histórico do portal. O registro operacional está
-no [roteiro da Necton](../plataforma/eventos-necton-2027.md).
+no [roteiro da DEMO-Banco Cerrado](../plataforma/eventos-demo-cerrado-2027.md).
 As edições entraram em produção em 03/12/2026, na publicação única do
 commit `05b8adf9`. [Registro da publicação](../deploy-functions-manual.md#publicação-dos-eventos-em-03122026)
 As telas do

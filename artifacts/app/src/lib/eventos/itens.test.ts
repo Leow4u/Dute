@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { edicao, edicaoDaNecton, produtosDaNecton } from "@/test/eventos-necton";
+import { edicao, edicaoDaDemoCerrado, produtosDaDemoCerrado } from "@/test/eventos-demo-cerrado";
 
 import {
   ITENS_A_VISTA,
@@ -36,8 +36,8 @@ import type { ItemView } from "./tipos";
  * o item reduzido aos seis campos que o servidor aceita.
  */
 
-const NECTON = edicaoDaNecton();
-const PRODUTOS = produtosDaNecton();
+const DEMO_CERRADO = edicaoDaDemoCerrado();
+const PRODUTOS = produtosDaDemoCerrado();
 
 function item(extra: Partial<ItemView>): ItemView {
   return {
@@ -58,7 +58,7 @@ function item(extra: Partial<ItemView>): ItemView {
 
 describe("as famílias", () => {
   it("familiasDaEdicao agrupa A.01.0809.002.P/M/G/GG numa família de 700 peças com 'A.01.0809.002 · 4 tamanhos', e MAT-021 fica só com o código", () => {
-    const familias = familiasDaEdicao(NECTON.itens);
+    const familias = familiasDaEdicao(DEMO_CERRADO.itens);
     expect(familias).toHaveLength(40);
     expect(familias[0]).toMatchObject({ nome: "Polo Masculino Piquet Arpoador", codigo: "A.01.0809.002", categoria: "Polo", pecas: 700 });
     expect(familias[0].tamanhos.map(({ tamanho, item: linha }) => [tamanho, linha.quantity])).toEqual([
@@ -71,7 +71,7 @@ describe("as famílias", () => {
     const balcao = familias.find((familia) => familia.nome === "Balcão de Recepção")!;
     expect(descricaoDaFamilia(balcao)).toBe("MAT-021");
     expect(balcao.tamanhos.map((tamanho) => tamanho.tamanho)).toEqual([null]);
-    const caneca = familias.find((familia) => familia.nome === "Caneca Necton")!;
+    const caneca = familias.find((familia) => familia.nome === "Caneca DEMO-Banco Cerrado")!;
     expect(descricaoDaFamilia(caneca)).toBe("B.0412.001");
     expect(caneca.tamanhos.map((tamanho) => tamanho.tamanho)).toEqual(["Único"]);
     const sacola = familias.find((familia) => familia.nome === "Sacola Quadrada BTG")!;
@@ -80,16 +80,16 @@ describe("as famílias", () => {
   });
 
   it("categoriasDosItens conta os itens por tipo; filtrarFamilias pelo tipo e pela busca; ordenarFamilias como no Estoque e pelo nome", () => {
-    expect(categoriasDosItens(NECTON.itens)).toEqual([
+    expect(categoriasDosItens(DEMO_CERRADO.itens)).toEqual([
       { categoria: "Polo", itens: 28 },
       { categoria: "Camiseta", itens: 22 },
       { categoria: "Brindes", itens: 31 },
       { categoria: "Móveis", itens: 19 },
     ]);
-    const familias = familiasDaEdicao(NECTON.itens);
+    const familias = familiasDaEdicao(DEMO_CERRADO.itens);
     const polos = filtrarFamilias(familias, { busca: "", categoria: "Polo" });
     expect(polos.reduce((soma, familia) => soma + familia.tamanhos.length, 0)).toBe(28);
-    expect(filtrarFamilias(familias, { busca: "caneca", categoria: null }).map((familia) => familia.nome)).toEqual(["Caneca Necton"]);
+    expect(filtrarFamilias(familias, { busca: "caneca", categoria: null }).map((familia) => familia.nome)).toEqual(["Caneca DEMO-Banco Cerrado"]);
     expect(filtrarFamilias(familias, { busca: "a.01.0809", categoria: null }).map((familia) => familia.nome)).toEqual(["Polo Masculino Piquet Arpoador"]);
     expect(filtrarFamilias(familias, { busca: "balcao", categoria: null }).map((familia) => familia.nome)).toEqual(["Balcão de Recepção"]);
 
@@ -97,24 +97,24 @@ describe("as famílias", () => {
     expect(ordenarFamilias(familias, "estoque", invertidos)[0].nome).toBe("Pufe Redondo Modelo 07");
     expect(ordenarFamilias(familias, "estoque", PRODUTOS)[0].nome).toBe("Polo Masculino Piquet Arpoador");
     const porNome = ordenarFamilias(familias, "nome", PRODUTOS).map((familia) => familia.nome);
-    expect(porNome.slice(0, 2)).toEqual(["Balcão de Recepção", "Caderno Necton Modelo 01"]);
+    expect(porNome.slice(0, 2)).toEqual(["Balcão de Recepção", "Caderno DEMO-Banco Cerrado Modelo 01"]);
   });
 });
 
 describe("o resumo e o valor", () => {
   it("resumoComValor: '100 itens · 2.000 peças · R$ 86.400,00 em peças'; sem produto com valor, só '100 itens · 2.000 peças'", () => {
-    expect(resumoDosItens(NECTON.itens)).toBe("100 itens · 2.000 peças");
+    expect(resumoDosItens(DEMO_CERRADO.itens)).toBe("100 itens · 2.000 peças");
     expect(resumoDosItens([item({ quantity: 1 })])).toBe("1 item · 1 peça");
-    expect(valorDasPecas(NECTON.itens, PRODUTOS)).toBeCloseTo(86_400, 6);
-    expect(resumoComValor(NECTON.itens, PRODUTOS)).toBe("100 itens · 2.000 peças · R$ 86.400,00 em peças");
-    expect(resumoComValor(NECTON.itens, PRODUTOS.map((produto) => ({ ...produto, value: 0 })))).toBe("100 itens · 2.000 peças");
-    expect(resumoComValor(NECTON.itens, [])).toBe("100 itens · 2.000 peças");
+    expect(valorDasPecas(DEMO_CERRADO.itens, PRODUTOS)).toBeCloseTo(86_400, 6);
+    expect(resumoComValor(DEMO_CERRADO.itens, PRODUTOS)).toBe("100 itens · 2.000 peças · R$ 86.400,00 em peças");
+    expect(resumoComValor(DEMO_CERRADO.itens, PRODUTOS.map((produto) => ({ ...produto, value: 0 })))).toBe("100 itens · 2.000 peças");
+    expect(resumoComValor(DEMO_CERRADO.itens, [])).toBe("100 itens · 2.000 peças");
   });
 
   it("fotoDoItem: a foto do produto do mesmo SKU, ou null", () => {
     const comFoto = PRODUTOS.map((produto, indice) => (indice === 0 ? { ...produto, photoUrl: "https://foto/polo-p.jpg" } : produto));
-    expect(fotoDoItem(NECTON.itens[0], comFoto)).toBe("https://foto/polo-p.jpg");
-    expect(fotoDoItem(NECTON.itens[1], comFoto)).toBeNull();
+    expect(fotoDoItem(DEMO_CERRADO.itens[0], comFoto)).toBe("https://foto/polo-p.jpg");
+    expect(fotoDoItem(DEMO_CERRADO.itens[1], comFoto)).toBeNull();
     expect(fotoDoItem(item({}), comFoto)).toBeNull();
   });
 
@@ -132,7 +132,7 @@ describe("o resumo e o valor", () => {
 
 describe("a janela do Ver mais", () => {
   it("janelaDeFamilias(16) mostra famílias inteiras, 'Mostrando 16 de 100 itens' e 'Ver mais 30 itens'; a última página não tem próximos", () => {
-    const familias = familiasDaEdicao(NECTON.itens);
+    const familias = familiasDaEdicao(DEMO_CERRADO.itens);
     const primeira = janelaDeFamilias(familias, ITENS_A_VISTA);
     expect(primeira.familias).toHaveLength(9);
     expect(primeira.mostrando).toBe(16);
@@ -154,17 +154,17 @@ describe("a janela do Ver mais", () => {
 
 describe("mudar os itens", () => {
   it("comQuantidade com 0 tira o item; semFamilia tira os quatro tamanhos", () => {
-    const gg = NECTON.itens[3];
+    const gg = DEMO_CERRADO.itens[3];
     expect(gg.client_item_code).toBe("A.01.0809.002.GG");
-    const menos = comQuantidade(NECTON.itens, gg.sku_code, 0);
+    const menos = comQuantidade(DEMO_CERRADO.itens, gg.sku_code, 0);
     expect(menos).toHaveLength(99);
     expect(menos.some((linha) => linha.sku_code === gg.sku_code)).toBe(false);
-    const mais = comQuantidade(NECTON.itens, gg.sku_code, 95);
+    const mais = comQuantidade(DEMO_CERRADO.itens, gg.sku_code, 95);
     expect(mais[3].quantity).toBe(95);
     expect(mais).toHaveLength(100);
-    const [polo] = familiasDaEdicao(NECTON.itens);
-    expect(semFamilia(NECTON.itens, polo)).toHaveLength(96);
-    expect(familiasDaEdicao(semFamilia(NECTON.itens, polo))[0].nome).toBe("Polo Feminina Piquet Azul Marinho");
+    const [polo] = familiasDaEdicao(DEMO_CERRADO.itens);
+    expect(semFamilia(DEMO_CERRADO.itens, polo)).toHaveLength(96);
+    expect(familiasDaEdicao(semFamilia(DEMO_CERRADO.itens, polo))[0].nome).toBe("Polo Feminina Piquet Azul Marinho");
   });
 
   it("itemDeEntrada: o item lido, com foi, voltou, avariadas, nao_voltaram e observacao (nulos ou não), sai só com sku_code, client_item_code, product_name, size, category e quantity; o da tela sem size sai com size null, e nenhuma chave fica undefined", () => {
@@ -180,7 +180,7 @@ describe("mudar os itens", () => {
 
 describe("as linhas do cartão", () => {
   it("linhaDosItens: coleta antes do retorno, 'voltaram 63' depois; só a coleta e o vazio; linhaDoFechamento só com fechado_cents", () => {
-    expect(linhaDosItens(NECTON)).toBe("100 itens do estoque · 2.000 peças · coleta no cliente: 2.190 produtos");
+    expect(linhaDosItens(DEMO_CERRADO)).toBe("100 itens do estoque · 2.000 peças · coleta no cliente: 2.190 produtos");
     const itensDaFeira = Array.from({ length: 18 }, (_, indice) =>
       item({ sku_code: `BTG-1${String(indice).padStart(5, "0")}`, quantity: indice < 10 ? 4 : 3, foi: indice < 10 ? 4 : 3, voltou: indice === 0 ? 3 : indice < 10 ? 4 : 3 }),
     );
@@ -202,11 +202,11 @@ describe("as linhas do cartão", () => {
 
 describe("a falta de saldo", () => {
   it("faltasDeSaldo: o GG de 120 com 80 livres falta 40, e o item cujo SKU não está em produtos falta inteiro (disponível 0, falta igual à quantidade no evento); textoDasFaltas dá só as três primeiras, com 'no evento X, disponível Y', '1 item' no singular e null sem falta", () => {
-    expect(faltasDeSaldo(NECTON.itens, PRODUTOS)).toEqual([]);
+    expect(faltasDeSaldo(DEMO_CERRADO.itens, PRODUTOS)).toEqual([]);
     expect(textoDasFaltas([])).toBeNull();
-    const gg = NECTON.itens[3];
+    const gg = DEMO_CERRADO.itens[3];
     const itens = [
-      ...comQuantidade(NECTON.itens, gg.sku_code, 120),
+      ...comQuantidade(DEMO_CERRADO.itens, gg.sku_code, 120),
       item({ sku_code: "BTG-ARQUIVADO", product_name: "Caneca Térmica", quantity: 50 }),
     ];
     const produtos = PRODUTOS.map((produto) => (produto.sku === gg.sku_code ? { ...produto, available: 80 } : produto));
@@ -219,7 +219,7 @@ describe("a falta de saldo", () => {
       "Falta saldo em 2 itens: Polo Masculino Piquet Arpoador · GG (no evento 120, disponível 80), Caneca Térmica (no evento 50, disponível 0)",
     );
     expect(textoDasFaltas(faltas.slice(0, 1))).toBe("Falta saldo em 1 item: Polo Masculino Piquet Arpoador · GG (no evento 120, disponível 80)");
-    const muitas = faltasDeSaldo(NECTON.itens.slice(0, 5), []);
+    const muitas = faltasDeSaldo(DEMO_CERRADO.itens.slice(0, 5), []);
     expect(muitas).toHaveLength(5);
     expect(textoDasFaltas(muitas)).toBe(
       "Falta saldo em 5 itens: Polo Masculino Piquet Arpoador · P (no evento 120, disponível 0), Polo Masculino Piquet Arpoador · M (no evento 300, disponível 0), Polo Masculino Piquet Arpoador · G (no evento 200, disponível 0)",

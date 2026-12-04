@@ -367,7 +367,7 @@ describe("a etapa da demanda com a autorização", () => {
 describe("um só formato para a autorização (registrada à mão ou da medição aprovada)", () => {
   const comum = {
     customer_code: "SAFRA",
-    contrato_id: "safra-2026",
+    contrato_id: "horizonte-2026",
     recebida_em: "2026-11-03",
     registrada_por: "uid_1",
     registrada_por_papel: "comercial",
@@ -395,7 +395,7 @@ describe("um só formato para a autorização (registrada à mão ou da mediçã
     valor_cents: 480_000,
     demanda_numeros: ["10050", "10051"],
     origem: "medicao",
-    medicao_id: "safra-2026_2026-10",
+    medicao_id: "horizonte-2026_2026-10",
     competencia: "2026-10",
     demandas_pendentes: [{ numero: "10052", motivo: "proposta sem fechamento" }],
     contato_id: "ct_safra",

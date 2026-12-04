@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
 
-import { EDICAO_DA_NECTON } from "@/test/edicao-da-necton";
+import { EDICAO_DA_DEMO_CERRADO } from "@/test/edicao-da-demo-cerrado";
 import { ClienteEventoRomaneio } from "./evento-romaneio";
 
 const estado = vi.hoisted(() => ({ codigo: "BTG", busca: "", ler: vi.fn() }));
@@ -14,22 +14,22 @@ vi.mock("wouter", async (real) => ({ ...(await real<typeof import("wouter")>()),
 function tela(codigo: string, id: string | null) {
   estado.codigo = codigo;
   estado.busca = id ? `?id=${encodeURIComponent(id)}` : "";
-  estado.ler.mockReturnValue({ edicao: EDICAO_DA_NECTON, erro: false, tentar: vi.fn(), tentando: false, lidaEm: null, falta: null });
+  estado.ler.mockReturnValue({ edicao: EDICAO_DA_DEMO_CERRADO, erro: false, tentar: vi.fn(), tentando: false, lidaEm: null, falta: null });
   return renderToStaticMarkup(<Router ssrPath="/portal/eventos/romaneio"><ClienteEventoRomaneio /></Router>);
 }
 
 describe("ClienteEventoRomaneio", () => {
   it("imprime o documento do cliente da conta", () => {
-    const html = tela("BTG", EDICAO_DA_NECTON.id);
-    expect(estado.ler).toHaveBeenLastCalledWith(EDICAO_DA_NECTON.id);
+    const html = tela("BTG", EDICAO_DA_DEMO_CERRADO.id);
+    expect(estado.ler).toHaveBeenLastCalledWith(EDICAO_DA_DEMO_CERRADO.id);
     expect(html).toContain("BTG Pactual");
     expect(html).toContain('aria-label="Romaneio PED-0007"');
   });
-  it.each([["outro cliente", EDICAO_DA_NECTON.id], ["BTG", "ced_outro"], ["BTG", "caminho/invalido"], ["BTG", null]])(
+  it.each([["outro cliente", EDICAO_DA_DEMO_CERRADO.id], ["BTG", "ced_outro"], ["BTG", "caminho/invalido"], ["BTG", null]])(
     "protege a folha ao trocar de cliente ou de link (%s, %s)", (codigo, id) => {
       const html = tela(codigo!, id);
       expect(html).not.toContain("PED-0007");
-      expect(html).not.toContain("B2B Conference Necton");
+      expect(html).not.toContain("B2B Conference DEMO-Banco Cerrado");
       expect(html).toContain("Edição não encontrada");
     },
   );

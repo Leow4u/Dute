@@ -1,12 +1,12 @@
 import type { EdicaoView, FotoView, PedidoView } from "@/lib/eventos/tipos";
 
 import { itensDeTeste } from "./eventos-lista";
-import { edicao, edicaoDaNecton, feito, momento } from "./eventos-necton";
+import { edicao, edicaoDaDemoCerrado, feito, momento } from "./eventos-demo-cerrado";
 
 /**
  * A agenda dos eventos da Armazenagem como dado dos testes
  * (docs/mockups/EventosWmsLista.dc.html): as cinco linhas da prancha, uma por
- * status (a Necton enviada, a convenção confirmada, o rascunho da feira, o
+ * status (a DEMO-Banco Cerrado enviada, a convenção confirmada, o rascunho da feira, o
  * workshop no evento e o encontro retornado), de dois clientes. O nome de
  * cada cliente fica no teste (o cadastro da tela). Dados sintéticos.
  */
@@ -45,8 +45,8 @@ function fotos(quantas: number): FotoView[] {
   }));
 }
 
-/** Para confirmar: a Necton enviada, com a solicitação PED-0007 e ainda sem o pedido. */
-export const NECTON_ENVIADA_COM_PEDIDO: EdicaoView = edicaoDaNecton({
+/** Para confirmar: a DEMO-Banco Cerrado enviada, com a solicitação PED-0007 e ainda sem o pedido. */
+export const DEMO_CERRADO_ENVIADA_COM_PEDIDO: EdicaoView = edicaoDaDemoCerrado({
   status: "enviado",
   edicao: 3,
   pedido: pedidoDaEdicao({ request_id: "creq_0000000000000007", request_number: "PED-0007" }),
@@ -56,7 +56,7 @@ export const NECTON_ENVIADA_COM_PEDIDO: EdicaoView = edicaoDaNecton({
 /** Próximos: a convenção do outro cliente, confirmada, com o pedido e o "separar até". */
 export const CONVENCAO_CONFIRMADA: EdicaoView = edicao({
   id: "ced_00000000000000a7",
-  customer_code: "Itau",
+  customer_code: "DEMO-Banco Aurora",
   event_id: "cve_00000000000000a7",
   event_name: "Convenção regional",
   label: "2027",

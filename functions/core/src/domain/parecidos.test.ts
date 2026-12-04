@@ -8,10 +8,10 @@ import { interpretarPedidoDeParecidos, parecidosDoPedido, vetorDoPedido, type Ca
 
 /**
  * Os orçamentos parecidos (parte 5.3b), num caso resolvido à mão. O pedido da
- * demanda 10050 do Itaú tem 12 mesas e 40 cadeiras. No Itaú, a 10045 fez 14
+ * demanda 10050 do DEMO-Banco Aurora tem 12 mesas e 40 cadeiras. No DEMO-Banco Aurora, a 10045 fez 14
  * mesas e 40 cadeiras (quase o mesmo), a 10046 só 40 cadeiras (a metade) e a
- * 10047 só armários (nada em comum). No Safra, a 20001 fez exatamente o mesmo
- * pedido, e nunca aparece para o Itaú. Dados sintéticos.
+ * 10047 só armários (nada em comum). No DEMO-Banco Horizonte, a 20001 fez exatamente o mesmo
+ * pedido, e nunca aparece para o DEMO-Banco Aurora. Dados sintéticos.
  */
 
 function caso(demanda: string, customer: string, itens: Record<string, number>, extra: Partial<CasoLido> = {}): CasoLido {

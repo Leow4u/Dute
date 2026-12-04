@@ -23,7 +23,7 @@ beforeEach(async () => {
   const customers = db.collection("customers");
   // BTG como pode estar no dute-prod: sem sigla, sem client_profiles e sem client_access.
   await customers.doc("BTG_Pactual").set({ code: "BTG Pactual", name: "BTG Pactual", status: "active" });
-  await customers.doc("Ita_").set({ code: "Itaú", customer_code: "Itaú", name: "Itaú Unibanco", sku_prefix: "ITAU", status: "active", archived: false });
+  await customers.doc("aurora_").set({ code: "DEMO-Banco Aurora", customer_code: "DEMO-Banco Aurora", name: "DEMO-Banco Aurora", sku_prefix: "ITAU", status: "active", archived: false });
   await customers.doc("Antigo").set({ code: "Antigo", customer_code: "Antigo", name: "Antigo", sku_prefix: "ANT", status: "archived", archived: true });
   await customers.doc("ACME").set({ code: "ACME", customer_code: "ACME", name: "Acme Ltda", stage: "prospect", status: "active" });
   await customers.doc("Mudancas").set({ code: "Mudancas", customer_code: "Mudancas", name: "Mudanças SP", stage: "cliente", status: "active" });
@@ -43,7 +43,7 @@ function invite(customerCode: string, role = "cliente") {
 
 describe("convite de cliente confere o cadastro pelo código", () => {
   it("cliente com sigla, achado por code ou por customer_code", async () => {
-    await assert.doesNotReject(invite("Itaú"));
+    await assert.doesNotReject(invite("DEMO-Banco Aurora"));
     await assert.doesNotReject(invite("Legado"));
   });
 

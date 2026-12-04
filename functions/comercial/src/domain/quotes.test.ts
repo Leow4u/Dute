@@ -18,7 +18,7 @@ const QUOTE = {
   edicao: 3,
   customer_code: "ITAU",
   data_base: "2026-10-14",
-  tabela: { id: "pt_itau", nome: "LPU Itaú v2.0", variante: "Comercial" },
+  tabela: { id: "pt_itau", nome: "LPU DEMO-Banco Aurora v2.0", variante: "Comercial" },
   linhas: [],
   subtotal_cents: 0,
   ajustes_cents: 0,

@@ -39,7 +39,7 @@ describe("a retenção dos avisos", () => {
   it("o evento leva só contagens: e-mail, texto ou nome não passam", () => {
     const base = { id: "ret_20261026T062000", antes_de: "2026-07-28", avisos: 1, emails: 1, por_cliente: [{ cliente: "ITAU", avisos: 1, emails: 1 }] };
     const schema = OPERACAO_EVENT_PAYLOADS["retention.applied"];
-    assert.equal(schema.safeParse({ ...base, para: ["gestora@itau.com"] }).success, false);
+    assert.equal(schema.safeParse({ ...base, para: ["gestora@aurora.example"] }).success, false);
     assert.equal(schema.safeParse({ ...base, por_cliente: [{ cliente: "ITAU", avisos: 1, emails: 1, assunto: "OS agendada" }] }).success, false);
     assert.equal(schema.safeParse({ ...base, avisos: -1 }).success, false);
   });

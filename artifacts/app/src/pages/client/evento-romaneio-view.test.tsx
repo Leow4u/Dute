@@ -5,11 +5,11 @@ import { Router } from "wouter";
 
 import { folhaDoRomaneioDaEdicao, type EstadoDoRomaneioDoEvento } from "@/lib/eventos/romaneio";
 import { violacoesDeAcessibilidade } from "@/test/acessibilidade";
-import { EDICAO_DA_NECTON } from "@/test/edicao-da-necton";
+import { EDICAO_DA_DEMO_CERRADO } from "@/test/edicao-da-demo-cerrado";
 import { EventoRomaneioView } from "./evento-romaneio-view";
 
-const folha = folhaDoRomaneioDaEdicao(EDICAO_DA_NECTON, "BTG Pactual");
-const voltar = { href: "/portal/eventos/edicao?id=ced_1", rotulo: "B2B Conference Necton · 2027" };
+const folha = folhaDoRomaneioDaEdicao(EDICAO_DA_DEMO_CERRADO, "BTG Pactual");
+const voltar = { href: "/portal/eventos/edicao?id=ced_1", rotulo: "B2B Conference DEMO-Banco Cerrado · 2027" };
 
 function tela(estado: EstadoDoRomaneioDoEvento) {
   return renderToStaticMarkup(<Router ssrPath="/portal/eventos/romaneio"><EventoRomaneioView estado={estado} folha={estado === "pronto" ? folha : null} voltar={voltar} onImprimir={() => undefined} /></Router>);
@@ -23,7 +23,7 @@ describe("Romaneio do portal", () => {
     expect(dom.querySelector(".no-print a")?.getAttribute("href")).toBe(voltar.href);
     expect(dom.querySelector(".no-print button")?.hasAttribute("disabled")).toBe(false);
     expect(dom.querySelector("article")?.textContent).not.toMatch(/CX-|Guilherme|R\$|posição/i);
-    expect(dom.querySelector("tbody:last-of-type")?.textContent).toContain("Caneta Necton");
+    expect(dom.querySelector("tbody:last-of-type")?.textContent).toContain("Caneta DEMO-Banco Cerrado");
     expect(await violacoesDeAcessibilidade(html)).toEqual([]);
   });
 

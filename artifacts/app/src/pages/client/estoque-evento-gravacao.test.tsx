@@ -7,7 +7,7 @@ import { comQuantidade, type ItemLido } from "@/lib/eventos/itens";
 import { itensComProduto, type ProdutoDoCatalogo } from "@/lib/eventos/itens-do-estoque";
 import type { EdicaoView, ItemDaEdicao, ItemView, PatchDaEdicao, ResultadoDoSalvar } from "@/lib/eventos/tipos";
 import type { ErroDaCallable } from "@/lib/wms/erro-da-callable";
-import { edicao } from "@/test/eventos-necton";
+import { edicao } from "@/test/eventos-demo-cerrado";
 
 /**
  * A gravação dos itens do evento no Estoque do portal (parte 5 dos Eventos,
@@ -52,10 +52,10 @@ function lida(item: ItemDaEdicao): ItemView {
 const POLO_M = lida({ sku_code: "BTG-000002", client_item_code: "A.01.0809.002.M", product_name: "Polo Masculino Piquet Arpoador", size: "M", category: "Polo", quantity: 300 });
 const POLO_G = lida({ ...POLO_M, sku_code: "BTG-000003", client_item_code: "A.01.0809.002.G", size: "G", quantity: 200 });
 const TOALHA: ProdutoDoCatalogo = { sku: "BTG-000101", clientItemCode: "C.0659.001.U", name: "Toalha de Academia", size: null, category: "Toalha" };
-const CANECA: ProdutoDoCatalogo = { sku: "BTG-000102", clientItemCode: "B.0412.001.U", name: "Caneca Necton", size: null, category: "Brindes" };
+const CANECA: ProdutoDoCatalogo = { sku: "BTG-000102", clientItemCode: "B.0412.001.U", name: "Caneca DEMO-Banco Cerrado", size: null, category: "Brindes" };
 
 /** O rascunho no servidor, na versão 3: a polo M (300) e a G (200). */
-const EDICAO: EdicaoView = edicao({ id: "ced_0123456789abcdef", event_name: "B2B Conference Necton", edicao: 3, itens: [POLO_M, POLO_G] });
+const EDICAO: EdicaoView = edicao({ id: "ced_0123456789abcdef", event_name: "B2B Conference DEMO-Banco Cerrado", edicao: 3, itens: [POLO_M, POLO_G] });
 
 /**
  * Outro rascunho do mesmo cliente, na versão 7, com a caneca (40): o que o
@@ -66,7 +66,7 @@ const OUTRA: EdicaoView = edicao({
   id: "ced_fedcba9876543210",
   event_name: "Feira de Varejo",
   edicao: 7,
-  itens: [lida({ sku_code: "BTG-000102", client_item_code: "B.0412.001.U", product_name: "Caneca Necton", size: null, category: "Brindes", quantity: 40 })],
+  itens: [lida({ sku_code: "BTG-000102", client_item_code: "B.0412.001.U", product_name: "Caneca DEMO-Banco Cerrado", size: null, category: "Brindes", quantity: 40 })],
 });
 
 const SEIS_CHAVES = ["category", "client_item_code", "product_name", "quantity", "size", "sku_code"];
@@ -587,7 +587,7 @@ describe("a gravação por edição, com o ?evento= trocando no Estoque montado"
       expected_edicao: 7,
       patch: {
         itens: [
-          { sku_code: "BTG-000102", client_item_code: "B.0412.001.U", product_name: "Caneca Necton", size: null, category: "Brindes", quantity: 40 },
+          { sku_code: "BTG-000102", client_item_code: "B.0412.001.U", product_name: "Caneca DEMO-Banco Cerrado", size: null, category: "Brindes", quantity: 40 },
           { sku_code: "BTG-000101", client_item_code: "C.0659.001.U", product_name: "Toalha de Academia", size: null, category: "Toalha", quantity: 1 },
         ],
       },

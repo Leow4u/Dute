@@ -1,5 +1,5 @@
 {
-  "_leia": "Casos de referência dos Eventos (lib/dominio/src/eventos.ts, spec docs/superpowers/specs/2026-11-26-eventos-design.md). Rodam no vitest do app e no node --test de functions/wms, contra a cópia de lá. problema: null quando o cronograma vale; label: null quando não há o momento evento com data; separarAte: null sem a entrega no local e sem o evento com data. O cronograma da Necton é o da prancha EventosPortalNovo.",
+  "_leia": "Casos de referência dos Eventos (lib/dominio/src/eventos.ts, spec docs/superpowers/specs/2026-11-26-eventos-design.md). Rodam no vitest do app e no node --test de functions/wms, contra a cópia de lá. problema: null quando o cronograma vale; label: null quando não há o momento evento com data; separarAte: null sem a entrega no local e sem o evento com data. O cronograma da DEMO-Banco Cerrado é o da prancha EventosPortalNovo.",
   "transicoes": [
     { "de": "rascunho", "para": "enviado", "pode": true },
     { "de": "enviado", "para": "confirmado", "pode": true },
@@ -19,7 +19,7 @@
   ],
   "cronogramas": [
     {
-      "caso": "a Necton de 2027: os sete momentos, com itens e coleta",
+      "caso": "a DEMO-Banco Cerrado de 2027: os sete momentos, com itens e coleta",
       "momentos": [
         { "tipo": "coleta_no_cliente", "data": "2027-01-28", "hora": "05:00" },
         { "tipo": "entrega_no_local", "data": "2027-01-28", "hora": "08:30" },
@@ -292,7 +292,7 @@
       "problema": null
     },
     {
-      "caso": "a Necton com um outro momento no fim da lista e a data no meio do cronograma",
+      "caso": "a DEMO-Banco Cerrado com um outro momento no fim da lista e a data no meio do cronograma",
       "momentos": [
         { "tipo": "coleta_no_cliente", "data": "2027-01-28", "hora": "05:00" },
         { "tipo": "entrega_no_local", "data": "2027-01-28", "hora": "08:30" },
@@ -384,14 +384,14 @@
     }
   ],
   "retornos": [
-    { "caso": "a Necton: de 2000 que foram, 1994 voltaram e 3 avariadas", "foi": 2000, "voltou": 1994, "avariadas": 3, "naoVoltaram": 3 },
+    { "caso": "a DEMO-Banco Cerrado: de 2000 que foram, 1994 voltaram e 3 avariadas", "foi": 2000, "voltou": 1994, "avariadas": 3, "naoVoltaram": 3 },
     { "caso": "tudo voltou", "foi": 100, "voltou": 100, "avariadas": 0, "naoVoltaram": 0 },
     { "caso": "nunca negativo", "foi": 10, "voltou": 9, "avariadas": 3, "naoVoltaram": 0 },
     { "caso": "nada voltou", "foi": 5, "voltou": 0, "avariadas": 0, "naoVoltaram": 5 }
   ],
   "labels": [
     {
-      "caso": "o ano do evento da Necton",
+      "caso": "o ano do evento da DEMO-Banco Cerrado",
       "momentos": [
         { "tipo": "coleta_no_cliente", "data": "2027-01-28", "hora": "05:00" },
         { "tipo": "evento", "data": "2027-01-29", "hora": "08:00", "ate": "20:00" }
@@ -422,7 +422,7 @@
     }
   ],
   "vesperas": [
-    { "caso": "a véspera da entrega da Necton", "data": "2027-01-28", "vespera": "2027-01-27" },
+    { "caso": "a véspera da entrega da DEMO-Banco Cerrado", "data": "2027-01-28", "vespera": "2027-01-27" },
     { "caso": "a virada do mês", "data": "2027-03-01", "vespera": "2027-02-28" },
     { "caso": "a virada do ano", "data": "2027-01-01", "vespera": "2026-12-31" },
     { "caso": "março do ano bissexto", "data": "2028-03-01", "vespera": "2028-02-29" },

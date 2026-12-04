@@ -92,11 +92,11 @@ const momento = (tipo: string, data: string, hora: string, extra: Record<string,
 
 const ONDE = { local: "Hotel Unique", endereco: "Av. Brigadeiro Luís Antônio, 4700" };
 
-/** A Necton de 28/01/2027 com a Polo do estoque: a entrega, o evento e o retorno. */
-async function necton(chave: string, quantidade: number, nome = "Polo Masculino Piquet Preto") {
+/** A DEMO-Banco Cerrado de 28/01/2027 com a Polo do estoque: a entrega, o evento e o retorno. */
+async function demoCerrado(chave: string, quantidade: number, nome = "Polo Masculino Piquet Preto") {
   return criar({
     idempotency_key: chave,
-    name: "B2B Conference Necton",
+    name: "B2B Conference DEMO-Banco Cerrado",
     patch: {
       onde: ONDE,
       cronograma: [
@@ -133,9 +133,9 @@ async function enviar(id: string, chave: string) {
   });
 }
 
-/** A Necton enviada com a Polo: a solicitação aberta e a reserva (1.200, se nada disser). */
+/** A DEMO-Banco Cerrado enviada com a Polo: a solicitação aberta e a reserva (1.200, se nada disser). */
 async function enviadaComPedido(sufixo: string, quantidade = 1200) {
-  const r = await necton(`necton-envio-${sufixo}`, quantidade);
+  const r = await demoCerrado(`demo-cerrado-envio-${sufixo}`, quantidade);
   const enviado = await enviar(r.id, `enviar-envio-${sufixo}`);
   return { id: r.id, requestId: String(enviado.request_id) };
 }
@@ -283,7 +283,7 @@ describe("o envio da edição do evento e o pedido", () => {
   });
 
   it("3. enviar com itens cria a solicitação na mesma transação, e a edição guarda request_id e request_number", async () => {
-    const r = await necton("necton-envio-0003", 1200);
+    const r = await demoCerrado("demo-cerrado-envio-0003", 1200);
     const enviado = await enviar(r.id, "enviar-envio-0003");
     assert.equal(enviado.status, "enviado");
     const requestId = String(enviado.request_id);
@@ -291,8 +291,8 @@ describe("o envio da edição do evento e o pedido", () => {
 
     const solicitacao = await dados(`customer_requests/${requestId}`);
     assert.equal(solicitacao.type, "retirada");
-    assert.equal(solicitacao.title, "Evento · B2B Conference Necton · 2027");
-    assert.equal(solicitacao.description, "Evento B2B Conference Necton, edição 2027: entrega em Hotel Unique");
+    assert.equal(solicitacao.title, "Evento · B2B Conference DEMO-Banco Cerrado · 2027");
+    assert.equal(solicitacao.description, "Evento B2B Conference DEMO-Banco Cerrado, edição 2027: entrega em Hotel Unique");
     assert.equal(solicitacao.destination, "Hotel Unique · Av. Brigadeiro Luís Antônio, 4700");
     assert.equal(solicitacao.due_at, "2027-01-28T11:30:00.000Z");
     assert.equal(solicitacao.request_number, "PED-0001");
@@ -312,7 +312,7 @@ describe("o envio da edição do evento e o pedido", () => {
   });
 
   it("4. clique duplo: a mesma chave devolve a mesma solicitação sem segunda reserva; outra chave recusa 'A edição já foi enviada.'", async () => {
-    const r = await necton("necton-envio-0004", 1200);
+    const r = await demoCerrado("demo-cerrado-envio-0004", 1200);
     const primeiro = await enviar(r.id, "enviar-envio-0004");
     const segundo = await enviar(r.id, "enviar-envio-0004");
     assert.equal(segundo.request_id, primeiro.request_id);
@@ -326,7 +326,7 @@ describe("o envio da edição do evento e o pedido", () => {
   });
 
   it("5. saldo insuficiente: recusa com a frase de sempre e nada grava", async () => {
-    const r = await necton("necton-envio-0005", 2500);
+    const r = await demoCerrado("demo-cerrado-envio-0005", 2500);
     await recusa(enviar(r.id, "enviar-envio-0005"), "failed-precondition", "Saldo insuficiente para o SKU BTG-000001. Disponível: 2000; solicitado: 2500.");
 
     const edicao = await gravada(r.id);
@@ -343,8 +343,8 @@ describe("o envio da edição do evento e o pedido", () => {
 
   it("6. a edição só com coleta envia sem solicitação", async () => {
     const r = await criar({
-      idempotency_key: "necton-envio-0006",
-      name: "B2B Conference Necton",
+      idempotency_key: "demo-cerrado-envio-0006",
+      name: "B2B Conference DEMO-Banco Cerrado",
       patch: {
         onde: ONDE,
         coleta: { quantidade: 300 },
@@ -461,7 +461,7 @@ describe("o envio da edição do evento e o pedido", () => {
   });
 
   it("11. o rascunho é excluído e some, e a repetição devolve o mesmo; a enviada só com coleta cancela sem solicitação", async () => {
-    const rascunho = await necton("necton-envio-0011", 1200);
+    const rascunho = await demoCerrado("demo-cerrado-envio-0011", 1200);
     assert.deepEqual(await cancelarComSolicitacao(rascunho.id, "excluir-envio-0011"), { id: rascunho.id, resultado: "excluida" });
     assert.equal((await db.collection(EDICOES_COLLECTION).doc(rascunho.id).get()).exists, false);
     // A resposta perdida: a repetição com a mesma chave devolve o recibo da exclusão; com outra chave, a edição não existe.
@@ -469,8 +469,8 @@ describe("o envio da edição do evento e o pedido", () => {
     await recusa(cancelarComSolicitacao(rascunho.id, "excluir-envio-0011b"), "not-found", "Edição não encontrada.");
 
     const soColeta = await criar({
-      idempotency_key: "necton-envio-0011c",
-      name: "B2B Conference Necton",
+      idempotency_key: "demo-cerrado-envio-0011c",
+      name: "B2B Conference DEMO-Banco Cerrado",
       patch: {
         onde: ONDE,
         coleta: { quantidade: 300 },
@@ -551,7 +551,7 @@ describe("o envio da edição do evento e o pedido", () => {
   it("14. o envio que entra entre a leitura e a transação do cancelamento recusa, e a edição não fica cancelada com a solicitação aberta", async () => {
     // Duas abas: uma exclui o rascunho, a outra o envia no meio. A cliente sem motivo e a coordenação com ele caem no mesmo ramo.
     const corrida = async (sufixo: string, ator: Ator, decidida: string, motivo?: string) => {
-      const r = await necton(`necton-envio-${sufixo}`, 1200);
+      const r = await demoCerrado(`demo-cerrado-envio-${sufixo}`, 1200);
       const requestId = idDaSolicitacao(r.id);
       const comEnvio = dbComGancho("depoisDaLeitura", () => enviar(r.id, `enviar-envio-${sufixo}`));
       const input = entradaDe(CancelarEdicaoSchema, { id: r.id, idempotency_key: `excluir-envio-${sufixo}`, ...(motivo ? { motivo } : {}) });
@@ -632,7 +632,7 @@ describe("o envio da edição do evento e o pedido", () => {
 
   it("18. o código corrigido no estoque depois do rascunho recusa o envio dizendo o item, e nada grava", async () => {
     await projecaoDaPolo();
-    const r = await necton("necton-envio-0018", 1200);
+    const r = await demoCerrado("demo-cerrado-envio-0018", 1200);
     assert.equal((await gravada(r.id)).itens[0].size, "P");
     // Como tools/corrigir-codigo-do-produto, no caminho do código livre: o mesmo SKU muda de código no cadastro, nos saldos e no portal.
     await Promise.all([
@@ -662,7 +662,7 @@ describe("o envio da edição do evento e o pedido", () => {
 
   it("19. só o nome mudou: o envio passa, e a solicitação, a reserva e o portal ficam com o nome do estoque", async () => {
     await projecaoDaPolo();
-    const r = await necton("necton-envio-0019", 1200, "Polo masculino piquet preto");
+    const r = await demoCerrado("demo-cerrado-envio-0019", 1200, "Polo masculino piquet preto");
     const enviado = await enviar(r.id, "enviar-envio-0019");
     assert.equal(enviado.status, "enviado");
     const requestId = String(enviado.request_id);
@@ -690,8 +690,8 @@ describe("o envio da edição do evento e o pedido", () => {
     await salvar(id, 2, { onde: { local: "Expo Center Norte", endereco: "R. José Bernardo Pinto, 333" } });
     for (const lida of await lidas()) {
       assert.equal(lida.destination, "Expo Center Norte · R. José Bernardo Pinto, 333");
-      assert.equal(lida.description, "Evento B2B Conference Necton, edição 2027: entrega em Expo Center Norte");
-      assert.equal(lida.title, "Evento · B2B Conference Necton · 2027");
+      assert.equal(lida.description, "Evento B2B Conference DEMO-Banco Cerrado, edição 2027: entrega em Expo Center Norte");
+      assert.equal(lida.title, "Evento · B2B Conference DEMO-Banco Cerrado · 2027");
       assert.equal(lida.due_at, "2027-01-28T11:30:00.000Z");
     }
 
@@ -706,23 +706,23 @@ describe("o envio da edição do evento e o pedido", () => {
     assert.equal((await gravada(id)).label, "2027");
     for (const lida of await lidas()) {
       assert.equal(lida.due_at, "2027-01-27T10:00:00.000Z");
-      assert.equal(lida.title, "Evento · B2B Conference Necton · 2027");
+      assert.equal(lida.title, "Evento · B2B Conference DEMO-Banco Cerrado · 2027");
       assert.equal(lida.destination, "Expo Center Norte · R. José Bernardo Pinto, 333");
     }
 
     // O label novo: a linha de Pedidos › Para aprovar diz "Evento · nome · label".
-    await salvar(id, 4, { label: "Necton 27" });
+    await salvar(id, 4, { label: "DEMO-Banco Cerrado 27" });
     for (const lida of await lidas()) {
-      assert.equal(lida.title, "Evento · B2B Conference Necton · Necton 27");
-      assert.equal(lida.description, "Evento B2B Conference Necton, edição Necton 27: entrega em Expo Center Norte");
+      assert.equal(lida.title, "Evento · B2B Conference DEMO-Banco Cerrado · DEMO-Banco Cerrado 27");
+      assert.equal(lida.description, "Evento B2B Conference DEMO-Banco Cerrado, edição DEMO-Banco Cerrado 27: entrega em Expo Center Norte");
       assert.equal(lida.due_at, "2027-01-27T10:00:00.000Z");
     }
 
     // O nome novo do evento.
-    await salvar(id, 5, { evento: { name: "Necton Summit" } });
+    await salvar(id, 5, { evento: { name: "DEMO-Banco Cerrado Summit" } });
     for (const lida of await lidas()) {
-      assert.equal(lida.title, "Evento · Necton Summit · Necton 27");
-      assert.equal(lida.description, "Evento Necton Summit, edição Necton 27: entrega em Expo Center Norte");
+      assert.equal(lida.title, "Evento · DEMO-Banco Cerrado Summit · DEMO-Banco Cerrado 27");
+      assert.equal(lida.description, "Evento DEMO-Banco Cerrado Summit, edição DEMO-Banco Cerrado 27: entrega em Expo Center Norte");
     }
 
     // Só o contato no local, com o local e o endereço iguais: nada difere, e nenhum dos dois é regravado.
@@ -743,7 +743,7 @@ describe("o envio da edição do evento e o pedido", () => {
     assert.deepEqual(await carimbos(), antes);
     for (const lida of await lidas()) {
       assert.equal(lida.destination, "Expo Center Norte · R. José Bernardo Pinto, 333");
-      assert.equal(lida.title, "Evento · Necton Summit · Necton 27");
+      assert.equal(lida.title, "Evento · DEMO-Banco Cerrado Summit · DEMO-Banco Cerrado 27");
       assert.equal(lida.status, "open");
     }
   });

@@ -38,7 +38,7 @@ function isRegistro(value: unknown): value is Registro {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-/** Sem acento e em minúsculas: a busca não diferencia "Itaú" de "itau". */
+/** Sem acento e em minúsculas: a busca não diferencia "DEMO-Banco Aurora" de "aurora". */
 function semAcento(value: unknown): string {
   return texto(value).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 }
@@ -188,7 +188,7 @@ export function filtrarCadastros(
 
 const CONECTIVOS = new Set(["DE", "DA", "DO", "DAS", "DOS", "E"]);
 
-/** Iniciais do nome: primeira letra das duas primeiras palavras, sem conectivo ("Banco do Brasil" → BB). */
+/** Iniciais do nome: primeira letra das duas primeiras palavras, sem conectivo ("DEMO-Oficina do Vale" → DO). */
 export function iniciais(nome: string): string {
   const palavras = texto(nome)
     .normalize("NFD")
@@ -418,7 +418,7 @@ function chaveDaEmpresa(value: unknown): string {
   return palavrasDoNome(value).join("");
 }
 
-/** A mesma empresa: chave igual, ou uma contida na outra com 4 letras ou mais ("Itaú" e "Itaú Unibanco"). */
+/** A mesma empresa: chave igual, ou uma contida na outra com 4 letras ou mais ("DEMO-Banco Aurora" e "DEMO-Banco Aurora"). */
 function mesmaEmpresa(a: string, b: string): boolean {
   if (!a || !b) return false;
   if (a === b) return true;
@@ -505,6 +505,7 @@ const SUFIXOS = new Set(["LTDA", "SA", "S", "A", "ME", "EPP", "EIRELI", "MEI", "
 /** Palavras que muitas empresas têm: sozinhas não fazem dois nomes parecidos. */
 const GENERICAS = new Set([
   "BANCO",
+  "DEMO",
   "GRUPO",
   "COMPANHIA",
   "CIA",

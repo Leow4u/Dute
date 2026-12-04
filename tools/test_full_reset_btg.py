@@ -297,13 +297,13 @@ def seeded_production() -> FakeFirestore:
 
 def seed_comercial(fake: FakeFirestore) -> None:
     """Dados do Comercial, com as subcoleções e os eventos dele em `events`."""
-    fake.seed("customer_locations", "loc1", {"customer_code": "Itau", "polo": "CEIC"})
-    fake.seed("customer_contacts", "ctt1", {"customer_code": "Itau", "empresa": "Gerenciadora"})
-    fake.seed("contracts", "ct1", {"customer_code": "Itau", "regime": "por_demanda"})
+    fake.seed("customer_locations", "loc1", {"customer_code": "DEMO-Banco Aurora", "polo": "CEIC"})
+    fake.seed("customer_contacts", "ctt1", {"customer_code": "DEMO-Banco Aurora", "empresa": "Gerenciadora"})
+    fake.seed("contracts", "ct1", {"customer_code": "DEMO-Banco Aurora", "regime": "por_demanda"})
     fake.seed("contracts/ct1/aditivos", "ad1", {"numero": 1})
     fake.seed("lpu_items", "lpu1", {"codigo_cliente": "1.01"})
     fake.seed("price_tables", "pt1", {"variante": "Comercial"})
-    fake.seed("demands", "10045", {"customer_code": "Itau"})
+    fake.seed("demands", "10045", {"customer_code": "DEMO-Banco Aurora"})
     fake.seed("quotes", "10045", {"demand_id": "10045"})
     fake.seed("quotes/10045/revisoes", "RV01", {"tipo": "proposta"})
     fake.seed("client_authorizations", "aut1", {"pedido": "4500001"})
@@ -615,12 +615,12 @@ class PlanTests(unittest.TestCase):
             "customers": [
                 raw_document("customers", "btg", {"customer_code": "BTG Pactual"}),
                 raw_document("customers", "prospect-2", {"stage": "prospect"}),
-                raw_document("customers", "itau", {"stage": None}),
+                raw_document("customers", "aurora", {"stage": None}),
             ],
         }
         self.assertEqual(
             full_reset_btg.customers_blocking(snapshot, ["customers", "products"]),
-            ["itau", "prospect-2"],
+            ["aurora", "prospect-2"],
         )
         self.assertEqual(full_reset_btg.customers_blocking(snapshot, ["products"]), [])
 
@@ -1122,7 +1122,7 @@ class MainTests(unittest.TestCase):
     def test_customer_that_gains_stage_during_export_is_not_deleted(self) -> None:
         # O batchWrite não é atômico e client_access e client_profiles vêm antes
         # de customers: a recusa precisa acontecer antes de qualquer delete.
-        self.fake.seed("customers", "itau", {"customer_code": "Itau"})
+        self.fake.seed("customers", "aurora", {"customer_code": "DEMO-Banco Aurora"})
         before = copy.deepcopy(self.fake.docs)
         export = self.fake.run_managed_export
 
@@ -1140,7 +1140,7 @@ class MainTests(unittest.TestCase):
         self.assertIn("nada foi apagado", str(raised.exception).lower())
         self.assertEqual(self.fake.fields("customers", "btg")["stage"], "cliente")
         # Nenhum cadastro sai, nem o que não mudou, e nada mais é apagado.
-        self.assertIn("itau", self.fake.docs["customers"])
+        self.assertIn("aurora", self.fake.docs["customers"])
         self.assertIn("btg", self.fake.docs["client_profiles"])
         self.assertIn("BTG Pactual", self.fake.docs["client_access"])
         self.assertEqual(
@@ -1154,7 +1154,7 @@ class MainTests(unittest.TestCase):
         )
 
     def test_customers_go_first_in_one_atomic_commit(self) -> None:
-        self.fake.seed("customers", "itau", {"customer_code": "Itau"})
+        self.fake.seed("customers", "aurora", {"customer_code": "DEMO-Banco Aurora"})
         with fake_backend(self.fake):
             code, _ = run_main(self.apply_args("--include-setup"))
         self.assertEqual(code, 0)
@@ -1168,10 +1168,10 @@ class MainTests(unittest.TestCase):
             self.fake.commits,
             [[
                 {"delete": f"{PREFIX}customers/btg", "currentDocument": {"updateTime": "2026-10-16T00:00:00.000000Z"}},
-                {"delete": f"{PREFIX}customers/itau", "currentDocument": {"updateTime": "2026-10-16T00:00:00.000000Z"}},
+                {"delete": f"{PREFIX}customers/aurora", "currentDocument": {"updateTime": "2026-10-16T00:00:00.000000Z"}},
             ]],
         )
-        self.assertEqual(delete_calls[0], [f"{PREFIX}customers/btg", f"{PREFIX}customers/itau"])
+        self.assertEqual(delete_calls[0], [f"{PREFIX}customers/btg", f"{PREFIX}customers/aurora"])
         self.assertTrue(all(f"{PREFIX}customers/" not in name for call in delete_calls[1:] for name in call))
         self.assertNotIn("customers", self.fake.collections())
 

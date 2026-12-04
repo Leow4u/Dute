@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { linhasIniciais } from "@/lib/eventos/retorno";
 import type { EdicaoView, ReceberRetorno } from "@/lib/eventos/tipos";
 import { violacoesDeAcessibilidade } from "@/test/acessibilidade";
-import { NECTON_NO_EVENTO, NECTON_PARA_RETORNO, NECTON_RETORNADA } from "@/test/eventos-ficha";
+import { DEMO_CERRADO_NO_EVENTO, DEMO_CERRADO_PARA_RETORNO, DEMO_CERRADO_RETORNADA } from "@/test/eventos-ficha";
 import { textosDaTela, textosForaDaLista } from "@/test/textos";
 
 import { ID_DO_CHEGOU_EM, RetornoDaEdicao, type PropsDoRetorno } from "./retorno-da-edicao";
@@ -20,10 +20,10 @@ import { ID_DO_CHEGOU_EM, RetornoDaEdicao, type PropsDoRetorno } from "./retorno
  * sintéticos (src/test/eventos-ficha.ts).
  */
 
-/** A Necton com os dez primeiros itens do pedido, cada um com o que foi: a página de 8 e o "Ver mais 2 itens". */
+/** A DEMO-Banco Cerrado com os dez primeiros itens do pedido, cada um com o que foi: a página de 8 e o "Ver mais 2 itens". */
 const DEZ_ITENS: EdicaoView = {
-  ...NECTON_NO_EVENTO,
-  itens: NECTON_NO_EVENTO.itens.slice(0, 10).map((item) => ({ ...item, foi: item.quantity })),
+  ...DEMO_CERRADO_NO_EVENTO,
+  itens: DEMO_CERRADO_NO_EVENTO.itens.slice(0, 10).map((item) => ({ ...item, foi: item.quantity })),
 };
 
 function props(extra: Partial<PropsDoRetorno> = {}): PropsDoRetorno {
@@ -141,8 +141,8 @@ describe("o bloco do retorno, como a prancha", () => {
 
   it("o previsto do retorno sem hora diz só o dia; sem o momento no cronograma, nenhum previsto", () => {
     const semHora: EdicaoView = {
-      ...NECTON_PARA_RETORNO,
-      cronograma: NECTON_PARA_RETORNO.cronograma.map((item) =>
+      ...DEMO_CERRADO_PARA_RETORNO,
+      cronograma: DEMO_CERRADO_PARA_RETORNO.cronograma.map((item) =>
         item.tipo === "retorno_ao_estoque"
           ? {
               ...item,
@@ -158,8 +158,8 @@ describe("o bloco do retorno, como a prancha", () => {
     };
     expect(textosDaTela(bloco(semHora))).toContainEqual(expect.stringMatching(/^previsto \d{2}\/\d{2} · \d+ itens · [\d.]+ peças foram$/));
     const semMomento: EdicaoView = {
-      ...NECTON_PARA_RETORNO,
-      cronograma: NECTON_PARA_RETORNO.cronograma.filter((item) => item.tipo !== "retorno_ao_estoque"),
+      ...DEMO_CERRADO_PARA_RETORNO,
+      cronograma: DEMO_CERRADO_PARA_RETORNO.cronograma.filter((item) => item.tipo !== "retorno_ao_estoque"),
     };
     const html = bloco(semMomento);
     expect(textosDaTela(html)).toContain("3 itens · 2.000 peças foram");
@@ -168,15 +168,15 @@ describe("o bloco do retorno, como a prancha", () => {
   });
 
   it("sem podeRegistrar (o suporte), nenhum input nem botão: o bloco não aparece", () => {
-    const html = bloco(NECTON_PARA_RETORNO, { podeRegistrar: false });
+    const html = bloco(DEMO_CERRADO_PARA_RETORNO, { podeRegistrar: false });
     expect(html).not.toContain("<input");
     expect(html).not.toContain("<button");
     expect(html).toBe("");
   });
 
   it("retornada: o que voltou, só de leitura, com a chegada e quem registrou, e o rodapé da conta", async () => {
-    const html = bloco(NECTON_RETORNADA, { podeRegistrar: false });
-    expect(textosForaDaLista(html, permitidos(NECTON_RETORNADA))).toEqual([]);
+    const html = bloco(DEMO_CERRADO_RETORNADA, { podeRegistrar: false });
+    expect(textosForaDaLista(html, permitidos(DEMO_CERRADO_RETORNADA))).toEqual([]);
     expect(textosDaTela(html)).toEqual(
       expect.arrayContaining([
         "O que voltou ao estoque",
@@ -192,11 +192,11 @@ describe("o bloco do retorno, como a prancha", () => {
     expect(html).not.toContain("<button");
     expect(await violacoesDeAcessibilidade(html)).toEqual([]);
     // Fechada sem o retorno gravado (a da parte 8), o bloco não aparece.
-    expect(bloco({ ...NECTON_RETORNADA, status: "fechado", retorno: null })).toBe("");
+    expect(bloco({ ...DEMO_CERRADO_RETORNADA, status: "fechado", retorno: null })).toBe("");
   });
 
   it("fora do evento e antes do retorno, nada", () => {
-    for (const status of ["rascunho", "enviado", "confirmado", "separado", "cancelado"] as const) expect(bloco({ ...NECTON_PARA_RETORNO, status }), status).toBe("");
+    for (const status of ["rascunho", "enviado", "confirmado", "separado", "cancelado"] as const) expect(bloco({ ...DEMO_CERRADO_PARA_RETORNO, status }), status).toBe("");
   });
 });
 
@@ -263,9 +263,9 @@ describe("a conferência na mão de quem conta", () => {
   }
 
   it("vincula uma devolução recebida na edição adotada e pede a seleção antes de gravar", async () => {
-    await montar(NECTON_PARA_RETORNO);
+    await montar(DEMO_CERRADO_PARA_RETORNO);
     expect(container.querySelector("input[type=checkbox]")).toBeNull();
-    const adotada = { ...NECTON_PARA_RETORNO, pedido: { ...NECTON_PARA_RETORNO.pedido!, adotado_em: "2027-01-30T12:00:00Z" } };
+    const adotada = { ...DEMO_CERRADO_PARA_RETORNO, pedido: { ...DEMO_CERRADO_PARA_RETORNO.pedido!, adotado_em: "2027-01-30T12:00:00Z" } };
     const carregarAnteriores = vi.fn();
     const marcar = vi.fn();
     await montar(adotada, {
@@ -295,7 +295,7 @@ describe("a conferência na mão de quem conta", () => {
   const contagem = (filtro: string) => botao(filtro).querySelector("span")?.textContent;
 
   it("996 e 2 no polo dão uma com diferença; confirmar antes de conferir os outros diz por quê e não chama; 'Os outros 2 voltaram iguais' zera o por conferir e confirmar chama com a entrada da tela", async () => {
-    await montar(NECTON_PARA_RETORNO);
+    await montar(DEMO_CERRADO_PARA_RETORNO);
     expect([contagem("Todos"), contagem("Com diferença"), contagem("Por conferir")]).toEqual(["3", "0", "3"]);
     await digitar("Voltou: Polo Masculino Piquet Arpoador · G", "996");
     await digitar("Avariadas: Polo Masculino Piquet Arpoador · G", "2");
@@ -316,9 +316,9 @@ describe("a conferência na mão de quem conta", () => {
 
     await clicar("Confirmar retorno");
     expect(chamadas).toHaveLength(1);
-    const [polo, sacola, caneca] = NECTON_PARA_RETORNO.itens;
+    const [polo, sacola, caneca] = DEMO_CERRADO_PARA_RETORNO.itens;
     expect(chamadas[0]).toEqual({
-      edition_id: NECTON_PARA_RETORNO.id,
+      edition_id: DEMO_CERRADO_PARA_RETORNO.id,
       chegou_em: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\.000Z$/),
       itens: [
         {
@@ -346,7 +346,7 @@ describe("a conferência na mão de quem conta", () => {
   });
 
   it("as avariadas digitadas sem o voltou ficam depois de 'Os outros 3 voltaram iguais' e vão no confirmar", async () => {
-    await montar(NECTON_PARA_RETORNO);
+    await montar(DEMO_CERRADO_PARA_RETORNO);
     await digitar("Avariadas: Polo Masculino Piquet Arpoador · G", "2");
     await clicar("Os outros 3 voltaram iguais");
     expect(container.querySelector<HTMLInputElement>('input[aria-label="Avariadas: Polo Masculino Piquet Arpoador · G"]')?.value).toBe("2");
@@ -361,7 +361,7 @@ describe("a conferência na mão de quem conta", () => {
   });
 
   it("a chegada digitada vai em ISO; o filtro e a busca; a coleta sem o que voltou recusa com a frase dela; a recusa do servidor fica no rodapé", async () => {
-    await montar(NECTON_PARA_RETORNO, { erro: null });
+    await montar(DEMO_CERRADO_PARA_RETORNO, { erro: null });
     await digitar("Chegou em", "2027-01-30T09:30");
     await clicar("Os outros 3 voltaram iguais");
     await clicar("Confirmar retorno");
@@ -372,22 +372,22 @@ describe("a conferência na mão de quem conta", () => {
     expect(chamadas[0]?.chegou_em).toBe("2027-01-30T12:30:00.000Z");
 
     await digitar("Buscar item ou código", "caneca");
-    expect([...container.querySelectorAll("tbody tr td:first-child")].map((celula) => celula.textContent)).toEqual(["Caneca Necton", "Produtos coletados no cliente"]);
+    expect([...container.querySelectorAll("tbody tr td:first-child")].map((celula) => celula.textContent)).toEqual(["Caneca DEMO-Banco Cerrado", "Produtos coletados no cliente"]);
 
-    await montar(NECTON_PARA_RETORNO, {
+    await montar(DEMO_CERRADO_PARA_RETORNO, {
       erro: "O pedido ainda não foi entregue.",
     });
     expect(container.querySelector('[role="alert"]')?.textContent).toBe("O pedido ainda não foi entregue.");
   });
 
   it("a recusa do servidor some quando a pessoa muda o bloco, e a próxima recusa volta a aparecer", async () => {
-    await montar(NECTON_PARA_RETORNO, { erro: "Voltou e avariadas passam do que foi (1000)" });
+    await montar(DEMO_CERRADO_PARA_RETORNO, { erro: "Voltou e avariadas passam do que foi (1000)" });
     expect(container.querySelector('[role="alert"]')?.textContent).toBe("Voltou e avariadas passam do que foi (1000)");
     await digitar("Voltou: Polo Masculino Piquet Arpoador · G", "998");
     expect(container.querySelector('[role="alert"]')).toBeNull();
     // O novo envio limpa o erro na página; a recusa seguinte aparece de novo.
-    await montar(NECTON_PARA_RETORNO, { erro: null });
-    await montar(NECTON_PARA_RETORNO, { erro: "O pedido ainda não foi entregue." });
+    await montar(DEMO_CERRADO_PARA_RETORNO, { erro: null });
+    await montar(DEMO_CERRADO_PARA_RETORNO, { erro: "O pedido ainda não foi entregue." });
     expect(container.querySelector('[role="alert"]')?.textContent).toBe("O pedido ainda não foi entregue.");
     // As linhas ficam na rerenderização: o polo já conferido, faltam os outros 2.
     await clicar("Os outros 2 voltaram iguais");
@@ -395,7 +395,7 @@ describe("a conferência na mão de quem conta", () => {
   });
 
   it("com o filtro 'Com diferença', a coleta sai quando voltou tudo o que foi coletado e fica quando não voltou", async () => {
-    await montar(NECTON_PARA_RETORNO);
+    await montar(DEMO_CERRADO_PARA_RETORNO);
     const coletaAVista = () => [...container.querySelectorAll("tbody tr td:first-child")].some((celula) => celula.textContent === "Produtos coletados no cliente");
     await digitar("Voltou: produtos coletados no cliente", "2190");
     await clicar("Com diferença");
@@ -407,7 +407,7 @@ describe("a conferência na mão de quem conta", () => {
   });
 
   it("confirmar sem o que voltou da coleta, com o filtro 'Com diferença', volta a Todos e leva o foco à coleta", async () => {
-    await montar(NECTON_PARA_RETORNO);
+    await montar(DEMO_CERRADO_PARA_RETORNO);
     await clicar("Os outros 3 voltaram iguais");
     await clicar("Com diferença");
     await clicar("Confirmar retorno");
@@ -416,7 +416,7 @@ describe("a conferência na mão de quem conta", () => {
   });
 
   it("o número aparece com o ponto de milhar fora do campo e sem ele enquanto a pessoa digita", async () => {
-    await montar(NECTON_PARA_RETORNO);
+    await montar(DEMO_CERRADO_PARA_RETORNO);
     const campo = (rotulo: string) => container.querySelector<HTMLInputElement>(`input[aria-label="${rotulo}"]`)!;
     const coleta = "Voltou: produtos coletados no cliente";
     await act(async () => campo(coleta).focus());
@@ -433,7 +433,7 @@ describe("a conferência na mão de quem conta", () => {
   });
 
   it("o campo da chegada tem o id que a linha do momento usa para o foco, e o nome dele é o rótulo visível", async () => {
-    await montar(NECTON_PARA_RETORNO);
+    await montar(DEMO_CERRADO_PARA_RETORNO);
     const campo = document.getElementById(ID_DO_CHEGOU_EM) as HTMLInputElement | null;
     expect(campo?.getAttribute("aria-label")).toBeNull();
     expect([...(campo?.labels ?? [])].map((label) => label.textContent)).toEqual(["Chegou em"]);

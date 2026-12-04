@@ -1,8 +1,8 @@
-# Eventos · parte 13: a história da Necton, adotar um pedido existente
+# Eventos · parte 13: a história da DEMO-Banco Cerrado, adotar um pedido existente
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** a edição da Necton 2027 (decisão 8) entra como história: a
+**Goal:** a edição da DEMO-Banco Cerrado 2027 (decisão 8) entra como história: a
 coordenação liga o pedido de 24/11, que seguiu o caminho de sempre, a uma
 edição enviada pelo cliente sem itens do estoque; a edição copia o que o
 pedido já fez (o `foi`, os volumes, o lacre, a entrega) e assume o status que
@@ -115,13 +115,13 @@ As do índice. Nesta parte, ainda:
 
 - [ ] **Step 1: Write the failing unit test**
 
-`adocao.test.ts` (node:test, puro), com a edição `ENVIADA` da Necton (`status: "enviado"`, `pedido: null`, `itens: []`, `coleta.quantidade: 2190`, os sete momentos) e três `FatosDoPedido`: `ABERTA` (solicitação `open`, sem pedido), `pedidoEm(status)` e `ENTREGUE` (`PED-0042`, remessa `delivered` com `proof_reference: "Recebido na doca do hotel"`, `lacre: "88412"`, um volume, `foi` 1000/700/300, `delivered_at: "2027-01-28T11:20:00.000Z"`); e `PEDIDO_GRAVADO`, o `pedido` como a parte 7 o grava, sem `adotado_em` nem `adotado_por`:
+`adocao.test.ts` (node:test, puro), com a edição `ENVIADA` da DEMO-Banco Cerrado (`status: "enviado"`, `pedido: null`, `itens: []`, `coleta.quantidade: 2190`, os sete momentos) e três `FatosDoPedido`: `ABERTA` (solicitação `open`, sem pedido), `pedidoEm(status)` e `ENTREGUE` (`PED-0042`, remessa `delivered` com `proof_reference: "Recebido na doca do hotel"`, `lacre: "88412"`, um volume, `foi` 1000/700/300, `delivered_at: "2027-01-28T11:20:00.000Z"`); e `PEDIDO_GRAVADO`, o `pedido` como a parte 7 o grava, sem `adotado_em` nem `adotado_por`:
 
 ```ts
 it("recusa pela edição, pelo pedido já ligado, pelo cliente, pela solicitação e pelo cronograma, nesta ordem", () => {
   assert.equal(problemaDaAdocao(view({ status: "confirmado" }), ABERTA), "Só uma edição enviada adota um pedido.");
   assert.equal(problemaDaAdocao(view({ pedido: PEDIDO_DA_EDICAO }), ABERTA), "A edição já tem pedido.");
-  assert.equal(problemaDaAdocao(ENVIADA, solicitacao({ customer_code: "Itaú" })), "A solicitação é de outro cliente.");
+  assert.equal(problemaDaAdocao(ENVIADA, solicitacao({ customer_code: "DEMO-Banco Aurora" })), "A solicitação é de outro cliente.");
   assert.equal(problemaDaAdocao(ENVIADA, solicitacao({ event_edition_id: "ced_outra" })), "A solicitação já pertence a uma edição.");
   assert.equal(problemaDaAdocao(ENVIADA, solicitacao({ type: "entrada" })), "Só uma solicitação de saída vira pedido do evento.");
   assert.equal(problemaDaAdocao(ENVIADA, solicitacao({ status: "cancelled" })), "A solicitação foi recusada ou cancelada.");
@@ -148,7 +148,7 @@ it("a view lê a adoção: adotado_em em ISO e adotado_por; o pedido gravado sem
   assert.deepEqual([sem?.adotado_em, sem?.adotado_por, com?.adotado_em, com?.adotado_por], [null, null, AGORA, POR]);
 });
 it("a entrada recusa dizendo o campo; o 18º tipo, da parte 2, tem payload estrito e título", () => {
-  assert.throws(() => entradaDe(AdotarPedidoSchema, { edition_id: "ced_1", idempotency_key: "adota-necton-1" }), { code: "invalid-argument", message: "Informe a solicitação" });
+  assert.throws(() => entradaDe(AdotarPedidoSchema, { edition_id: "ced_1", idempotency_key: "adota-demo-cerrado-1" }), { code: "invalid-argument", message: "Informe a solicitação" });
   assert.throws(() => entradaDe(AdotarPedidoSchema, { ...ENTRADA, extra: 1 }), { code: "invalid-argument" });
   assert.ok(EVENTO_EVENT_TYPES.includes("evento.pedido_adotado"));
   assert.throws(() => PAYLOAD_DO_EVENTO["evento.pedido_adotado"].parse({ edition_id: "ced_1", request_id: "creq_1", order_id: null, status: "enviado", extra: 1 }));
@@ -156,12 +156,12 @@ it("a entrada recusa dizendo o campo; o 18º tipo, da parte 2, tem payload estri
 });
 ```
 
-Em `artifacts/app/src/lib/eventos/leitura.test.ts` (parte 4, vitest), o mesmo contrato no app, com `DOCUMENTO` (o documento da Necton em `enviado` do teste da parte 4), o `PEDIDO_GRAVADO`, `AGORA`, `POR` e o `Timestamp` de `firebase/firestore`:
+Em `artifacts/app/src/lib/eventos/leitura.test.ts` (parte 4, vitest), o mesmo contrato no app, com `DOCUMENTO` (o documento da DEMO-Banco Cerrado em `enviado` do teste da parte 4), o `PEDIDO_GRAVADO`, `AGORA`, `POR` e o `Timestamp` de `firebase/firestore`:
 
 ```ts
 it("edicaoDaLeitura lê a adoção: adotado_em do Timestamp em ISO e adotado_por; o pedido gravado sem eles dá null", () => {
-  const sem = edicaoDaLeitura("ced_necton2027", { ...DOCUMENTO, pedido: PEDIDO_GRAVADO })?.pedido;
-  const com = edicaoDaLeitura("ced_necton2027", { ...DOCUMENTO, pedido: { ...PEDIDO_GRAVADO, adotado_em: Timestamp.fromDate(new Date(AGORA)), adotado_por: POR } })?.pedido;
+  const sem = edicaoDaLeitura("ced_democerrado2027", { ...DOCUMENTO, pedido: PEDIDO_GRAVADO })?.pedido;
+  const com = edicaoDaLeitura("ced_democerrado2027", { ...DOCUMENTO, pedido: { ...PEDIDO_GRAVADO, adotado_em: Timestamp.fromDate(new Date(AGORA)), adotado_por: POR } })?.pedido;
   expect([sem?.adotado_em, sem?.adotado_por, com?.adotado_em, com?.adotado_por]).toEqual([null, null, AGORA, POR]);
 });
 ```
@@ -181,7 +181,7 @@ Run: o comando do passo 2. Expected: PASS.
 
 - [ ] **Step 5: Write the failing integration test**
 
-`adocao.integration.test.ts`, com o `beforeEach`, as posições, os saldos dos três SKUs e os ajudantes de `retorno.integration.test.ts` (parte 9: `cliente`, `coordenacao`, `armazem`, `avancar`, `separarEEmbalar`, `entregar`), mais `edicaoEnviadaSoComColeta()`: um `saveEventEditionTransaction` só, a criação com o `patch` (`cliente`, "B2B Conference Necton", Hotel Unique, os seis momentos `coleta_no_cliente` 2027-01-28 05:00, `entrega_no_local` 2027-01-28 08:30, `montagem` 2027-01-28 10:00 até 19:00, `evento` 2027-01-29 08:00 até 20:00, `desmontagem` 2027-01-29 20:00 e `retorno_ao_estoque` 2027-01-30 09:00, `itens: []`, `coleta.quantidade: 2190`) e `sendEventEditionTransaction` (sem itens: `pedido` null, parte 6, caso 6); `pedidoDeHoje(ate: "open" | "separado" | "entregue")`: `createCustomerRequestTransaction` (`cliente`, os três itens, 2.000 peças, sem `event_edition_id`, chave `"necton-24-11"`) e, pelo que `ate` pede, `aprovar`, `separarEEmbalar` (lacre `"88412"`) e `entregar`; `adotar(chave, requestId)` chama `adoptOrderIntoEditionTransaction(db, { edition_id, request_id, idempotency_key: chave }, coordenacao)`; `eventosDaEdicao()` lê `events where entity_id == edition_id` por `occurred_at`. O cronograma do ajudante nasce inteiro na criação: cada gravação é um `evento.edicao_salva` (decisão 13 da spec), e o caso 7, de T4, espera um só. A montagem e o evento levam o `ate` do previsto, e a desmontagem existe, porque esse caso registra o início e o fim dos dois e o início dela: a parte 8 recusa o momento que não existe ("Momento não encontrado.") e o fim sem `previsto.ate` ("… não tem fim previsto.").
+`adocao.integration.test.ts`, com o `beforeEach`, as posições, os saldos dos três SKUs e os ajudantes de `retorno.integration.test.ts` (parte 9: `cliente`, `coordenacao`, `armazem`, `avancar`, `separarEEmbalar`, `entregar`), mais `edicaoEnviadaSoComColeta()`: um `saveEventEditionTransaction` só, a criação com o `patch` (`cliente`, "B2B Conference DEMO-Banco Cerrado", Hotel Unique, os seis momentos `coleta_no_cliente` 2027-01-28 05:00, `entrega_no_local` 2027-01-28 08:30, `montagem` 2027-01-28 10:00 até 19:00, `evento` 2027-01-29 08:00 até 20:00, `desmontagem` 2027-01-29 20:00 e `retorno_ao_estoque` 2027-01-30 09:00, `itens: []`, `coleta.quantidade: 2190`) e `sendEventEditionTransaction` (sem itens: `pedido` null, parte 6, caso 6); `pedidoDeHoje(ate: "open" | "separado" | "entregue")`: `createCustomerRequestTransaction` (`cliente`, os três itens, 2.000 peças, sem `event_edition_id`, chave `"demo-cerrado-24-11"`) e, pelo que `ate` pede, `aprovar`, `separarEEmbalar` (lacre `"88412"`) e `entregar`; `adotar(chave, requestId)` chama `adoptOrderIntoEditionTransaction(db, { edition_id, request_id, idempotency_key: chave }, coordenacao)`; `eventosDaEdicao()` lê `events where entity_id == edition_id` por `occurred_at`. O cronograma do ajudante nasce inteiro na criação: cada gravação é um `evento.edicao_salva` (decisão 13 da spec), e o caso 7, de T4, espera um só. A montagem e o evento levam o `ate` do previsto, e a desmontagem existe, porque esse caso registra o início e o fim dos dois e o início dela: a parte 8 recusa o momento que não existe ("Momento não encontrado.") e o fim sem `previsto.ate` ("… não tem fim previsto.").
 
 ```ts
 it("1. a solicitação aprovada e separada: event_edition_id nos quatro documentos, os itens com o foi, os volumes e o lacre na edição, status separado e três eventos; nada muda no estoque nem no pedido", ...)
@@ -238,25 +238,25 @@ git commit -m "feat(wms): adotar um pedido existente numa edição enviada do ev
 
 - [ ] **Step 1: Write the failing tests (Functions)**
 
-Em `retorno.test.ts`, com `ADOTADA` = a Necton com `pedido.adotado_em`:
+Em `retorno.test.ts`, com `ADOTADA` = a DEMO-Banco Cerrado com `pedido.adotado_em`:
 
 ```ts
 it("sem mexer no estoque: só na edição que adotou o pedido, com a devolução do mesmo cliente", () => {
-  const SEM = { ...ENTRADA, sem_estoque: { return_id: "ret_necton" } };
-  assert.equal(problemaDoRetorno(NECTON, ENTREGUE, SEM, { customer_code: "BTG Pactual" }), "Sem mexer no estoque só numa edição que adotou o pedido.");
+  const SEM = { ...ENTRADA, sem_estoque: { return_id: "ret_democerrado" } };
+  assert.equal(problemaDoRetorno(DEMO_CERRADO, ENTREGUE, SEM, { customer_code: "BTG Pactual" }), "Sem mexer no estoque só numa edição que adotou o pedido.");
   assert.equal(problemaDoRetorno(ADOTADA, ENTREGUE, SEM, null), "A devolução não foi encontrada em Devoluções.");
-  assert.equal(problemaDoRetorno(ADOTADA, ENTREGUE, SEM, { customer_code: "Itaú" }), "A devolução é de outro cliente.");
+  assert.equal(problemaDoRetorno(ADOTADA, ENTREGUE, SEM, { customer_code: "DEMO-Banco Aurora" }), "A devolução é de outro cliente.");
   assert.equal(problemaDoRetorno(ADOTADA, ENTREGUE, SEM, { customer_code: "BTG Pactual" }), null);
   assert.throws(() => entradaDe(ReceberRetornoSchema, { ...ENTRADA, sem_estoque: {} }, ROTULOS_DO_RETORNO), { code: "invalid-argument", message: "Informe a devolução de Devoluções" }); // como a callable lê
 });
 it("a view lê o sem_estoque do retorno; o retorno gravado sem ele dá false", () => {
   const retorno = { chegou_em: ENTRADA.chegou_em, registrado_por: { uid: "wms-1", name: null, role: "wms" }, registrado_em: ENTRADA.chegou_em, observacao: null, return_id: null };
-  assert.equal(viewDaEdicao(NECTON.id, { ...NECTON, status: "retornado", retorno }).retorno?.sem_estoque, false);
-  assert.equal(viewDaEdicao(NECTON.id, { ...NECTON, status: "retornado", retorno: { ...retorno, sem_estoque: true } }).retorno?.sem_estoque, true);
+  assert.equal(viewDaEdicao(DEMO_CERRADO.id, { ...DEMO_CERRADO, status: "retornado", retorno }).retorno?.sem_estoque, false);
+  assert.equal(viewDaEdicao(DEMO_CERRADO.id, { ...DEMO_CERRADO, status: "retornado", retorno: { ...retorno, sem_estoque: true } }).retorno?.sem_estoque, true);
 });
 ```
 
-Em `retorno.integration.test.ts`, com `edicaoAdotadaEntregue()` (a de T1, caso 3) e a devolução de Devoluções por `createReturnReceiptTransaction(db, { customer_code: "BTG Pactual", reference: "PED-0042 · retorno do evento", received_at: CHEGOU, idempotency_key: "devolucao-necton", items: [as três linhas do que voltou] }, armazem)`, e o retorno pelo `retornar(chave, input)` da parte 9, que lê a entrada por `entradaDe(ReceberRetornoSchema, …, ROTULOS_DO_RETORNO)`, como a callable:
+Em `retorno.integration.test.ts`, com `edicaoAdotadaEntregue()` (a de T1, caso 3) e a devolução de Devoluções por `createReturnReceiptTransaction(db, { customer_code: "BTG Pactual", reference: "PED-0042 · retorno do evento", received_at: CHEGOU, idempotency_key: "devolucao-demo-cerrado", items: [as três linhas do que voltou] }, armazem)`, e o retorno pelo `retornar(chave, input)` da parte 9, que lê a entrada por `entradaDe(ReceberRetornoSchema, …, ROTULOS_DO_RETORNO)`, como a callable:
 
 ```ts
 it("12. sem_estoque na edição adotada: retornado com voltou, avariadas e não voltaram, retorno.return_id é a devolução e retorno.sem_estoque; nenhum movimento, saldo, guarda nem returns novo", ...)
@@ -278,7 +278,7 @@ Run: os do passo 2, mais `node --test lib/domain/order-return.integration.test.j
 
 - [ ] **Step 5: Write the failing tests (app)**
 
-`lib/eventos/retorno.test.ts`: `devolucoesParaLigar([{ id: "ret_1", reference: "PED-0042", received_at: "2027-01-30T12:30:00.000Z", qty_total: 1994 }])` é `[{ id: "ret_1", texto: "PED-0042 · 30/01/2027 · 1.994 peças" }]`; `podeSemEstoque(ADOTADA)` é `true` e `podeSemEstoque(NECTON)` é `false`; `entradaDoRetorno({ …, semEstoque: { return_id: "ret_1" } }).sem_estoque` é `{ return_id: "ret_1" }` e sem a marca a chave não existe; `podeConfirmarRetorno(linhas, coleta, { marcado: true, return_id: null })` é "Escolha a devolução registrada em Devoluções"; `fraseDoRodape(totais, true)` termina em "nada entra no estoque: o retorno já foi recebido em Devoluções". `retorno-da-edicao.test.tsx`: a edição adotada em `no_evento` mostra a caixa e, marcada, o `select` com a opção; a não adotada não mostra nenhum dos dois; `textosForaDaLista` com a lista da parte 9 mais os textos acima é `[]` e nada tem "R$"; `axe` igual a `[]`; a interação: marcar, escolher `ret_1` e "Confirmar retorno" chama `onConfirmar` com `sem_estoque: { return_id: "ret_1" }`. `leitura.test.ts` (parte 4): `edicaoDaLeitura` de um documento em `retornado` cujo `retorno` não tem `sem_estoque` dá `retorno?.sem_estoque === false`, e com `sem_estoque: true`, `true`.
+`lib/eventos/retorno.test.ts`: `devolucoesParaLigar([{ id: "ret_1", reference: "PED-0042", received_at: "2027-01-30T12:30:00.000Z", qty_total: 1994 }])` é `[{ id: "ret_1", texto: "PED-0042 · 30/01/2027 · 1.994 peças" }]`; `podeSemEstoque(ADOTADA)` é `true` e `podeSemEstoque(DEMO_CERRADO)` é `false`; `entradaDoRetorno({ …, semEstoque: { return_id: "ret_1" } }).sem_estoque` é `{ return_id: "ret_1" }` e sem a marca a chave não existe; `podeConfirmarRetorno(linhas, coleta, { marcado: true, return_id: null })` é "Escolha a devolução registrada em Devoluções"; `fraseDoRodape(totais, true)` termina em "nada entra no estoque: o retorno já foi recebido em Devoluções". `retorno-da-edicao.test.tsx`: a edição adotada em `no_evento` mostra a caixa e, marcada, o `select` com a opção; a não adotada não mostra nenhum dos dois; `textosForaDaLista` com a lista da parte 9 mais os textos acima é `[]` e nada tem "R$"; `axe` igual a `[]`; a interação: marcar, escolher `ret_1` e "Confirmar retorno" chama `onConfirmar` com `sem_estoque: { return_id: "ret_1" }`. `leitura.test.ts` (parte 4): `edicaoDaLeitura` de um documento em `retornado` cujo `retorno` não tem `sem_estoque` dá `retorno?.sem_estoque === false`, e com `sem_estoque: true`, `true`.
 
 - [ ] **Step 6: Run tests to verify they fail**
 
@@ -323,12 +323,12 @@ it("só a coordenação adota, e só a linha enviada sem pedido", () => {
   expect(podeAdotar(linha({ status: "confirmado", pedidoId: null }), "admin")).toBe(false);
 });
 it("os candidatos: só retirada, sem edição, nem recusada nem cancelada, da mais recente à mais antiga, com o texto da linha", () => {
-  expect(candidatosAAdocao(SOLICITACOES)).toEqual([{ request_id: "creq_aberta", texto: "PED-0043 · 25/11/2026 · 3 itens · 12 peças · Aberta" }, { request_id: "creq_necton", texto: "PED-0042 · 24/11/2026 · 100 itens · 2.000 peças · Aprovada" }]);
-  expect(entradaDaAdocao({ editionId: "ced_necton2027", requestId: "creq_necton", chave: "adota-1" })).toEqual({ edition_id: "ced_necton2027", request_id: "creq_necton", idempotency_key: "adota-1" });
+  expect(candidatosAAdocao(SOLICITACOES)).toEqual([{ request_id: "creq_aberta", texto: "PED-0043 · 25/11/2026 · 3 itens · 12 peças · Aberta" }, { request_id: "creq_democerrado", texto: "PED-0042 · 24/11/2026 · 100 itens · 2.000 peças · Aprovada" }]);
+  expect(entradaDaAdocao({ editionId: "ced_democerrado2027", requestId: "creq_democerrado", chave: "adota-1" })).toEqual({ edition_id: "ced_democerrado2027", request_id: "creq_democerrado", idempotency_key: "adota-1" });
 });
 ```
 
-`agenda.test.ts` (parte 7): `linhaDaAgenda(edicaoEm("enviado", { pedido: null, itens: [], coleta: { quantidade: 2190 } }), …).resumo` é "sem pedido · coleta no cliente 2.190". `adotar-pedido-dialogo.test.tsx` (`renderToStaticMarkup`, no molde de `confirmar-edicao-dialogo.test.tsx` da parte 7): com dois candidatos, `textosForaDaLista(html, ["Adotar um pedido existente", "B2B Conference Necton · 2027 · BTG Pactual", "Pedido", /^PED-\d{4} · \d\d\/\d\d\/\d{4} · \d+ itens · [\d.]+ peças · (Aberta|Aprovada|Encerrada)$/, "Adotar pedido", "Voltar"])` é `[]`; sem candidato, `SEM_CANDIDATO`; em `andamento`, "Adotando…"; com `erro`, a frase em `role="alert"`; `axe` igual a `[]`. `eventos.test.tsx` (parte 7, jsdom; `vi.mock` de `@/lib/wms/eventos` e de `@/lib/cloud-api`): "Adotar pedido" na linha abre o diálogo e lê os candidatos uma vez; sem escolha, "Escolha o pedido" e nenhuma chamada; escolhido, `adotarPedido` com `{ edition_id, request_id, idempotency_key }` e nenhum `undefined`; o Esc não fecha em andamento; a recusa "A solicitação já pertence a uma edição." fica no diálogo; a nova tentativa repete a chave. `eventos-view.test.tsx`: a linha enviada sem pedido mostra "Adotar pedido" ao admin e não ao wms; a com pedido não a mostra. `cloud-api-indices.test.ts`: `["Eventos › Adotar pedido: as solicitações do cliente", "/api/customer-requests?customer_code=Itau&limit=50"]`.
+`agenda.test.ts` (parte 7): `linhaDaAgenda(edicaoEm("enviado", { pedido: null, itens: [], coleta: { quantidade: 2190 } }), …).resumo` é "sem pedido · coleta no cliente 2.190". `adotar-pedido-dialogo.test.tsx` (`renderToStaticMarkup`, no molde de `confirmar-edicao-dialogo.test.tsx` da parte 7): com dois candidatos, `textosForaDaLista(html, ["Adotar um pedido existente", "B2B Conference DEMO-Banco Cerrado · 2027 · BTG Pactual", "Pedido", /^PED-\d{4} · \d\d\/\d\d\/\d{4} · \d+ itens · [\d.]+ peças · (Aberta|Aprovada|Encerrada)$/, "Adotar pedido", "Voltar"])` é `[]`; sem candidato, `SEM_CANDIDATO`; em `andamento`, "Adotando…"; com `erro`, a frase em `role="alert"`; `axe` igual a `[]`. `eventos.test.tsx` (parte 7, jsdom; `vi.mock` de `@/lib/wms/eventos` e de `@/lib/cloud-api`): "Adotar pedido" na linha abre o diálogo e lê os candidatos uma vez; sem escolha, "Escolha o pedido" e nenhuma chamada; escolhido, `adotarPedido` com `{ edition_id, request_id, idempotency_key }` e nenhum `undefined`; o Esc não fecha em andamento; a recusa "A solicitação já pertence a uma edição." fica no diálogo; a nova tentativa repete a chave. `eventos-view.test.tsx`: a linha enviada sem pedido mostra "Adotar pedido" ao admin e não ao wms; a com pedido não a mostra. `cloud-api-indices.test.ts`: `["Eventos › Adotar pedido: as solicitações do cliente", "/api/customer-requests?customer_code=DEMO-Banco Aurora&limit=50"]`.
 
 - [ ] **Step 2: Run tests to verify they fail**
 
@@ -350,25 +350,25 @@ git add artifacts/app/src/lib/eventos/adocao.ts artifacts/app/src/lib/eventos/ad
 git commit -m "feat(app): \"Adotar pedido\" na agenda dos Eventos"
 ```
 
-### Task 4: a edição da Necton registrada
+### Task 4: a edição da DEMO-Banco Cerrado registrada
 
 **Files:**
 - Test: `functions/wms/src/domain/eventos/adocao.integration.test.ts` (o caso 7, a história inteira)
-- Modify: `artifacts/app/src/lib/eventos/registrada.ts` (parte 11: `linhasDoQueAconteceu`), `artifacts/app/src/test/edicao-da-necton.ts` (`EDICAO_ADOTADA_DA_NECTON`)
+- Modify: `artifacts/app/src/lib/eventos/registrada.ts` (parte 11: `linhasDoQueAconteceu`), `artifacts/app/src/test/edicao-da-demo-cerrado.ts` (`EDICAO_ADOTADA_DA_DEMO_CERRADO`)
 - Test: `artifacts/app/src/lib/eventos/registrada.test.ts`, `artifacts/app/src/pages/client/evento-registrado-view.test.tsx` (um `it` cada)
-- Create: `docs/plataforma/eventos-necton-2027.md` (o roteiro e o registro)
+- Create: `docs/plataforma/eventos-demo-cerrado-2027.md` (o roteiro e o registro)
 - Modify: `docs/manual-armazenagem.md` (a seção "## Eventos" da parte 12: a subseção "Adotar um pedido existente" e a linha "Sem mexer no estoque" em "Registrar o retorno ao estoque"), `CLAUDE.md` (o bullet dos Eventos da parte 12: a parte 13), `docs/mockups/README.md` (a nota do canvas, hoje linha 833: a parte 13), `docs/superpowers/plans/2026-11-26-eventos.md` (o que mudou de nome)
 
 **Interfaces:**
-- Consumes: T1 a T3; `saveEventEditionTransaction`, `sendEventEditionTransaction` (parte 2); `attachEventPhotoTransaction` com o `bucket` falso de `arquivos.integration.test.ts` (parte 3); `registerEventMomentTransaction` (parte 8); `receiveEventReturnTransaction`, `ReceberRetornoSchema` e `ROTULOS_DO_RETORNO` (parte 9), com `entradaDe` (parte 2); `setEventEditionPriceTransaction`, `closeEventEditionTransaction` (parte 10); `createReturnReceiptTransaction` (`operations.ts:3681`); `linhasDoQueAconteceu`, `diaEHora`, `EDICAO_DA_NECTON`, `edicaoEm` (parte 11); a edição do portal chega por `useEdicaoDoEvento` (parte 4, desde a parte 11), pela mesma `edicaoDaLeitura` de T1 e T2, e é dela que `linhasDoQueAconteceu` lê o `pedido.adotado_em`; o ator `financeiro` como `preco.integration.test.ts`.
-- Produces: `linhasDoQueAconteceu` com a linha "Pedido adotado" (`por: "pela Dutelog"`, `feito: diaEHora(pedido.adotado_em)`, `dados: [order_number ?? request_number]`) logo depois de "Pedido enviado", só com `pedido?.adotado_em != null`; `EDICAO_ADOTADA_DA_NECTON: EdicaoView` (a Necton com `pedido.adotado_em: "2027-02-02T13:00:00.000Z"`, `pedido.order_number: "PED-0042"`, `retorno.sem_estoque: true`); o roteiro `docs/plataforma/eventos-necton-2027.md`.
+- Consumes: T1 a T3; `saveEventEditionTransaction`, `sendEventEditionTransaction` (parte 2); `attachEventPhotoTransaction` com o `bucket` falso de `arquivos.integration.test.ts` (parte 3); `registerEventMomentTransaction` (parte 8); `receiveEventReturnTransaction`, `ReceberRetornoSchema` e `ROTULOS_DO_RETORNO` (parte 9), com `entradaDe` (parte 2); `setEventEditionPriceTransaction`, `closeEventEditionTransaction` (parte 10); `createReturnReceiptTransaction` (`operations.ts:3681`); `linhasDoQueAconteceu`, `diaEHora`, `EDICAO_DA_DEMO_CERRADO`, `edicaoEm` (parte 11); a edição do portal chega por `useEdicaoDoEvento` (parte 4, desde a parte 11), pela mesma `edicaoDaLeitura` de T1 e T2, e é dela que `linhasDoQueAconteceu` lê o `pedido.adotado_em`; o ator `financeiro` como `preco.integration.test.ts`.
+- Produces: `linhasDoQueAconteceu` com a linha "Pedido adotado" (`por: "pela Dutelog"`, `feito: diaEHora(pedido.adotado_em)`, `dados: [order_number ?? request_number]`) logo depois de "Pedido enviado", só com `pedido?.adotado_em != null`; `EDICAO_ADOTADA_DA_DEMO_CERRADO: EdicaoView` (a DEMO-Banco Cerrado com `pedido.adotado_em: "2027-02-02T13:00:00.000Z"`, `pedido.order_number: "PED-0042"`, `retorno.sem_estoque: true`); o roteiro `docs/plataforma/eventos-demo-cerrado-2027.md`.
 
 - [ ] **Step 1: Write the failing tests**
 
 Em `adocao.integration.test.ts`:
 
 ```ts
-it("7. a história da Necton: enviada só com a coleta, o pedido de 24/11 adotado já entregue e recebido em Devoluções, os momentos e as fotos, o retorno sem estoque, o preço e o fechamento", ...)
+it("7. a história da DEMO-Banco Cerrado: enviada só com a coleta, o pedido de 24/11 adotado já entregue e recebido em Devoluções, os momentos e as fotos, o retorno sem estoque, o preço e o fechamento", ...)
 // edicaoEnviadaSoComColeta() (T1, passo 5: os seis momentos numa gravação só, a montagem e o evento com o ate); pedidoDeHoje("entregue"); createReturnReceiptTransaction (a devolução de Devoluções, 1.994 peças); adotar → "no_evento"
 // registerEventMomentTransaction (armazem), cinco chamadas, uma por registro, pelos ids que o save gerou: o início e o fim da montagem, o início e o fim do evento e o início da desmontagem (sem ate, não tem fim); attachEventPhotoTransaction: três fotos em três momentos
 // receiveEventReturnTransaction com a entrada lida por entradaDe(ReceberRetornoSchema, …, ROTULOS_DO_RETORNO), como a callable: sem_estoque { return_id }, as linhas 996+2, 699+1, 299+0 e coleta { voltou: 1930 } → "retornado"; setEventEditionPriceTransaction (financeiro, 980000); closeEventEditionTransaction (coordenacao) → "fechado"
@@ -377,7 +377,7 @@ it("7. a história da Necton: enviada só com a coleta, o pedido de 24/11 adotad
 // eventosDaEdicao() na ordem: edicao_salva (um só, o da criação), edicao_enviada, pedido_adotado, edicao_confirmada, edicao_separada, edicao_no_evento, momento_registrado ×5 (um por registro), foto_anexada ×3, retorno_registrado, preco_fechado, edicao_fechada
 ```
 
-`registrada.test.ts`: `linhasDoQueAconteceu(EDICAO_ADOTADA_DA_NECTON).map((l) => l.titulo)` começa com `["Pedido enviado", "Pedido adotado", "Confirmado", "Separado"]`, a segunda linha `toMatchObject({ por: "pela Dutelog", dados: ["PED-0042"] })`, e `linhasDoQueAconteceu(EDICAO_DA_NECTON)` não tem "Pedido adotado". `evento-registrado-view.test.tsx`: a adotada renderiza com "Pedido adotado" na lista permitida e o HTML não casa `/CX-|R\$|Devoluções|sem_estoque/`; `axe` igual a `[]`.
+`registrada.test.ts`: `linhasDoQueAconteceu(EDICAO_ADOTADA_DA_DEMO_CERRADO).map((l) => l.titulo)` começa com `["Pedido enviado", "Pedido adotado", "Confirmado", "Separado"]`, a segunda linha `toMatchObject({ por: "pela Dutelog", dados: ["PED-0042"] })`, e `linhasDoQueAconteceu(EDICAO_DA_DEMO_CERRADO)` não tem "Pedido adotado". `evento-registrado-view.test.tsx`: a adotada renderiza com "Pedido adotado" na lista permitida e o HTML não casa `/CX-|R\$|Devoluções|sem_estoque/`; `axe` igual a `[]`.
 
 - [ ] **Step 2: Run tests to verify they fail**
 
@@ -393,25 +393,25 @@ Expected: PASS, inclusive `callables-papeis`, `callables-auth`, `order-return`, 
 
 - [ ] **Step 5: Write the runbook and the doc lines**
 
-`docs/plataforma/eventos-necton-2027.md`, no molde de `docs/plataforma/recebimento-com-caixas.md`: o porquê (decisão 8), o roteiro em ordem, com quem faz cada passo, e a tabela do registro, a preencher na execução (data, quem, o `PED-`, o id da edição, o commit publicado):
+`docs/plataforma/eventos-demo-cerrado-2027.md`, no molde de `docs/plataforma/recebimento-com-caixas.md`: o porquê (decisão 8), o roteiro em ordem, com quem faz cada passo, e a tabela do registro, a preencher na execução (data, quem, o `PED-`, o id da edição, o commit publicado):
 
-1. Cristiane (portal): "Novo evento" B2B Conference Necton, edição 2027, Hotel Unique, o endereço, o contato, os sete momentos (de 28/01 a 02/02/2027), "O que vai · coleta no cliente" 2.190, nenhum item do estoque, as observações e o layout; "Enviar para a Dutelog" (sem itens não nasce pedido: a edição fica enviada e sem pedido).
+1. Cristiane (portal): "Novo evento" B2B Conference DEMO-Banco Cerrado, edição 2027, Hotel Unique, o endereço, o contato, os sete momentos (de 28/01 a 02/02/2027), "O que vai · coleta no cliente" 2.190, nenhum item do estoque, as observações e o layout; "Enviar para a Dutelog" (sem itens não nasce pedido: a edição fica enviada e sem pedido).
 2. Guilherme (Eventos › "Para confirmar"): "Adotar pedido", o `PED-` de 24/11/2026; a edição assume o status do pedido (se ele ainda não saiu, "Confirmar" e os ganchos fazem o resto). Na ficha, "Registrar" cada momento com as fotos, "Equipe e veículo" e "Fechar preço".
 3. Devoluções: o retorno das peças recebido como hoje ("Registrar devolução", referência "`PED-` · retorno do evento", a disposição de sempre). Na ficha, "Registrar o retorno ao estoque" com "Sem mexer no estoque" marcado e a devolução escolhida, as linhas e a coleta; "Confirmar retorno"; "Fechar edição".
 4. Cristiane: `/portal/eventos/edicao?id=` e o romaneio; a Dutelog confere "Pedido adotado" em "O que aconteceu".
 
-No manual, a subseção "Adotar um pedido existente" (a ação, quem a vê, as recusas pelas frases de T1) e a linha do "Sem mexer no estoque" (só na edição que adotou o pedido; escolhe a devolução de Devoluções; nada entra no estoque). No CLAUDE.md, no bullet dos Eventos: "A parte 13 (a adoção) liga um pedido existente a uma edição enviada (`adoptOrderIntoEdition`, coordenação; `evento.pedido_adotado`) e registra o retorno sem estoque (`sem_estoque`, só na edição adotada, ligado à devolução de Devoluções); a história da Necton 2027 em `docs/plataforma/eventos-necton-2027.md`". No README das pranchas, a parte 13 na nota do canvas. No índice, os nomes que mudaram.
+No manual, a subseção "Adotar um pedido existente" (a ação, quem a vê, as recusas pelas frases de T1) e a linha do "Sem mexer no estoque" (só na edição que adotou o pedido; escolhe a devolução de Devoluções; nada entra no estoque). No CLAUDE.md, no bullet dos Eventos: "A parte 13 (a adoção) liga um pedido existente a uma edição enviada (`adoptOrderIntoEdition`, coordenação; `evento.pedido_adotado`) e registra o retorno sem estoque (`sem_estoque`, só na edição adotada, ligado à devolução de Devoluções); a história da DEMO-Banco Cerrado 2027 em `docs/plataforma/eventos-demo-cerrado-2027.md`". No README das pranchas, a parte 13 na nota do canvas. No índice, os nomes que mudaram.
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add functions/wms/src/domain/eventos/adocao.integration.test.ts artifacts/app/src/lib/eventos/registrada.ts artifacts/app/src/lib/eventos/registrada.test.ts artifacts/app/src/test/edicao-da-necton.ts artifacts/app/src/pages/client/evento-registrado-view.test.tsx docs/plataforma/eventos-necton-2027.md docs/manual-armazenagem.md CLAUDE.md docs/mockups/README.md docs/superpowers/plans/2026-11-26-eventos.md
-git commit -m "feat(app): a edição adotada no portal, e o roteiro da história da Necton 2027"
+git add functions/wms/src/domain/eventos/adocao.integration.test.ts artifacts/app/src/lib/eventos/registrada.ts artifacts/app/src/lib/eventos/registrada.test.ts artifacts/app/src/test/edicao-da-demo-cerrado.ts artifacts/app/src/pages/client/evento-registrado-view.test.tsx docs/plataforma/eventos-demo-cerrado-2027.md docs/manual-armazenagem.md CLAUDE.md docs/mockups/README.md docs/superpowers/plans/2026-11-26-eventos.md
+git commit -m "feat(app): a edição adotada no portal, e o roteiro da história da DEMO-Banco Cerrado 2027"
 ```
 
 ### Pronto quando
 
-No emulador, pelos testes: a edição da Necton enviada só com a coleta adota
+No emulador, pelos testes: a edição da DEMO-Banco Cerrado enviada só com a coleta adota
 o pedido de 24/11 já entregue e vai a `no_evento` com o `foi`, os volumes, o
 lacre e a entrega, sem escrita de estoque; a solicitação aberta adotada é
 confirmada pela aprovação em Pedidos; o retorno sem estoque registra 1.994,
@@ -419,5 +419,5 @@ confirmada pela aprovação em Pedidos; o retorno sem estoque registra 1.994,
 novo; o portal lê "Pedido adotado". `typecheck`, `test:unit`,
 `test:integration` e os vitest tocados verdes; `git status` só com os
 arquivos desta parte. Na produção, o registro segue
-`docs/plataforma/eventos-necton-2027.md`, com a tabela preenchida num PR só
+`docs/plataforma/eventos-demo-cerrado-2027.md`, com a tabela preenchida num PR só
 de documentação depois; sem prazo (decisão 8).

@@ -34,12 +34,12 @@ function check(prefix: string, documentId: string) {
 
 describe("sigla do SKU única entre clientes ativos", () => {
   it("recusa a sigla de outro cliente ativo", async () => {
-    await assert.rejects(check("BTG", "Itau"), /A sigla BTG já é do cliente BTG Pactual/);
+    await assert.rejects(check("BTG", "DEMO-Banco Aurora"), /A sigla BTG já é do cliente BTG Pactual/);
   });
 
   it("aceita a própria sigla no update e uma sigla livre", async () => {
     await assert.doesNotReject(check("BTG", "BTG_Pactual"));
-    await assert.doesNotReject(check("ITAU", "Itau"));
+    await assert.doesNotReject(check("ITAU", "DEMO-Banco Aurora"));
   });
 
   it("sigla de cliente arquivado fica livre", async () => {
@@ -68,12 +68,12 @@ describe("código operacional único entre cadastros", () => {
   });
 
   it("aceita código livre", async () => {
-    await assert.doesNotReject(checkCode("Itaú", "Ita_"));
+    await assert.doesNotReject(checkCode("LIVRE", "livre"));
   });
 
-  it("compara sem acento e sem maiúsculas: Itau colide com ITAÚ", async () => {
-    await db.collection("customers").doc("ITA_").set({ code: "ITAÚ", customer_code: "ITAÚ", name: "Itaú Unibanco", sku_prefix: "ITAU" });
-    await assert.rejects(checkCode("Itau", "Itau"), /O código Itau já é do cliente Itaú Unibanco/);
+  it("compara sem acento e sem maiúsculas: DEMO-AURORA colide com DEMO-ÁURORA", async () => {
+    await db.collection("customers").doc("aurora_").set({ code: "DEMO-ÁURORA", customer_code: "DEMO-ÁURORA", name: "DEMO-Banco Aurora", sku_prefix: "AURORA" });
+    await assert.rejects(checkCode("DEMO-AURORA", "DEMO-AURORA"), /O código DEMO-AURORA já é do cliente DEMO-Banco Aurora \(cadastrado como DEMO-ÁURORA\)/);
   });
 
   it("o código do Comercial colide com o do WMS: BTG-PACTUAL e BTG Pactual", async () => {

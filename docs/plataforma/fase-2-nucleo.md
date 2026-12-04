@@ -742,13 +742,13 @@ do navegador.
     gravar de novo.
   - `lookupInvite` saiu do `index.ts` para o mesmo arquivo. No convite de
     cliente, passa a dar também o nome do cliente, para a tela mostrar
-    "Cliente · Itaú Unibanco".
+    "Cliente · DEMO-Banco Aurora".
 - **O que a 9a não mudou.** Até a 9b, o app seguiu aceitando pelo navegador,
   e a regra do `users` e a rota manual do evento continuaram.
 - **9b, a tela e as regras.**
   - A tela `pages/convite.tsx`, em três passos, como no canvas:
     1. "Aceitar convite", com o nome, o e-mail do convite (só leitura), o
-       perfil ("Perfil do convite: Cliente · Itaú Unibanco") e a senha. Cria
+       perfil ("Perfil do convite: Cliente · DEMO-Banco Aurora") e a senha. Cria
        a conta; se o e-mail já tem conta, entra com a senha dela.
     2. "Confirme seu e-mail". O Firebase manda o link de confirmação, em
        português, com a volta para o próprio convite.

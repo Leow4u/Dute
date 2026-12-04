@@ -395,7 +395,7 @@ export function contarSegmentos(itens: readonly ItemDaFila[]): ContagemDaFila {
   return contagem;
 }
 
-/** Sem acento e em minúsculas: "Itaú" acha "itau". */
+/** Sem acento e em minúsculas: "DEMO-Banco Aurora" acha "aurora". */
 function semAcento(value: unknown): string {
   return texto(value).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 }
@@ -630,7 +630,7 @@ export function historicoDoOrcamento(
   return passos;
 }
 
-/** "Contrato Itaú · até 30/06/2027"; "Sem contrato"; "—" enquanto o contrato não foi lido. */
+/** "Contrato DEMO-Banco Aurora · até 30/06/2027"; "Sem contrato"; "—" enquanto o contrato não foi lido. */
 export function rotuloDoContratoDoOrcamento(
   contratoId: string | null,
   contrato: { nome: string; vigenteAte: string | null } | null | undefined,

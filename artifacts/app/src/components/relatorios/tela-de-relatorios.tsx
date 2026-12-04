@@ -28,7 +28,7 @@ export type TelaDeRelatoriosProps = {
   relatorios: ReadonlyArray<{ id: string; rotulo: string; href: string }>;
   atual: string;
   titulo: string;
-  /** "01/10/2026 a 23/10/2026 · Itaú Unibanco". */
+  /** "01/10/2026 a 23/10/2026 · DEMO-Banco Aurora". */
   subtitulo: string;
   filtros: ReactNode;
   estado: "carregando" | "erro" | "pronto";

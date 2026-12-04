@@ -80,8 +80,8 @@ async function recusa(promessa: Promise<unknown>, codigo: string, mensagem: stri
 
 const momento = (tipo: string, data: string, hora: string, extra: Record<string, unknown> = {}) => ({ tipo, data, hora, ...extra });
 
-/** O cronograma da Necton de 28 e 29/01/2027, na ordem dos sete tipos. */
-const CRONOGRAMA_DA_NECTON = [
+/** O cronograma da DEMO-Banco Cerrado de 28 e 29/01/2027, na ordem dos sete tipos. */
+const CRONOGRAMA_DA_DEMO_CERRADO = [
   momento("coleta_no_cliente", "2027-01-27", "05:00"),
   momento("entrega_no_local", "2027-01-27", "08:30"),
   momento("montagem", "2027-01-27", "10:00", { ate: "19:00", observacao: "2 estoquistas e 2 pessoas do cliente" }),
@@ -92,17 +92,17 @@ const CRONOGRAMA_DA_NECTON = [
 ];
 
 const sku = (n: number) => `BTG-${String(n).padStart(6, "0")}`;
-const itensDaNecton = (quantidade: (n: number) => number) =>
+const itensDaDemoCerrado = (quantidade: (n: number) => number) =>
   Array.from({ length: 100 }, (_, n) => ({ sku_code: sku(n + 1), client_item_code: `A.01.${String(n + 1).padStart(4, "0")}`, product_name: `Polo ${n + 1}`, quantity: quantidade(n) }));
 
-const OBSERVACAO_DA_NECTON = "Separação dos móveis que estão no estoque Dutelog. ".repeat(8).trim().slice(0, 418).padEnd(418, ".");
+const OBSERVACAO_DA_DEMO_CERRADO = "Separação dos móveis que estão no estoque Dutelog. ".repeat(8).trim().slice(0, 418).padEnd(418, ".");
 
 /** Uma edição pronta para enviar: o local, um item, o evento, a entrega e o retorno. */
 async function prontaParaEnviar(chave: string, ator: Ator = cristiane) {
   return criar(
     {
       idempotency_key: chave,
-      name: "B2B Conference Necton",
+      name: "B2B Conference DEMO-Banco Cerrado",
       patch: {
         onde: { local: "Hotel Unique", endereco: "Av. Brigadeiro Luís Antônio, 4700" },
         cronograma: [momento("entrega_no_local", "2027-01-27", "08:30"), momento("evento", "2027-01-28", "08:00"), momento("retorno_ao_estoque", "2027-01-30", "09:00")],
@@ -130,7 +130,7 @@ after(async () => {
 
 describe("a edição do evento no servidor", () => {
   it("1. nasce com o nome só: rascunho, edicao 1, a capa com editions_count 1, o preço vazio e o evento de auditoria", async () => {
-    const r = await criar({ idempotency_key: "necton-2027-0001", name: "B2B Conference Necton", description: "Conferência anual de clientes" });
+    const r = await criar({ idempotency_key: "demo-cerrado-2027-0001", name: "B2B Conference DEMO-Banco Cerrado", description: "Conferência anual de clientes" });
     assert.equal(r.created, true);
     assert.equal(r.edicao, 1);
     assert.match(r.id, /^ced_[0-9a-f]{16}$/);
@@ -141,7 +141,7 @@ describe("a edição do evento no servidor", () => {
     assert.equal(edicao.status, "rascunho");
     assert.equal(edicao.edicao, 1);
     assert.equal(edicao.customer_code, BTG);
-    assert.equal(edicao.event_name, "B2B Conference Necton");
+    assert.equal(edicao.event_name, "B2B Conference DEMO-Banco Cerrado");
     assert.equal(edicao.label, null);
     assert.deepEqual(edicao.itens, []);
     assert.equal(edicao.itens_total, 0);
@@ -156,7 +156,7 @@ describe("a edição do evento no servidor", () => {
 
     const evento = await capa(String(edicao.event_id));
     assert.match(String(edicao.event_id), /^cve_[0-9a-f]{16}$/);
-    assert.equal(evento.name, "B2B Conference Necton");
+    assert.equal(evento.name, "B2B Conference DEMO-Banco Cerrado");
     assert.equal(evento.description, "Conferência anual de clientes");
     assert.equal(evento.status, "active");
     assert.equal(evento.editions_count, 1);
@@ -173,13 +173,13 @@ describe("a edição do evento no servidor", () => {
     assert.equal(eventos[0].type, "evento.edicao_salva");
     assert.equal(eventos[0].entity_type, "client_event_edition");
     assert.equal(eventos[0].source, "functions_client_events");
-    assert.equal(eventos[0].description, "B2B Conference Necton");
+    assert.equal(eventos[0].description, "B2B Conference DEMO-Banco Cerrado");
     assert.deepEqual(eventos[0].payload, { edition_id: r.id, event_id: edicao.event_id, criada: true, itens: 0, momentos: 0 });
   });
 
   it("2. a mesma chave de criação devolve a mesma edição sem segundo documento", async () => {
-    const primeira = await criar({ idempotency_key: "necton-2027-0002", name: "B2B Conference Necton" });
-    const segunda = await criar({ idempotency_key: "necton-2027-0002", name: "B2B Conference Necton" });
+    const primeira = await criar({ idempotency_key: "demo-cerrado-2027-0002", name: "B2B Conference DEMO-Banco Cerrado" });
+    const segunda = await criar({ idempotency_key: "demo-cerrado-2027-0002", name: "B2B Conference DEMO-Banco Cerrado" });
     assert.equal(segunda.id, primeira.id);
     assert.equal(segunda.created, false);
     assert.equal(segunda.edicao, 1);
@@ -201,10 +201,10 @@ describe("a edição do evento no servidor", () => {
       ),
     );
     await db.collection("client_inventory").doc(`cinv_Outro__${sku(1)}`).set({ customer_code: "Outro", sku_code: sku(1), size: "PP", category: "Outra" });
-    const r = await criar({ idempotency_key: "necton-2027-0003", name: "B2B Conference Necton" });
+    const r = await criar({ idempotency_key: "demo-cerrado-2027-0003", name: "B2B Conference DEMO-Banco Cerrado" });
     const outros = Array.from({ length: 5 }, (_, n) => momento("outro", "2027-01-31", "10:00", { rotulo: `Reunião ${n + 1}` }));
-    const itens = itensDaNecton(() => 1_000_000).map((item, n) => (n === 99 ? { ...item, size: "XG", category: "Camisa" } : item));
-    const mudou = await mudar(r.id, 1, { cronograma: [...CRONOGRAMA_DA_NECTON, ...outros], itens });
+    const itens = itensDaDemoCerrado(() => 1_000_000).map((item, n) => (n === 99 ? { ...item, size: "XG", category: "Camisa" } : item));
+    const mudou = await mudar(r.id, 1, { cronograma: [...CRONOGRAMA_DA_DEMO_CERRADO, ...outros], itens });
     assert.equal(mudou.edicao, 2);
 
     const edicao = await gravada(r.id);
@@ -233,7 +233,7 @@ describe("a edição do evento no servidor", () => {
   });
 
   it("4. o patch com expected_edicao velho recusa com 'A edição mudou em outra aba' e não grava", async () => {
-    const r = await criar({ idempotency_key: "necton-2027-0004", name: "B2B Conference Necton" });
+    const r = await criar({ idempotency_key: "demo-cerrado-2027-0004", name: "B2B Conference DEMO-Banco Cerrado" });
     await mudar(r.id, 1, { observacoes: "Primeira aba" });
     await recusa(mudar(r.id, 1, { observacoes: "Segunda aba" }), "failed-precondition", "A edição mudou em outra aba");
     const edicao = await gravada(r.id);
@@ -243,8 +243,8 @@ describe("a edição do evento no servidor", () => {
   });
 
   it("5. a observação de 418 caracteres é aceita; a de 301 em Montagem recusa dizendo o campo", async () => {
-    const r = await criar({ idempotency_key: "necton-2027-0005", name: "B2B Conference Necton" });
-    await mudar(r.id, 1, { observacoes: OBSERVACAO_DA_NECTON, cronograma: [momento("montagem", "2027-01-27", "10:00", { observacao: "m".repeat(300) })] });
+    const r = await criar({ idempotency_key: "demo-cerrado-2027-0005", name: "B2B Conference DEMO-Banco Cerrado" });
+    await mudar(r.id, 1, { observacoes: OBSERVACAO_DA_DEMO_CERRADO, cronograma: [momento("montagem", "2027-01-27", "10:00", { observacao: "m".repeat(300) })] });
     assert.equal((await gravada(r.id)).observacoes.length, 418);
     await recusa(
       mudar(r.id, 2, { cronograma: [momento("entrega_no_local", "2027-01-27", "08:30"), momento("montagem", "2027-01-27", "10:00", { observacao: "m".repeat(301) })] }),
@@ -256,21 +256,21 @@ describe("a edição do evento no servidor", () => {
 
   it("6. enviar sem o momento evento recusa 'Informe a data do evento'; sem itens nem coleta, 'Escolha ao menos um item ou informe a coleta no cliente'", async () => {
     const semEvento = await criar({
-      idempotency_key: "necton-2027-0006",
-      name: "B2B Conference Necton",
+      idempotency_key: "demo-cerrado-2027-0006",
+      name: "B2B Conference DEMO-Banco Cerrado",
       patch: { onde: { local: "Hotel Unique" }, itens: [{ sku_code: sku(1), product_name: "Polo 1", quantity: 1 }], cronograma: [momento("entrega_no_local", "2027-01-27", "08:30")] },
     });
     await recusa(enviar(semEvento.id, 1, "enviar-0006a"), "failed-precondition", "Informe a data do evento");
-    const vazia = await criar({ idempotency_key: "necton-2027-0007", name: "B2B Conference Necton", patch: { onde: { local: "Hotel Unique" } } });
+    const vazia = await criar({ idempotency_key: "demo-cerrado-2027-0007", name: "B2B Conference DEMO-Banco Cerrado", patch: { onde: { local: "Hotel Unique" } } });
     await recusa(enviar(vazia.id, 1, "enviar-0006b"), "failed-precondition", "Escolha ao menos um item ou informe a coleta no cliente");
-    const semLocal = await criar({ idempotency_key: "necton-2027-0008", name: "B2B Conference Necton" });
+    const semLocal = await criar({ idempotency_key: "demo-cerrado-2027-0008", name: "B2B Conference DEMO-Banco Cerrado" });
     await recusa(enviar(semLocal.id, 1, "enviar-0006c"), "failed-precondition", "Informe o local");
     assert.equal((await gravada(semEvento.id)).status, "rascunho");
     assert.equal((await db.collection(OPERATIONS_COLLECTION).get()).size, 0);
   });
 
   it("7. enviar grava enviado e enviada_em, com o evento edicao_enviada; a mesma chave devolve o mesmo; outra chave com outro conteúdo recusa", async () => {
-    const r = await prontaParaEnviar("necton-2027-0009");
+    const r = await prontaParaEnviar("demo-cerrado-2027-0009");
     const enviado = await enviar(r.id, 1, "enviar-0007");
     assert.equal(enviado.status, "enviado");
     assert.equal(enviado.request_id, null);
@@ -299,7 +299,7 @@ describe("a edição do evento no servidor", () => {
   });
 
   it("8. depois do envio o cliente não muda nada e a coordenação muda só onde, cronograma, label e o evento; o separar_ate recusa 'O separar até nasce na confirmação'", async () => {
-    const r = await prontaParaEnviar("necton-2027-0010");
+    const r = await prontaParaEnviar("demo-cerrado-2027-0010");
     await enviar(r.id, 1, "enviar-0008");
     await recusa(mudar(r.id, 2, { observacoes: "Mais um estoquista" }), "failed-precondition", "A edição não aceita mudança neste status");
     await recusa(mudar(r.id, 2, { onde: { local: "Outro hotel" } }), "failed-precondition", "A edição não aceita mudança neste status");
@@ -313,12 +313,12 @@ describe("a edição do evento no servidor", () => {
     assert.equal(edicao.label, "Edição 2027");
     assert.equal(edicao.status, "enviado");
     assert.deepEqual(edicao.updated_by, { uid: "manoel", name: "Manoel", role: "interno" });
-    await mudar(r.id, 3, { evento: { name: "B2B Conference Necton 2027" } }, manoel);
-    assert.equal((await capa(String(edicao.event_id))).name, "B2B Conference Necton 2027");
+    await mudar(r.id, 3, { evento: { name: "B2B Conference DEMO-Banco Cerrado 2027" } }, manoel);
+    assert.equal((await capa(String(edicao.event_id))).name, "B2B Conference DEMO-Banco Cerrado 2027");
   });
 
   it("9. cancelar o rascunho (o cliente, ou a coordenação em nome dele) apaga a edição, o preço e o evento criado só para ele; o evento com outra edição fica", async () => {
-    const sozinha = await criar({ idempotency_key: "necton-2027-0011", name: "Workshop de líderes" });
+    const sozinha = await criar({ idempotency_key: "demo-cerrado-2027-0011", name: "Workshop de líderes" });
     const eventoSozinho = String((await gravada(sozinha.id)).event_id);
     assert.deepEqual(await cancelar(sozinha.id, "cancelar-0009a"), { id: sozinha.id, resultado: "excluida" });
     assert.equal((await db.collection(EDICOES_COLLECTION).doc(sozinha.id).get()).exists, false);
@@ -327,9 +327,9 @@ describe("a edição do evento no servidor", () => {
     const excluida = (await eventsFor(sozinha.id)).filter((evento) => evento.type === "evento.edicao_excluida");
     assert.deepEqual(excluida[0]?.payload, { edition_id: sozinha.id, event_id: eventoSozinho, evento_excluido: true });
 
-    const primeira = await criar({ idempotency_key: "necton-2027-0012", name: "B2B Conference Necton" });
+    const primeira = await criar({ idempotency_key: "demo-cerrado-2027-0012", name: "B2B Conference DEMO-Banco Cerrado" });
     const eventId = String((await gravada(primeira.id)).event_id);
-    const segunda = await criar({ idempotency_key: "necton-2027-0013", event_id: eventId });
+    const segunda = await criar({ idempotency_key: "demo-cerrado-2027-0013", event_id: eventId });
     assert.equal((await capa(eventId)).editions_count, 2);
     assert.equal((await capa(eventId)).last_edition_id, segunda.id);
     assert.deepEqual(await cancelar(segunda.id, "cancelar-0009b", manoel), { id: segunda.id, resultado: "excluida" });
@@ -343,7 +343,7 @@ describe("a edição do evento no servidor", () => {
   });
 
   it("10. o cliente cancela a enviada; a confirmada recusa 'Só a coordenação cancela uma edição confirmada.'", async () => {
-    const r = await prontaParaEnviar("necton-2027-0014");
+    const r = await prontaParaEnviar("demo-cerrado-2027-0014");
     await enviar(r.id, 1, "enviar-0010");
     assert.deepEqual(await cancelar(r.id, "cancelar-0010a"), { id: r.id, resultado: "cancelada" });
     const edicao = await gravada(r.id);
@@ -356,14 +356,14 @@ describe("a edição do evento no servidor", () => {
     assert.deepEqual(await cancelar(r.id, "cancelar-0010a"), { id: r.id, resultado: "cancelada" });
     await recusa(cancelar(r.id, "cancelar-0010b"), "failed-precondition", "A edição já foi cancelada.");
 
-    const daCoordenacao = await prontaParaEnviar("necton-2027-0015");
+    const daCoordenacao = await prontaParaEnviar("demo-cerrado-2027-0015");
     await enviar(daCoordenacao.id, 1, "enviar-0010b");
     await recusa(cancelar(daCoordenacao.id, "cancelar-0010c", manoel), "invalid-argument", "Informe o motivo");
     assert.equal((await gravada(daCoordenacao.id)).status, "enviado");
     await cancelar(daCoordenacao.id, "cancelar-0010d", manoel, "O cliente desistiu por telefone");
     assert.equal((await gravada(daCoordenacao.id)).cancelamento_motivo, "O cliente desistiu por telefone");
 
-    const confirmada = await prontaParaEnviar("necton-2027-0016");
+    const confirmada = await prontaParaEnviar("demo-cerrado-2027-0016");
     await db.collection(EDICOES_COLLECTION).doc(confirmada.id).update({ status: "confirmado" });
     await recusa(cancelar(confirmada.id, "cancelar-0010e"), "failed-precondition", "Só a coordenação cancela uma edição confirmada.");
     await db.collection(EDICOES_COLLECTION).doc(confirmada.id).update({ status: "no_evento" });
@@ -373,7 +373,7 @@ describe("a edição do evento no servidor", () => {
   });
 
   it("11. arquivar com edição aberta recusa; depois de cancelar, arquiva com o evento 'arquivado'", async () => {
-    const r = await prontaParaEnviar("necton-2027-0017");
+    const r = await prontaParaEnviar("demo-cerrado-2027-0017");
     const eventId = String((await gravada(r.id)).event_id);
     await recusa(arquivar(eventId, "arquivar-0011a"), "failed-precondition", "O evento tem uma edição aberta: termine ou exclua antes de arquivar.");
     await enviar(r.id, 1, "enviar-0011");
@@ -390,11 +390,11 @@ describe("a edição do evento no servidor", () => {
     assert.deepEqual(await arquivar(eventId, "arquivar-0011c"), { event_id: eventId, changed: true });
     assert.deepEqual(await arquivar(eventId, "arquivar-0011d"), { event_id: eventId, changed: false });
     assert.equal((await eventsFor(eventId)).filter((e) => e.type === "evento.arquivado").length, 1);
-    await recusa(criar({ idempotency_key: "necton-2027-0018", event_id: eventId }), "not-found", "Evento não encontrado.");
+    await recusa(criar({ idempotency_key: "demo-cerrado-2027-0018", event_id: eventId }), "not-found", "Evento não encontrado.");
   });
 
   it("12. o cliente de outro código recebe not-found ao ler, mudar, enviar e cancelar", async () => {
-    const r = await prontaParaEnviar("necton-2027-0019");
+    const r = await prontaParaEnviar("demo-cerrado-2027-0019");
     const eventId = String((await gravada(r.id)).event_id);
     await recusa(db.runTransaction((transaction) => lerEdicaoDoCliente(transaction, db, r.id, "Outro")), "not-found", "Edição não encontrada.");
     await recusa(mudar(r.id, 1, { observacoes: "De outro cliente" }, outraCliente), "not-found", "Edição não encontrada.");
@@ -409,7 +409,7 @@ describe("a edição do evento no servidor", () => {
   });
 
   it("13. o segundo patch do cronograma mantém os ids e o feito do momento registrado", async () => {
-    const r = await criar({ idempotency_key: "necton-2027-0020", name: "B2B Conference Necton" });
+    const r = await criar({ idempotency_key: "demo-cerrado-2027-0020", name: "B2B Conference DEMO-Banco Cerrado" });
     await mudar(r.id, 1, {
       cronograma: [
         momento("entrega_no_local", "2027-01-27", "08:30"),
@@ -456,39 +456,39 @@ describe("a edição do evento no servidor", () => {
   });
 
   it("14. o patch do evento muda o nome e a descrição na capa e o event_name desta edição, só quando diferem do gravado: o cliente em rascunho, a coordenação até confirmado; a outra edição do evento guarda o nome que tinha", async () => {
-    const primeira = await prontaParaEnviar("necton-2027-0021");
+    const primeira = await prontaParaEnviar("demo-cerrado-2027-0021");
     const eventId = String((await gravada(primeira.id)).event_id);
-    await mudar(primeira.id, 1, { evento: { name: "B2B Conference Necton 2027", description: "Hotel Unique, dois dias" } });
+    await mudar(primeira.id, 1, { evento: { name: "B2B Conference DEMO-Banco Cerrado 2027", description: "Hotel Unique, dois dias" } });
     let evento = await capa(eventId);
-    assert.equal(evento.name, "B2B Conference Necton 2027");
+    assert.equal(evento.name, "B2B Conference DEMO-Banco Cerrado 2027");
     assert.equal(evento.description, "Hotel Unique, dois dias");
-    assert.equal((await gravada(primeira.id)).event_name, "B2B Conference Necton 2027");
+    assert.equal((await gravada(primeira.id)).event_name, "B2B Conference DEMO-Banco Cerrado 2027");
 
     const antes = evento.updated_at.toMillis();
-    await mudar(primeira.id, 2, { evento: { name: "B2B Conference Necton 2027", description: "Hotel Unique, dois dias" } });
+    await mudar(primeira.id, 2, { evento: { name: "B2B Conference DEMO-Banco Cerrado 2027", description: "Hotel Unique, dois dias" } });
     evento = await capa(eventId);
     assert.equal(evento.updated_at.toMillis(), antes, "igual ao gravado, a capa não é escrita");
 
-    const segunda = await criar({ idempotency_key: "necton-2027-0022", event_id: eventId });
-    assert.equal((await gravada(segunda.id)).event_name, "B2B Conference Necton 2027");
-    await mudar(segunda.id, 1, { evento: { name: "Necton Conference" } });
-    assert.equal((await capa(eventId)).name, "Necton Conference");
-    assert.equal((await gravada(segunda.id)).event_name, "Necton Conference");
-    assert.equal((await gravada(primeira.id)).event_name, "B2B Conference Necton 2027");
+    const segunda = await criar({ idempotency_key: "demo-cerrado-2027-0022", event_id: eventId });
+    assert.equal((await gravada(segunda.id)).event_name, "B2B Conference DEMO-Banco Cerrado 2027");
+    await mudar(segunda.id, 1, { evento: { name: "DEMO-Banco Cerrado Conference" } });
+    assert.equal((await capa(eventId)).name, "DEMO-Banco Cerrado Conference");
+    assert.equal((await gravada(segunda.id)).event_name, "DEMO-Banco Cerrado Conference");
+    assert.equal((await gravada(primeira.id)).event_name, "B2B Conference DEMO-Banco Cerrado 2027");
 
     await enviar(primeira.id, 3, "enviar-0014");
     await recusa(mudar(primeira.id, 4, { evento: { name: "Pelo cliente" } }), "failed-precondition", "A edição não aceita mudança neste status");
     await db.collection(EDICOES_COLLECTION).doc(primeira.id).update({ status: "confirmado" });
-    await mudar(primeira.id, 4, { evento: { name: "Necton 2027" }, separar_ate: "2027-01-26" }, manoel);
-    assert.equal((await capa(eventId)).name, "Necton 2027");
+    await mudar(primeira.id, 4, { evento: { name: "DEMO-Banco Cerrado 2027" }, separar_ate: "2027-01-26" }, manoel);
+    assert.equal((await capa(eventId)).name, "DEMO-Banco Cerrado 2027");
     const confirmada = await gravada(primeira.id);
-    assert.equal(confirmada.event_name, "Necton 2027");
+    assert.equal(confirmada.event_name, "DEMO-Banco Cerrado 2027");
     assert.equal(confirmada.separar_ate, "2027-01-26");
     assert.equal(confirmada.pedido, null);
   });
 
   it("15. depois do envio, o patch da coordenação não tira o que o envio exigiu; o rascunho grava aos poucos", async () => {
-    const r = await prontaParaEnviar("necton-2027-0030");
+    const r = await prontaParaEnviar("demo-cerrado-2027-0030");
     await enviar(r.id, 1, "enviar-0015");
     const gravado = (await gravada(r.id)).cronograma as Array<Record<string, any>>;
     const linhas = (troca: (m: Record<string, any>) => Record<string, unknown> = () => ({})) =>
@@ -504,13 +504,13 @@ describe("a edição do evento no servidor", () => {
     await mudar(r.id, 2, { cronograma: linhas((m) => (m.tipo === "evento" ? { hora: "09:00" } : {})) }, manoel);
     assert.equal((await gravada(r.id)).edicao, 3);
 
-    const rascunho = await criar({ idempotency_key: "necton-2027-0031", name: "Workshop de líderes" });
+    const rascunho = await criar({ idempotency_key: "demo-cerrado-2027-0031", name: "Workshop de líderes" });
     await mudar(rascunho.id, 1, { cronograma: [momento("montagem", "2027-01-27", "10:00")], onde: { local: null } });
     assert.equal((await gravada(rascunho.id)).edicao, 2);
   });
 
   it("16. o cronograma grava na ordem dos tipos, com os outros por último, como o formulário mostra", async () => {
-    const r = await criar({ idempotency_key: "necton-2027-0032", name: "B2B Conference Necton" });
+    const r = await criar({ idempotency_key: "demo-cerrado-2027-0032", name: "B2B Conference DEMO-Banco Cerrado" });
     await mudar(r.id, 1, {
       cronograma: [
         momento("outro", "2027-01-26", "15:00", { rotulo: "Vistoria do salão" }),
@@ -531,7 +531,7 @@ describe("a edição do evento no servidor", () => {
   });
 
   it("17. o patch da coleta sem o valor declarado mantém o valor; o null apaga", async () => {
-    const r = await criar({ idempotency_key: "necton-2027-0033", name: "B2B Conference Necton" });
+    const r = await criar({ idempotency_key: "demo-cerrado-2027-0033", name: "B2B Conference DEMO-Banco Cerrado" });
     const valor = async () => (await db.collection(PRECOS_COLLECTION).doc(r.id).get()).data()?.valor_declarado_cents;
     await mudar(r.id, 1, { coleta: { onde: "BTG Faria Lima, 3477", quantidade: 2190, valor_declarado_cents: 10_000_000 } });
     assert.equal(await valor(), 10_000_000);
@@ -549,7 +549,7 @@ describe("a edição do evento no servidor", () => {
   });
 
   it("18. no rascunho toda linha grava com o dia, até a entrega sem a hora; a hora da entrega é exigida no envio e depois dele", async () => {
-    const r = await criar({ idempotency_key: "necton-2027-0034", name: "B2B Conference Necton" });
+    const r = await criar({ idempotency_key: "demo-cerrado-2027-0034", name: "B2B Conference DEMO-Banco Cerrado" });
     await mudar(r.id, 1, {
       onde: { local: "Hotel Unique" },
       itens: [{ sku_code: sku(1), product_name: "Polo 1", quantity: 20 }],
@@ -576,7 +576,7 @@ describe("a edição do evento no servidor", () => {
 
     // Só com a coleta, a entrega no local que está no cronograma também leva a hora no envio.
     const soColeta = await criar({
-      idempotency_key: "necton-2027-0035",
+      idempotency_key: "demo-cerrado-2027-0035",
       name: "Workshop de líderes",
       patch: {
         onde: { local: "BTG Faria Lima" },
@@ -591,23 +591,23 @@ describe("a edição do evento no servidor", () => {
     await recusa(enviar(soColeta.id, 1, "enviar-0018c"), "failed-precondition", "Informe a data e a hora da entrega no local");
   });
 
-  it("a edição da Necton nasce, muda em dois patches e é enviada; a segunda edição do evento é excluída e o evento fica", async () => {
-    const r = await criar({ idempotency_key: "necton-2027-0100", name: "B2B Conference Necton" });
+  it("a edição da DEMO-Banco Cerrado nasce, muda em dois patches e é enviada; a segunda edição do evento é excluída e o evento fica", async () => {
+    const r = await criar({ idempotency_key: "demo-cerrado-2027-0100", name: "B2B Conference DEMO-Banco Cerrado" });
     const eventId = String((await gravada(r.id)).event_id);
     const primeiro = await mudar(r.id, 1, {
       onde: { local: "Hotel Unique", endereco: "Av. Brigadeiro Luís Antônio, 4700 · São Paulo/SP", contato: { nome: "Cristiane", telefone: "11 99999-0000" } },
-      cronograma: CRONOGRAMA_DA_NECTON,
-      itens: itensDaNecton((n) => (n < 20 ? 20 : n < 60 ? 25 : 15)),
+      cronograma: CRONOGRAMA_DA_DEMO_CERRADO,
+      itens: itensDaDemoCerrado((n) => (n < 20 ? 20 : n < 60 ? 25 : 15)),
     });
     const segundo = await mudar(r.id, primeiro.edicao, {
       coleta: { onde: "BTG Faria Lima, 3477", quantidade: 2190, valor_declarado_cents: 10_000_000 },
-      observacoes: OBSERVACAO_DA_NECTON,
+      observacoes: OBSERVACAO_DA_DEMO_CERRADO,
     });
     assert.equal(segundo.edition.pecas_total, 2000);
     assert.equal(segundo.edition.coleta.quantidade, 2190);
     assert.equal((await db.collection(PRECOS_COLLECTION).doc(r.id).get()).data()?.valor_declarado_cents, 10_000_000);
     assert.equal("valor_declarado_cents" in (await gravada(r.id)).coleta, false);
-    const enviado = await enviar(r.id, segundo.edicao, "enviar-necton-2027");
+    const enviado = await enviar(r.id, segundo.edicao, "enviar-demo-cerrado-2027");
     assert.equal(enviado.edition.status, "enviado");
     assert.equal(enviado.edition.label, "2027");
     const tipos = (await eventsFor(r.id)).map((evento) => evento.type).sort();
@@ -615,12 +615,12 @@ describe("a edição do evento no servidor", () => {
     for (const evento of await eventsFor(r.id)) {
       assert.doesNotMatch(JSON.stringify(evento.payload), /10000000|11 99999|Cristiane/);
       // A criação ainda não tem o label: o ano vem com a data do evento.
-      assert.match(String(evento.description), /^B2B Conference Necton( · 2027)?$/);
+      assert.match(String(evento.description), /^B2B Conference DEMO-Banco Cerrado( · 2027)?$/);
     }
 
-    const segunda = await criar({ idempotency_key: "necton-2028-0001", event_id: eventId, origem_edicao_id: r.id });
+    const segunda = await criar({ idempotency_key: "demo-cerrado-2028-0001", event_id: eventId, origem_edicao_id: r.id });
     assert.equal((await gravada(segunda.id)).origem_edicao_id, r.id);
-    assert.deepEqual(await cancelar(segunda.id, "excluir-necton-2028"), { id: segunda.id, resultado: "excluida" });
+    assert.deepEqual(await cancelar(segunda.id, "excluir-demo-cerrado-2028"), { id: segunda.id, resultado: "excluida" });
     const evento = await capa(eventId);
     assert.equal(evento.editions_count, 1);
     assert.equal(evento.last_edition_id, r.id);

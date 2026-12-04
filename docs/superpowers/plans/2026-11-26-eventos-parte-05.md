@@ -330,9 +330,9 @@ o item 14, o 3 com os itens 1 e 2) e do "Pronto quando".
     hook por `renderHook` (dois toques seguidos levam os dois; a base e o
     `expected_edicao`; a resposta antes e depois da escuta; o conflito); (e) o
     modo no `estoque.tsx`; (f) os casos da tela.
-31. Os dados partem de `@/test/eventos-necton` (`edicaoDaNecton`,
-    `produtosDaNecton`, `edicao()`, `cronogramaDaNecton`): a `EDICAO` é a
-    Necton com 100 itens e 2.000 peças e a toalha fora do evento (672 livres,
+31. Os dados partem de `@/test/eventos-demo-cerrado` (`edicaoDaDemoCerrado`,
+    `produtosDaDemoCerrado`, `edicao()`, `cronogramaDaDemoCerrado`): a `EDICAO` é a
+    DEMO-Banco Cerrado com 100 itens e 2.000 peças e a toalha fora do evento (672 livres,
     o cartão "TOALHA · C.0659.001" da prancha); a `EDICAO_99`, ela sem uma
     linha. A polo P, M, G e GG com 68, 284, 209 e 86 disponíveis (falta na P e
     na M). Os itens de enchimento não têm "Polo" nem "Toalha" no nome, e o
@@ -369,7 +369,7 @@ o item 14, o 3 com os itens 1 e 2) e do "Pronto quando".
     vi.advanceTimersByTimeAsync(n))`, com `vi.useRealTimers()` no `finally`
     (como `envios-carregando.test.tsx:218-231`); nunca espera fixa como prazo.
 37. A gaveta e o diálogo ficam num portal: os testes os acham por `document`
-    (o diálogo pelo título "Itens do evento · B2B Conference Necton") e os
+    (o diálogo pelo título "Itens do evento · B2B Conference DEMO-Banco Cerrado") e os
     botões pelo `aria-label`; a coluna fica no `container`. "Ver pedido"
     (Task 2) se abre por `[aria-label^="Abrir pedido"]`, e o pedido guardado
     se confere por `readStoredCart(...)`. `TEXTOS_DO_CARTAO` se define no
@@ -479,8 +479,8 @@ estado.edicao }`; com `estado.recusa`, recusa com ela, sem gravar) e
 P, M, G e GG (`A.01.0809.002.P`…, disponíveis 68, 284, 209 e 86), a toalha
 (`C.0659.001`, 672) e 96 itens de enchimento com saldo que cobre o evento;
 a edição `EDICAO`: `status: "rascunho"`, `edicao: 3`,
-`event_name: "B2B Conference Necton"`, `label: "2027"`, o cronograma da
-Necton, `itens` = a polo (120, 300, 200, 80) e os 96 de enchimento somando
+`event_name: "B2B Conference DEMO-Banco Cerrado"`, `label: "2027"`, o cronograma da
+DEMO-Banco Cerrado, `itens` = a polo (120, 300, 200, 80) e os 96 de enchimento somando
 1.300 peças (95 de 13 e um de 65), cada item com `foi`, `voltou`,
 `avariadas`, `nao_voltaram` e `observacao` null, como a `edicaoDaLeitura`
 os entrega, `itens_total: 100`, `pecas_total: 2000`; e a `EDICAO_99`, a do
@@ -490,7 +490,7 @@ caso 3: a `EDICAO` sem o item de enchimento de 65 peças (`itens_total: 99`,
 ```ts
 describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)", () => {
   it("1. com ?evento= de um rascunho, a faixa diz o evento, as datas e o total, com 'Ver os 100 itens' e 'Voltar ao evento'; o cabeçalho troca 'Ver pedido' por 'Itens do evento'; textos e axe", async () => {
-    // textosDaTela(faixa.outerHTML) === ["Montando o evento", "B2B Conference Necton", `· ${periodoDaEdicao(EDICAO.cronograma)} ·`, "100 itens · 2.000 peças", "no evento", "Ver os 100 itens", "Voltar ao evento"]
+    // textosDaTela(faixa.outerHTML) === ["Montando o evento", "B2B Conference DEMO-Banco Cerrado", `· ${periodoDaEdicao(EDICAO.cronograma)} ·`, "100 itens · 2.000 peças", "no evento", "Ver os 100 itens", "Voltar ao evento"]
     // container.querySelector('[aria-label="Abrir os itens do evento, 100 itens"]') existe; '[aria-label^="Abrir pedido"]' não
   });
   it("2. o cartão da polo leva 'No evento · 700', '284 disponíveis neste tamanho · 300 no evento', o contador em 300 e 'Alterar no evento'; a toalha, '672 disponíveis', o contador em 1 e 'Adicionar ao evento'; textos e axe", async () => {
@@ -511,7 +511,7 @@ describe("o Estoque do portal montando o evento (EventosPortalEstoque.dc.html)",
   });
   it("7. o painel 'Itens do evento': a busca, a falta de saldo por textoDasFaltas(faltasDeSaldo(...)), seis linhas com 'Nome · tamanho', o código e o disponível, o contador e 'Tirar do evento', 'Mostrando 6 de 100 itens', 'Ver os 100 itens', '100 itens', '2.000 peças' e 'Voltar ao evento'; textos e axe", async () => {
     // a linha da falta === textoDasFaltas(faltasDeSaldo(EDICAO.itens, <os produtos do arnês>)): a frase da parte 4, que o painel não remonta, com a polo P (no evento 120, disponível 68) e a M (no evento 300, disponível 284); a G e a GG têm saldo
-    // textosForaDaLista(painel.outerHTML, ["Itens do evento", "B2B Conference Necton · 100 itens · 2.000 peças", /^Falta saldo em 2 itens: /, "Tela cheia", "Polo Masculino Piquet Arpoador · P", "A.01.0809.002.P · 68 disponíveis", ..., "Mostrando 6 de 100 itens", "Ver os 100 itens", "100 itens", "2.000 peças", "Voltar ao evento"]) === []
+    // textosForaDaLista(painel.outerHTML, ["Itens do evento", "B2B Conference DEMO-Banco Cerrado · 100 itens · 2.000 peças", /^Falta saldo em 2 itens: /, "Tela cheia", "Polo Masculino Piquet Arpoador · P", "A.01.0809.002.P · 68 disponíveis", ..., "Mostrando 6 de 100 itens", "Ver os 100 itens", "100 itens", "2.000 peças", "Voltar ao evento"]) === []
   });
   it("8. mudar o contador no painel grava uma vez, um segundo depois da última mudança (relógio falso); 'Tirar do evento' grava na hora com a linha fora; 'Ver os 100 itens' abre o diálogo com os produtos do Estoque, e o onMudar dele (estado.dialogo) grava a lista na hora", ...);
   it("9. a gravação recusada com 'A edição mudou em outra aba' só avisa: a escuta já trouxe a outra aba (estado.edicao com edicao 4 e a polo M em 250, estado.emitir()), o cartão mostra 250, o toast diz a frase, nada é relido, e o próximo 'Alterar no evento' grava com expected_edicao 4; a mesma recusa (estado.recusa) pelo onMudar do diálogo (estado.dialogo) e pelo 'Tirar do evento' só dá o toast, sem promessa rejeitada sem tratamento", ...);
@@ -666,7 +666,7 @@ git commit -m "test(app): os testes do Estoque do portal com o modo do evento e 
 ### Pronto quando
 
 No emulador, com a homologação ou o `.env.local` apontando para ela: a
-edição da Necton aberta pelo formulário da parte 4 ("Escolher no Estoque")
+edição da DEMO-Banco Cerrado aberta pelo formulário da parte 4 ("Escolher no Estoque")
 chega ao Estoque com a faixa, a polo recebe 120, 300, 200 e 80 pelos
 cartões e 96 itens pelos cartões e pelo painel até 100 itens e 2.000 peças,
 o 101º SKU fica bloqueado, o painel diz a falta de saldo do que passa do

@@ -198,7 +198,7 @@ Focus e do "Pronto quando".
     vai no `rotulo`. O `chegou_em` padrão fica no estado do bloco, e nunca
     `new Date()` no clique.
 22. Os dados de teste ficam em `src/test/eventos-ficha.ts`, com
-    `NECTON_PARA_RETORNO` (com `foi`) e `NECTON_RETORNADA`. O arquivo entra
+    `DEMO_CERRADO_PARA_RETORNO` (com `foi`) e `DEMO_CERRADO_RETORNADA`. O arquivo entra
     nos Files e no commit.
 23. Em `evento-view.test.tsx`:
     - o helper é `textosForaDaLista`;
@@ -215,7 +215,7 @@ Focus e do "Pronto quando".
 **T5 (o Início)**
 
 27. O detalhe do item é `listPreview(noEvento.map(edicaoNoDetalhe), 2)`:
-    "B2B Conference Necton (BTG Pactual) · Convenção regional (Itaú)". O
+    "B2B Conference DEMO-Banco Cerrado (BTG Pactual) · Convenção regional (DEMO-Banco Aurora)". O
     item fica logo depois de `event-editions`.
 28. `edicoesNoEvento` lê por
     `lerDocsDoServidor(consultaDaAgenda(firestore, "em_andamento"))`, com o
@@ -281,18 +281,18 @@ Focus e do "Pronto quando".
 
 - [ ] **Step 1: Write the failing unit test**
 
-`retorno.test.ts` (node:test, puro; `NECTON` é a `EdicaoView` montada no
+`retorno.test.ts` (node:test, puro; `DEMO_CERRADO` é a `EdicaoView` montada no
 teste: três itens com `foi` 1000, 700 e 300, `coleta.quantidade: 2190`,
 `no_evento`; `ENTRADA`, o retorno certo: 996 + 2, 699 + 1, 299 + 0 e a coleta
 1930): um `it` por recusa de `problemaDoRetorno`, as dez acima na ordem, com
-os valores da Necton (sem a linha da caneca → "Falta a linha do retorno de
-Caneca Necton"; polo 999 + 2 → "Polo Masculino Piquet Arpoador · G: voltou e
+os valores da DEMO-Banco Cerrado (sem a linha da caneca → "Falta a linha do retorno de
+Caneca DEMO-Banco Cerrado"; polo 999 + 2 → "Polo Masculino Piquet Arpoador · G: voltou e
 avariadas passam do que foi (1000)"; `BTG-999`; coleta 2191; `ENTRADA` → null);
 e:
 
 ```ts
-it("a conta da Necton: 1.994 voltaram, 3 avariadas, 3 não voltaram", () => {
-  const linhas = linhasDoRetorno(NECTON, ENTRADA);
+it("a conta da DEMO-Banco Cerrado: 1.994 voltaram, 3 avariadas, 3 não voltaram", () => {
+  const linhas = linhasDoRetorno(DEMO_CERRADO, ENTRADA);
   assert.deepEqual(linhas.map((l) => l.nao_voltaram), [2, 0, 1]);
   assert.deepEqual(totaisDoRetorno(linhas), { itens: 3, voltaram: 1994, avariadas: 3, nao_voltaram: 3 });
 });
@@ -329,10 +329,10 @@ atores e os ajudantes de `order-cancel.integration.test.ts` (`cliente`,
 posições `A-01` e `A-02` da zona da BTG e os saldos: `BTG-000101`
 (`A.01.0809.002`, "Polo Masculino Piquet Arpoador", `size: "G"`) 600 na A-01
 e 400 na A-02; `BTG-000102` (`J.0149.003`, "Sacola Quadrada BTG", "N1") 700
-na A-02; `BTG-000103` (`B.0412.001`, "Caneca Necton") 300 na A-01. O ajudante
+na A-02; `BTG-000103` (`B.0412.001`, "Caneca DEMO-Banco Cerrado") 300 na A-01. O ajudante
 `edicaoNoEvento()` faz a edição nascer pelo caminho real, como
 `confirmacao.integration.test.ts` (parte 7), sem gravar a edição à mão:
-`saveEventEditionTransaction` com `cliente` (`name` "B2B Conference Necton"
+`saveEventEditionTransaction` com `cliente` (`name` "B2B Conference DEMO-Banco Cerrado"
 e, no `patch`, `label: "2027"`, `onde.local` "Hotel Unique", o cronograma
 `coleta_no_cliente` 2027-01-28 05:00, `entrega_no_local` 2027-01-28 08:30,
 `evento` 2027-01-28 09:00 até 18:00 e `retorno_ao_estoque` 2027-01-30 09:00,
@@ -359,7 +359,7 @@ callable, com o `edition_id` que o ajudante devolveu, e chama a transação
 com `armazem`.
 
 ```ts
-it("1. o retorno da Necton: a ENTRADA na EXPEDICAO, a guarda de volta à origem, a edição retornada e o evento", ...)
+it("1. o retorno da DEMO-Banco Cerrado: a ENTRADA na EXPEDICAO, a guarda de volta à origem, a edição retornada e o evento", ...)
 // result: voltaram 1994, avariadas 3, nao_voltaram 3, coleta { voltou: 1930, distribuidos: 260 }; guardas: polo → A-01 (600 > 400), sacola → A-02, caneca → A-01
 // stock_balances EXPEDICAO 996, 699, 299, as prateleiras em 0; client_inventory do polo: qty_on_hand 996, qty_available 0, qty_receiving 0
 // movements: três ENTRADA, source "functions_event_return", occurred_at CHEGOU, entity.edition_id; billingMovementDirection(cada um, { snapshot: false }) === null
@@ -411,7 +411,7 @@ git commit -m "feat(wms): o retorno da edição do evento, com a ENTRADA na EXPE
 
 ```ts
 it("9. as 3 avariadas nascem como devolução para triagem, com a referência da edição e do pedido, e a edição guarda o return_id", ...)
-// returns: source "retorno_do_evento", reference `Evento B2B Conference Necton · 2027 · ${order_number}`, qty_total 3, item_count 2, qty_pending_disposition 3, received_at CHEGOU
+// returns: source "retorno_do_evento", reference `Evento B2B Conference DEMO-Banco Cerrado · 2027 · ${order_number}`, qty_total 3, item_count 2, qty_pending_disposition 3, received_at CHEGOU
 // return_items: polo 2 e sacola 1, condition "damaged_return", notes "alça quebrada" na linha que a mandou, status "pending_disposition"; a caneca (0) sem linha
 // o evento return.received existe; edicao.retorno.return_id === result.return_id === returns.id
 it("10. a devolução tem os campos da devolução de sempre (paridade com createReturnReceiptTransaction)", ...)
@@ -482,7 +482,7 @@ git commit -m "feat(wms): a callable receiveEventReturn, a matriz e o wrapper do
 - Create: `artifacts/app/src/lib/eventos/retorno.ts`
 - Create: `artifacts/app/src/features/eventos/retorno-da-edicao.tsx`
 - Modify: `artifacts/app/src/lib/eventos/ficha.ts` (parte 8: `LinhaDaFicha["acao"]` ganha `"registrar_retorno"`; `acaoDoMomento`: `retorno_ao_estoque` em `no_evento` com `opera` → `"registrar_retorno"`), `artifacts/app/src/pages/evento-view.tsx` e `artifacts/app/src/pages/evento.tsx` (parte 8: `PropsDaFicha` ganha `retorno: PropsDoRetorno | null`; o bloco abaixo de "A edição, momento a momento" em `no_evento`, `retornado` e `fechado`, nos dois últimos só com o `retorno` gravado; a mutação)
-- Test: `artifacts/app/src/lib/eventos/retorno.test.ts`, `artifacts/app/src/features/eventos/retorno-da-edicao.test.tsx` (textos, `axe` e a interação); `artifacts/app/src/lib/eventos/ficha.test.ts` (parte 8: o `it` "as linhas na ordem da prancha" passa a esperar `"registrar_retorno"` na oitava posição, a Necton em `no_evento`; e duas asserções) e `artifacts/app/src/pages/evento-view.test.tsx` (parte 8: os estados dela, os cinco da T4 e o das três fotos da T6, passam `retorno: null`, porque a prop é obrigatória; a lista `PERMITIDOS` ganha os textos do bloco do retorno e o "Registrar retorno" da linha do momento; e três asserções)
+- Test: `artifacts/app/src/lib/eventos/retorno.test.ts`, `artifacts/app/src/features/eventos/retorno-da-edicao.test.tsx` (textos, `axe` e a interação); `artifacts/app/src/lib/eventos/ficha.test.ts` (parte 8: o `it` "as linhas na ordem da prancha" passa a esperar `"registrar_retorno"` na oitava posição, a DEMO-Banco Cerrado em `no_evento`; e duas asserções) e `artifacts/app/src/pages/evento-view.test.tsx` (parte 8: os estados dela, os cinco da T4 e o das três fotos da T6, passam `retorno: null`, porque a prop é obrigatória; a lista `PERMITIDOS` ganha os textos do bloco do retorno e o "Registrar retorno" da linha do momento; e três asserções)
 
 **Interfaces:**
 - Consumes: `EdicaoView`, `ReceberRetorno` de `lib/eventos/tipos.ts`; `naoVoltaram`, `LIMITES`, `nomeComTamanho` de `@workspace/dominio`; `textoDoMostrando(mostrando, total)`, `textoDoVerMais(proximos)`, `PAGINA_DO_VER_MAIS` de `lib/eventos/itens.ts` (parte 4); `LinhaDaFicha`, `linhasDaFicha`, `acaoDoMomento`, `textoDoPrevisto` de `lib/eventos/ficha.ts` e `EventoView(props: PropsDaFicha)` com `opera`, `onAdicionarFotos(momento_id, files)` (parte 8); `receberRetorno` (T3); `BotaoDeAcao`/`EstadoDaAcao`, `useTentativaDaEscrita`, `desfechoDoErro`; `canOperateWarehouse` de `lib/permissions`.
@@ -493,7 +493,7 @@ git commit -m "feat(wms): a callable receiveEventReturn, a matriz e o wrapper do
 
 - [ ] **Step 1: Write the failing tests**
 
-`lib/eventos/retorno.test.ts` (vitest): a Necton da T1 em `EdicaoView`
+`lib/eventos/retorno.test.ts` (vitest): a DEMO-Banco Cerrado da T1 em `EdicaoView`
 (`linhasIniciais` → 3 linhas, `porConferir: 3`); depois de `voltou 996,
 avariadas 2` no polo, `comDiferenca: 1`, `porConferir: 2`;
 `preencherIguais` → `porConferir: 0`; `fraseDoRodape` → "2.000 peças foram ·
@@ -537,8 +537,8 @@ os rótulos e as regex da lista de `retorno-da-edicao.test.tsx`, os nomes e
 os códigos dos itens, os números, as camadas do `BotaoDeAcao` de "Confirmar
 retorno" ("Registrando…" e "Conferir") e, do bloco só de leitura, "O que
 voltou ao estoque" e `/^Chegou em .+ · .+$/`; `foraDaLista(html, PERMITIDOS)`
-continua `[]` em cada estado do teste e na Necton em `no_evento` com o
-bloco. As três asserções: a ficha da Necton em `no_evento`, com `retorno`
+continua `[]` em cada estado do teste e na DEMO-Banco Cerrado em `no_evento` com o
+bloco. As três asserções: a ficha da DEMO-Banco Cerrado em `no_evento`, com `retorno`
 (`podeRegistrar: true`), tem "Registrar o retorno ao estoque" e "Registrar
 retorno"; em `confirmado`, com `retorno: null`, nenhum dos dois; e a
 `fechado` com `edicao.retorno` null (a da parte 8, que nasce antes do
@@ -591,9 +591,9 @@ Em `home-inbox.test.ts`:
 ```ts
 it("a edição no evento pede o retorno a quem opera, de todos os clientes", () => {
   const noEvento = (id: string, customer_code: string, event_name: string) => ({ id, status: "no_evento" as const, customer_code, event_name, label: "2027" });
-  const eventEditions = [noEvento("ced_1", "BTG Pactual", "B2B Conference Necton"), noEvento("ced_2", "Itaú", "Convenção regional"), { ...noEvento("ced_3", "BTG Pactual", "Feira"), status: "enviado" as const }];
+  const eventEditions = [noEvento("ced_1", "BTG Pactual", "B2B Conference DEMO-Banco Cerrado"), noEvento("ced_2", "DEMO-Banco Aurora", "Convenção regional"), { ...noEvento("ced_3", "BTG Pactual", "Feira"), status: "enviado" as const }];
   const item = buildHomeInbox({ role: "wms", eventEditions }).items.find((i) => i.id === "event-returns");
-  expect([item?.tone, item?.title, item?.detail, item?.href, item?.actionLabel]).toEqual(["attention", "2 retornos de evento para registrar", "BTG Pactual · B2B Conference Necton · 2027 · Itaú · Convenção regional · 2027", "/eventos", "Registrar retorno"]);
+  expect([item?.tone, item?.title, item?.detail, item?.href, item?.actionLabel]).toEqual(["attention", "2 retornos de evento para registrar", "BTG Pactual · B2B Conference DEMO-Banco Cerrado · 2027 · DEMO-Banco Aurora · Convenção regional · 2027", "/eventos", "Registrar retorno"]);
   expect(buildHomeInbox({ role: "admin", eventEditions: eventEditions.slice(0, 1) }).items.map((i) => i.title)).toContain("Retorno do evento para registrar");
   expect(buildHomeInbox({ role: "suporte", eventEditions }).items.map((i) => i.id)).not.toContain("event-returns");
   // a enviada é da parte 7, que já filtra status === "enviado": só ela conta em "event-editions", e só para a coordenação
@@ -670,7 +670,7 @@ git commit -m "test(wms): a ENTRADA do retorno do evento não cobra, na régua"
 
 ### Pronto quando
 
-No emulador, pelos testes: a edição da Necton em `no_evento`, com o pedido
+No emulador, pelos testes: a edição da DEMO-Banco Cerrado em `no_evento`, com o pedido
 entregue, recebe o retorno de 2.000 peças com 1.994 de volta na EXPEDICAO,
 3 avariadas em Devoluções (`returns` e `return_items` pendentes de
 disposição), 3 não voltaram só na edição e no evento, 1.930 da coleta, o

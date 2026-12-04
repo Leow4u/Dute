@@ -25,7 +25,7 @@ const FOTO = "os/10045-01/fotos/ft_f000000000000001.jpg";
 const FICHA = fichaDaLeitura("10045-01", {
   demanda: "10045",
   customer_code: "ITAU",
-  cliente_nome: "Itaú Unibanco",
+  cliente_nome: "DEMO-Banco Aurora",
   status: "revisada",
   edicao: 9,
   servicos: ["transporte"],
@@ -48,7 +48,7 @@ const FICHA = fichaDaLeitura("10045-01", {
     arquivos_do_final: ["ft_f000000000000001.jpg"],
   },
 })!;
-const COMPROVANTE = comprovanteDaOs(FICHA, "Itaú Unibanco");
+const COMPROVANTE = comprovanteDaOs(FICHA, "DEMO-Banco Aurora");
 const cabecalho = cabecalhoDoEmissor(EMISSOR_DO_DOCUMENTO);
 const EMISSOR = [cabecalho.nome, cabecalho.linha].filter((linha): linha is string => Boolean(linha));
 const URLS = { [ASSINATURA]: "https://exemplo.invalid/assinatura.png", [FOTO]: "https://exemplo.invalid/foto.jpg" };
@@ -76,7 +76,7 @@ describe("o comprovante da OS no portal", () => {
       "Transporte",
       "Concluída em 22/10/2026 às 16:30",
       "Cliente",
-      "Itaú Unibanco",
+      "DEMO-Banco Aurora",
       "Demanda",
       "10045",
       "Execução",

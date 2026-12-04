@@ -241,7 +241,7 @@ vai ao PR como pergunta.
    `separarAteDoCronograma`: a véspera da entrega no local ou, sem ela, a
    do evento. É o mesmo valor que o diálogo propõe. Sem proposta, devolve
    null. A prancha mostra o prazo na linha enviada
-   (`EventosWmsLista.dc.html:118`). Na Necton de `src/test/eventos-necton.ts`
+   (`EventosWmsLista.dc.html:118`). Na DEMO-Banco Cerrado de `src/test/eventos-demo-cerrado.ts`
    (entrega em 28/01), sai "Separar até Qua 27/01".
 10. O resumo do rascunho não diz a edição de origem. A view só tem o id da
     origem (`origem_edicao_id`). Para mostrar "a partir de 2026", a linha
@@ -447,7 +447,7 @@ vai ao PR como pergunta.
       `client_inventory`: sem a projeção, o envio passa e o tamanho fica o
       do item.
     - A edição nasce por
-      `criar({ idempotency_key: "necton-confirma-0001", name: "B2B Conference Necton", patch: { onde: { local: "Hotel Unique" }, cronograma: [momento("entrega_no_local", "2027-01-28", "08:00"), momento("evento", "2027-01-28", "10:00", { ate: "18:00" }), momento("retorno_ao_estoque", "2027-01-30", "09:00")], itens: [{ sku_code: "BTG-POLO-G", client_item_code: "BTG-POLO-G", product_name: "Camiseta polo G", size: "G", quantity: 5 }, { sku_code: "BTG-BONE", client_item_code: "BTG-BONE", product_name: "Boné", quantity: 4 }] } })`,
+      `criar({ idempotency_key: "demo-cerrado-confirma-0001", name: "B2B Conference DEMO-Banco Cerrado", patch: { onde: { local: "Hotel Unique" }, cronograma: [momento("entrega_no_local", "2027-01-28", "08:00"), momento("evento", "2027-01-28", "10:00", { ate: "18:00" }), momento("retorno_ao_estoque", "2027-01-30", "09:00")], itens: [{ sku_code: "BTG-POLO-G", client_item_code: "BTG-POLO-G", product_name: "Camiseta polo G", size: "G", quantity: 5 }, { sku_code: "BTG-BONE", client_item_code: "BTG-BONE", product_name: "Boné", quantity: 4 }] } })`,
       com o código do item igual ao dos saldos.
 27. Os casos do T1 mudam assim:
     - Caso 3: a tentativa com o `expected_edicao` velho vem antes da
@@ -893,7 +893,7 @@ vai ao PR como pergunta.
       como `dialogo-em-acao.test.tsx:116-125`. A assinatura não muda além do
       `rotulo`, porque as partes 10 e 13 a consomem.
     - `eventos-view.test.tsx` (SSR) monta as linhas por `linhaDaAgenda`, com
-      as edições feitas pelos ajudantes de `src/test/eventos-necton.ts`. A
+      as edições feitas pelos ajudantes de `src/test/eventos-demo-cerrado.ts`. A
       lista dos textos é o que a regra produz. Os períodos contam a
       montagem: "11 e 12/03/2027" e "13 a 16/05/2027", e não os da prancha.
       As opções do `Segmented` com contagem saem como "Próximos ·", "Em
@@ -925,7 +925,7 @@ vai ao PR como pergunta.
       - a linha enviada com `request_number: "PED-0007"` e
         `order_number: null` dá "PED-0007 · 100 itens · 2.000 peças · coleta
         no cliente 2.190";
-      - a enviada da Necton dá o prazo "Separar até Qua 27/01", e sem
+      - a enviada da DEMO-Banco Cerrado dá o prazo "Separar até Qua 27/01", e sem
         proposta o prazo é null;
       - o caso puro com `separar_ate` "2027-01-26" é de uma edição
         `confirmado`;
@@ -1072,7 +1072,7 @@ os atores (`coordenacao` interno, `guilherme` wms, `cliente` da BTG) e o
 estoque (`warehouse_positions` A-01 e A-02, `stock_balances` de `BTG-POLO-G`
 8 e `BTG-BONE` 4, `customers`) de `pick-progress.integration.test.ts`
 (20–106), mais a edição: `saveEventEditionTransaction` com o nome "B2B
-Conference Necton", `onde.local` "Hotel Unique", o cronograma
+Conference DEMO-Banco Cerrado", `onde.local` "Hotel Unique", o cronograma
 `entrega_no_local` 2027-01-28 08:00, `evento` 2027-01-28 10:00 (`ate` 18:00)
 e `retorno_ao_estoque` 2027-01-30 09:00, os itens POLO 5 e BONE 4; o envio
 por `sendEventEditionTransaction(db, …, cliente, { criarSolicitacao: criarSolicitacaoDaEdicao(db, cliente) })`.
@@ -1281,10 +1281,10 @@ it("a agenda cheia: só rótulos, dados e ações, e passa no axe", async () => 
     "Eventos", "As edições dos clientes, da mais próxima à mais distante, e o que a Armazenagem faz antes de cada uma.",
     "Próximos", "Em andamento", "Para fechar", "Fechados", /^\d+$/,
     "Para confirmar", "1 edição enviada pelo cliente",
-    "B2B Conference Necton", "BTG Pactual · Hotel Unique", "28 e 29/01/2027", "Montagem 28/01 10:00 · Desmontagem 29/01 20:00", "Enviado",
+    "B2B Conference DEMO-Banco Cerrado", "BTG Pactual · Hotel Unique", "28 e 29/01/2027", "Montagem 28/01 10:00 · Desmontagem 29/01 20:00", "Enviado",
     "PED-0007 · 100 itens · 2.000 peças · coleta no cliente 2.190", "Separar até Ter 26/01", "Confirmar",
     "2 edições confirmadas ou em rascunho",
-    "Convenção regional", "Itaú · Centro de convenções Rebouças", "12/03/2027", "Montagem 11/03 14:00", "Confirmado", "PED-0009 · 14 itens · 38 peças", "Separar até Seg 08/03", "Ver pedido",
+    "Convenção regional", "DEMO-Banco Aurora · Centro de convenções Rebouças", "12/03/2027", "Montagem 11/03 14:00", "Confirmado", "PED-0009 · 14 itens · 38 peças", "Separar até Seg 08/03", "Ver pedido",
     "Feira de Investimentos", "BTG Pactual · Expo Center Norte", "14 a 16/05/2027", "Montagem 13/05 08:00", "Rascunho do cliente", "Edição 2027 a partir de 2026 · 18 itens · ainda sem envio",
   ])).toEqual([]);
   expect(await violacoesDeAcessibilidade(html)).toEqual([]);
@@ -1346,8 +1346,8 @@ git commit -m "feat(app): a agenda dos eventos da Armazenagem, de todos os clien
 
 ```ts
 it("a edição enviada vira 'Evento para confirmar' para a coordenação, leva a /eventos e não aparece para o wms; a de outro status não conta", () => {
-  const edicao = { id: "ced_1", event_name: "B2B Conference Necton", label: "2027", customer_code: "BTG Pactual", status: "enviado" as const };
-  expect(buildHomeInbox({ role: "admin", eventEditions: [edicao] }).items).toContainEqual({ id: "event-editions", tone: "attention", title: "1 evento para confirmar", detail: "B2B Conference Necton · BTG Pactual", href: "/eventos", actionLabel: "Confirmar" });
+  const edicao = { id: "ced_1", event_name: "B2B Conference DEMO-Banco Cerrado", label: "2027", customer_code: "BTG Pactual", status: "enviado" as const };
+  expect(buildHomeInbox({ role: "admin", eventEditions: [edicao] }).items).toContainEqual({ id: "event-editions", tone: "attention", title: "1 evento para confirmar", detail: "B2B Conference DEMO-Banco Cerrado · BTG Pactual", href: "/eventos", actionLabel: "Confirmar" });
   expect(buildHomeInbox({ role: "admin", eventEditions: [edicao, { ...edicao, id: "ced_2", event_name: "Convenção regional" }] }).items.find((item) => item.id === "event-editions")?.title).toBe("2 eventos para confirmar");
   expect(buildHomeInbox({ role: "wms", eventEditions: [edicao] }).items.map((item) => item.id)).not.toContain("event-editions");
   expect(buildHomeInbox({ role: "admin", eventEditions: [{ ...edicao, status: "no_evento" as const }] }).items.map((item) => item.id)).not.toContain("event-editions");
@@ -1365,12 +1365,12 @@ e `vi.mock("firebase/firestore", …)` com o original, `collection`, `query`,
 it("edicoesEnviadas lê cada documento pela edicaoDaLeitura: o Início recebe o status, e o documento sem status sai", async () => {
   lerDocs.mockResolvedValue({
     docs: [
-      { id: "ced_1", data: () => ({ customer_code: "BTG Pactual", event_id: "cev_1", event_name: "B2B Conference Necton", label: "2027", status: "enviado", edicao: 3, updated_at: Timestamp.fromDate(new Date("2026-11-20T12:00:00Z")) }) },
+      { id: "ced_1", data: () => ({ customer_code: "BTG Pactual", event_id: "cev_1", event_name: "B2B Conference DEMO-Banco Cerrado", label: "2027", status: "enviado", edicao: 3, updated_at: Timestamp.fromDate(new Date("2026-11-20T12:00:00Z")) }) },
       { id: "ced_x", data: () => ({ customer_code: "BTG Pactual", event_name: "Sem status", label: "2027" }) },
     ],
     metadata: { fromCache: false },
   });
-  expect(await edicoesEnviadas()).toEqual([{ id: "ced_1", event_name: "B2B Conference Necton", label: "2027", customer_code: "BTG Pactual", status: "enviado" }]);
+  expect(await edicoesEnviadas()).toEqual([{ id: "ced_1", event_name: "B2B Conference DEMO-Banco Cerrado", label: "2027", customer_code: "BTG Pactual", status: "enviado" }]);
 });
 ```
 
@@ -1466,7 +1466,7 @@ git commit -m "feat(app): Eventos no menu e na v3 da Armazenagem, com a liberaç
 
 ### Pronto quando
 
-No emulador, pelos testes: a edição da Necton enviada é confirmada pela
+No emulador, pelos testes: a edição da DEMO-Banco Cerrado enviada é confirmada pela
 agenda com o "separar até" (a solicitação aprovada na mesma transação), a
 bancada separa com dois volumes e a edição fica `separado` com os volumes e
 o `foi`, a entrega a deixa `no_evento` com o `feito` da entrega, e a recusa
@@ -1562,8 +1562,8 @@ Esta seção vale por cima do texto acima, e os nomes novos estão no índice.
   - a edição cancelada não mostra "Ver pedido", porque o pedido cancelado não
     aparece em /pedidos;
   - a linha retornada diz "voltou 1" quando volta uma peça;
-  - o detalhe do Início diz "B2B Conference Necton (BTG) · Convenção
-    regional (Itau)".
+  - o detalhe do Início diz "B2B Conference DEMO-Banco Cerrado (BTG) · Convenção
+    regional (DEMO-Banco Aurora)".
 - **O hash da confirmação com pedido** (L5-2, um defeito que só aparece
   quando o preço entrar). Na rota com pedido, o hash da decisão cobre só
   `edition_id`, `expected_edicao` e `separar_ate`. O índice e o plano da

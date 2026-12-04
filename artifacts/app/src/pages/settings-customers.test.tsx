@@ -61,11 +61,11 @@ const BTG: Cliente = {
   modules: ["wms", "financeiro"], created_at: "2026-07-30T13:00:00.000Z",
 };
 const ITAU: Cliente = {
-  id: "ITAU", code: "ITAU", name: "Itaú Unibanco", sku_prefix: "", status: "active", portal_status: "inactive",
+  id: "ITAU", code: "ITAU", name: "DEMO-Banco Aurora", sku_prefix: "", status: "active", portal_status: "inactive",
   operation_template: "mobiliario", modules: ["wms", "operacao", "financeiro"],
 };
 const SAFRA: Cliente = {
-  id: "SAFRA", code: "SAFRA", name: "Banco Safra", sku_prefix: "SAFRA", status: "archived", archived: true,
+  id: "SAFRA", code: "SAFRA", name: "DEMO-Banco Horizonte", sku_prefix: "SAFRA", status: "archived", archived: true,
   portal_status: "inactive", operation_template: "uniformes",
 };
 const posicao = (code: string, aisle: string, customer_code: string | null, sequence: number) => ({
@@ -309,8 +309,8 @@ const TEXTOS_DA_GALERIA = [
   // BTG
   "BT", "BTG", "BTG Pactual", "Portal ativo", "Uniformes e materiais", "btg", "prateleiras · Ruas A e B", "no portal",
   "sigla do SKU", "Armazenagem", "Financeiro", "4 prateleiras · 2 no portal",
-  // Itaú, sem sigla nem zona
-  "IU", "Itaú Unibanco", "ITAU", "Mobiliário", "Em construção", "—", "zona a definir", "A definir", "Operação",
+  // DEMO-Banco Aurora, sem sigla nem zona
+  "DA", "DEMO-Banco Aurora", "ITAU", "Mobiliário", "Em construção", "—", "zona a definir", "A definir", "Operação",
   "Zona a definir · 0 no portal · sigla a definir",
 ];
 
@@ -336,14 +336,14 @@ describe("Configurações › Clientes, a galeria", () => {
       "/configuracoes/clientes?cliente=BTG%20Pactual",
       "/configuracoes/clientes?cliente=ITAU",
     ]);
-    const [btg, itau] = cartoes();
+    const [btg, aurora] = cartoes();
     for (const texto of ["BTG Pactual", "Portal ativo", "Uniformes e materiais", "btg", "prateleiras · Ruas A e B", "no portal", "Armazenagem", "Financeiro"]) {
       expect(btg!.textContent?.replace(/ /g, " ")).toContain(texto);
     }
     expect(btg!.querySelectorAll("dd")[0]!.textContent).toBe("4");
     expect(btg!.querySelectorAll("dd")[1]!.textContent).toBe("2");
     for (const texto of ["ITAU", "Sem portal", "Mobiliário", "Em construção", "zona a definir", "A definir", "Operação"]) {
-      expect(itau!.textContent).toContain(texto);
+      expect(aurora!.textContent).toContain(texto);
     }
     const filtros = [...container.querySelectorAll('[aria-label="Filtrar clientes"] button')].map((button) => button.textContent);
     expect(filtros).toEqual(["Todos2", "Com portal1", "Sem portal1", "Arquivados1"]);
@@ -354,15 +354,15 @@ describe("Configurações › Clientes, a galeria", () => {
   it("os filtros e a busca escolhem os cartões; sem resultado, a tela diz isso", async () => {
     await abrirGaleria();
     await filtrar("Arquivados");
-    expect(cartoes().map((cartao) => cartao.textContent?.includes("Banco Safra"))).toEqual([true]);
+    expect(cartoes().map((cartao) => cartao.textContent?.includes("DEMO-Banco Horizonte"))).toEqual([true]);
     expect(cartoes()[0]!.textContent).toContain("Arquivado");
     await filtrar("Com portal");
     expect(cartoes()).toHaveLength(1);
     expect(cartoes()[0]!.textContent).toContain("BTG Pactual");
     await filtrar("Todos");
-    await buscar("itau");
+    await buscar("aurora");
     expect(cartoes()).toHaveLength(1);
-    expect(cartoes()[0]!.textContent).toContain("Itaú Unibanco");
+    expect(cartoes()[0]!.textContent).toContain("DEMO-Banco Aurora");
     await buscar("12.345.678");
     expect(cartoes()[0]!.textContent).toContain("BTG Pactual");
     await buscar("zzz");
@@ -370,7 +370,7 @@ describe("Configurações › Clientes, a galeria", () => {
     expect(container.querySelector('[role="status"]')?.textContent).toBe("Nenhum cliente encontrado");
     await buscar("");
     await filtrar("Sem portal");
-    expect(cartoes().map((cartao) => cartao.textContent?.includes("Itaú Unibanco"))).toEqual([true]);
+    expect(cartoes().map((cartao) => cartao.textContent?.includes("DEMO-Banco Aurora"))).toEqual([true]);
   });
 
   it("a leitura que falhou mostra o aviso com 'Tentar de novo', nunca o vazio; tentar de novo lê outra vez", async () => {
@@ -407,7 +407,7 @@ describe("Configurações › Clientes, a galeria", () => {
   it("o cartão abre a página do cliente, e o caminho volta à galeria", async () => {
     await abrirGaleria();
     await act(async () => cartoes()[1]!.click());
-    await esperar(() => expect(container.querySelector("h1#cliente-titulo")?.textContent).toContain("Itaú Unibanco"));
+    await esperar(() => expect(container.querySelector("h1#cliente-titulo")?.textContent).toContain("DEMO-Banco Aurora"));
     expect(window.location.search).toBe("?cliente=ITAU");
     await act(async () => link("Clientes")!.click());
     await esperar(() => expect(cartoes()).toHaveLength(2));
@@ -425,13 +425,13 @@ describe("Configurações › Clientes, a galeria", () => {
   it("'Novo cliente' cadastra, e o cliente criado abre na página dele", async () => {
     await abrirGaleria();
     await tocar("Novo cliente");
-    await preencher("c-name", "Banco Inter");
+    await preencher("c-name", "DEMO-Banco Campo");
     await preencher("c-code", "INTER");
-    expect((document.getElementById("c-prefix") as HTMLInputElement).value).toBe("BANCO");
+    expect((document.getElementById("c-prefix") as HTMLInputElement).value).toBe("DEMOBA");
     await tocar("Criar cliente");
-    await esperar(() => expect(container.querySelector("h1#cliente-titulo")?.textContent).toContain("Banco Inter"));
+    await esperar(() => expect(container.querySelector("h1#cliente-titulo")?.textContent).toContain("DEMO-Banco Campo"));
     const criacao = chamadas.find((chamada) => chamada.method === "POST")!;
-    expect(criacao.body).toMatchObject({ code: "INTER", name: "Banco Inter", sku_prefix: "BANCO", operation_template: "uniformes", modules: ["wms", "financeiro"] });
+    expect(criacao.body).toMatchObject({ code: "INTER", name: "DEMO-Banco Campo", sku_prefix: "DEMOBA", operation_template: "uniformes", modules: ["wms", "financeiro"] });
     expect(window.location.search).toBe("?cliente=INTER");
   });
 
@@ -439,7 +439,7 @@ describe("Configurações › Clientes, a galeria", () => {
     criacaoPresa = [];
     await abrirGaleria();
     await tocar("Novo cliente");
-    await preencher("c-name", "Banco Inter");
+    await preencher("c-name", "DEMO-Banco Campo");
     await preencher("c-code", "INTER");
     await tocar("Criar cliente");
     await esperar(() => {
@@ -462,7 +462,7 @@ describe("Configurações › Clientes, a galeria", () => {
     expect(botao("Criar cliente", dialogo())!.disabled).toBe(false);
     expect(await violacoesDeAcessibilidade(dialogo().outerHTML)).toEqual([]);
     for (const soltar of criacaoPresa!.splice(0)) soltar();
-    await esperar(() => expect(container.querySelector("h1#cliente-titulo")?.textContent).toContain("Banco Inter"));
+    await esperar(() => expect(container.querySelector("h1#cliente-titulo")?.textContent).toContain("DEMO-Banco Campo"));
   });
 
   it("'Novo cliente' só tem rótulos, dados e ações: o pacote é o arquivo ou 'Nenhum', e sem violação de acessibilidade", async () => {
@@ -591,10 +591,10 @@ describe("Configurações › Clientes, a página do cliente", () => {
     expect(botao("Mais ações")).toBeUndefined();
     expect(link("Convidar")).toBeUndefined();
     await tocar("Editar contrato");
-    expect((document.getElementById("contrato-sigla") as HTMLInputElement).value).toBe("ITAU");
+    expect((document.getElementById("contrato-sigla") as HTMLInputElement).value).toBe("DEMOBA");
     await tocar("Salvar", secao("Contrato"));
     await esperar(() => expect(secao("Contrato").querySelector("form")).toBeNull());
-    expect(patches()[0]!.body).toMatchObject({ sku_prefix: "ITAU", name: "Itaú Unibanco", operation_template: "mobiliario", portal_status: "inactive" });
+    expect(patches()[0]!.body).toMatchObject({ sku_prefix: "DEMOBA", name: "DEMO-Banco Aurora", operation_template: "mobiliario", portal_status: "inactive" });
     await tocar("Editar portal do cliente");
     expect(document.getElementById("portal-sigla")).not.toBeNull();
   });

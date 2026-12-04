@@ -347,7 +347,7 @@ function GravandoNoEvento({ gravando, voltando }: { gravando: boolean; voltando:
 
 /**
  * A faixa do modo, antes da barra do catálogo: o evento, o período e o total
- * da lista em vigor ("Montando o evento B2B Conference Necton · 28 e 29/01/2027
+ * da lista em vigor ("Montando o evento B2B Conference DEMO-Banco Cerrado · 28 e 29/01/2027
  * · 100 itens · 2.000 peças no evento"), "Ver os N itens" e "Voltar ao evento"
  * (que espera a gravação pendente, com "Gravando no evento…").
  */

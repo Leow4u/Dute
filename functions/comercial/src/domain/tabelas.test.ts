@@ -38,7 +38,7 @@ type Tabela = VigenciaDaTabela & { precos: Record<string, { codigo: string; desc
 function tabela(partial: Partial<Tabela> & Pick<Tabela, "id" | "vigente_de">): Tabela {
   return {
     customer_code: "ITAU",
-    contract_id: "itau-2026",
+    contract_id: "aurora-2026",
     variante: "Comercial",
     vigente_ate: null,
     status: "ativa",
@@ -49,7 +49,7 @@ function tabela(partial: Partial<Tabela> & Pick<Tabela, "id" | "vigente_de">): T
 
 const nova = (partial: Partial<VigenciaDaTabela> & Pick<VigenciaDaTabela, "vigente_de">) => ({
   customer_code: "ITAU",
-  contract_id: "itau-2026",
+  contract_id: "aurora-2026",
   variante: "Comercial",
   vigente_ate: null,
   ...partial,
@@ -90,24 +90,24 @@ describe("variante", () => {
 
 describe("identidade da tabela", () => {
   it("a chave de vigência junta cliente, contrato e variante normalizada", () => {
-    const chave = chaveDeVigencia({ customer_code: "ITAU", contract_id: "itau-2026", variante: "Comercial" });
+    const chave = chaveDeVigencia({ customer_code: "ITAU", contract_id: "aurora-2026", variante: "Comercial" });
     assert.match(chave, /^cv_[0-9a-f]{32}$/);
-    assert.equal(chaveDeVigencia({ customer_code: "ITAU", contract_id: "itau-2026", variante: " comercial " }), chave);
-    assert.notEqual(chaveDeVigencia({ customer_code: "ITAU", contract_id: "itau-2026", variante: "Noturna" }), chave);
+    assert.equal(chaveDeVigencia({ customer_code: "ITAU", contract_id: "aurora-2026", variante: " comercial " }), chave);
+    assert.notEqual(chaveDeVigencia({ customer_code: "ITAU", contract_id: "aurora-2026", variante: "Noturna" }), chave);
     assert.notEqual(chaveDeVigencia({ customer_code: "ITAU", contract_id: null, variante: "Comercial" }), chave);
-    assert.notEqual(chaveDeVigencia({ customer_code: "SAFRA", contract_id: "itau-2026", variante: "Comercial" }), chave);
+    assert.notEqual(chaveDeVigencia({ customer_code: "SAFRA", contract_id: "aurora-2026", variante: "Comercial" }), chave);
     assert.notEqual(chaveDeVigencia({ customer_code: null, contract_id: null, variante: "Comercial" }), chave);
   });
 
   it("contrato sem cliente é recusado: a Padrão Dutelog não tem cliente nem contrato", () => {
     assert.equal(
-      codigo(() => chaveDeVigencia({ customer_code: null, contract_id: "itau-2026", variante: "Comercial" })),
+      codigo(() => chaveDeVigencia({ customer_code: null, contract_id: "aurora-2026", variante: "Comercial" })),
       "CONTRATO_SEM_CLIENTE",
     );
   });
 
   it("o id da tabela é determinístico pela identidade e pelo início da vigência", () => {
-    const identidade = { customer_code: "ITAU", contract_id: "itau-2026", variante: "Comercial" };
+    const identidade = { customer_code: "ITAU", contract_id: "aurora-2026", variante: "Comercial" };
     const id = priceTableId(identidade, "2026-06-30");
     assert.equal(PRICE_TABLES_COLLECTION, "price_tables");
     assert.match(id, /^pt_[0-9a-f]{32}$/);
@@ -164,7 +164,7 @@ describe("carga de tabela nova: vigência", () => {
   });
 
   it("tabela antiga carregada depois entra encerrada, sem mexer na ativa", () => {
-    // A RFQ de 2021 do Itaú, carregada depois da v2.0.
+    // A RFQ de 2021 do DEMO-Banco Aurora, carregada depois da v2.0.
     const v2 = tabela({ id: "pt_v2", vigente_de: "2026-06-30" });
     assert.deepEqual(planejarVigencia(nova({ vigente_de: "2021-12-01", vigente_ate: "2026-06-29" }), [v2]), {
       status: "encerrada",
@@ -191,7 +191,7 @@ describe("carga de tabela nova: vigência", () => {
   it("outra variante, outro contrato e outro cliente não contam", () => {
     const outras = [
       tabela({ id: "pt_n", variante: "Noturna", vigente_de: "2026-01-01" }),
-      tabela({ id: "pt_c", contract_id: "itau-2021", vigente_de: "2026-01-01" }),
+      tabela({ id: "pt_c", contract_id: "aurora-2021", vigente_de: "2026-01-01" }),
       tabela({ id: "pt_s", customer_code: "SAFRA", vigente_de: "2026-01-01" }),
       tabela({ id: "pt_p", customer_code: null, contract_id: null, vigente_de: "2026-01-01" }),
     ];
@@ -225,26 +225,26 @@ describe("tabela vigente na data-base", () => {
     variante: "Noturna",
     vigente_de: "2025-01-01",
   });
-  const safra = tabela({ id: "pt_safra", customer_code: "SAFRA", contract_id: null, vigente_de: "2020-01-01" });
-  const todas = [v1, v2, noturna, padrao, padraoNoturna, safra];
-  const itau = { customer_code: "ITAU", contract_id: "itau-2026", variante: "Comercial" };
+  const horizonte = tabela({ id: "pt_safra", customer_code: "SAFRA", contract_id: null, vigente_de: "2020-01-01" });
+  const todas = [v1, v2, noturna, padrao, padraoNoturna, horizonte];
+  const aurora = { customer_code: "ITAU", contract_id: "aurora-2026", variante: "Comercial" };
 
   it("data-base antes da troca usa a tabela encerrada", () => {
-    assert.deepEqual(tabelaVigente(todas, { ...itau, data: "2026-03-15" }), { tabela: v1, origem: "cliente" });
-    assert.deepEqual(tabelaVigente(todas, { ...itau, data: "2026-06-29" }), { tabela: v1, origem: "cliente" });
+    assert.deepEqual(tabelaVigente(todas, { ...aurora, data: "2026-03-15" }), { tabela: v1, origem: "cliente" });
+    assert.deepEqual(tabelaVigente(todas, { ...aurora, data: "2026-06-29" }), { tabela: v1, origem: "cliente" });
   });
 
   it("data-base no dia da troca e depois usa a nova", () => {
-    assert.deepEqual(tabelaVigente(todas, { ...itau, data: "2026-06-30" }), { tabela: v2, origem: "cliente" });
-    assert.deepEqual(tabelaVigente(todas, { ...itau, data: "2027-01-10" }), { tabela: v2, origem: "cliente" });
+    assert.deepEqual(tabelaVigente(todas, { ...aurora, data: "2026-06-30" }), { tabela: v2, origem: "cliente" });
+    assert.deepEqual(tabelaVigente(todas, { ...aurora, data: "2027-01-10" }), { tabela: v2, origem: "cliente" });
   });
 
   it("a ordem da lista não muda a escolha", () => {
-    assert.deepEqual(tabelaVigente([...todas].reverse(), { ...itau, data: "2026-03-15" }), { tabela: v1, origem: "cliente" });
+    assert.deepEqual(tabelaVigente([...todas].reverse(), { ...aurora, data: "2026-03-15" }), { tabela: v1, origem: "cliente" });
   });
 
   it("cada variante tem a sua tabela", () => {
-    assert.deepEqual(tabelaVigente(todas, { ...itau, variante: "noturna", data: "2026-03-15" }), {
+    assert.deepEqual(tabelaVigente(todas, { ...aurora, variante: "noturna", data: "2026-03-15" }), {
       tabela: noturna,
       origem: "cliente",
     });
@@ -277,21 +277,21 @@ describe("tabela vigente na data-base", () => {
   });
 
   it("cliente com tabela não cai na Padrão fora da vigência das tabelas dele", () => {
-    assert.equal(tabelaVigente(todas, { ...itau, data: "2025-12-12" }), null);
+    assert.equal(tabelaVigente(todas, { ...aurora, data: "2025-12-12" }), null);
   });
 
   it("tabela do contrato não serve para outro contrato do mesmo cliente, e ele não cai na Padrão", () => {
-    assert.equal(tabelaVigente(todas, { ...itau, contract_id: "itau-2030", data: "2026-03-15" }), null);
+    assert.equal(tabelaVigente(todas, { ...aurora, contract_id: "aurora-2030", data: "2026-03-15" }), null);
   });
 
   it("orçamento sem contrato de cliente que só tem tabela de contrato não cai na Padrão", () => {
-    assert.equal(tabelaVigente(todas, { ...itau, contract_id: null, data: "2026-03-15" }), null);
+    assert.equal(tabelaVigente(todas, { ...aurora, contract_id: null, data: "2026-03-15" }), null);
   });
 
   it("tabela do cliente sem contrato não serve para orçamento com contrato, e ele não cai na Padrão", () => {
-    assert.equal(tabelaVigente(todas, { customer_code: "SAFRA", contract_id: "safra-2026", variante: "Comercial", data: "2026-03-15" }), null);
+    assert.equal(tabelaVigente(todas, { customer_code: "SAFRA", contract_id: "horizonte-2026", variante: "Comercial", data: "2026-03-15" }), null);
     assert.deepEqual(tabelaVigente(todas, { customer_code: "SAFRA", contract_id: null, variante: "Comercial", data: "2026-03-15" }), {
-      tabela: safra,
+      tabela: horizonte,
       origem: "cliente",
     });
   });
@@ -304,22 +304,22 @@ describe("tabela vigente na data-base", () => {
   });
 
   it("tabela de outro cliente nunca é escolhida", () => {
-    const resultado = tabelaVigente([safra, padrao], { ...itau, data: "2026-03-15" });
+    const resultado = tabelaVigente([horizonte, padrao], { ...aurora, data: "2026-03-15" });
     assert.deepEqual(resultado, { tabela: padrao, origem: "padrao" });
   });
 
   it("sem nenhuma tabela, não há tabela vigente", () => {
-    assert.equal(tabelaVigente([], { ...itau, data: "2026-03-15" }), null);
-    assert.equal(tabelaVigente([padrao], { ...itau, data: "2024-12-31" }), null);
+    assert.equal(tabelaVigente([], { ...aurora, data: "2026-03-15" }), null);
+    assert.equal(tabelaVigente([padrao], { ...aurora, data: "2024-12-31" }), null);
   });
 
   it("data-base fora do formato é recusada", () => {
-    assert.equal(codigo(() => tabelaVigente(todas, { ...itau, data: "15/03/2026" })), "DATA_INVALIDA");
+    assert.equal(codigo(() => tabelaVigente(todas, { ...aurora, data: "15/03/2026" })), "DATA_INVALIDA");
   });
 
   it("duas tabelas cobrindo a mesma data é dado quebrado", () => {
     const quebrada = tabela({ id: "pt_x", vigente_de: "2026-03-01", vigente_ate: "2026-03-31", status: "encerrada" });
-    assert.equal(codigo(() => tabelaVigente([...todas, quebrada], { ...itau, data: "2026-03-15" })), "SOBREPOSICAO");
+    assert.equal(codigo(() => tabelaVigente([...todas, quebrada], { ...aurora, data: "2026-03-15" })), "SOBREPOSICAO");
   });
 });
 

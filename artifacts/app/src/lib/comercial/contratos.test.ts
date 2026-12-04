@@ -64,7 +64,7 @@ const FAIXAS = [
 
 /** Um contrato completo, como saveContract grava. */
 const DOC_ITAU: Record<string, unknown> = {
-  customer_code: "ITAU-UNIBANCO",
+  customer_code: "DEMO-BANCO-AURORA",
   nome: "Gestão de Mudanças",
   numeros: [
     { tipo: "contrato", numero: "CT-0003" },
@@ -84,10 +84,10 @@ const DOC_ITAU: Record<string, unknown> = {
   pagamento: { tipo: "faixas_do_dia_da_nf", faixas: FAIXAS, dias: null, texto: null },
   impostos: { inclusos: true, texto: "ISS 5%" },
   codigo_servico: "1602",
-  documentos: [{ nome: "Contrato assinado", referencia: "OneDrive/Contratos/itau.pdf" }],
+  documentos: [{ nome: "Contrato assinado", referencia: "OneDrive/Contratos/aurora.pdf" }],
   status: "vigente",
   edicao: 3,
-  id: "itau-2026",
+  id: "aurora-2026",
   created_at: { seconds: 1 },
 };
 
@@ -97,9 +97,9 @@ function contrato(id: string, data: Record<string, unknown>): Contrato {
   return lido;
 }
 
-const ITAU = contrato("itau-2026", {});
-const SAFRA = contrato("safra", {
-  customer_code: "BANCO-SAFRA",
+const ITAU = contrato("aurora-2026", {});
+const SAFRA = contrato("horizonte", {
+  customer_code: "DEMO-BANCO-HORIZONTE",
   nome: "LPU de Transporte",
   vigente_de: "2025-05-12",
   vigente_ate: null,
@@ -116,7 +116,7 @@ const VENCIDO = contrato("vencido", { customer_code: "ALFA", nome: "Contrato Alf
 const URGENTE = contrato("urgente", { customer_code: "BETA", nome: "Contrato Beta", vigente_de: "2025-11-16", vigente_ate: "2026-11-15" });
 const FUTURO = contrato("futuro", { customer_code: "GAMA", nome: "Contrato Gama", vigente_de: "2027-01-01", vigente_ate: "2027-12-31" });
 const ENCERRADO_RECENTE = contrato("rfq-2021", { nome: "RFQ 2021", vigente_de: "2021-07-01", vigente_ate: "2026-06-29", status: "encerrado" });
-const ENCERRADO_ANTIGO = contrato("antigo", { customer_code: "BANCO-SAFRA", nome: "Antigo", vigente_de: "2020-01-01", vigente_ate: "2022-12-31", status: "encerrado" });
+const ENCERRADO_ANTIGO = contrato("antigo", { customer_code: "DEMO-BANCO-HORIZONTE", nome: "Antigo", vigente_de: "2020-01-01", vigente_ate: "2022-12-31", status: "encerrado" });
 /** Fora de TODOS: aviso de denúncia de 180 dias, maior que o primeiro marco (120). */
 const AVISO_LONGO = contrato("aviso-longo", {
   customer_code: "DELTA",
@@ -129,8 +129,8 @@ const AVISO_LONGO = contrato("aviso-longo", {
 const TODOS = [ITAU, SAFRA, BTG, VENCIDO, URGENTE, FUTURO, ENCERRADO_RECENTE, ENCERRADO_ANTIGO];
 
 const NOMES = new Map([
-  ["ITAU-UNIBANCO", "Itaú Unibanco"],
-  ["BANCO-SAFRA", "Banco Safra"],
+  ["DEMO-BANCO-AURORA", "DEMO-Banco Aurora"],
+  ["DEMO-BANCO-HORIZONTE", "DEMO-Banco Horizonte"],
   ["BTG_Pactual", "BTG Pactual"],
   ["ALFA", "Alfa Engenharia"],
   ["BETA", "Beta Seguros"],
@@ -179,10 +179,10 @@ describe("listas iguais às da callable (functions/comercial)", () => {
 
 describe("contrato lido do Firestore", () => {
   it("os dados no formato de saveContract, a edição e o id do documento", () => {
-    expect(ITAU.id).toBe("itau-2026");
+    expect(ITAU.id).toBe("aurora-2026");
     expect(ITAU.edicao).toBe(3);
     expect(ITAU.dados).toMatchObject({
-      customer_code: "ITAU-UNIBANCO",
+      customer_code: "DEMO-BANCO-AURORA",
       vigente_ate: "2027-06-30",
       renovacao: { tipo: "aditivo", aviso_dias: 30, oposicao_ate_dias: null },
       pagamento: { tipo: "faixas_do_dia_da_nf", faixas: FAIXAS, dias: null, texto: null },
@@ -211,15 +211,15 @@ describe("contrato lido do Firestore", () => {
   });
 
   it("os números com o tipo na frente; o número no sistema do cliente leva o nome dele", () => {
-    expect(numerosDoContrato(ITAU.dados, "Itaú Unibanco")).toEqual(["Contrato CT-0003", "Nº Itaú Unibanco SC-0001"]);
+    expect(numerosDoContrato(ITAU.dados, "DEMO-Banco Aurora")).toEqual(["Contrato CT-0003", "Nº DEMO-Banco Aurora SC-0001"]);
     expect(numerosDoContrato(ITAU.dados)).toEqual(["Contrato CT-0003", "Nº no cliente SC-0001"]);
   });
 
   it("documento só vira link com endereço https", () => {
-    expect(linkDoDocumento("https://dutelog.sharepoint.com/:b:/s/comercial/itau.pdf")).toBe(
-      "https://dutelog.sharepoint.com/:b:/s/comercial/itau.pdf",
+    expect(linkDoDocumento("https://dutelog.sharepoint.com/:b:/s/comercial/aurora.pdf")).toBe(
+      "https://dutelog.sharepoint.com/:b:/s/comercial/aurora.pdf",
     );
-    expect(linkDoDocumento("OneDrive/Contratos/itau.pdf")).toBeNull();
+    expect(linkDoDocumento("OneDrive/Contratos/aurora.pdf")).toBeNull();
     expect(linkDoDocumento("http://exemplo.com/a.pdf")).toBeNull();
     expect(linkDoDocumento("javascript:alert(1)")).toBeNull();
     expect(linkDoDocumento(" https://exemplo.com/a.pdf")).toBeNull();
@@ -228,8 +228,8 @@ describe("contrato lido do Firestore", () => {
 
 describe("selo e ordem da lista", () => {
   it.each([
-    ["itau-2026", ITAU, "Vigente", "ok"],
-    ["safra (sem prazo)", SAFRA, "Vigente", "ok"],
+    ["aurora-2026", ITAU, "Vigente", "ok"],
+    ["horizonte (sem prazo)", SAFRA, "Vigente", "ok"],
     ["btg-2026 (automática, fim a 71 dias)", BTG, "Renovação em 71 dias", "atencao"],
     ["urgente (aviso perdido)", URGENTE, "Renovação em 25 dias", "critico"],
     ["vencido", VENCIDO, "Vencido", "critico"],
@@ -264,7 +264,7 @@ describe("selo e ordem da lista", () => {
     expect(lista.map((item) => [item.contrato.id, item.selo.rotulo, item.selo.tom])).toEqual([
       ["aviso-longo", "Renovação em 150 dias", "critico"],
       ["btg-2026", "Renovação em 71 dias", "atencao"],
-      ["itau-2026", "Vigente", "ok"],
+      ["aurora-2026", "Vigente", "ok"],
     ]);
   });
 
@@ -280,7 +280,7 @@ describe("selo e ordem da lista", () => {
     expect(lista.map((item) => [item.contrato.id, item.selo.rotulo, item.vencimento])).toEqual([
       ["vencido", "Vencido", "venceu 30/09/2026"],
       ["btg-2026", "Renovação a registrar", "renovou 31/12/2026"],
-      ["itau-2026", "Vigente", "vence 30/06/2027"],
+      ["aurora-2026", "Vigente", "vence 30/06/2027"],
     ]);
   });
 
@@ -295,8 +295,8 @@ describe("selo e ordem da lista", () => {
       ["Alfa Engenharia", "Vencido", "venceu 30/09/2026"],
       ["Beta Seguros", "Renovação em 25 dias", "vence 15/11/2026"],
       ["BTG Pactual", "Renovação em 71 dias", "renova 31/12/2026"],
-      ["Itaú Unibanco", "Vigente", "vence 30/06/2027"],
-      ["Banco Safra", "Vigente", "sem prazo"],
+      ["DEMO-Banco Aurora", "Vigente", "vence 30/06/2027"],
+      ["DEMO-Banco Horizonte", "Vigente", "sem prazo"],
       ["Gama Varejo", "A iniciar", "vence 31/12/2027"],
     ]);
   });
@@ -304,15 +304,15 @@ describe("selo e ordem da lista", () => {
   it("encerrados: o fim mais recente primeiro", () => {
     const lista = listaDeContratos(TODOS, NOMES, "encerrados", HOJE);
     expect(lista.map((item) => [item.contrato.id, item.cliente, item.vencimento])).toEqual([
-      ["rfq-2021", "Itaú Unibanco", "até 29/06/2026"],
-      ["antigo", "Banco Safra", "até 31/12/2022"],
+      ["rfq-2021", "DEMO-Banco Aurora", "até 29/06/2026"],
+      ["antigo", "DEMO-Banco Horizonte", "até 31/12/2022"],
     ]);
   });
 
   it("empate: pelo nome do cliente, sem diferenciar acento; cliente sem cadastro aparece pelo código", () => {
     const a = contrato("a", { customer_code: "ZETA" });
-    const b = contrato("b", { customer_code: "ITAU-UNIBANCO" });
-    expect(listaDeContratos([a, b], NOMES, "vigentes", HOJE).map((item) => item.cliente)).toEqual(["Itaú Unibanco", "ZETA"]);
+    const b = contrato("b", { customer_code: "DEMO-BANCO-AURORA" });
+    expect(listaDeContratos([a, b], NOMES, "vigentes", HOJE).map((item) => item.cliente)).toEqual(["DEMO-Banco Aurora", "ZETA"]);
   });
 
   it("contagem dos dois filtros", () => {
@@ -440,7 +440,7 @@ describe("condições na ficha", () => {
 });
 
 describe("tabelas de preço ligadas", () => {
-  const tabela = (id: string, data: Record<string, unknown>) => tabelaDoRegistro(id, { contract_id: "itau-2026", ...data })!;
+  const tabela = (id: string, data: Record<string, unknown>) => tabelaDoRegistro(id, { contract_id: "aurora-2026", ...data })!;
   const TABELAS: TabelaDoContrato[] = [
     tabela("rfq", { nome: "RFQ 2021", variante: "Comercial", vigente_de: "2021-07-01", vigente_ate: "2026-06-29", status: "encerrada", precos: { a: {}, b: {} } }),
     tabela("noturna", { nome: "LPU v2.0", variante: "Noturna", vigente_de: "2026-07-01", vigente_ate: null, status: "ativa", precos: { a: {}, b: {}, c: {} } }),
@@ -600,9 +600,9 @@ describe("Registrar aditivo (recordAditivo)", () => {
         observacao: "",
       },
     });
-    expect(payloadAditivo("itau-2026", conferido.ok ? conferido.valor : (null as never), "k1")).toEqual({
+    expect(payloadAditivo("aurora-2026", conferido.ok ? conferido.valor : (null as never), "k1")).toEqual({
       idempotency_key: "k1",
-      contrato_id: "itau-2026",
+      contrato_id: "aurora-2026",
       aditivo: conferido.ok ? conferido.valor : null,
     });
   });
@@ -644,13 +644,13 @@ describe("Novo contrato e Editar (saveContract)", () => {
     expect(conferido.ok).toBe(true);
     const payload = payloadEdicaoContrato(ITAU, conferido.ok ? conferido.valor : ITAU.dados, "k2");
     expect(Object.keys(payload).sort()).toEqual(["acao", "contrato", "contrato_id", "edicao", "idempotency_key"]);
-    expect(payload).toMatchObject({ acao: "atualizar", contrato_id: "itau-2026", edicao: 3, idempotency_key: "k2" });
-    expect(payload.contrato).toMatchObject({ customer_code: "ITAU-UNIBANCO", objeto: "Novo objeto" });
+    expect(payload).toMatchObject({ acao: "atualizar", contrato_id: "aurora-2026", edicao: 3, idempotency_key: "k2" });
+    expect(payload.contrato).toMatchObject({ customer_code: "DEMO-BANCO-AURORA", objeto: "Novo objeto" });
   });
 
   it("novo contrato: sem id nem edição, sempre vigente", () => {
     const form = {
-      ...formDoContrato(null, "BANCO-SAFRA"),
+      ...formDoContrato(null, "DEMO-BANCO-HORIZONTE"),
       nome: "Transporte",
       vigenteDe: "2026-11-01",
       vigenteAte: "2027-10-31",
@@ -660,7 +660,7 @@ describe("Novo contrato e Editar (saveContract)", () => {
     expect(conferido).toMatchObject({
       ok: true,
       valor: {
-        customer_code: "BANCO-SAFRA",
+        customer_code: "DEMO-BANCO-HORIZONTE",
         renovacao: { tipo: "aditivo", aviso_dias: null, oposicao_ate_dias: null },
         reajuste: { tipo: "negociado", indice: null, data_base: null },
         pagamento: { tipo: "texto", faixas: [], dias: null, texto: "Conforme portal." },

@@ -7,7 +7,7 @@ import { linhaDaAgenda } from "@/lib/eventos/agenda";
 import { PRECO_VAZIO, type ValorDoPreco } from "@/lib/eventos/proposta";
 import { violacoesDeAcessibilidade } from "@/test/acessibilidade";
 import { botaoPeloRotulo } from "@/test/botoes";
-import { HOJE_DA_AGENDA, NECTON_ENVIADA_COM_PEDIDO } from "@/test/eventos-agenda";
+import { HOJE_DA_AGENDA, DEMO_CERRADO_ENVIADA_COM_PEDIDO } from "@/test/eventos-agenda";
 import { textosForaDaLista } from "@/test/textos";
 
 import { ConfirmarEdicaoDialogo } from "./confirmar-edicao-dialogo";
@@ -20,10 +20,10 @@ import { ConfirmarEdicaoDialogo } from "./confirmar-edicao-dialogo";
  * legenda: só rótulos, dados e ações. Dados sintéticos.
  */
 
-const LINHA = linhaDaAgenda(NECTON_ENVIADA_COM_PEDIDO, "BTG Pactual", HOJE_DA_AGENDA);
+const LINHA = linhaDaAgenda(DEMO_CERRADO_ENVIADA_COM_PEDIDO, "BTG Pactual", HOJE_DA_AGENDA);
 
 /** Os textos do diálogo: o X ("Fechar") e as camadas do BotaoDeAcao ("Confirmando…" e "Conferir"). */
-const TEXTOS = ["Confirmar a edição", "B2B Conference Necton · BTG Pactual", "Separar até", "Voltar", "Confirmar", "Confirmando…", "Conferir", "Fechar"];
+const TEXTOS = ["Confirmar a edição", "B2B Conference DEMO-Banco Cerrado · BTG Pactual", "Separar até", "Voltar", "Confirmar", "Confirmando…", "Conferir", "Fechar"];
 
 /** Os textos do preço, para quem escreve valores (parte 10): o botão e os três campos. */
 const TEXTOS_DO_PRECO = ["Confirmar e fechar preço", "Preço fechado", "Cobre", "Proposta", "Escolher arquivo"];
@@ -210,15 +210,15 @@ describe("Confirmar a edição com o preço (eventos, parte 10)", () => {
   });
 
   it("a proposta escolhida aparece com o nome; enviando, a barra diz o quanto subiu", async () => {
-    const proposta = new File(["%PDF"], "proposta-necton-2027.pdf", { type: "application/pdf" });
+    const proposta = new File(["%PDF"], "proposta-demo-cerrado-2027.pdf", { type: "application/pdf" });
     await abrir({ preco: { ...PRECO_VAZIO, preco: "9.800,00", proposta }, onPreco: (valor) => chamadas.preco.push(valor), progresso: 0.4, estado: "andamento" });
-    expect(dialogo().textContent).toContain("proposta-necton-2027.pdf");
+    expect(dialogo().textContent).toContain("proposta-demo-cerrado-2027.pdf");
     expect(dialogo().querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("40");
     expect(campo("Preço fechado").readOnly).toBe(true);
     expect(campo("Separar até").readOnly).toBe(true);
     expect(campo("Proposta").disabled).toBe(true);
     expect(dialogo().querySelector<HTMLButtonElement>('[aria-label="Retirar proposta selecionada"]')?.disabled).toBe(true);
-    expect(textosForaDaLista(dialogo().outerHTML, [...TEXTOS, ...TEXTOS_DO_PRECO, "proposta-necton-2027.pdf"])).toEqual([]);
+    expect(textosForaDaLista(dialogo().outerHTML, [...TEXTOS, ...TEXTOS_DO_PRECO, "proposta-demo-cerrado-2027.pdf"])).toEqual([]);
     await act(async () => {
       expect(await violacoesDeAcessibilidade(dialogo().outerHTML)).toEqual([]);
     });

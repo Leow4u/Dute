@@ -73,15 +73,15 @@ describe("documento da fatura por cliente", () => {
       status: "emitido",
       invoice_snapshot: { total: 12.34 },
     });
-    await db.collection("billing_periods").doc(billingDocumentId("Banco Safra", "2026-07")).set({
-      customer_code: "Banco Safra",
+    await db.collection("billing_periods").doc(billingDocumentId("DEMO-Banco Horizonte", "2026-07")).set({
+      customer_code: "DEMO-Banco Horizonte",
       competencia: "2026-07",
       status: "pago",
     });
 
     assert.equal((await readBillingPeriod(db, "billing_periods", "BTG Pactual", "2026-08")).status, "emitido");
-    assert.deepEqual(await readBillingPeriod(db, "billing_periods", "Banco Safra", "2026-08"), {});
-    assert.equal((await readBillingPeriod(db, "billing_periods", "Banco Safra", "2026-07")).status, "pago");
+    assert.deepEqual(await readBillingPeriod(db, "billing_periods", "DEMO-Banco Horizonte", "2026-08"), {});
+    assert.equal((await readBillingPeriod(db, "billing_periods", "DEMO-Banco Horizonte", "2026-07")).status, "pago");
     assert.deepEqual(await readBillingPeriod(db, "billing_periods", "BTG Pactual", "2026-07"), {});
   });
 });

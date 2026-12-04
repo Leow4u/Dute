@@ -22,7 +22,7 @@ const DADOS = {
   edicao: 4,
   demanda: "10045",
   customer_code: "ITAU",
-  cliente_nome: "Itaú Unibanco",
+  cliente_nome: "DEMO-Banco Aurora",
   servicos: ["transporte", "montagem"],
   janela: { data: "2026-10-22", inicio: "07:30", fim: "18:00" },
   locais: {
@@ -59,7 +59,7 @@ const CONCLUIDA = fichaDaLeitura("10045-01", {
 }) as FichaDaOs;
 
 function render(ficha: FichaDaOs, status: string, url: string | null = null) {
-  const documento = documentoDaOs(ficha, { cliente: "Itaú Unibanco S.A.", titulo: "Mudança do 5º andar", status, agora: AGORA });
+  const documento = documentoDaOs(ficha, { cliente: "DEMO-Banco Aurora S.A.", titulo: "Mudança do 5º andar", status, agora: AGORA });
   return renderToStaticMarkup(
     <Router ssrPath="/operacao/os/impressao">
       <OsImpressaoView estado="pronto" numero="10045-01" documento={documento} urlDaAssinatura={url} onImprimir={noop} />
@@ -79,7 +79,7 @@ describe("OS impressa", () => {
       "Nº 10045-01",
       "Transporte e montagem",
       "Emitida em 22/10/2026 às 10:52 · Agendada",
-      "Itaú Unibanco S.A.",
+      "DEMO-Banco Aurora S.A.",
       "10045",
       "Mudança do 5º andar",
       "22/10/2026 · 07:30–18:00",
@@ -127,7 +127,7 @@ describe("OS impressa", () => {
     expect(
       textosForaDaLista(render(AGENDADA, "Agendada"), [
         /^(OS 10045-01|Imprimir OS 10045-01|Imprimir|Ordem de serviço|Nº 10045-01|Transporte e montagem|Emitida em .+)$/,
-        /^(Dutelog Soluções Logísticas|Cliente|Itaú Unibanco S\.A\.|Demanda|10045|Pedido|Mudança do 5º andar)$/,
+        /^(Dutelog Soluções Logísticas|Cliente|DEMO-Banco Aurora S\.A\.|Demanda|10045|Pedido|Mudança do 5º andar)$/,
         /^(Agendamento e equipe|Data e janela|22\/10\/2026 · 07:30–18:00|Equipe|Veículos|.+ \(líder\), .+|DEF-4G56 · VW Delivery · Baú)$/,
         /^(Origem|Destino|Endereço|Contato no local|Av\. .+|Torre B · 12º andar|Renata Campos · 11987654321|—)$/,
         /^(Itens|Código|Item|Unid\.|Previsto|Feito|3\.05|2\.02|Transporte de cadeira Flexform|Montagem de mesa de trabalho|Caixa de arquivo|un|cx|\d+(,\d+)?)$/,
@@ -156,7 +156,7 @@ describe("OS impressa", () => {
 
 describe("A OS impressa sem conexão (carregamento v2, parte 13j)", () => {
   it("o aviso, a faixa (fora do papel) e a falha do servidor põem só os rótulos da falta, sem legenda; axe", async () => {
-    const documento = documentoDaOs(AGENDADA, { cliente: "Itaú Unibanco S.A.", titulo: "Mudança do 5º andar", status: "Agendada", agora: AGORA });
+    const documento = documentoDaOs(AGENDADA, { cliente: "DEMO-Banco Aurora S.A.", titulo: "Mudança do 5º andar", status: "Agendada", agora: AGORA });
     expect(
       await estadosDaFalta((leitura, situacao) => (
         <Router ssrPath="/operacao/os/impressao">

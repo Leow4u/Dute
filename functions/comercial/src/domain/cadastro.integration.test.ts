@@ -109,20 +109,20 @@ function criar(caller: ComercialProfile, data: Record<string, unknown>) {
 describe("prospect novo", () => {
   it("grava só em customers, sem sigla, módulos nem projeções, com o evento no código real", async () => {
     const result = await criar(comercial, {
-      name: "Itaú Unibanco S.A.",
-      legal_name: "Itaú Unibanco S.A.",
+      name: "DEMO-Banco Aurora S.A.",
+      legal_name: "DEMO-Banco Aurora S.A.",
       document: "98.765.432/0001-98",
       comercial: { cidade: "São Paulo", uf: "sp" },
     });
-    assert.equal(result.customer_code, "ITAU-UNIBANCO");
-    assert.equal(result.customer_id, "ITAU-UNIBANCO");
+    assert.equal(result.customer_code, "DEMO-BANCO-AURORA");
+    assert.equal(result.customer_id, "DEMO-BANCO-AURORA");
     assert.equal(result.stage, "prospect");
 
-    const doc = (await db.collection("customers").doc("ITAU-UNIBANCO").get()).data() ?? {};
-    assert.equal(doc.code, "ITAU-UNIBANCO");
-    assert.equal(doc.customer_code, "ITAU-UNIBANCO");
-    assert.equal(doc.name, "Itaú Unibanco S.A.");
-    assert.equal(doc.legal_name, "Itaú Unibanco S.A.");
+    const doc = (await db.collection("customers").doc("DEMO-BANCO-AURORA").get()).data() ?? {};
+    assert.equal(doc.code, "DEMO-BANCO-AURORA");
+    assert.equal(doc.customer_code, "DEMO-BANCO-AURORA");
+    assert.equal(doc.name, "DEMO-Banco Aurora S.A.");
+    assert.equal(doc.legal_name, "DEMO-Banco Aurora S.A.");
     assert.equal(doc.document, "98765432000198");
     assert.equal(doc.stage, "prospect");
     assert.ok(doc.stage_changed_at instanceof Timestamp);
@@ -141,18 +141,18 @@ describe("prospect novo", () => {
 
     const [evento] = await eventos();
     assert.equal(evento.type, "commercial_customer.created");
-    assert.equal(evento.customer_code, "ITAU-UNIBANCO");
+    assert.equal(evento.customer_code, "DEMO-BANCO-AURORA");
     assert.equal(evento.entity_type, "customer");
-    assert.equal(evento.entity_id, "ITAU-UNIBANCO");
+    assert.equal(evento.entity_id, "DEMO-BANCO-AURORA");
     assert.equal(evento.source, "functions_comercial");
     assert.equal(evento.severity, "info");
     assert.deepEqual(evento.payload, { stage: "prospect" });
     assert.deepEqual(result.events, [evento.id]);
-    assert.doesNotMatch(conteudoDoEvento(evento), /Itaú|98765432|São Paulo/);
+    assert.doesNotMatch(conteudoDoEvento(evento), /DEMO-Banco Aurora|98765432|São Paulo/);
   });
 
   it("o código informado vale; o responsável é da equipe do Comercial", async () => {
-    const result = await criar(owner, { name: "Banco Safra", code: "safra", comercial: { responsavel_uid: "com-2" } });
+    const result = await criar(owner, { name: "DEMO-Banco Horizonte", code: "horizonte", comercial: { responsavel_uid: "com-2" } });
     assert.equal(result.customer_code, "SAFRA");
     const doc = (await db.collection("customers").doc("SAFRA").get()).data() ?? {};
     assert.equal(doc.comercial.responsavel_uid, "com-2");
@@ -169,8 +169,8 @@ describe("prospect novo", () => {
   });
 
   it("código inválido é invalid-argument e não grava nada", async () => {
-    for (const code of ["A", "ITAU UNIBANCO", "ITAÚ", "-ITAU", "ITAU_UNIBANCO"]) {
-      await rejeita(criar(comercial, { name: "Itaú", code }), "invalid-argument", /Código do cliente inválido/);
+    for (const code of ["A", "ITAU UNIBANCO", "DEMOÁ", "-ITAU", "ITAU_UNIBANCO"]) {
+      await rejeita(criar(comercial, { name: "DEMO-Banco Aurora", code }), "invalid-argument", /Código do cliente inválido/);
     }
     assert.equal(await count("customers"), 0);
     assert.equal(await count("events"), 0);
@@ -180,9 +180,9 @@ describe("prospect novo", () => {
 
 describe("unicidade contra todos os cadastros", () => {
   it("acento, maiúscula e separador colidem com o código do WMS", async () => {
-    await cadastroDoWms("Ita_", { code: "Itaú", name: "Itaú", sku_prefix: "ITAU" });
+    await cadastroDoWms("aurora_", { code: "DEMO-ÁURORA", name: "DEMO-Banco Aurora", sku_prefix: "AURORA" });
     await cadastroDoWms("BTG_Pactual", { code: "BTG Pactual", name: "BTG Pactual", sku_prefix: "BTG" });
-    await rejeita(criar(comercial, { name: "Itaú", code: "ITAU" }), "already-exists", /O código ITAU já é do cliente Itaú \(cadastrado como Itaú\)/);
+    await rejeita(criar(comercial, { name: "DEMO-Banco Aurora", code: "DEMO-AURORA" }), "already-exists", /O código DEMO-AURORA já é do cliente DEMO-Banco Aurora \(cadastrado como DEMO-ÁURORA\)/);
     await rejeita(criar(comercial, { name: "BTG", code: "BTG-PACTUAL" }), "already-exists", /cadastrado como BTG Pactual/);
     await rejeita(criar(comercial, { name: "BTG Pactual" }), "already-exists", /BTG-PACTUAL/);
     assert.equal(await count("customers"), 2);
@@ -190,8 +190,8 @@ describe("unicidade contra todos os cadastros", () => {
   });
 
   it("o código de cadastro arquivado e o de outro prospect continuam reservados", async () => {
-    await cadastroDoWms("Safra", { code: "Safra", name: "Safra", sku_prefix: "SAF", status: "archived", archived: true }, false);
-    await rejeita(criar(comercial, { name: "Banco Safra", code: "SAFRA" }), "already-exists", /já é do cliente Safra/);
+    await cadastroDoWms("horizonte", { code: "DEMO-Horizonte", name: "DEMO-Banco Horizonte", sku_prefix: "HORIZ", status: "archived", archived: true }, false);
+    await rejeita(criar(comercial, { name: "DEMO-Banco Horizonte", code: "DEMO-HORIZONTE" }), "already-exists", /já é do cliente DEMO-Banco Horizonte/);
 
     await criar(comercial, { name: "Construtora Ômega" });
     await rejeita(criar(comercial, { name: "Ômega", code: "construtora-omega" }), "already-exists", /já está em uso/);
@@ -272,10 +272,10 @@ describe("alteração do cadastro", () => {
   });
 
   it("com sigla, nome, razão social e CNPJ ficam em Configurações › Clientes; os dados comerciais, não", async () => {
-    await cadastroDoWms("Ita_", { code: "Itaú", name: "Itaú", sku_prefix: "ITAU", document: "98.765.432/0001-98" });
-    for (const campo of [{ name: "Itaú Unibanco" }, { legal_name: "Itaú Unibanco S.A." }, { document: "11.222.333/0001-81" }]) {
+    await cadastroDoWms("aurora_", { code: "DEMO-Banco Aurora", name: "DEMO-Banco Aurora", sku_prefix: "ITAU", document: "98.765.432/0001-98" });
+    for (const campo of [{ name: "DEMO-Banco Aurora" }, { legal_name: "DEMO-Banco Aurora S.A." }, { document: "11.222.333/0001-81" }]) {
       await rejeita(
-        saveCommercialCustomerFor(db, comercial, { action: "update", idempotency_key: key(), customer_code: "Itaú", ...campo }),
+        saveCommercialCustomerFor(db, comercial, { action: "update", idempotency_key: key(), customer_code: "DEMO-Banco Aurora", ...campo }),
         "failed-precondition",
         /Configurações › Clientes/,
       );
@@ -284,48 +284,48 @@ describe("alteração do cadastro", () => {
     const mesmo = await saveCommercialCustomerFor(db, comercial, {
       action: "update",
       idempotency_key: key(),
-      customer_code: "Itaú",
-      name: "Itaú",
+      customer_code: "DEMO-Banco Aurora",
+      name: "DEMO-Banco Aurora",
       document: "98765432000198",
       comercial: { cidade: "São Paulo", uf: "SP" },
     });
     assert.deepEqual(mesmo.campos, ["cidade", "uf"]);
-    const doc = (await db.collection("customers").doc("Ita_").get()).data() ?? {};
-    assert.equal(doc.name, "Itaú");
+    const doc = (await db.collection("customers").doc("aurora_").get()).data() ?? {};
+    assert.equal(doc.name, "DEMO-Banco Aurora");
     assert.equal(doc.document, "98.765.432/0001-98");
     assert.equal(doc.sku_prefix, "ITAU");
     // O cadastro do WMS não tinha o mapa: ele entra inteiro, no formato do prospect.
     assert.deepEqual(doc.comercial, { responsavel_uid: null, cidade: "São Paulo", uf: "SP", omie_ids: [] });
     assert.equal("stage" in doc, false, "o Comercial não grava estágio no cadastro do WMS");
     const evento = (await eventos()).find((row) => row.type === "commercial_customer.updated") ?? {};
-    assert.equal(evento.customer_code, "Itaú");
-    assert.equal(evento.entity_id, "Ita_");
+    assert.equal(evento.customer_code, "DEMO-Banco Aurora");
+    assert.equal(evento.entity_id, "aurora_");
 
     // Com o mapa já gravado, a alteração seguinte só troca o campo enviado.
     await saveCommercialCustomerFor(db, comercial, {
       action: "update",
       idempotency_key: key(),
-      customer_code: "Itaú",
+      customer_code: "DEMO-Banco Aurora",
       comercial: { responsavel_uid: "com-2" },
     });
-    const depois = (await db.collection("customers").doc("Ita_").get()).data() ?? {};
+    const depois = (await db.collection("customers").doc("aurora_").get()).data() ?? {};
     assert.deepEqual(depois.comercial, { responsavel_uid: "com-2", cidade: "São Paulo", uf: "SP", omie_ids: [] });
   });
 
   it("o CNPJ provisório que o WMS gravou volta igual na ficha e não é mudança de identidade", async () => {
-    await cadastroDoWms("Ita_", { code: "Itaú", name: "Itaú", sku_prefix: "ITAU", document: "00.000.000/0000-00" });
+    await cadastroDoWms("aurora_", { code: "DEMO-Banco Aurora", name: "DEMO-Banco Aurora", sku_prefix: "ITAU", document: "00.000.000/0000-00" });
     for (const document of ["00.000.000/0000-00", "00000000000000"]) {
       const result = await saveCommercialCustomerFor(db, comercial, {
         action: "update",
         idempotency_key: key(),
-        customer_code: "Itaú",
-        name: "Itaú",
+        customer_code: "DEMO-Banco Aurora",
+        name: "DEMO-Banco Aurora",
         document,
         comercial: { cidade: document.includes(".") ? "São Paulo" : "Campinas" },
       });
       assert.deepEqual(result.campos, ["cidade"]);
     }
-    const doc = (await db.collection("customers").doc("Ita_").get()).data() ?? {};
+    const doc = (await db.collection("customers").doc("aurora_").get()).data() ?? {};
     assert.equal(doc.document, "00.000.000/0000-00");
     assert.equal(doc.comercial.cidade, "Campinas");
 
@@ -335,7 +335,7 @@ describe("alteração do cadastro", () => {
       saveCommercialCustomerFor(db, comercial, {
         action: "update",
         idempotency_key: key(),
-        customer_code: "Itaú",
+        customer_code: "DEMO-Banco Aurora",
         document: "00.000.000/0000-01",
         comercial: { cidade: "Santos" },
       }),
@@ -354,7 +354,7 @@ describe("alteração do cadastro", () => {
       /CNPJ inválido/,
     );
     assert.equal(await count("events"), antes + 1, "só o evento da criação do prospect");
-    assert.equal((await db.collection("customers").doc("Ita_").get()).get("comercial.cidade"), "Campinas");
+    assert.equal((await db.collection("customers").doc("aurora_").get()).get("comercial.cidade"), "Campinas");
   });
 
   it("sem sigla, mas com projeção ou sendo a BTG legada, a identidade também fica no WMS", async () => {
@@ -440,13 +440,13 @@ describe("arquivar", () => {
   });
 
   it("cadastro com sigla é recusado, mesmo para o owner", async () => {
-    await cadastroDoWms("Ita_", { code: "Itaú", name: "Itaú", sku_prefix: "ITAU" });
+    await cadastroDoWms("aurora_", { code: "DEMO-Banco Aurora", name: "DEMO-Banco Aurora", sku_prefix: "ITAU" });
     await rejeita(
-      saveCommercialCustomerFor(db, owner, { action: "archive", idempotency_key: key(), customer_code: "Itaú" }),
+      saveCommercialCustomerFor(db, owner, { action: "archive", idempotency_key: key(), customer_code: "DEMO-Banco Aurora" }),
       "failed-precondition",
       /Configurações › Clientes/,
     );
-    const doc = (await db.collection("customers").doc("Ita_").get()).data() ?? {};
+    const doc = (await db.collection("customers").doc("aurora_").get()).data() ?? {};
     assert.equal(doc.status, "active");
     assert.equal(doc.archived, false);
   });
@@ -498,10 +498,10 @@ describe("arquivar", () => {
 
 describe("locais do cliente", () => {
   it("cria e altera o local, com o evento sem endereço nem nome", async () => {
-    await cadastroDoWms("Ita_", { code: "Itaú", name: "Itaú", sku_prefix: "ITAU" });
+    await cadastroDoWms("aurora_", { code: "DEMO-Banco Aurora", name: "DEMO-Banco Aurora", sku_prefix: "ITAU" });
     const criado = await saveCustomerLocationFor(db, comercial, {
       idempotency_key: key(),
-      customer_code: "Itaú",
+      customer_code: "DEMO-Banco Aurora",
       nome: "CEIC – Torre Olavo Setubal",
       sigla: "ceic",
       endereco: { logradouro: "Praça Alfredo Egydio de Souza Aranha", numero: "100", cidade: "São Paulo", uf: "SP", cep: "04344-902" },
@@ -509,8 +509,8 @@ describe("locais do cliente", () => {
     assert.equal(criado.novo, true);
     assert.match(criado.local_id, /^loc_[0-9a-f]{20}$/);
     const local = (await db.collection("customer_locations").doc(criado.local_id).get()).data() ?? {};
-    assert.equal(local.customer_code, "Itaú");
-    assert.equal(local.customer_id, "Ita_");
+    assert.equal(local.customer_code, "DEMO-Banco Aurora");
+    assert.equal(local.customer_id, "aurora_");
     assert.equal(local.nome, "CEIC – Torre Olavo Setubal");
     assert.equal(local.sigla, "CEIC");
     assert.equal(local.ativo, true);
@@ -526,7 +526,7 @@ describe("locais do cliente", () => {
 
     const alterado = await saveCustomerLocationFor(db, comercial, {
       idempotency_key: key(),
-      customer_code: "Itaú",
+      customer_code: "DEMO-Banco Aurora",
       local_id: criado.local_id,
       nome: "CEIC – Torre Olavo Setubal",
       endereco: { complemento: "Torre 2" },
@@ -551,14 +551,14 @@ describe("locais do cliente", () => {
       ],
     );
     for (const evento of salvos) {
-      assert.equal(evento.customer_code, "Itaú");
+      assert.equal(evento.customer_code, "DEMO-Banco Aurora");
       assert.doesNotMatch(conteudoDoEvento(evento), /CEIC|Praça|04344/);
     }
   });
 
   it("nome e sigla não se repetem no mesmo cliente; em outro cliente, sim", async () => {
     await criar(comercial, { name: "Construtora Ômega" });
-    await criar(comercial, { name: "Banco Safra" });
+    await criar(comercial, { name: "DEMO-Banco Horizonte" });
     await saveCustomerLocationFor(db, comercial, { idempotency_key: key(), customer_code: "CONSTRUTORA-OMEGA", nome: "Obra Centro", sigla: "OC" });
     await rejeita(
       saveCustomerLocationFor(db, comercial, { idempotency_key: key(), customer_code: "CONSTRUTORA-OMEGA", nome: "obra  centro" }),
@@ -570,16 +570,16 @@ describe("locais do cliente", () => {
       "already-exists",
       /sigla OC/,
     );
-    await saveCustomerLocationFor(db, comercial, { idempotency_key: key(), customer_code: "BANCO-SAFRA", nome: "Obra Centro", sigla: "OC" });
+    await saveCustomerLocationFor(db, comercial, { idempotency_key: key(), customer_code: "DEMO-BANCO-HORIZONTE", nome: "Obra Centro", sigla: "OC" });
     assert.equal(await count("customer_locations"), 2);
   });
 
   it("local de outro cliente não é alterado por este, e cliente sem cadastro é not-found", async () => {
     await criar(comercial, { name: "Construtora Ômega" });
-    await criar(comercial, { name: "Banco Safra" });
+    await criar(comercial, { name: "DEMO-Banco Horizonte" });
     const { local_id } = await saveCustomerLocationFor(db, comercial, {
       idempotency_key: key(),
-      customer_code: "BANCO-SAFRA",
+      customer_code: "DEMO-BANCO-HORIZONTE",
       nome: "Agência Paulista",
     });
     await rejeita(
@@ -597,7 +597,7 @@ describe("locais do cliente", () => {
       "not-found",
     );
     await rejeita(
-      saveCustomerLocationFor(db, comercial, { idempotency_key: key(), customer_code: "BANCO-SAFRA", local_id: "loc_inexistente", nome: "Obra" }),
+      saveCustomerLocationFor(db, comercial, { idempotency_key: key(), customer_code: "DEMO-BANCO-HORIZONTE", local_id: "loc_inexistente", nome: "Obra" }),
       "not-found",
     );
   });
@@ -716,10 +716,10 @@ describe("contatos do cliente", () => {
 
   it("a mesma pessoa em dois clientes são dois contatos; no mesmo cliente, um só", async () => {
     await criar(comercial, { name: "Construtora Ômega" });
-    await criar(comercial, { name: "Banco Safra" });
+    await criar(comercial, { name: "DEMO-Banco Horizonte" });
     const pessoa = { nome: "Fulano de Tal", email: "fulano@gerenciadora.com.br", empresa: "Gerenciadora X" };
     const a = await saveCustomerContactFor(db, comercial, { idempotency_key: key(), customer_code: "CONSTRUTORA-OMEGA", ...pessoa });
-    const b = await saveCustomerContactFor(db, comercial, { idempotency_key: key(), customer_code: "BANCO-SAFRA", ...pessoa });
+    const b = await saveCustomerContactFor(db, comercial, { idempotency_key: key(), customer_code: "DEMO-BANCO-HORIZONTE", ...pessoa });
     assert.notEqual(a.contato_id, b.contato_id);
     await rejeita(
       saveCustomerContactFor(db, comercial, {
@@ -743,7 +743,7 @@ describe("contatos do cliente", () => {
       /outro cliente/,
     );
     const contatos = (await db.collection("customer_contacts").get()).docs.map((row) => row.get("customer_code")).sort();
-    assert.deepEqual(contatos, ["BANCO-SAFRA", "CONSTRUTORA-OMEGA"]);
+    assert.deepEqual(contatos, ["DEMO-BANCO-HORIZONTE", "CONSTRUTORA-OMEGA"]);
   });
 
   it("o contato pode ser do cliente do WMS, com sigla", async () => {
@@ -792,7 +792,7 @@ describe("repetição idempotente", () => {
   it("a mesma chave com outro conteúdo é already-exists e não grava nada", async () => {
     await saveCommercialCustomerFor(db, comercial, { action: "create", idempotency_key: "criar-1", name: "Construtora Ômega" });
     await rejeita(
-      saveCommercialCustomerFor(db, comercial, { action: "create", idempotency_key: "criar-1", name: "Banco Safra" }),
+      saveCommercialCustomerFor(db, comercial, { action: "create", idempotency_key: "criar-1", name: "DEMO-Banco Horizonte" }),
       "already-exists",
       /chave de idempotência/,
     );

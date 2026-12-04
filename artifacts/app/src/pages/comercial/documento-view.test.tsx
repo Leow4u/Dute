@@ -18,8 +18,8 @@ import { estadosDaFalta, rotulosDaFalta } from "@/test/sem-conexao";
  */
 
 const DEMANDA = {
-  customer_name: "Itaú Unibanco S.A.",
-  contrato_id: "itau-2026",
+  customer_name: "DEMO-Banco Aurora S.A.",
+  contrato_id: "aurora-2026",
   titulo: "Mudança de 24 estações de trabalho",
   ref_cliente: "CE8977",
   solicitante: { contato_id: "ct_renata", empresa: "Souza & Lopes" },
@@ -50,7 +50,7 @@ const CONTEXTO = {
   contato: { nome: "Renata Albuquerque", empresa: "Souza & Lopes" },
   origem: "CEIC – Torre Olavo Setubal",
   destino: "Faria Lima 3400",
-  contrato: { nome: "Contrato Itaú", numeros: ["2021/0187"] },
+  contrato: { nome: "Contrato DEMO-Banco Aurora", numeros: ["2021/0187"] },
   autorNome: null,
 };
 
@@ -97,7 +97,7 @@ const PAPEL = [
   "Data de execução",
   "29/10/2026",
   "Cliente",
-  "Itaú Unibanco S.A.",
+  "DEMO-Banco Aurora S.A.",
   "Contrato nº",
   "2021/0187",
   "Tabela",

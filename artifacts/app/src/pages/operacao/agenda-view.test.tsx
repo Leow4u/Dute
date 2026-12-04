@@ -54,7 +54,7 @@ const AGENDA = agendaDaSemana({
   ordens: ORDENS,
   pessoas: PESSOAS,
   veiculos: VEICULOS,
-  nomesClientes: { ITAU: "Itaú Unibanco" },
+  nomesClientes: { ITAU: "DEMO-Banco Aurora" },
   demandas: { "10050": { titulo: "Troca de cadeiras", tipo: "paraquedas" } },
   busca: "",
 });
@@ -106,9 +106,9 @@ describe("Agenda", () => {
       "Diego Alves",
       "DEF-4G56",
       "OS 10045-01",
-      "Itaú Unibanco · 07:30–18:00",
+      "DEMO-Banco Aurora · 07:30–18:00",
       "OS 10049-02",
-      "Itaú Unibanco · 16:00",
+      "DEMO-Banco Aurora · 16:00",
     ]) {
       expect(textos, texto).toContain(texto);
     }
@@ -161,9 +161,9 @@ describe("Agenda", () => {
         /^(Agenda|Buscar pessoa, placa, OS ou cliente|Nova demanda|19 a 24 de outubro|Hoje)$/,
         /^(Seg|Ter|Qua|Qui|Sex|Sáb) \d+$/,
         /^(\d+ OS|·|1 sem equipe|1 em duas OS)$/,
-        /^(Sem equipe|\d|Paraquedas|OS \d{5}-\d{2}|Itaú Unibanco|Troca de cadeiras|Qua 21\/10 15:00|Escalar)$/,
+        /^(Sem equipe|\d|Paraquedas|OS \d{5}-\d{2}|DEMO-Banco Aurora|Troca de cadeiras|Qua 21\/10 15:00|Escalar)$/,
         /^(Equipe própria|Freelancers|Veículos|Carlos Silva|Ana Lima|Diego Alves|DEF-4G56|Líder|Montador|Baú|[A-Z]{2})$/,
-        /^Itaú Unibanco · \d{2}:\d{2}(–\d{2}:\d{2})?$/,
+        /^DEMO-Banco Aurora · \d{2}:\d{2}(–\d{2}:\d{2})?$/,
         /^(· )?(Agendada|Em execução|Em revisão)$/,
         /^(Qui 22\/10 19:00–23:00|Reagendar|Escalar|Abrir OS|Demanda 100\d\d)$/,
         /^(\d{2}:\d{2}(–\d{2}:\d{2})?|Carlos Silva, Diego Alves|Nenhuma OS na semana)$/,
@@ -189,7 +189,7 @@ describe("Agenda", () => {
       ordens: ORDENS,
       pessoas: PESSOAS,
       veiculos: [{ ...VEICULOS[0], revisaoEm: "2026-10-23" }],
-      nomesClientes: { ITAU: "Itaú Unibanco" },
+      nomesClientes: { ITAU: "DEMO-Banco Aurora" },
       demandas: { "10050": { titulo: "Troca de cadeiras", tipo: "paraquedas" } },
       busca: "",
     });

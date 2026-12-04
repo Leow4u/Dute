@@ -96,8 +96,8 @@ describe("fila e bancada do Receber", () => {
   });
 
   it("preserva chegadas e guardas de todos os clientes e cancela com o dono da tarefa", async () => {
-    state.tasks = [...state.tasks, receipt("inb_avulso_itau", { customer: "Itaú", customer_code: "Itaú" })];
-    state.extraGuards = [{ id: "putaway:itau", title: "Guardar caixa do Itaú", status: "planned", box_code: "CX-ITAU", customer: "Itaú", customer_code: "Itaú" }];
+    state.tasks = [...state.tasks, receipt("inb_avulso_itau", { customer: "DEMO-Banco Aurora", customer_code: "DEMO-Banco Aurora" })];
+    state.extraGuards = [{ id: "putaway:aurora", title: "Guardar caixa do DEMO-Banco Aurora", status: "planned", box_code: "CX-ITAU", customer: "DEMO-Banco Aurora", customer_code: "DEMO-Banco Aurora" }];
     await act(async () => { await client.invalidateQueries({ queryKey: ["warehouse-ops"] }); });
     await waitFor(() => container.textContent?.includes("inb_avulso_itau") === true);
     expect(container.textContent).toContain("Guardar caixa CX-ITAU");
@@ -105,7 +105,7 @@ describe("fila e bancada do Receber", () => {
     const conferir = container.querySelector<HTMLButtonElement>('[data-receipt-id="receiving:inb_avulso_itau"]')!;
     const cancelar = Array.from(conferir.parentElement!.querySelectorAll("button")).find((button) => button.textContent === "Cancelar recebimento")!;
     await act(async () => cancelar.click());
-    expect(container.querySelector('[role="dialog"]')?.getAttribute("data-customer")).toBe("Itaú");
+    expect(container.querySelector('[role="dialog"]')?.getAttribute("data-customer")).toBe("DEMO-Banco Aurora");
     expect(state.code).toBe("BTG Pactual");
   });
 
@@ -145,7 +145,7 @@ describe("fila e bancada do Receber", () => {
     let reject!: (error: Error) => void;
     state.create.mockImplementation(() => new Promise((done, fail) => { resolve = done; reject = fail; }));
     await click("Chegada avulsa"); await click("Criar conferência");
-    state.code = "Itaú";
+    state.code = "DEMO-Banco Aurora";
     await render();
     await act(async () => { if (outcome === "success") resolve({ receipt_id: "inb_antiga" }); else reject(new Error("Erro antigo")); });
     expect(state.toast).not.toHaveBeenCalled();

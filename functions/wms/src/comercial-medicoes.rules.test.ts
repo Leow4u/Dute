@@ -30,10 +30,10 @@ const NAO_LEEM = [
   "rh-a",
   "painel-a",
   "client-a",
-  "client-safra",
+  "client-horizonte",
   "comercial-off",
 ] as const;
-const MEDICAO = "safra-2026_2026-10";
+const MEDICAO = "horizonte-2026_2026-10";
 
 let testEnvironment: RulesTestEnvironment;
 
@@ -70,7 +70,7 @@ async function seed() {
       ["painel-a", "painel", undefined],
       ["client-a", "cliente", "ITAU"],
       // O cliente da própria medição também não lê: o portal não mostra a medição no v1.
-      ["client-safra", "cliente", "SAFRA"],
+      ["client-horizonte", "cliente", "SAFRA"],
     ];
     for (const [uid, role, customerCode, disabled] of users) {
       await setDoc(doc(database, "users", uid), {
@@ -84,7 +84,7 @@ async function seed() {
     await setDoc(doc(database, "medicoes", MEDICAO), {
       id: MEDICAO,
       customer_code: "SAFRA",
-      contrato_id: "safra-2026",
+      contrato_id: "horizonte-2026",
       competencia: "2026-10",
       status: "rascunho",
       edicao: 2,
@@ -135,10 +135,10 @@ describe("medição mensal: leitura", () => {
 });
 
 describe("medição mensal: escrita", () => {
-  for (const uid of [...LEEM, "client-safra"]) {
+  for (const uid of [...LEEM, "client-horizonte"]) {
     it(`${uid} não grava pelo navegador`, async () => {
       const database = signedAs(uid);
-      await assertFails(setDoc(doc(database, "medicoes", "safra-2026_2026-11"), { id: "safra-2026_2026-11", status: "rascunho" }));
+      await assertFails(setDoc(doc(database, "medicoes", "horizonte-2026_2026-11"), { id: "horizonte-2026_2026-11", status: "rascunho" }));
       await assertFails(updateDoc(doc(database, "medicoes", MEDICAO), { status: "aprovada" }));
       await assertFails(deleteDoc(doc(database, "medicoes", MEDICAO)));
     });

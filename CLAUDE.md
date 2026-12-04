@@ -618,7 +618,7 @@ documentação de produto e operação está em `docs/`.
     um pedido existente a uma edição enviada. A adoção emite
     `evento.pedido_adotado` e copia o que já ocorreu no pedido. O retorno com
     `sem_estoque` vincula o recebimento já registrado em Devoluções e preserva
-    o estoque. [História da Necton 2027](docs/plataforma/eventos-necton-2027.md)
+    o estoque. [História da DEMO-Banco Cerrado 2027](docs/plataforma/eventos-demo-cerrado-2027.md)
     Os recibos ficam em `operational_operations`
     (`op_evento_*`), a auditoria em `events` (`functions_client_events`, tipo
     `evento.*`, payload estrito sem valores).
@@ -637,7 +637,7 @@ documentação de produto e operação está em `docs/`.
     liberação. A publicação de produção terminou em 03/12/2026 às 21:52 UTC
     no commit `05b8adf9`. O legado tinha zero modelos ativos. As três
     callables antigas foram retiradas e as 15 das edições estão ativas.
-    O vínculo da Necton aguarda a identificação do pedido e da devolução.
+    O vínculo da DEMO-Banco Cerrado aguarda a identificação do pedido e da devolução.
     [Registro da publicação](docs/deploy-functions-manual.md#publicação-dos-eventos-em-03122026)
 
 - **`pnpm` não está no PATH.** Use `corepack pnpm`. Os diretórios

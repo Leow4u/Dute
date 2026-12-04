@@ -89,7 +89,7 @@ describe("eventos: casos de referência", () => {
 
 Os casos de `eventos.casos.json` (`transicoes`, `cronogramas`, `retornos`,
 `labels`): todas as transições válidas e três inválidas (fechado→rascunho,
-no_evento→cancelado, rascunho→confirmado); os cronogramas da Necton (os sete
+no_evento→cancelado, rascunho→confirmado); os cronogramas da DEMO-Banco Cerrado (os sete
 momentos válidos, com itens e coleta), sem `evento`, sem entrega com itens,
 sem retorno com itens, sem coleta com coleta, o `outro` sem rótulo, dois
 `montagem`, seis `outro`, 13 momentos, a entrega antes da coleta na lista

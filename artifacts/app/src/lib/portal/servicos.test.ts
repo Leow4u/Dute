@@ -103,7 +103,7 @@ describe("as NFs dos serviços no portal", () => {
   const nf = (numero: string, extra: Record<string, unknown> = {}) =>
     nfDoPortal(`fat_${numero.padStart(24, "0")}`, {
       customer_code: "ITAU",
-      customer_name: "Itaú Unibanco",
+      customer_name: "DEMO-Banco Aurora",
       status: "emitida",
       valor_cents: 1_484_500,
       recebido_cents: 0,

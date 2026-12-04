@@ -102,7 +102,7 @@ function listPreview(values: ReadonlyArray<string | null | undefined>, max = 2) 
 }
 
 /**
- * A edição para confirmar no detalhe: "B2B Conference Necton (BTG)". O cliente
+ * A edição para confirmar no detalhe: "B2B Conference DEMO-Banco Cerrado (BTG)". O cliente
  * vai entre parênteses porque a lista junta as edições com " · ", e o par com
  * o mesmo separador não diria de quem é cada evento. Sem o nome, só o cliente;
  * sem o cliente, só o nome.

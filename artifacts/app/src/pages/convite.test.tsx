@@ -13,10 +13,10 @@ import { ConviteView, type AcaoDoConviteComEspera, type AcoesDoConvite, type Tel
 
 const CONVITE: ConviteLido = {
   token: "3f9c2a7be1d04c58a6f1e2d3c4b5a69788aa",
-  email: "ana.ribeiro@itau.com.br",
+  email: "ana.ribeiro@aurora.example",
   nome: "Ana Ribeiro",
   role: "cliente",
-  cliente: "Itaú Unibanco",
+  cliente: "DEMO-Banco Aurora",
 };
 
 const NADA = () => undefined;
@@ -47,8 +47,8 @@ describe("aceitar convite com o e-mail confirmado (pergunta 68)", () => {
     const html = render({ tela: "formulario", convite: CONVITE });
     expect(html).toContain("Aceitar convite");
     expect(html).toMatch(/<input[^>]*id="convite-email"[^>]*readOnly=""|<input[^>]*readOnly=""[^>]*id="convite-email"/);
-    expect(html).toContain('value="ana.ribeiro@itau.com.br"');
-    expect(html).toContain("Perfil do convite: Cliente · Itaú Unibanco");
+    expect(html).toContain('value="ana.ribeiro@aurora.example"');
+    expect(html).toContain("Perfil do convite: Cliente · DEMO-Banco Aurora");
     expect(html).toMatch(/<input[^>]*type="password"/);
     expect(html).toMatch(/<button[^>]*type="submit"[^>]*data-estado="repouso"[^>]*>.*?data-atual="">Aceitar convite</);
     expect(
@@ -57,7 +57,7 @@ describe("aceitar convite com o e-mail confirmado (pergunta 68)", () => {
         "Crie sua senha para acessar",
         "Nome",
         "E-mail",
-        "Perfil do convite: Cliente · Itaú Unibanco",
+        "Perfil do convite: Cliente · DEMO-Banco Aurora",
         "Senha",
         // O BotaoDeAcao tem as camadas escondidas: o gerúndio e o Conferir (carregamento v2, parte 13h).
         "Aceitando…",
@@ -76,7 +76,7 @@ describe("aceitar convite com o e-mail confirmado (pergunta 68)", () => {
       textosForaDaLista(html, [
         "Confirme seu e-mail",
         "Enviamos um link para",
-        "ana.ribeiro@itau.com.br",
+        "ana.ribeiro@aurora.example",
         ".",
         "Já confirmei",
         "Conferindo…",
@@ -102,13 +102,13 @@ describe("aceitar convite com o e-mail confirmado (pergunta 68)", () => {
     expect(html).not.toContain("Enviamos um link");
     expect(html).toContain("Reenviar e-mail");
     expect(html).toContain('role="alert"');
-    expect(textosForaDaLista(html, ["Confirme seu e-mail", "Confirme o endereço", "ana.ribeiro@itau.com.br", ".", "Não foi possível enviar o e-mail de confirmação.", "Já confirmei", "Conferindo…", "Reenviar e-mail", "Reenviando…", "Conferir", "Sair", RODAPE])).toEqual([]);
+    expect(textosForaDaLista(html, ["Confirme seu e-mail", "Confirme o endereço", "ana.ribeiro@aurora.example", ".", "Não foi possível enviar o e-mail de confirmação.", "Já confirmei", "Conferindo…", "Reenviar e-mail", "Reenviando…", "Conferir", "Sair", RODAPE])).toEqual([]);
   });
 
   it("passo 3: e-mail confirmado, o perfil e Entrar, um link que recarrega o app", () => {
     const html = render({ tela: "confirmado", convite: CONVITE });
     expect(html).toMatch(/<a[^>]*href="\/"[^>]*>Entrar<\/a>/);
-    expect(textosForaDaLista(html, ["E-mail confirmado", "Cliente · Itaú Unibanco", "Entrar", RODAPE])).toEqual([]);
+    expect(textosForaDaLista(html, ["E-mail confirmado", "Cliente · DEMO-Banco Aurora", "Entrar", RODAPE])).toEqual([]);
   });
 
   it("o convite da equipe mostra o papel, sem cliente", () => {

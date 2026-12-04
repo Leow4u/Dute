@@ -33,7 +33,7 @@ vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: () => undefined 
 import Billing from "./billing";
 
 /** O total de setembro de cada cliente, para ver de quem é o mês na tela. */
-const TOTAL: Record<string, number> = { "BTG Pactual": 48_210, "Itaú": 1_350 };
+const TOTAL: Record<string, number> = { "BTG Pactual": 48_210, "DEMO-Banco Aurora": 1_350 };
 
 function periodo(cliente: string) {
   return {
@@ -100,8 +100,8 @@ beforeEach(() => {
   estado.cliente = "BTG Pactual";
   estado.chamadas = [];
   window.history.replaceState(null, "", "/faturamento?competencia=2026-09");
-  // Outra aba guardou o Itaú como cliente ativo neste aparelho.
-  window.localStorage.setItem("dute.active-customer.fin-1", "Itaú");
+  // Outra aba guardou o DEMO-Banco Aurora como cliente ativo neste aparelho.
+  window.localStorage.setItem("dute.active-customer.fin-1", "DEMO-Banco Aurora");
   vi.stubGlobal(
     "fetch",
     vi.fn(async (entrada: RequestInfo | URL, init?: RequestInit) => {
@@ -149,10 +149,10 @@ describe("o Fechamento do mês grava no cliente que mostra", () => {
     await mostrar();
     await esperar(() => textoDaTela().includes("48.210,00"), "o mês da BTG na tela");
 
-    estado.cliente = "Itaú";
+    estado.cliente = "DEMO-Banco Aurora";
     await mostrar();
-    await esperar(() => textoDaTela().includes("1.350,00"), "o mês do Itaú na tela");
+    await esperar(() => textoDaTela().includes("1.350,00"), "o mês do DEMO-Banco Aurora na tela");
     expect(textoDaTela()).not.toContain("48.210,00");
-    expect(leiturasDo("Itaú").length).toBeGreaterThan(0);
+    expect(leiturasDo("DEMO-Banco Aurora").length).toBeGreaterThan(0);
   });
 });

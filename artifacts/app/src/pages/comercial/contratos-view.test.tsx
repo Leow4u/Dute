@@ -24,7 +24,7 @@ const HOJE = "2026-10-21";
 const CLIENTES = (
   [
     ["BTG_Pactual", { code: LEGACY_CUSTOMER_CODE, name: "BTG Pactual", legal_name: "Banco BTG Pactual S.A.", sku_prefix: "BTG" }],
-    ["ITAU-UNIBANCO", { customer_code: "ITAU-UNIBANCO", name: "Itaú Unibanco", legal_name: "Itaú Unibanco S.A.", stage: "cliente" }],
+    ["DEMO-BANCO-AURORA", { customer_code: "DEMO-BANCO-AURORA", name: "DEMO-Banco Aurora", legal_name: "DEMO-Banco Aurora S.A.", stage: "cliente" }],
   ] as Array<[string, Record<string, unknown>]>
 ).map(([id, data]) => cadastroDoDocumento(id, data)!) as CadastroComercial[];
 
@@ -44,9 +44,9 @@ const BASE = {
   edicao: 1,
 };
 
-const ITAU = contratoDoRegistro("itau-2026", {
+const ITAU = contratoDoRegistro("aurora-2026", {
   ...BASE,
-  customer_code: "ITAU-UNIBANCO",
+  customer_code: "DEMO-BANCO-AURORA",
   nome: "Gestão de Mudanças",
   numeros: [{ tipo: "contrato", numero: "CT-0003" }],
   objeto: "Mudanças e montagem de mobiliário.",
@@ -64,7 +64,7 @@ const ITAU = contratoDoRegistro("itau-2026", {
     texto: null,
   },
   codigo_servico: "1602",
-  documentos: [{ nome: "Contrato assinado", referencia: "OneDrive/Contratos/itau.pdf" }],
+  documentos: [{ nome: "Contrato assinado", referencia: "OneDrive/Contratos/aurora.pdf" }],
 })!;
 
 const BTG = contratoDoRegistro("btg-2026", {
@@ -79,7 +79,7 @@ const BTG = contratoDoRegistro("btg-2026", {
 
 const RFQ = contratoDoRegistro("rfq-2021", {
   ...BASE,
-  customer_code: "ITAU-UNIBANCO",
+  customer_code: "DEMO-BANCO-AURORA",
   nome: "RFQ 2021",
   vigente_de: "2021-07-01",
   vigente_ate: "2026-06-29",
@@ -144,7 +144,7 @@ const CABECALHO_E_LISTA = [
   "BTG Pactual",
   "Renovação em 71 dias",
   "Armazenagem e serviços · renova 31/12/2026",
-  "Itaú Unibanco",
+  "DEMO-Banco Aurora",
   "Vigente",
   "Gestão de Mudanças · vence 30/06/2027",
   "Encerrados",
@@ -156,7 +156,7 @@ describe("tela de contratos", () => {
     expect(texts(render())).toEqual([
       ...CABECALHO_E_LISTA,
       // Ficha
-      "Itaú Unibanco S.A.",
+      "DEMO-Banco Aurora S.A.",
       "Gestão de Mudanças",
       "Vigente",
       "Contrato CT-0003",
@@ -224,7 +224,7 @@ describe("tela de contratos", () => {
       "Documentos",
       "1",
       "Contrato assinado",
-      "OneDrive/Contratos/itau.pdf",
+      "OneDrive/Contratos/aurora.pdf",
     ]);
   });
 
@@ -271,7 +271,7 @@ describe("tela de contratos", () => {
 
   it("documento com endereço https abre em outra aba, na lista de documentos e no aditivo", () => {
     const link = "https://exemplo.com/aditivo-1.pdf";
-    const comLink = contratoDoRegistro("itau-2026", { ...BASE, ...ITAU.dados, documentos: [{ nome: "Contrato assinado", referencia: link }] })!;
+    const comLink = contratoDoRegistro("aurora-2026", { ...BASE, ...ITAU.dados, documentos: [{ nome: "Contrato assinado", referencia: link }] })!;
     const aditivo = aditivoDoRegistro("1", { numero: 1, tipo: "escopo", assinado_em: "2026-06-20", documento: { nome: "Aditivo 1", referencia: link } })!;
     const html = render({ selecionado: comLink, contratos: [comLink, BTG, RFQ], aditivos: [aditivo] });
     const links = Array.from(html.matchAll(/<a href="([^"]+)" target="_blank" rel="noreferrer"[^>]*>([\s\S]*?)<\/a>/g), ([, href, corpo]) => [href, texts(corpo).join(" ")]);
@@ -288,12 +288,12 @@ describe("tela de contratos", () => {
       "Encerrados",
       "1",
       "Novo contrato",
-      "Itaú Unibanco",
+      "DEMO-Banco Aurora",
       "Encerrado",
       "RFQ 2021 · até 29/06/2026",
       "Vigentes",
       "2",
-      "Itaú Unibanco S.A.",
+      "DEMO-Banco Aurora S.A.",
     ]);
   });
 

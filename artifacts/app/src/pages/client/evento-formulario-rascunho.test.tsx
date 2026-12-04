@@ -7,7 +7,7 @@ import { memoryLocation } from "wouter/memory-location";
 
 import type { EventoView, PrecoDaEdicao } from "@/lib/eventos/leitura";
 import type { EdicaoView, ResultadoDoSalvar } from "@/lib/eventos/tipos";
-import { edicao as edicaoDeTeste, edicaoDaNecton, produtosDaNecton } from "@/test/eventos-necton";
+import { edicao as edicaoDeTeste, edicaoDaDemoCerrado, produtosDaDemoCerrado } from "@/test/eventos-demo-cerrado";
 
 /**
  * O rascunho da edição no portal (spec, "As telas › Portal"; Review Focus da
@@ -102,28 +102,28 @@ vi.mock("./shared", async (importOriginal) => {
 
 import { ClienteEventoEdicao, ClienteEventoNovo } from "./evento-formulario";
 
-const NECTON = edicaoDaNecton();
+const DEMO_CERRADO = edicaoDaDemoCerrado();
 const CAPA: EventoView = {
-  id: NECTON.event_id,
+  id: DEMO_CERRADO.event_id,
   customer_code: "BTG",
-  name: "B2B Conference Necton",
-  description: "Lounge, balcão de recepção e brindes da conferência B2B da Necton",
+  name: "B2B Conference DEMO-Banco Cerrado",
+  description: "Lounge, balcão de recepção e brindes da conferência B2B da DEMO-Banco Cerrado",
   status: "active",
   editions_count: 1,
-  last_edition_id: NECTON.id,
+  last_edition_id: DEMO_CERRADO.id,
   last_edition_label: "2027",
 };
-const PRECO: PrecoDaEdicao = { id: NECTON.id, valor_declarado_cents: 10_000_000, fechado_cents: null };
+const PRECO: PrecoDaEdicao = { id: DEMO_CERRADO.id, valor_declarado_cents: 10_000_000, fechado_cents: null };
 
-/** O overview do portal com os produtos da Necton (o saldo livre e o valor de cada SKU). */
+/** O overview do portal com os produtos da DEMO-Banco Cerrado (o saldo livre e o valor de cada SKU). */
 function overviewCom(disponivel: (sku: string, livre: number) => number = (_sku, livre) => livre) {
   return {
     inventory: {
-      items: produtosDaNecton().map((produto, indice) => ({
+      items: produtosDaDemoCerrado().map((produto, indice) => ({
         sku_code: produto.sku,
         client_item_code: produto.clientItemCode,
-        product_name: NECTON.itens[indice].product_name,
-        category: NECTON.itens[indice].category,
+        product_name: DEMO_CERRADO.itens[indice].product_name,
+        category: DEMO_CERRADO.itens[indice].category,
         qty_available: disponivel(produto.sku, produto.available),
         qty_on_hand: produto.total,
         total_value: produto.value,
@@ -186,7 +186,7 @@ async function abrir(caminho: string, opcoes: { edicaoQueSuspende?: boolean; str
   );
 }
 
-const abrirANecton = () => abrir(`/portal/eventos/edicao?id=${NECTON.id}`);
+const abrirADemoCerrado = () => abrir(`/portal/eventos/edicao?id=${DEMO_CERRADO.id}`);
 
 function servidor(mudanca: () => void) {
   act(() => {
@@ -265,7 +265,7 @@ beforeEach(() => {
   estado.salvar = [];
   estado.enviar = [];
   estado.toasts = [];
-  estado.viva = new Map([[NECTON.id, NECTON]]);
+  estado.viva = new Map([[DEMO_CERRADO.id, DEMO_CERRADO]]);
   estado.eventos = [CAPA];
   estado.precos = [PRECO];
   estado.overview = overviewCom();
@@ -291,7 +291,7 @@ afterEach(() => {
 });
 
 describe("o nascimento a partir da edição anterior", () => {
-  const origem = { ...NECTON, status: "fechado" as const };
+  const origem = { ...DEMO_CERRADO, status: "fechado" as const };
   const rota = `/portal/eventos/novo?a_partir_de=${origem.id}`;
 
   it("espera o valor declarado, cria uma vez em StrictMode e grava a primeira data só no rascunho novo", async () => {
@@ -371,24 +371,24 @@ describe("o nascimento", () => {
   it("nasce ao sair do nome: salvarEdicao com idempotency_key e name, e a rota vira edicao?id= sem entrada no histórico", async () => {
     estado.viva = new Map();
     await abrir("/portal/eventos/novo");
-    await digitar("#evento-nome", "B2B Conference Necton");
+    await digitar("#evento-nome", "B2B Conference DEMO-Banco Cerrado");
     await avancar(2_000);
     expect(estado.salvar).toHaveLength(0);
     await sair("#evento-nome");
     expect(estado.salvar).toHaveLength(1);
     const criacao = estado.salvar[0].entrada as Record<string, unknown>;
-    expect(criacao).toMatchObject({ name: "B2B Conference Necton", description: null });
+    expect(criacao).toMatchObject({ name: "B2B Conference DEMO-Banco Cerrado", description: null });
     expect(typeof criacao.idempotency_key).toBe("string");
     expect("id" in criacao).toBe(false);
-    const nascida = edicaoDeTeste({ id: NECTON.id, event_id: NECTON.event_id, event_name: "B2B Conference Necton", edicao: 1 });
+    const nascida = edicaoDeTeste({ id: DEMO_CERRADO.id, event_id: DEMO_CERRADO.event_id, event_name: "B2B Conference DEMO-Banco Cerrado", edicao: 1 });
     await responder(estado.salvar[0], { id: nascida.id, edicao: 1, created: true, edition: nascida });
-    expect(memoria.history).toEqual([`/portal/eventos/edicao?id=${NECTON.id}`]);
-    expect(campo("#evento-nome").value).toBe("B2B Conference Necton");
+    expect(memoria.history).toEqual([`/portal/eventos/edicao?id=${DEMO_CERRADO.id}`]);
+    expect(campo("#evento-nome").value).toBe("B2B Conference DEMO-Banco Cerrado");
     expect(estado.salvar).toHaveLength(1);
     // Depois do nascimento, a mudança grava pelo patch, com a versão da criação.
     await digitar("#evento-local", "Hotel Unique");
     await avancar(1_000);
-    expect(ultimoPatch()).toMatchObject({ id: NECTON.id, expected_edicao: 1, patch: { onde: { local: "Hotel Unique" } } });
+    expect(ultimoPatch()).toMatchObject({ id: DEMO_CERRADO.id, expected_edicao: 1, patch: { onde: { local: "Hotel Unique" } } });
   });
 
   it("a mesma chave repete na tentativa sem resposta; created: false não cria segunda rota", async () => {
@@ -416,50 +416,50 @@ describe("o que se digita enquanto o rascunho nasce", () => {
   it.each([false, true])("chega à rota nova e grava uma vez, e a entrega sai do mapa quando a tela monta (a primeira renderização da rota nova descartada: %s)", async (edicaoQueSuspende) => {
     estado.viva = new Map();
     await abrir("/portal/eventos/novo", { edicaoQueSuspende });
-    await digitar("#evento-nome", "B2B Conference Necton");
+    await digitar("#evento-nome", "B2B Conference DEMO-Banco Cerrado");
     await sair("#evento-nome");
     expect(estado.salvar).toHaveLength(1);
     // A criação ainda não respondeu e a pessoa já passou para o local.
     await digitar("#evento-local", "Hotel Unique");
-    const nascida = edicaoDeTeste({ id: NECTON.id, event_id: NECTON.event_id, event_name: "B2B Conference Necton", edicao: 1 });
+    const nascida = edicaoDeTeste({ id: DEMO_CERRADO.id, event_id: DEMO_CERRADO.event_id, event_name: "B2B Conference DEMO-Banco Cerrado", edicao: 1 });
     estado.viva = new Map([[nascida.id, nascida]]);
     await responder(estado.salvar[0], { id: nascida.id, edicao: 1, created: true, edition: nascida });
-    expect(memoria.history).toEqual([`/portal/eventos/edicao?id=${NECTON.id}`]);
+    expect(memoria.history).toEqual([`/portal/eventos/edicao?id=${DEMO_CERRADO.id}`]);
     if (edicaoQueSuspende) await act(async () => suspensao.liberar());
     await avancar(1_000);
     expect(campo("#evento-local").value).toBe("Hotel Unique");
     // "Edição de", travado depois do nascimento, mostra o evento que a criação fez.
-    expect(container!.querySelector<HTMLSelectElement>("#evento-edicao-de")?.value).toBe(NECTON.event_id);
+    expect(container!.querySelector<HTMLSelectElement>("#evento-edicao-de")?.value).toBe(DEMO_CERRADO.event_id);
     expect(estado.salvar).toHaveLength(2);
-    expect(ultimoPatch()).toMatchObject({ id: NECTON.id, expected_edicao: 1, patch: { onde: { local: "Hotel Unique" } } });
+    expect(ultimoPatch()).toMatchObject({ id: DEMO_CERRADO.id, expected_edicao: 1, patch: { onde: { local: "Hotel Unique" } } });
     // Quem montou tirou a entrega: a mesma edição, aberta de novo, vem do documento vivo.
     act(() => raiz?.unmount());
     container?.remove();
     estado.viva = new Map([[nascida.id, { ...nascida, edicao: 2, onde: { ...nascida.onde, local: "Hotel Fasano" } }]]);
-    await abrir(`/portal/eventos/edicao?id=${NECTON.id}`);
+    await abrir(`/portal/eventos/edicao?id=${DEMO_CERRADO.id}`);
     expect(campo("#evento-local").value).toBe("Hotel Fasano");
   });
 
   it("'Cancelar' durante a criação grava, pelo patch, o que se digitou depois do nome, e a tela fica na lista", async () => {
     estado.viva = new Map();
     await abrir("/portal/eventos/novo");
-    await digitar("#evento-nome", "B2B Conference Necton");
+    await digitar("#evento-nome", "B2B Conference DEMO-Banco Cerrado");
     await sair("#evento-nome");
     await digitar("#evento-local", "Hotel Unique");
     await act(async () => link("Cancelar").click());
     expect(memoria.history.at(-1)).toBe("/portal/eventos");
-    const nascida = edicaoDeTeste({ id: NECTON.id, event_id: NECTON.event_id, event_name: "B2B Conference Necton", edicao: 1 });
+    const nascida = edicaoDeTeste({ id: DEMO_CERRADO.id, event_id: DEMO_CERRADO.event_id, event_name: "B2B Conference DEMO-Banco Cerrado", edicao: 1 });
     await responder(estado.salvar[0], { id: nascida.id, edicao: 1, created: true, edition: nascida });
     await avancar(0);
     expect(estado.salvar).toHaveLength(2);
-    expect(ultimoPatch()).toMatchObject({ id: NECTON.id, expected_edicao: 1, patch: { onde: { local: "Hotel Unique" } } });
+    expect(ultimoPatch()).toMatchObject({ id: DEMO_CERRADO.id, expected_edicao: 1, patch: { onde: { local: "Hotel Unique" } } });
     expect(memoria.history.at(-1)).toBe("/portal/eventos");
   });
 });
 
 describe("o salvamento automático", () => {
   it("a mudança no local grava aos 1 000 ms com expected_edicao, sem o evento, o valor e os itens que não mudaram, e duas mudanças em 600 ms gravam uma vez", async () => {
-    await abrirANecton();
+    await abrirADemoCerrado();
     expect(campo("#coleta-valor").value).toBe("R$ 100.000,00");
     await digitar("#evento-local", "Hotel Unique Jardins");
     await avancar(600);
@@ -469,12 +469,12 @@ describe("o salvamento automático", () => {
     await avancar(400);
     expect(estado.salvar).toHaveLength(1);
     const { id, expected_edicao, patch } = ultimoPatch();
-    expect({ id, expected_edicao }).toEqual({ id: NECTON.id, expected_edicao: 3 });
+    expect({ id, expected_edicao }).toEqual({ id: DEMO_CERRADO.id, expected_edicao: 3 });
     expect(patch.onde).toMatchObject({ local: "Hotel Unique Jardins SP" });
     expect(patch.coleta).toEqual({ onde: "BTG Pactual · Av. Brigadeiro Faria Lima, 3477", quantidade: 2190 });
     expect("itens" in patch).toBe(false);
     expect("evento" in patch).toBe(false);
-    await responder(estado.salvar[0], salvo(NECTON, { edicao: 4 }));
+    await responder(estado.salvar[0], salvo(DEMO_CERRADO, { edicao: 4 }));
     expect(textoDe("header")).toMatch(/Salvo \d{2}:\d{2}/);
     await digitar("#evento-endereco", "Av. Brigadeiro Luís Antônio, 4700 · Jardim Paulista");
     await avancar(1_000);
@@ -482,22 +482,22 @@ describe("o salvamento automático", () => {
   });
 
   it.each(["29/02/2028", "29022028", "290220289"])("exibe %s com quatro dígitos no ano e grava a data civil", async (digitada) => {
-    await abrirANecton();
+    await abrirADemoCerrado();
     const seletor = '[aria-label="Data do evento"]';
     await digitar(seletor, digitada);
     expect(campo(seletor).value).toBe("29/02/2028");
     await clicar("Salvar rascunho");
     expect(textoDe("header")).toContain("Salvando…");
     expect(ultimoPatch().patch.cronograma).toContainEqual(expect.objectContaining({ tipo: "evento", data: "2028-02-29" }));
-    await responder(estado.salvar[0], salvo(NECTON, { edicao: 4 }));
+    await responder(estado.salvar[0], salvo(DEMO_CERRADO, { edicao: 4 }));
     expect(textoDe("header")).toMatch(/Salvo \d{2}:\d{2}/);
   });
 
   it.each(["automático", "manual"])("salvamento %s mostra o erro 400 junto à data sem manter o sucesso anterior", async (modo) => {
-    await abrirANecton();
+    await abrirADemoCerrado();
     await digitar("#evento-local", "Salão de teste");
     await clicar("Salvar rascunho");
-    await responder(estado.salvar[0], salvo(NECTON, { edicao: 4 }));
+    await responder(estado.salvar[0], salvo(DEMO_CERRADO, { edicao: 4 }));
     const seletor = '[aria-label="Data do evento"]';
     await digitar(seletor, "03052028");
     if (modo === "manual") await clicar("Salvar rascunho");
@@ -509,7 +509,7 @@ describe("o salvamento automático", () => {
   });
 
   it("mantém a data incompleta ou impossível junto ao campo para correção", async () => {
-    await abrirANecton();
+    await abrirADemoCerrado();
     const seletor = '[aria-label="Data do evento"]';
     for (const valor of ["2802", "31022028"]) {
       await digitar(seletor, valor);
@@ -520,10 +520,10 @@ describe("o salvamento automático", () => {
   });
 
   it("a mudança nos itens pelo diálogo grava aos 1 000 ms os itens só com as seis chaves de entrada; Escolher mais no Estoque leva ao Estoque montando o evento", async () => {
-    await abrirANecton();
+    await abrirADemoCerrado();
     await clicar("Ver os 100 itens");
     const dialogo = () => document.querySelector<HTMLElement>('[role="dialog"]');
-    expect(dialogo()?.textContent).toContain("Itens do evento · B2B Conference Necton");
+    expect(dialogo()?.textContent).toContain("Itens do evento · B2B Conference DEMO-Banco Cerrado");
     const gg = dialogo()!.querySelector<HTMLInputElement>('input[aria-label="Polo Masculino Piquet Arpoador GG"]')!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(gg, "0");
@@ -541,16 +541,16 @@ describe("o salvamento automático", () => {
         .find((item) => item.textContent?.trim() === "Escolher mais no Estoque")!
         .click();
     });
-    expect(memoria.history.at(-1)).toBe(`/portal/estoque?evento=${NECTON.id}`);
+    expect(memoria.history.at(-1)).toBe(`/portal/estoque?evento=${DEMO_CERRADO.id}`);
   });
 
   it("'A edição mudou em outra aba' refaz o formulário com o documento vivo e mostra a frase", async () => {
-    await abrirANecton();
+    await abrirADemoCerrado();
     await digitar("#evento-local", "Texto da aba velha");
     await avancar(1_000);
     await recusar(estado.salvar[0], "failed-precondition", "A edição mudou em outra aba");
     expect(estado.toasts.at(-1)).toMatchObject({ title: "A edição mudou em outra aba" });
-    servidor(() => estado.viva.set(NECTON.id, { ...NECTON, edicao: 5, onde: { ...NECTON.onde, local: "Hotel Unique (outra aba)" } }));
+    servidor(() => estado.viva.set(DEMO_CERRADO.id, { ...DEMO_CERRADO, edicao: 5, onde: { ...DEMO_CERRADO.onde, local: "Hotel Unique (outra aba)" } }));
     expect(campo("#evento-local").value).toBe("Hotel Unique (outra aba)");
     await avancar(2_000);
     expect(estado.salvar).toHaveLength(1);
@@ -560,7 +560,7 @@ describe("o salvamento automático", () => {
   });
 
   it("'A observação de Montagem passa de 300 caracteres' aparece sob o cronograma, sem o toast", async () => {
-    await abrirANecton();
+    await abrirADemoCerrado();
     await digitar('[aria-label="Observação da montagem"]', "x".repeat(301));
     await avancar(1_000);
     await recusar(estado.salvar[0], "invalid-argument", "A observação de Montagem passa de 300 caracteres");
@@ -570,13 +570,13 @@ describe("o salvamento automático", () => {
 
   it("apagar a data da Montagem que tem um documento da Dutelog ligado: a frase sob o cronograma, sem o toast; a data volta do documento vivo e a gravação seguinte leva a Montagem pelo id", async () => {
     const comDocumento: EdicaoView = {
-      ...NECTON,
+      ...DEMO_CERRADO,
       documentos: [
         { id: "dc_0000000000000001", caminho: "eventos/BTG/x/docs/dc_0000000000000001.pdf", nome: "montagem.pdf", tipo: "application/pdf", tamanho: 1000, origem: "dutelog", momento_id: "mo_00000003", registrado_por: null, registrado_em: null },
       ],
     };
-    estado.viva.set(NECTON.id, comDocumento);
-    await abrirANecton();
+    estado.viva.set(DEMO_CERRADO.id, comDocumento);
+    await abrirADemoCerrado();
     await digitar('[aria-label="Data da montagem"]', "");
     await avancar(1_000);
     expect((ultimoPatch().patch.cronograma as Array<{ tipo: string }>).some((momento) => momento.tipo === "montagem")).toBe(false);
@@ -590,11 +590,11 @@ describe("o salvamento automático", () => {
   });
 
   it("a entrega no local só com o dia grava: aos 1 000 ms o patch.cronograma leva a entrega com hora: null, 'Salvo HH:MM' aparece e nenhuma frase fica sob o cronograma", async () => {
-    await abrirANecton();
+    await abrirADemoCerrado();
     await digitar('[aria-label="Hora da entrega no local"]', "");
     await avancar(1_000);
     expect((ultimoPatch().patch.cronograma as Array<{ tipo: string }>).find((momento) => momento.tipo === "entrega_no_local")).toMatchObject({ id: "mo_00000002", data: "2027-01-28", hora: null });
-    await responder(estado.salvar[0], salvo(NECTON, { edicao: 4 }));
+    await responder(estado.salvar[0], salvo(DEMO_CERRADO, { edicao: 4 }));
     expect(textoDe("header")).toMatch(/Salvo \d{2}:\d{2}/);
     expect(container!.querySelector("#evento-cronograma-problema")).toBeNull();
   });
@@ -602,7 +602,7 @@ describe("o salvamento automático", () => {
 
 describe("o envio", () => {
   it("Enviar sem a data do evento mostra 'Informe a data do evento' e não chama enviarEdicao; com tudo, grava o que espera, chama e volta à lista", async () => {
-    await abrirANecton();
+    await abrirADemoCerrado();
     await digitar('[aria-label="Data do evento"]', "");
     await clicar("Enviar para a Dutelog");
     expect(textoDe("#evento-cronograma-problema")).toBe("Informe a data do evento");
@@ -611,35 +611,35 @@ describe("o envio", () => {
     expect(container!.querySelector("#evento-cronograma-problema")).toBeNull();
     await clicar("Enviar para a Dutelog");
     expect(estado.salvar).toHaveLength(1);
-    await responder(estado.salvar[0], salvo(NECTON, { edicao: 4 }));
+    await responder(estado.salvar[0], salvo(DEMO_CERRADO, { edicao: 4 }));
     expect(estado.enviar).toHaveLength(1);
-    expect(estado.enviar[0].entrada).toMatchObject({ id: NECTON.id, expected_edicao: 4 });
+    expect(estado.enviar[0].entrada).toMatchObject({ id: DEMO_CERRADO.id, expected_edicao: 4 });
     expect(typeof estado.enviar[0].entrada.idempotency_key).toBe("string");
-    await responder(estado.enviar[0], { id: NECTON.id, status: "enviado", request_id: null, edition: { ...NECTON, status: "enviado", edicao: 5 } });
+    await responder(estado.enviar[0], { id: DEMO_CERRADO.id, status: "enviado", request_id: null, edition: { ...DEMO_CERRADO, status: "enviado", edicao: 5 } });
     expect(memoria.history.at(-1)).toBe("/portal/eventos");
     expect(estado.toasts.at(-1)).toMatchObject({ title: "Edição enviada à Dutelog" });
   });
 
   it("Enviar com a entrega no local só com o dia mostra 'Informe a data e a hora da entrega no local' sob o cronograma e não chama enviarEdicao, na edição com itens e na edição só com coleta", async () => {
-    estado.viva.set(NECTON.id, { ...NECTON, cronograma: NECTON.cronograma.map((momento) => (momento.tipo === "entrega_no_local" ? { ...momento, previsto: { ...momento.previsto, hora: null } } : momento)) });
-    await abrirANecton();
+    estado.viva.set(DEMO_CERRADO.id, { ...DEMO_CERRADO, cronograma: DEMO_CERRADO.cronograma.map((momento) => (momento.tipo === "entrega_no_local" ? { ...momento, previsto: { ...momento.previsto, hora: null } } : momento)) });
+    await abrirADemoCerrado();
     await clicar("Enviar para a Dutelog");
     expect(textoDe("#evento-cronograma-problema")).toBe("Informe a data e a hora da entrega no local");
     expect(estado.enviar).toHaveLength(0);
     act(() => raiz?.unmount());
     container?.remove();
 
-    estado.viva.set(NECTON.id, { ...(estado.viva.get(NECTON.id) as EdicaoView), itens: [] });
-    await abrirANecton();
+    estado.viva.set(DEMO_CERRADO.id, { ...(estado.viva.get(DEMO_CERRADO.id) as EdicaoView), itens: [] });
+    await abrirADemoCerrado();
     await clicar("Enviar para a Dutelog");
     expect(textoDe("#evento-cronograma-problema")).toBe("Informe a data e a hora da entrega no local");
     expect(estado.enviar).toHaveLength(0);
   });
 
   it("com o GG acima do disponível, 'Falta saldo em 1 item: …' aparece sob 'O que vai · do estoque Dutelog'; Enviar põe a frase em itens e não chama enviarEdicao; o 'Saldo insuficiente para o SKU …' do servidor cai no mesmo campo", async () => {
-    const gg = NECTON.itens[3].sku_code;
+    const gg = DEMO_CERRADO.itens[3].sku_code;
     estado.overview = overviewCom((sku, livre) => (sku === gg ? 60 : livre));
-    await abrirANecton();
+    await abrirADemoCerrado();
     const falta = "Falta saldo em 1 item: Polo Masculino Piquet Arpoador · GG (no evento 80, disponível 60)";
     expect(container!.textContent).toContain(falta);
     await clicar("Enviar para a Dutelog");
@@ -690,7 +690,7 @@ describe("os achados da revisão final", () => {
   });
 
   it("o id que o servidor dá ao outro momento volta à linha: a segunda gravação o leva", async () => {
-    await abrirANecton();
+    await abrirADemoCerrado();
     await clicar("Outro momento");
     await digitar('[aria-label="Rótulo do outro momento"]', "Ensaio");
     await digitar('[aria-label="Data do outro momento"]', "2027-01-27");
@@ -699,7 +699,7 @@ describe("os achados da revisão final", () => {
     expect(primeiro).toMatchObject({ rotulo: "Ensaio" });
     expect(primeiro && "id" in primeiro).toBe(false);
     const ensaio = { id: "mo_000000aa", tipo: "outro" as const, rotulo: "Ensaio", previsto: { data: "2027-01-27", hora: null, ate: null, local: null, observacao: null }, feito: null };
-    await responder(estado.salvar[0], salvo(NECTON, { edicao: 4, cronograma: [...NECTON.cronograma, ensaio] }));
+    await responder(estado.salvar[0], salvo(DEMO_CERRADO, { edicao: 4, cronograma: [...DEMO_CERRADO.cronograma, ensaio] }));
     await digitar("#evento-observacoes", "Outra observação");
     await avancar(1_000);
     expect((ultimoPatch().patch.cronograma as Array<{ id?: string; tipo: string }>).find((momento) => momento.tipo === "outro")).toMatchObject({ id: "mo_000000aa" });
@@ -748,7 +748,7 @@ describe("os achados da revisão final", () => {
 
   it("a leitura que falha na abertura mostra a falha com 'Tentar de novo', não a espera sem fim; no novo, a dos eventos aparece no formulário", async () => {
     estado.falhaPrecos = true;
-    await abrirANecton();
+    await abrirADemoCerrado();
     expect(container!.textContent).toContain("Não foi possível carregar a edição.");
     await clicar("Tentar de novo");
     expect(estado.tentativas).toContain("precos");
@@ -766,17 +766,17 @@ describe("os achados da revisão final", () => {
 
 describe("o nome e a descrição da capa", () => {
   it("mudar a Descrição depois do nascimento grava patch.evento só com a description, sem name; a mudança seguinte, no local, grava sem evento; com a capa renomeada noutra edição aberta do mesmo evento depois da adoção, a Descrição mudada grava ainda sem name, e a renomeação não se desfaz", async () => {
-    await abrirANecton();
+    await abrirADemoCerrado();
     await digitar("#evento-descricao", "Lounge e brindes");
     await avancar(1_000);
     expect(ultimoPatch().patch.evento).toEqual({ description: "Lounge e brindes" });
-    await responder(estado.salvar[0], salvo(NECTON, { edicao: 4 }));
+    await responder(estado.salvar[0], salvo(DEMO_CERRADO, { edicao: 4 }));
     await digitar("#evento-local", "Hotel Unique Jardins");
     await avancar(1_000);
     expect("evento" in ultimoPatch().patch).toBe(false);
-    await responder(estado.salvar[1], salvo(NECTON, { edicao: 5 }));
+    await responder(estado.salvar[1], salvo(DEMO_CERRADO, { edicao: 5 }));
     servidor(() => {
-      estado.eventos = [{ ...CAPA, name: "B2B Necton 2027", description: "Lounge e brindes" }];
+      estado.eventos = [{ ...CAPA, name: "B2B DEMO-Banco Cerrado 2027", description: "Lounge e brindes" }];
     });
     await digitar("#evento-descricao", "Lounge, balcão e brindes");
     await avancar(1_000);

@@ -10,7 +10,7 @@ import {
   recordOwner,
 } from "./customer-scope.js";
 
-const ITAU = "Itaú";
+const ITAU = "DEMO-Banco Aurora";
 const pending = { stock_initialized: false, opening_inventory_required: true };
 const initialized = { stock_initialized: true, opening_inventory_required: false };
 
@@ -58,7 +58,7 @@ describe("catálogo com dono", () => {
     );
     assert.throws(
       () => assertCatalogOwnedBy(LEGACY_CUSTOMER_CODE, [{ customer_code: ITAU, archived: true }], "O SKU 7781-02"),
-      /O SKU 7781-02 já está cadastrado para o cliente Itaú/,
+      /O SKU 7781-02 já está cadastrado para o cliente DEMO-Banco Aurora/,
     );
   });
 });

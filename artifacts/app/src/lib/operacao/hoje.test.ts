@@ -61,7 +61,7 @@ function entrada(extra: Partial<EntradaDoQuadro> = {}): EntradaDoQuadro {
     agora: AGORA,
     demandas: [],
     ordens: [],
-    nomesClientes: { ITAU: "Itaú Unibanco", SAFRA: "Banco Safra" },
+    nomesClientes: { ITAU: "DEMO-Banco Aurora", SAFRA: "DEMO-Banco Horizonte" },
     nomesPessoas: { col_ana: "Ana Lima" },
     placas: { vei_van: "ABC1D23" },
     filtros: SEM_FILTRO,
@@ -194,7 +194,7 @@ describe("quadro do Hoje", () => {
     expect(com({ filtros: { ...SEM_FILTRO, entrada: "comercial" } })).toEqual(["10052", "10052-01"]);
     expect(com({ filtros: { ...SEM_FILTRO, cliente: "SAFRA" } })).toEqual(["10052", "10052-01"]);
     expect(com({ filtros: { ...SEM_FILTRO, pessoa: "col_ana" } })).toEqual(["10052-01"]);
-    expect(com({ busca: "safra" })).toEqual(["10052", "10052-01"]);
+    expect(com({ busca: "horizonte" })).toEqual(["10052", "10052-01"]);
     expect(com({ busca: "10053-01" })).toEqual(["10053-01"]);
     expect(com({ busca: "cadeiras" })).toEqual(["10053", "10053-01"]);
     expect(com({ busca: "mudanca da agencia" })).toEqual(["10052", "10052-01"]);
@@ -226,12 +226,12 @@ describe("quadro do Hoje", () => {
     const opcoes = opcoesDosFiltros({
       demandas: [demanda("10053", { customerCode: "SAFRA" })],
       ordens: [agendada("10052-01", HOJE, "10:00"), os("10040-01", { agenda: { data: HOJE, hora: null, fim: null, equipe: ["col_ana"], veiculos: [] }, pessoas: [] })],
-      nomesClientes: { ITAU: "Itaú Unibanco", SAFRA: "Banco Safra" },
+      nomesClientes: { ITAU: "DEMO-Banco Aurora", SAFRA: "DEMO-Banco Horizonte" },
       nomesPessoas: { col_ana: "Ana Lima" },
     });
     expect(opcoes.clientes).toEqual([
-      { valor: "SAFRA", rotulo: "Banco Safra" },
-      { valor: "ITAU", rotulo: "Itaú Unibanco" },
+      { valor: "SAFRA", rotulo: "DEMO-Banco Horizonte" },
+      { valor: "ITAU", rotulo: "DEMO-Banco Aurora" },
     ]);
     expect(opcoes.pessoas).toEqual([{ valor: "col_ana", rotulo: "Ana Lima" }]);
   });

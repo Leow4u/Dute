@@ -35,7 +35,7 @@ const sem = (valor: string) => valor.replace(/\u00a0/g, " ");
 const nf = (numero: string, extra: Record<string, unknown> = {}): FaturaDoFinanceiro =>
   faturaDoFinanceiro(`fat_${numero.padStart(24, "0")}`, {
     customer_code: "ITAU",
-    customer_name: "Itaú Unibanco",
+    customer_name: "DEMO-Banco Aurora",
     status: "emitida",
     valor_cents: 1_000_000,
     recebido_cents: 0,
@@ -49,7 +49,7 @@ const nf = (numero: string, extra: Record<string, unknown> = {}): FaturaDoFinanc
 const FATURAS = [
   nf("1001"),
   nf("1002", { valor_cents: 500_000, recebido_cents: 200_000, nf: { numero: "1002", emitida_em: "2026-09-10" }, vencimento: "2026-10-10" }), // 13 dias de atraso
-  nf("1003", { customer_code: "SAFRA", customer_name: "Banco Safra", valor_cents: 300_000, nf: { numero: "1003", emitida_em: "2026-08-01" }, vencimento: "2026-07-01" }), // 114 dias
+  nf("1003", { customer_code: "SAFRA", customer_name: "DEMO-Banco Horizonte", valor_cents: 300_000, nf: { numero: "1003", emitida_em: "2026-08-01" }, vencimento: "2026-07-01" }), // 114 dias
   nf("1004", { status: "paga", recebido_cents: 1_000_000, nf: { numero: "1004", emitida_em: "2026-10-05" } }),
   nf("1005", { status: "cancelada", nf: { numero: "1005", emitida_em: "2026-10-06" } }),
 ];
@@ -175,9 +175,9 @@ describe("a receita por cliente", () => {
   it("os pagamentos do período, sem os estornados, por cliente, com o total em reais", () => {
     const validos = pagamentosDoPeriodo(PAGAMENTOS, "2026-10-01", "2026-10-23");
     expect(validos.map((item) => item.valorCents)).toEqual([1_000_000, 200_000]);
-    const tabela = tabelaDaReceita(validos, new Map([["ITAU", "Itaú Unibanco"]]));
+    const tabela = tabelaDaReceita(validos, new Map([["ITAU", "DEMO-Banco Aurora"]]));
     expect(tabela.colunas).toEqual(["Cliente", "Pagamentos", "Recebido"]);
-    expect(tabela.linhas.map((linha) => linha.celulas)).toEqual([["Itaú Unibanco", 2, { reais: 1_200_000 }]]);
+    expect(tabela.linhas.map((linha) => linha.celulas)).toEqual([["DEMO-Banco Aurora", 2, { reais: 1_200_000 }]]);
     expect(tabela.total).toEqual(["Total", 2, { reais: 1_200_000 }]);
     expect(resumoDaReceita(validos, 1).map((item) => ({ ...item, valor: sem(item.valor) }))).toEqual([
       { rotulo: "Recebido", valor: "R$ 12.000,00" },
@@ -218,8 +218,8 @@ describe("as contas a receber", () => {
     const tabela = tabelaAReceber(abertas, HOJE);
     expect(tabela.colunas).toEqual(["Cliente", "A vencer", "1 a 30 dias", "31 a 60 dias", "61 a 90 dias", "Mais de 90 dias", "Total"]);
     expect(tabela.linhas.map((linha) => linha.celulas)).toEqual([
-      ["Itaú Unibanco", { reais: 1_000_000 }, { reais: 300_000 }, { reais: 0 }, { reais: 0 }, { reais: 0 }, { reais: 1_300_000 }],
-      ["Banco Safra", { reais: 0 }, { reais: 0 }, { reais: 0 }, { reais: 0 }, { reais: 300_000 }, { reais: 300_000 }],
+      ["DEMO-Banco Aurora", { reais: 1_000_000 }, { reais: 300_000 }, { reais: 0 }, { reais: 0 }, { reais: 0 }, { reais: 1_300_000 }],
+      ["DEMO-Banco Horizonte", { reais: 0 }, { reais: 0 }, { reais: 0 }, { reais: 0 }, { reais: 300_000 }, { reais: 300_000 }],
     ]);
     expect(tabela.total).toEqual(["Total", { reais: 1_000_000 }, { reais: 300_000 }, { reais: 0 }, { reais: 0 }, { reais: 300_000 }, { reais: 1_600_000 }]);
     expect(resumoAReceber(abertas, HOJE).map((item) => sem(item.valor))).toEqual(["R$ 16.000,00", "R$ 10.000,00", "R$ 6.000,00", "3"]);
@@ -238,8 +238,8 @@ describe("o filtro e a planilha", () => {
 
   it("os clientes das NFs, para o filtro; a planilha leva o valor em reais", () => {
     expect(clientesDasFaturas(FATURAS)).toEqual([
-      { code: "SAFRA", nome: "Banco Safra" },
-      { code: "ITAU", nome: "Itaú Unibanco" },
+      { code: "ITAU", nome: "DEMO-Banco Aurora" },
+      { code: "SAFRA", nome: "DEMO-Banco Horizonte" },
     ]);
     expect(linhasDaPlanilhaDoFinanceiro(tabelaDaReceita(pagamentosDoPeriodo(PAGAMENTOS, "2026-10-01", HOJE), new Map()))).toEqual([
       ["ITAU", 2, { reais: 1_200_000 }],

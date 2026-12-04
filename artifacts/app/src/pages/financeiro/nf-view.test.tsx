@@ -18,7 +18,7 @@ import { NfView, type EstadoDaVia } from "./nf-view";
 
 const FATURA = faturaDoFinanceiro("fat_000000000000000000001234", {
   customer_code: "ITAU",
-  customer_name: "Itaú Unibanco",
+  customer_name: "DEMO-Banco Aurora",
   status: "emitida",
   valor_cents: 1_034_000,
   nf: { numero: "1234", serie: "1", emitida_em: "2026-10-20" },
@@ -64,7 +64,7 @@ describe("via comercial da NF", () => {
       "Dutelog Soluções Logísticas",
       "Demonstrativo de faturamento",
       "NF 1234",
-      "Itaú Unibanco",
+      "DEMO-Banco Aurora",
       "Cobrança",
       "Cliente",
       "Emissão",

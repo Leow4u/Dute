@@ -50,7 +50,7 @@ beforeEach(async () => {
   await batch.commit();
 });
 
-const cliente: CoreProfile = { uid: "cli-itau", role: "cliente", customerCode: "ITAU", name: "Renata", email: "renata@itau.com" };
+const cliente: CoreProfile = { uid: "cli-aurora", role: "cliente", customerCode: "ITAU", name: "Renata", email: "renata@aurora.example" };
 const interno: CoreProfile = { uid: "ops-1", role: "interno", name: "Ops" };
 
 let contador = 0;
@@ -116,13 +116,13 @@ describe("a conversa no núcleo", () => {
     assert.equal("instrucao" in (dela.draft as Record<string, unknown>), false);
 
     const conversa = await doc("agent_conversations", "conv_1");
-    assert.deepEqual([conversa?.customer_code, conversa?.user_id, conversa?.modulo, conversa?.title, conversa?.user_email], ["ITAU", "cli-itau", "wms", "Quero 3 polos M para a Faria Lima", "renata@itau.com"]);
+    assert.deepEqual([conversa?.customer_code, conversa?.user_id, conversa?.modulo, conversa?.title, conversa?.user_email], ["ITAU", "cli-aurora", "wms", "Quero 3 polos M para a Faria Lima", "renata@aurora.example"]);
     const mensagens = (await todos("agent_messages")).sort((a, b) => String(a.created_at_iso).localeCompare(String(b.created_at_iso)));
     assert.deepEqual(
       mensagens.map((mensagem) => [mensagem.role, mensagem.customer_code, mensagem.user_id, mensagem.modulo, mensagem.source]),
       [
-        ["user", "ITAU", "cli-itau", "wms", "portal_cliente"],
-        ["assistant", "ITAU", "cli-itau", "wms", "genkit_teste"],
+        ["user", "ITAU", "cli-aurora", "wms", "portal_cliente"],
+        ["assistant", "ITAU", "cli-aurora", "wms", "genkit_teste"],
       ],
     );
     assert.deepEqual((mensagens[1].draft as Record<string, any>).linhas.map((linha: Record<string, unknown>) => [linha.codigo, linha.quantidade]), [["POLO-M", 3]]);
@@ -254,7 +254,7 @@ describe("a nota anexada pelo cliente (parte 5.5h)", () => {
     assert.deepEqual(pergunta?.attachments, [nota]);
     assert.match(String(pergunta?.context), /^\[Nota fiscal anexada pela pessoa/);
     const leitura = (await todos("agent_usage")).find((uso) => uso.source === "leitura_nota_chat");
-    assert.deepEqual([leitura?.model, leitura?.items_read, leitura?.customer_code, leitura?.user_id, leitura?.modulo, String(leitura?.id).endsWith("_nota")], ["teste", 1, "ITAU", "cli-itau", "wms", true]);
+    assert.deepEqual([leitura?.model, leitura?.items_read, leitura?.customer_code, leitura?.user_id, leitura?.modulo, String(leitura?.id).endsWith("_nota")], ["teste", 1, "ITAU", "cli-aurora", "wms", true]);
 
     let segundoPedido: PedidoAoModelo | undefined;
     const segunda = await conversarComDute(
@@ -282,14 +282,14 @@ describe("a nota anexada pelo cliente (parte 5.5h)", () => {
 
 describe("o resumo da conversa longa", () => {
   it("só com 10 mensagens antigas fora da janela de 20, e só da própria conversa", async () => {
-    await db.collection("agent_conversations").doc("conv_longa").set({ id: "conv_longa", customer_code: "ITAU", user_id: "cli-itau", modulo: "wms" });
+    await db.collection("agent_conversations").doc("conv_longa").set({ id: "conv_longa", customer_code: "ITAU", user_id: "cli-aurora", modulo: "wms" });
     const batch = db.batch();
     for (let indice = 0; indice < 29; indice += 1) {
       const id = `m_${String(indice).padStart(2, "0")}`;
-      batch.set(db.collection("agent_messages").doc(id), { id, conversation_id: "conv_longa", customer_code: "ITAU", user_id: "cli-itau", role: indice % 2 ? "assistant" : "user", content: `mensagem ${indice}`, created_at_iso: `2026-10-23T10:${String(indice).padStart(2, "0")}:00.000Z` });
+      batch.set(db.collection("agent_messages").doc(id), { id, conversation_id: "conv_longa", customer_code: "ITAU", user_id: "cli-aurora", role: indice % 2 ? "assistant" : "user", content: `mensagem ${indice}`, created_at_iso: `2026-10-23T10:${String(indice).padStart(2, "0")}:00.000Z` });
     }
     await batch.commit();
-    const escopo = { uid: "cli-itau", customerCode: "ITAU" };
+    const escopo = { uid: "cli-aurora", customerCode: "ITAU" };
     let recebidas = 0;
     const resumir = async (_anterior: string, mensagens: unknown[]) => {
       recebidas = mensagens.length;
@@ -297,7 +297,7 @@ describe("o resumo da conversa longa", () => {
     };
     // 29 mensagens: 9 fora da janela, menos que o lote de 10.
     assert.equal(await atualizarResumo(db, escopo, "conv_longa", resumir), false);
-    await db.collection("agent_messages").doc("m_29").set({ id: "m_29", conversation_id: "conv_longa", customer_code: "ITAU", user_id: "cli-itau", role: "assistant", content: "mensagem 29", created_at_iso: "2026-10-23T10:29:00.000Z" });
+    await db.collection("agent_messages").doc("m_29").set({ id: "m_29", conversation_id: "conv_longa", customer_code: "ITAU", user_id: "cli-aurora", role: "assistant", content: "mensagem 29", created_at_iso: "2026-10-23T10:29:00.000Z" });
     assert.equal(await atualizarResumo(db, escopo, "conv_longa", resumir), true);
     assert.equal(recebidas, 10);
     const conversa = await doc("agent_conversations", "conv_longa");

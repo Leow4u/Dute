@@ -113,16 +113,16 @@ function indiceQueFalta(consulta: Consulta): string | null {
 
 /** As consultas das telas, com a tela que as faz. */
 const CONSULTAS_DAS_TELAS: Array<[tela: string, caminho: string]> = [
-  ["Eventos › Adotar pedido: as solicitações do cliente", "/api/customer-requests?customer_code=Itau&limit=50"],
+  ["Eventos › Adotar pedido: as solicitações do cliente", "/api/customer-requests?customer_code=DEMO-Banco Aurora&limit=50"],
   ["Configurações › Usuários: os clientes do convite", "/api/customers?status=active&limit=250"],
-  ["Receber: as solicitações abertas do cliente", "/api/customer-requests?customer_code=Itau&status=open&limit=200"],
+  ["Receber: as solicitações abertas do cliente", "/api/customer-requests?customer_code=DEMO-Banco Aurora&status=open&limit=200"],
   ["Exceções: as devoluções sem destino", "/api/return-items?status=pending_disposition&limit=500"],
   ["Documentos do financeiro", documentsListUrl("financeiro")],
   ["Estoque: as últimas movimentações do item", "/api/movements?cod_sku=ITAU-000001&limit=5"],
   ["Estoque › Histórico: o tipo", "/api/movements?tipo_mov=ENTRADA&limit=50&offset=0"],
   ["Estoque › Histórico: a busca", "/api/movements?search=ITAU-0001&limit=50&offset=0"],
   ["Estoque › Histórico: o tipo e a busca", "/api/movements?search=ITAU-0001&tipo_mov=ENTRADA&limit=50&offset=0"],
-  ["Estoque, Etiquetas, Inventário, Pedidos (a caixa de cada item da lista de separação) e a contagem por caixa: as caixas do cliente", "/api/warehouse/boxes?customer_code=Itau&limit=1000"],
+  ["Estoque, Etiquetas, Inventário, Pedidos (a caixa de cada item da lista de separação) e a contagem por caixa: as caixas do cliente", "/api/warehouse/boxes?customer_code=DEMO-Banco Aurora&limit=1000"],
   ["Mapa, lista de separação e contagem por caixa: as posições na ordem de caminhada", "/api/warehouse/positions?limit=2000"],
   ["Mapa, Estoque, Relatórios e contagem por caixa: os saldos por prateleira", "/api/stock-balances?limit=2000"],
   ["Pedidos: a situação", "/api/orders?status=pending&limit=50&offset=0"],
@@ -170,7 +170,7 @@ describe("o índice de cada consulta das telas", () => {
   // agenda da Armazenagem na parte 7).
   it("Portal › Eventos: as edições, os eventos e os preços do cliente, ao vivo, têm índice", () => {
     const db = {} as Parameters<typeof consultaDasEdicoesDoCliente>[0];
-    const consultas = [consultaDasEdicoesDoCliente(db, "Itau"), consultaDosEventosDoCliente(db, "Itau"), consultaDosPrecosDoCliente(db, "Itau")] as unknown as Consulta[];
+    const consultas = [consultaDasEdicoesDoCliente(db, "DEMO-Banco Aurora"), consultaDosEventosDoCliente(db, "DEMO-Banco Aurora"), consultaDosPrecosDoCliente(db, "DEMO-Banco Aurora")] as unknown as Consulta[];
     expect(consultas.map((consulta) => consulta.colecao)).toEqual(["client_event_editions", "client_events", "client_event_prices"]);
     expect(consultas.map(indiceQueFalta).filter(Boolean)).toEqual([]);
   });

@@ -53,7 +53,7 @@ before(() => {
 const DEMANDA_DO_COMERCIAL = {
   numero: "10045",
   customer_code: "ITAU",
-  customer_name: "Itaú Unibanco",
+  customer_name: "DEMO-Banco Aurora",
   entrada: "comercial",
   etapa: "em_montagem",
   escopo_rv: null,

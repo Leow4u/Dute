@@ -32,7 +32,7 @@ export function conviteLido(token: string, dados: unknown): ConviteLido | null {
   return { token, email, nome: texto(registro.nome), role, cliente: texto(registro.customer_name) || null };
 }
 
-/** "Cliente · Itaú Unibanco", ou o perfil da equipe ("Coordenação"). */
+/** "Cliente · DEMO-Banco Aurora", ou o perfil da equipe ("Coordenação"). */
 export function perfilDoConvite(convite: Pick<ConviteLido, "role" | "cliente">): string {
   const perfil = roleLabel(convite.role);
   return convite.role === "cliente" && convite.cliente ? `${perfil} · ${convite.cliente}` : perfil;

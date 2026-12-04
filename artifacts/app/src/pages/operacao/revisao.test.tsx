@@ -53,7 +53,7 @@ function emRevisao(numero: string, concluidaEm: string) {
       edicao: 7,
       demanda: "10045",
       customer_code: "ITAU",
-      cliente_nome: "Itaú Unibanco",
+      cliente_nome: "DEMO-Banco Aurora",
       servicos: ["transporte"],
       janela: { data: "2026-10-24", inicio: "08:00", fim: "18:00" },
       locais: { origem: { endereco: "Faria Lima 3500" }, destino: { endereco: "Torre B" } },

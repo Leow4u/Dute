@@ -40,7 +40,7 @@ const FATURA = `fat_${"a1".repeat(12)}`;
 const DE_MANHA = () => new Date(`${DIA}T07:00:00-03:00`);
 const NO_FIM_DO_DIA = () => new Date(`${DIA}T18:30:00-03:00`);
 
-const cliente: OperacaoProfile = { uid: "cli-1", role: "cliente", name: "Roberto Souza", email: "roberto@itau.example", customer_code: "ITAU" };
+const cliente: OperacaoProfile = { uid: "cli-1", role: "cliente", name: "Roberto Souza", email: "roberto@aurora.example", customer_code: "ITAU" };
 const interno: OperacaoProfile = { uid: "interno-1", role: "interno", name: "Paula" };
 const lider: OperacaoProfile = { uid: "uid-ana", role: "campo", name: "Ana" };
 
@@ -62,19 +62,19 @@ beforeEach(async () => {
   await fetch(`http://${host}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, { method: "DELETE" });
   const batch = db.batch();
   const set = (path: string, data: Record<string, unknown>) => batch.set(db.doc(path), data);
-  set("customers/ITAU", { code: "ITAU", customer_code: "ITAU", name: "Itaú Unibanco", status: "active" });
+  set("customers/ITAU", { code: "ITAU", customer_code: "ITAU", name: "DEMO-Banco Aurora", status: "active" });
   set("client_access/ITAU", { customer_code: "ITAU", modules: ["wms", "operacao", "financeiro"] });
   // A gestora ligou todos os avisos; a gerenciadora da obra, os da OS e o da NF, que ela não lê.
   set("customer_contacts/ct_gestora", {
     customer_code: "ITAU",
     nome: "Renata Campos",
-    email: "renata@itau.example",
+    email: "renata@aurora.example",
     papel: "gestor_cliente",
     ativo: true,
     avisos: ["pedido_do_portal", "os_agendada", "os_iniciada", "os_concluida", "nf_emitida"],
   });
   set("customer_contacts/ct_obra", { customer_code: "ITAU", nome: "Obra", email: "obra@gerenciadora.example", papel: "gerenciadora", ativo: true, avisos: ["os_agendada", "os_concluida", "nf_emitida"] });
-  set("customer_contacts/ct_saiu", { customer_code: "ITAU", nome: "Saiu", email: "saiu@itau.example", papel: "gestor_cliente", ativo: false, avisos: ["os_concluida"] });
+  set("customer_contacts/ct_saiu", { customer_code: "ITAU", nome: "Saiu", email: "saiu@aurora.example", papel: "gestor_cliente", ativo: false, avisos: ["os_concluida"] });
   set(`collaborators/${ANA}`, { id: ANA, nome: "Ana Lima", cpf: "52998224725", funcao: "Líder", papeis: ["lider", "motorista"], vinculo: "proprio", usuario_uid: "uid-ana", ativo: true, edicao: 1 });
   set(`vehicles/${VAN}`, { id: VAN, placa: "DEF4G56", tipo: "VUC", modelo: null, capacidade_kg: 3500, capacidade_m3: 12, revisao_em: null, ativo: true, edicao: 1 });
   await batch.commit();
@@ -228,11 +228,11 @@ describe("o ciclo do cliente", () => {
     assert.deepEqual(
       [...emails.values()].map((email) => [email.modelo, (email.to as string[]).join(","), email.status]).sort(),
       [
-        ["nf_emitida", "renata@itau.example", "audit"],
-        ["os_agendada", "obra@gerenciadora.example,renata@itau.example", "audit"],
-        ["os_concluida", "obra@gerenciadora.example,renata@itau.example", "audit"],
-        ["os_iniciada", "renata@itau.example", "audit"],
-        ["pedido_do_portal", "renata@itau.example", "audit"],
+        ["nf_emitida", "renata@aurora.example", "audit"],
+        ["os_agendada", "obra@gerenciadora.example,renata@aurora.example", "audit"],
+        ["os_concluida", "obra@gerenciadora.example,renata@aurora.example", "audit"],
+        ["os_iniciada", "renata@aurora.example", "audit"],
+        ["pedido_do_portal", "renata@aurora.example", "audit"],
       ],
     );
     // O da conclusão leva ao comprovante do portal, com a assinatura e as fotos do final, que a conclusão listou.

@@ -42,7 +42,7 @@ import {
 const EDICAO = "ced_0123456789abcdef";
 
 it("adota a solicitação na edição com a chave da tentativa", async () => {
-  const entrada = { edition_id: EDICAO, request_id: "creq_necton", idempotency_key: "adocao-001" };
+  const entrada = { edition_id: EDICAO, request_id: "creq_democerrado", idempotency_key: "adocao-001" };
   await adotarPedido(entrada);
   expect(nome.atual).toBe("adoptOrderIntoEdition");
   expect(enviado()).toEqual(entrada);
@@ -79,9 +79,9 @@ describe("salvarEdicao", () => {
   });
 
   it("a criação vai com a chave e o nome, sem o patch que não veio", async () => {
-    await salvarEdicao({ idempotency_key: "edicao-0001", name: "B2B Conference Necton", event_id: undefined });
+    await salvarEdicao({ idempotency_key: "edicao-0001", name: "B2B Conference DEMO-Banco Cerrado", event_id: undefined });
     expect(nome.atual).toBe("saveEventEdition");
-    expect(enviado()).toEqual({ idempotency_key: "edicao-0001", name: "B2B Conference Necton" });
+    expect(enviado()).toEqual({ idempotency_key: "edicao-0001", name: "B2B Conference DEMO-Banco Cerrado" });
   });
 
   it("a recusa leva a frase do servidor, o código da callable e o motivo", async () => {
@@ -111,9 +111,9 @@ describe("os arquivos da edição (eventos, parte 3)", () => {
   });
 
   it("anexarDocumento chama attachEventDocument com o nome e sem o momento que não veio", async () => {
-    await anexarDocumento({ edition_id: EDICAO, arquivo: "an_0123456789abcdef.pdf", nome: "layout-necton.pdf", momento_id: undefined, idempotency_key: "anexo-0001" });
+    await anexarDocumento({ edition_id: EDICAO, arquivo: "an_0123456789abcdef.pdf", nome: "layout-demo-cerrado.pdf", momento_id: undefined, idempotency_key: "anexo-0001" });
     expect(nome.atual).toBe("attachEventDocument");
-    expect(enviado()).toEqual({ edition_id: EDICAO, arquivo: "an_0123456789abcdef.pdf", nome: "layout-necton.pdf", idempotency_key: "anexo-0001" });
+    expect(enviado()).toEqual({ edition_id: EDICAO, arquivo: "an_0123456789abcdef.pdf", nome: "layout-demo-cerrado.pdf", idempotency_key: "anexo-0001" });
   });
 
   it("retirarFoto chama removeEventPhoto com a edição, a foto e a chave", async () => {
@@ -266,7 +266,7 @@ describe("as chamadas correspondem às callables da lista", () => {
         receberRetorno({ edition_id: EDICAO, chegou_em: "2027-01-30T12:30:00.000Z", itens: [], coleta: { voltou: 280 }, idempotency_key: "retorno-0002" }),
       setEventEditionPrice: () => fecharPreco({ edition_id: EDICAO, fechado_cents: 980000, idempotency_key: "preco-0003" }),
       closeEventEdition: () => fecharEdicao({ edition_id: EDICAO, idempotency_key: "fechar-0002" }),
-      adoptOrderIntoEdition: () => adotarPedido({ edition_id: EDICAO, request_id: "creq_necton", idempotency_key: "adota-0002" }),
+      adoptOrderIntoEdition: () => adotarPedido({ edition_id: EDICAO, request_id: "creq_democerrado", idempotency_key: "adota-0002" }),
       archiveClientEvent: () => arquivarEvento({ event_id: "cve_fedcba9876543210", idempotency_key: "arquivar-0001" }),
     };
     expect(Object.keys(chamadas).sort()).toEqual([...CALLABLES_DOS_EVENTOS].sort());

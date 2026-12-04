@@ -25,7 +25,7 @@ import { upsertWarehousePositions } from "./domain/warehouse-positions.js";
 
 const PROJECT_ID = "demo-dute-operations";
 const BTG = "BTG Pactual";
-const SAFRA = "Banco Safra";
+const SAFRA = "DEMO-Banco Horizonte";
 const SETEMBRO = "2026-09";
 const ID_BTG = billingDocumentId(BTG, SETEMBRO);
 const ID_SAFRA = billingDocumentId(SAFRA, SETEMBRO);
@@ -143,11 +143,11 @@ async function contar(colecao: string, campo: string, valor: string) {
  *   Paulo, 01/10 em UTC) = 27 peças.
  * - Saídas: 8 + 4 (quantidade negativa conta pelo módulo) = 12 peças.
  * - Movimentos: 5. Ficam de fora o `billable: false`, o de outubro, o das 23h
- *   de 31/08 (01/09 em UTC) e o do Safra.
+ *   de 31/08 (01/09 em UTC) e o do DEMO-Banco Horizonte.
  *
  * Linhas: ad valorem 1325 × 0,004 = 5,30; entradas 27 × 1,25 = 33,75; saídas
  * 12 × 2,10 = 25,20; movimentos 5 × 0,50 = 2,50; pallet 0 × 15 = 0; hora extra
- * 2,5 × 3,333 = 8,3325 → 8,33. Total 75,08. O item inativo e o do Safra saem.
+ * 2,5 × 3,333 = 8,3325 → 8,33. Total 75,08. O item inativo e o do DEMO-Banco Horizonte saem.
  */
 const TOTAL_BTG = 7508;
 
@@ -759,13 +759,13 @@ describe("a quantidade salva de um item que saiu da tabela", () => {
 
 describe("o isolamento", () => {
   it("cada cliente fatura o dele, no documento dele", async () => {
-    // Safra: só a entrada de 30 peças × 1,00. O valor da mercadoria entra na
+    // DEMO-Banco Horizonte: só a entrada de 30 peças × 1,00. O valor da mercadoria entra na
     // prévia, mas a LPU dele não tem ad valorem.
-    const safra = await previa({ competencia: SETEMBRO, customer_code: SAFRA });
-    assert.equal(safra.custo_estoque, 100000);
-    assert.deepEqual([...linhas(safra).keys()], ["1"]);
-    assert.equal(linhas(safra).get("1")?.qtde, 30);
-    assert.equal(safra.total_cents, 3000);
+    const horizonte = await previa({ competencia: SETEMBRO, customer_code: SAFRA });
+    assert.equal(horizonte.custo_estoque, 100000);
+    assert.deepEqual([...linhas(horizonte).keys()], ["1"]);
+    assert.equal(linhas(horizonte).get("1")?.qtde, 30);
+    assert.equal(horizonte.total_cents, 3000);
     const foto = await db.collection("billing_operational_snapshots").doc(ID_SAFRA).get();
     assert.deepEqual(foto.get("usage"), {
       custo_estoque: 100000,
@@ -774,7 +774,7 @@ describe("o isolamento", () => {
       movimentacoes: 1,
     });
 
-    await salvarManual({ competencia: SETEMBRO, customer_code: SAFRA, idempotency_key: "safra", items: [] });
+    await salvarManual({ competencia: SETEMBRO, customer_code: SAFRA, idempotency_key: "horizonte", items: [] });
     await emitir({ competencia: SETEMBRO, customer_code: SAFRA });
     const portal = await db.collection("client_invoices").doc(ID_SAFRA).get();
     assert.equal(portal.get("customer_code"), SAFRA);

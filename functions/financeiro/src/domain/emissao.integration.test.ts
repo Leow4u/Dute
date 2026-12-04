@@ -41,7 +41,7 @@ after(async () => {
 const demanda = (numero: string, extra: Record<string, unknown> = {}) => ({
   numero,
   customer_code: "ITAU",
-  customer_name: "Itaú Unibanco",
+  customer_name: "DEMO-Banco Aurora",
   entrada: "comercial",
   cobranca: "por_demanda",
   etapa: "a_faturar",
@@ -56,8 +56,8 @@ beforeEach(async () => {
   await fetch(`http://${host}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, { method: "DELETE" });
   const batch = db.batch();
   const set = (path: string, data: Record<string, unknown>) => batch.set(db.doc(path), data);
-  set("customers/itau", { customer_code: "ITAU", name: "Itaú", legal_name: "Itaú Unibanco S.A.", document: "60.701.190/0001-04" });
-  set("customers/safra", { customer_code: "SAFRA", name: "Safra", document: null });
+  set("customers/aurora", { customer_code: "ITAU", name: "DEMO-Banco Aurora", legal_name: "DEMO-Banco Aurora S.A.", document: "60.701.190/0001-04" });
+  set("customers/horizonte", { customer_code: "SAFRA", name: "DEMO-Banco Horizonte", document: null });
   set("demands/10045", demanda("10045"));
   set("demands/10046", demanda("10046", { validacao: { rv: 0, etapa: "aguardando_autorizacao", autorizacao: "pedido_aceite" } }));
   set("quotes/10045/revisoes/1", { total_cents: 1_234_500 });
@@ -74,7 +74,7 @@ beforeEach(async () => {
     demanda_numeros: ["10045", "10046"],
     nf_ids: [],
   });
-  set("demands/10050", demanda("10050", { customer_code: "SAFRA", customer_name: "Banco Safra", validacao: { rv: 0, autorizacao: "nenhuma" }, autorizacao_ids: [] }));
+  set("demands/10050", demanda("10050", { customer_code: "SAFRA", customer_name: "DEMO-Banco Horizonte", validacao: { rv: 0, autorizacao: "nenhuma" }, autorizacao_ids: [] }));
   set("quotes/10050/revisoes/0", { total_cents: 10_000 });
   set(`${BILLING_PERIODS_COLLECTION}/ITAU__2026-09`, {
     customer_code: "ITAU",
@@ -174,13 +174,13 @@ describe("a medição aprovada pela Omie (pergunta 64)", () => {
     const daMedicao = (numero: string) =>
       demanda(numero, {
         customer_code: "SAFRA",
-        customer_name: "Banco Safra",
+        customer_name: "DEMO-Banco Horizonte",
         cobranca: "medicao_mensal",
         medicao_id: MEDICAO,
         validacao: { etapa: "a_faturar", autorizacao: "medicao_aprovada", medicao_id: MEDICAO },
         autorizacao_ids: [`aut_${MEDICAO}`],
       });
-    batch.update(db.doc("customers/safra"), { document: "58.160.789/0001-28" });
+    batch.update(db.doc("customers/horizonte"), { document: "58.160.789/0001-28" });
     batch.set(db.doc("demands/10051"), daMedicao("10051"));
     batch.set(db.doc("demands/10052"), daMedicao("10052"));
     batch.set(db.doc(`medicoes/${MEDICAO}`), {
@@ -291,7 +291,7 @@ describe("a lista", () => {
     // O formato que a emissão gravada tem, direto no banco: as mais novas já autorizadas e três antigas.
     const gravada = (numero: number, criadaEm: string, extra: Record<string, unknown> = {}) => ({
       customer_code: "ITAU",
-      customer_name: "Itaú Unibanco",
+      customer_name: "DEMO-Banco Aurora",
       cnpj: "60701190000104",
       itens: [{ origem: "demanda", referencia: String(10_000 + numero), descricao: `Demanda ${10_000 + numero}`, valor_cents: 100_000 }],
       vencimento: "2026-11-20",

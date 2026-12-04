@@ -29,12 +29,12 @@ import { ProvedorDaConexao } from "@/lib/carregando/estado-da-conexao";
 const HOJE = "2026-10-21";
 
 const CLIENTES = [
-  cadastroDoDocumento("BANCO-SAFRA", { customer_code: "BANCO-SAFRA", name: "Banco Safra", legal_name: "Banco Safra S.A.", stage: "cliente" }),
-  cadastroDoDocumento("ITAU", { customer_code: "ITAU", name: "Itaú Unibanco", stage: "cliente" }),
+  cadastroDoDocumento("DEMO-BANCO-HORIZONTE", { customer_code: "DEMO-BANCO-HORIZONTE", name: "DEMO-Banco Horizonte", legal_name: "DEMO-Banco Horizonte S.A.", stage: "cliente" }),
+  cadastroDoDocumento("ITAU", { customer_code: "ITAU", name: "DEMO-Banco Aurora", stage: "cliente" }),
 ].filter((cadastro): cadastro is CadastroComercial => cadastro !== null);
 
 const BASE_CONTRATO = {
-  customer_code: "BANCO-SAFRA",
+  customer_code: "DEMO-BANCO-HORIZONTE",
   nome: "LPU de transporte",
   vigente_de: "2025-05-12",
   vigente_ate: null,
@@ -42,11 +42,11 @@ const BASE_CONTRATO = {
   regimes: [],
   status: "vigente",
 };
-const SAFRA = contratoDoRegistro("safra", BASE_CONTRATO)!;
-const ITAU = contratoDoRegistro("itau", { ...BASE_CONTRATO, customer_code: "ITAU", nome: "Mudanças" })!;
+const SAFRA = contratoDoRegistro("horizonte", BASE_CONTRATO)!;
+const ITAU = contratoDoRegistro("aurora", { ...BASE_CONTRATO, customer_code: "ITAU", nome: "Mudanças" })!;
 
 const TABELAS = [
-  tabelaDaLinhaDoRegistro("safra-2026", { nome: "LPU Safra 2026", variante: "Comercial", vigente_de: "2026-01-01", status: "ativa", precos: {} })!,
+  tabelaDaLinhaDoRegistro("horizonte-2026", { nome: "LPU DEMO-Banco Horizonte 2026", variante: "Comercial", vigente_de: "2026-01-01", status: "ativa", precos: {} })!,
 ];
 
 function lida(sobrescrever: Record<string, unknown> = {}): Medicao {
@@ -129,7 +129,7 @@ describe("tela de medições", () => {
     expect(texts(render())).toEqual([
       ...CABECALHO_E_COMPETENCIAS,
       // Cabeçalho da medição
-      "Banco Safra · Outubro/2026",
+      "DEMO-Banco Horizonte · Outubro/2026",
       "Rascunho",
       "Exportar Diário de Bordo",
       "Enviar ao cliente",
@@ -144,13 +144,13 @@ describe("tela de medições", () => {
       "01/10 a 18/10",
       "Total",
       "R$ 7.736,00",
-      "LPU Safra 2026",
+      "LPU DEMO-Banco Horizonte 2026",
       "Envio até",
       "01/11/2026",
       "em 11 dias",
       // Linhas
       "Demandas do mês",
-      "LPU Safra 2026",
+      "LPU DEMO-Banco Horizonte 2026",
       "Nova linha",
       "OS · solicitação",
       "Frete",
@@ -316,7 +316,7 @@ describe("tela de medições: cada situação tem uma ação principal", () => {
     const html = render({ medicao: null, competencia: "2026-09", chips: competenciasDoContrato([AGOSTO], HOJE) });
     expect(principais(html)).toEqual(["Abrir medição"]);
     const t = texts(html);
-    expect(t).toEqual(expect.arrayContaining(["Banco Safra · Setembro/2026", "Não aberta", "Prazo de envio 01/10"]));
+    expect(t).toEqual(expect.arrayContaining(["DEMO-Banco Horizonte · Setembro/2026", "Não aberta", "Prazo de envio 01/10"]));
     expect(t).not.toContain("Resumo por item");
   });
 });
@@ -338,7 +338,7 @@ describe("tela de medições: marcas e estados", () => {
   it("com mais de um contrato por medição mensal, o seletor de contrato aparece e marca o aberto", () => {
     const html = render({ contratos: [SAFRA, ITAU] });
     const grupo = html.match(/<div role="group" aria-label="Contrato"[\s\S]*?<\/div><\/div>/)?.[0] ?? html.match(/aria-label="Contrato"[\s\S]{0,900}/)?.[0] ?? "";
-    expect(texts(grupo)).toEqual(expect.arrayContaining(["Banco Safra", "LPU de transporte", "Itaú Unibanco", "Mudanças"]));
+    expect(texts(grupo)).toEqual(expect.arrayContaining(["DEMO-Banco Horizonte", "LPU de transporte", "DEMO-Banco Aurora", "Mudanças"]));
     expect(render()).not.toContain('aria-label="Contrato"');
   });
 
@@ -371,7 +371,7 @@ describe("tela de medições: marcas e estados", () => {
   it("resumo e anexos carregando por leitura de tabela não quebram: a tabela com erro só tira o nome", () => {
     const t = texts(render({ tabelas: "erro" }));
     expect(t).toEqual(expect.arrayContaining(["Demandas do mês", "Resumo por item"]));
-    expect(t).not.toContain("LPU Safra 2026");
+    expect(t).not.toContain("LPU DEMO-Banco Horizonte 2026");
   });
 });
 

@@ -52,8 +52,8 @@ describe("sugestão de código do cliente: cópia travada do servidor", () => {
   // Os mesmos casos de functions/comercial/src/domain/customer-identity.test.ts.
   it("sugerido pelo nome: sem acento, com hífen e sem o sufixo societário", () => {
     for (const [nome, codigo] of [
-      ["Itaú Unibanco S.A.", "ITAU-UNIBANCO"],
-      ["Banco Safra S/A", "BANCO-SAFRA"],
+      ["DEMO-Banco Aurora S.A.", "DEMO-BANCO-AURORA"],
+      ["DEMO-Banco Horizonte S/A", "DEMO-BANCO-HORIZONTE"],
       ["BTG Pactual", "BTG-PACTUAL"],
       ["Construtora Ômega Ltda.", "CONSTRUTORA-OMEGA"],
       ["Padaria São João ME", "PADARIA-SAO-JOAO"],

@@ -43,8 +43,8 @@ const PAPEIS: Record<string, { role: string; customer_code?: string }> = {
   "campo-a": { role: "campo" },
   "comercial-a": { role: "comercial" },
   "financeiro-a": { role: "financeiro" },
-  "client-itau": { role: "cliente", customer_code: "ITAU" },
-  "client-safra": { role: "cliente", customer_code: "SAFRA" },
+  "client-aurora": { role: "cliente", customer_code: "ITAU" },
+  "client-horizonte": { role: "cliente", customer_code: "SAFRA" },
   "client-btg": { role: "cliente", customer_code: "BTG" },
 };
 
@@ -57,7 +57,7 @@ beforeEach(async () => {
     const database = context.firestore();
     for (const [uid, perfil] of Object.entries(PAPEIS)) await setDoc(doc(database, "users", uid), { nome: uid, ...perfil });
     await setDoc(doc(database, "client_access", "ITAU"), { customer_code: "ITAU", modules: ["wms", "operacao", "financeiro"] });
-    // A Safra tem a Operação no contrato, mas é outro cliente; a BTG fica sem client_access (vale o padrão, sem a Operação).
+    // A DEMO-Banco Horizonte tem a Operação no contrato, mas é outro cliente; a BTG fica sem client_access (vale o padrão, sem a Operação).
     await setDoc(doc(database, "client_access", "SAFRA"), { customer_code: "SAFRA", modules: ["operacao"] });
     await setDoc(doc(database, "service_requests", SOL_ITAU), { id: SOL_ITAU, customer_code: "ITAU", status: "recebida", tipo_servico: "transporte" });
     await setDoc(doc(database, "service_requests", SOL_SAFRA), { id: SOL_SAFRA, customer_code: "SAFRA", status: "recebida", tipo_servico: "mudanca" });
@@ -90,11 +90,11 @@ describe("service_requests no Firestore", () => {
   });
 
   it("o cliente lê só as próprias e só com a Operação no contrato", async () => {
-    await assertSucceeds(getDoc(doc(firestore("client-itau"), "service_requests", SOL_ITAU)));
-    await assertSucceeds(getDocs(query(collection(firestore("client-itau"), "service_requests"), where("customer_code", "==", "ITAU"))));
-    await assertFails(getDoc(doc(firestore("client-itau"), "service_requests", SOL_SAFRA)));
-    await assertFails(getDocs(collection(firestore("client-itau"), "service_requests")));
-    await assertSucceeds(getDoc(doc(firestore("client-safra"), "service_requests", SOL_SAFRA)));
+    await assertSucceeds(getDoc(doc(firestore("client-aurora"), "service_requests", SOL_ITAU)));
+    await assertSucceeds(getDocs(query(collection(firestore("client-aurora"), "service_requests"), where("customer_code", "==", "ITAU"))));
+    await assertFails(getDoc(doc(firestore("client-aurora"), "service_requests", SOL_SAFRA)));
+    await assertFails(getDocs(collection(firestore("client-aurora"), "service_requests")));
+    await assertSucceeds(getDoc(doc(firestore("client-horizonte"), "service_requests", SOL_SAFRA)));
     await assertFails(getDoc(doc(firestore("client-btg"), "service_requests", SOL_ITAU)));
     await assertFails(getDoc(doc(testEnvironment.unauthenticatedContext().firestore(), "service_requests", SOL_ITAU)));
   });
@@ -103,14 +103,14 @@ describe("service_requests no Firestore", () => {
     await testEnvironment.withSecurityRulesDisabled(async (context) => {
       await setDoc(doc(context.firestore(), "client_access", "ITAU"), { customer_code: "ITAU", modules: ["wms", "operacao", "financeiro"], portal_ativo: false });
     });
-    await assertFails(getDoc(doc(firestore("client-itau"), "service_requests", SOL_ITAU)));
-    await assertFails(getDocs(query(collection(firestore("client-itau"), "service_requests"), where("customer_code", "==", "ITAU"))));
+    await assertFails(getDoc(doc(firestore("client-aurora"), "service_requests", SOL_ITAU)));
+    await assertFails(getDocs(query(collection(firestore("client-aurora"), "service_requests"), where("customer_code", "==", "ITAU"))));
     await assertSucceeds(getDoc(doc(firestore("ops-a"), "service_requests", SOL_ITAU)));
-    await assertSucceeds(getDoc(doc(firestore("client-safra"), "service_requests", SOL_SAFRA)));
+    await assertSucceeds(getDoc(doc(firestore("client-horizonte"), "service_requests", SOL_SAFRA)));
   });
 
   it("ninguém grava pelo navegador, nem o cliente na própria solicitação", async () => {
-    for (const uid of ["owner-a", "ops-a", "client-itau"]) {
+    for (const uid of ["owner-a", "ops-a", "client-aurora"]) {
       await assertFails(setDoc(doc(firestore(uid), "service_requests", "sol_aaaaaaaaaaaaaaaa"), { customer_code: "ITAU", status: "recebida" }));
       await assertFails(updateDoc(doc(firestore(uid), "service_requests", SOL_ITAU), { status: "aceita" }));
       await assertFails(deleteDoc(doc(firestore(uid), "service_requests", SOL_ITAU)));
@@ -131,39 +131,39 @@ function subir(uid: string, codigo: string, arquivo: string, conteudo: Uint8Arra
 describe("anexo da solicitação no Storage", () => {
   // O emulador do Storage não limpa o bucket entre os testes: cada teste usa nomes próprios.
   it("o cliente com a Operação sobe no caminho do próprio código; os outros, não", async () => {
-    await assertSucceeds(subir("client-itau", "ITAU", "an_1111111111111111.pdf"));
-    await assertSucceeds(subir("client-itau", "ITAU", "an_1111111111111112.jpg", new Uint8Array([0xff, 0xd8, 0xff]), "image/jpeg"));
-    await assertFails(subir("client-itau", "SAFRA", "an_1111111111111113.pdf"));
+    await assertSucceeds(subir("client-aurora", "ITAU", "an_1111111111111111.pdf"));
+    await assertSucceeds(subir("client-aurora", "ITAU", "an_1111111111111112.jpg", new Uint8Array([0xff, 0xd8, 0xff]), "image/jpeg"));
+    await assertFails(subir("client-aurora", "SAFRA", "an_1111111111111113.pdf"));
     await assertFails(subir("client-btg", "BTG", "an_1111111111111114.pdf"));
     for (const uid of ["owner-a", "ops-a", "support-a", "campo-a"]) await assertFails(subir(uid, "ITAU", "an_1111111111111115.pdf"));
     await assertFails(testEnvironment.unauthenticatedContext().storage().ref("portal/ITAU/solicitacoes/an_1111111111111116.pdf").put(PDF, { contentType: "application/pdf" }).then((snapshot) => snapshot));
   });
 
   it("só PDF ou imagem, com o nome do formato, até 10 MB, sem sobrescrever nem apagar", async () => {
-    await assertFails(subir("client-itau", "ITAU", "an_2222222222222221.exe", PDF, "application/octet-stream"));
-    await assertFails(subir("client-itau", "ITAU", "an_2222222222222222.pdf", PDF, "text/html"));
-    await assertFails(subir("client-itau", "ITAU", "nota.pdf"));
-    await assertFails(subir("client-itau", "ITAU", "an_2222222222222223.pdf", new Uint8Array(10 * 1024 * 1024 + 1)));
-    await assertSucceeds(subir("client-itau", "ITAU", "an_2222222222222224.pdf"));
-    await assertFails(subir("client-itau", "ITAU", "an_2222222222222224.pdf"));
-    await assertFails(storage("client-itau").ref("portal/ITAU/solicitacoes/an_2222222222222224.pdf").delete());
+    await assertFails(subir("client-aurora", "ITAU", "an_2222222222222221.exe", PDF, "application/octet-stream"));
+    await assertFails(subir("client-aurora", "ITAU", "an_2222222222222222.pdf", PDF, "text/html"));
+    await assertFails(subir("client-aurora", "ITAU", "nota.pdf"));
+    await assertFails(subir("client-aurora", "ITAU", "an_2222222222222223.pdf", new Uint8Array(10 * 1024 * 1024 + 1)));
+    await assertSucceeds(subir("client-aurora", "ITAU", "an_2222222222222224.pdf"));
+    await assertFails(subir("client-aurora", "ITAU", "an_2222222222222224.pdf"));
+    await assertFails(storage("client-aurora").ref("portal/ITAU/solicitacoes/an_2222222222222224.pdf").delete());
   });
 
   it("com o portal desligado (arquivado ou \"Sem portal\"), o cliente não sobe nem lê o anexo; quem coordena continua lendo (pergunta 69)", async () => {
-    await assertSucceeds(subir("client-itau", "ITAU", "an_4444444444444441.pdf"));
+    await assertSucceeds(subir("client-aurora", "ITAU", "an_4444444444444441.pdf"));
     await testEnvironment.withSecurityRulesDisabled(async (context) => {
       await setDoc(doc(context.firestore(), "client_access", "ITAU"), { customer_code: "ITAU", modules: ["wms", "operacao", "financeiro"], portal_ativo: false });
     });
-    await assertFails(subir("client-itau", "ITAU", "an_4444444444444442.pdf"));
+    await assertFails(subir("client-aurora", "ITAU", "an_4444444444444442.pdf"));
     const caminho = "portal/ITAU/solicitacoes/an_4444444444444441.pdf";
-    await assertFails(storage("client-itau").ref(caminho).getMetadata());
+    await assertFails(storage("client-aurora").ref(caminho).getMetadata());
     await assertSucceeds(storage("ops-a").ref(caminho).getMetadata());
   });
 
   it("quem coordena, o suporte e o próprio cliente leem; o outro cliente e o resto da equipe, não", async () => {
-    await assertSucceeds(subir("client-itau", "ITAU", "an_3333333333333333.pdf"));
+    await assertSucceeds(subir("client-aurora", "ITAU", "an_3333333333333333.pdf"));
     const caminho = "portal/ITAU/solicitacoes/an_3333333333333333.pdf";
-    for (const uid of ["owner-a", "admin-a", "ops-a", "support-a", "client-itau"]) await assertSucceeds(storage(uid).ref(caminho).getMetadata());
-    for (const uid of ["client-safra", "client-btg", "wms-a", "campo-a", "comercial-a", "financeiro-a"]) await assertFails(storage(uid).ref(caminho).getMetadata());
+    for (const uid of ["owner-a", "admin-a", "ops-a", "support-a", "client-aurora"]) await assertSucceeds(storage(uid).ref(caminho).getMetadata());
+    for (const uid of ["client-horizonte", "client-btg", "wms-a", "campo-a", "comercial-a", "financeiro-a"]) await assertFails(storage(uid).ref(caminho).getMetadata());
   });
 });

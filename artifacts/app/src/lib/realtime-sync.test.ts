@@ -80,21 +80,21 @@ describe("tempo real do portal do cliente", () => {
   it("acompanha só a própria trava de saída da abertura, pela mesma consulta das regras", () => {
     appUser.current = {
       uid: "client-a",
-      publicMetadata: { role: "cliente", customer_code: "Itaú" },
+      publicMetadata: { role: "cliente", customer_code: "DEMO-Banco Aurora" },
     };
     RealtimeSyncBridge();
 
     const portalStatus = listenerOf("client_portal_status");
     expect(portalStatus).toHaveLength(1);
     expect(portalStatus[0].filters).toEqual([
-      { field: "customer_code", op: "==", value: "Itaú" },
+      { field: "customer_code", op: "==", value: "DEMO-Banco Aurora" },
     ]);
   });
 
   it("a trava de saída que muda atualiza o resumo do portal sem recarregar a página", () => {
     appUser.current = {
       uid: "client-a",
-      publicMetadata: { role: "cliente", customer_code: "Itaú" },
+      publicMetadata: { role: "cliente", customer_code: "DEMO-Banco Aurora" },
     };
     RealtimeSyncBridge();
     const [portalStatus] = listenerOf("client_portal_status");
@@ -110,18 +110,18 @@ describe("tempo real do portal do cliente", () => {
   });
 
   it("os documentos pedem só o publicado (customer_visible), como a regra exige", () => {
-    appUser.current = { uid: "client-a", publicMetadata: { role: "cliente", customer_code: "Itaú" } };
+    appUser.current = { uid: "client-a", publicMetadata: { role: "cliente", customer_code: "DEMO-Banco Aurora" } };
     RealtimeSyncBridge();
 
     expect(listenerOf("client_documents")).toHaveLength(1);
     expect(listenerOf("client_documents")[0].filters).toEqual([
-      { field: "customer_code", op: "==", value: "Itaú" },
+      { field: "customer_code", op: "==", value: "DEMO-Banco Aurora" },
       { field: "customer_visible", op: "==", value: true },
     ]);
   });
 
   it("assina só o que o contrato abre: sem armazenagem, nem estoque, pedidos, solicitações e documentos; sem faturas, nem as faturas", () => {
-    appUser.current = { uid: "client-a", publicMetadata: { role: "cliente", customer_code: "Itaú" } };
+    appUser.current = { uid: "client-a", publicMetadata: { role: "cliente", customer_code: "DEMO-Banco Aurora" } };
     perfil.modules = ["operacao"];
     RealtimeSyncBridge();
 
@@ -133,7 +133,7 @@ describe("tempo real do portal do cliente", () => {
   });
 
   it("os Eventos não se assinam aqui: as telas leem as três coleções ao vivo, e o Início lê as edições enviadas pelo react-query, a cada 60 s e quando a solicitação muda, sem assinar client_event_editions", () => {
-    appUser.current = { uid: "client-a", publicMetadata: { role: "cliente", customer_code: "Itaú" } };
+    appUser.current = { uid: "client-a", publicMetadata: { role: "cliente", customer_code: "DEMO-Banco Aurora" } };
     perfil.modules = ["wms"];
     RealtimeSyncBridge();
 
@@ -144,7 +144,7 @@ describe("tempo real do portal do cliente", () => {
   });
 
   it("com o perfil ainda carregando, o cliente espera para assinar", () => {
-    appUser.current = { uid: "client-a", publicMetadata: { role: "cliente", customer_code: "Itaú" } };
+    appUser.current = { uid: "client-a", publicMetadata: { role: "cliente", customer_code: "DEMO-Banco Aurora" } };
     perfil.modules = null;
     RealtimeSyncBridge();
 

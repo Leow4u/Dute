@@ -65,14 +65,14 @@ const reais = (texto: string) => texto.replace(/R\$ /g, "R$\u00a0");
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (relative: string) => readFileSync(resolve(here, "../../../../..", relative), "utf8").replace(/\r\n/g, "\n");
 
-const ITAU = "ITAU-UNIBANCO";
+const ITAU = "DEMO-BANCO-AURORA";
 const BTG = "BTG_Pactual";
 const NOMES = new Map([
-  [ITAU, "Itaú Unibanco"],
+  [ITAU, "DEMO-Banco Aurora"],
   [BTG, "BTG Pactual"],
 ]);
 
-const CONTRATO_ITAU = contratoDoRegistro("itau-2026", {
+const CONTRATO_ITAU = contratoDoRegistro("aurora-2026", {
   customer_code: ITAU,
   nome: "Gestão de Mudanças",
   vigente_de: "2026-07-01",
@@ -91,12 +91,12 @@ const CONTRATOS: Contrato[] = [CONTRATO_ITAU, CONTRATO_BTG];
 
 /** A demanda como recordAuthorization e advanceDemand gravam (validada, aguardando autorização). */
 function registro(numero: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
-  const itau = !String(extra.customer_code ?? "").startsWith("BTG");
+  const aurora = !String(extra.customer_code ?? "").startsWith("BTG");
   return {
     numero,
     customer_code: ITAU,
-    customer_name: "Itaú Unibanco S.A.",
-    contrato_id: itau ? "itau-2026" : "btg-2026",
+    customer_name: "DEMO-Banco Aurora S.A.",
+    contrato_id: aurora ? "aurora-2026" : "btg-2026",
     etapa: "aguardando_autorizacao",
     titulo: `Serviço ${numero}`,
     ref_cliente: `CE${numero.slice(-4)}`,
@@ -104,7 +104,7 @@ function registro(numero: string, extra: Record<string, unknown> = {}): Record<s
     numero_legado: null,
     executado_de: null,
     executado_ate: null,
-    validacao: { rv: 2, etapa: "aguardando_autorizacao", autorizacao: itau ? "pedido_aceite" : "portal", em: "2026-10-20T13:00:00.000Z" },
+    validacao: { rv: 2, etapa: "aguardando_autorizacao", autorizacao: aurora ? "pedido_aceite" : "portal", em: "2026-10-20T13:00:00.000Z" },
     autorizacao_ids: [],
     ...extra,
   };
@@ -203,7 +203,7 @@ describe("demanda lida do Firestore", () => {
     expect(demandaDoRegistro("10045", registro("10045"))).toMatchObject({
       numero: "10045",
       customerCode: ITAU,
-      contratoId: "itau-2026",
+      contratoId: "aurora-2026",
       etapa: "aguardando_autorizacao",
       gerenciadora: "Gerenciadora A",
       validacao: { rv: 2, autorizacao: "pedido_aceite" },
@@ -312,7 +312,7 @@ describe("fila de executados", () => {
       faixa: "mais_60",
       atrasada: true,
       valorCents: 2231000,
-      cliente: "Itaú Unibanco",
+      cliente: "DEMO-Banco Aurora",
       tipo: "pedido_aceite",
     });
     expect(linha("10045")).toMatchObject({ rotulo: "10045 – RV03", dias: 15, atrasada: false, valorCents: 1423680 });
@@ -343,7 +343,7 @@ describe("fila de executados", () => {
   it("agrupada por cliente, o mais antigo primeiro, com a contagem e o total do grupo", () => {
     const grupos = gruposDaFila(LINHAS, "todas");
     expect(grupos.map((grupo) => [grupo.cliente, grupo.linhas.map((item) => item.numero), grupo.totalCents])).toEqual([
-      ["Itaú Unibanco", ["10029", "10031", "10036", "10042", "10045", "10047"], 7529970],
+      ["DEMO-Banco Aurora", ["10029", "10031", "10036", "10042", "10045", "10047"], 7529970],
       ["BTG Pactual", ["10044"], 548000],
     ]);
   });
@@ -354,11 +354,11 @@ describe("fila de executados", () => {
     const numeros = (filtro: (typeof FILTROS_DE_IDADE)[number]) =>
       gruposDaFila(LINHAS, filtro).map((grupo) => [grupo.cliente, grupo.linhas.map((item) => item.numero), grupo.totalCents]);
     expect(numeros("ate_30")).toEqual([
-      ["Itaú Unibanco", ["10042", "10045", "10047"], 3062280],
+      ["DEMO-Banco Aurora", ["10042", "10045", "10047"], 3062280],
       ["BTG Pactual", ["10044"], 548000],
     ]);
-    expect(numeros("31_60")).toEqual([["Itaú Unibanco", ["10031", "10036"], 2236690]]);
-    expect(numeros("mais_60")).toEqual([["Itaú Unibanco", ["10029"], 2231000]]);
+    expect(numeros("31_60")).toEqual([["DEMO-Banco Aurora", ["10031", "10036"], 2236690]]);
+    expect(numeros("mais_60")).toEqual([["DEMO-Banco Aurora", ["10029"], 2231000]]);
   });
 
   it("a busca acha pela demanda, pelo legado, pela referência e pela gerenciadora, sem acento", () => {
@@ -367,19 +367,19 @@ describe("fila de executados", () => {
     expect(busca("9898")).toEqual(["10029"]);
     expect(busca("req 0001")).toEqual(["10044"]);
     expect(busca("gerenciadora b")).toEqual(["10031"]);
-    expect(busca("itau")).toHaveLength(6);
-    expect(contarPorFaixa(LINHAS, "itau")).toEqual({ todas: 6, ate_30: 3, "31_60": 2, mais_60: 1 });
+    expect(busca("aurora")).toHaveLength(6);
+    expect(contarPorFaixa(LINHAS, "aurora")).toEqual({ todas: 6, ate_30: 3, "31_60": 2, mais_60: 1 });
   });
 });
 
 describe("marcar demandas para a autorização", () => {
   it("sem nada marcado, qualquer uma; depois, só do mesmo cliente, contrato e tipo", () => {
     expect(podeMarcar(linha("10044"), [])).toBe(true);
-    const itau = linhasMarcadas(LINHAS, ["10045"]);
-    expect(podeMarcar(linha("10047"), itau)).toBe(true);
-    expect(podeMarcar(linha("10044"), itau)).toBe(false);
-    const outroContrato = { ...linha("10047"), contratoId: "itau-2021" };
-    expect(podeMarcar(outroContrato, itau)).toBe(false);
+    const aurora = linhasMarcadas(LINHAS, ["10045"]);
+    expect(podeMarcar(linha("10047"), aurora)).toBe(true);
+    expect(podeMarcar(linha("10044"), aurora)).toBe(false);
+    const outroContrato = { ...linha("10047"), contratoId: "aurora-2021" };
+    expect(podeMarcar(outroContrato, aurora)).toBe(false);
   });
 
   it("marca e desmarca; a marcação que não cabe é ignorada", () => {
@@ -552,7 +552,7 @@ describe("autorizadas, a faturar", () => {
   const autorizacoes = [
     autorizacaoDoRegistro("aut_1", {
       customer_code: ITAU,
-      contrato_id: "itau-2026",
+      contrato_id: "aurora-2026",
       tipo: "pedido_aceite",
       pedido: "4500000001",
       aceite: "1000000001",
@@ -619,7 +619,7 @@ describe("autorizadas, a faturar", () => {
         id: "aut_1",
         pedido: "4500000001",
         sub: "Aceite 1000000001",
-        cliente: "Itaú Unibanco",
+        cliente: "DEMO-Banco Aurora",
         demandas: ["10033 – RV02", "10035 – RV02"],
         marcas: [],
         info: "CC 41220",
@@ -645,11 +645,11 @@ describe("autorizadas, a faturar", () => {
 
 describe("autorização da medição aprovada: o mesmo formato da registrada à mão", () => {
   const SAFRA = "SAFRA";
-  const nomes = new Map([...NOMES, [SAFRA, "Safra"]]);
+  const nomes = new Map([...NOMES, [SAFRA, "DEMO-Banco Horizonte"]]);
   /** O documento como a medição aprovada grava hoje (documentoDaAutorizacao). */
   const daMedicao = {
     customer_code: SAFRA,
-    contrato_id: "safra-2026",
+    contrato_id: "horizonte-2026",
     tipo: "medicao_aprovada",
     origem: "medicao",
     status: "registrada",
@@ -660,7 +660,7 @@ describe("autorização da medição aprovada: o mesmo formato da registrada à 
     demandas: [],
     demanda_numeros: ["10050", "10051"],
     demandas_pendentes: [{ numero: "10052", motivo: "proposta sem fechamento" }],
-    medicao_id: "safra-2026_2026-10",
+    medicao_id: "horizonte-2026_2026-10",
     competencia: "2026-10",
     marcas: [],
     centro_custo: null,
@@ -670,7 +670,7 @@ describe("autorização da medição aprovada: o mesmo formato da registrada à 
   /** Como a medição gravava antes da unificação: a_faturar, demandas como números e total_cents. */
   const antiga = {
     customer_code: SAFRA,
-    contrato_id: "safra-2026",
+    contrato_id: "horizonte-2026",
     tipo: "medicao_aprovada",
     origem: "medicao",
     status: "a_faturar",
@@ -678,7 +678,7 @@ describe("autorização da medição aprovada: o mesmo formato da registrada à 
     demandas_a_faturar: ["10050"],
     demandas_pendentes: [],
     total_cents: 118000,
-    medicao_id: "safra-2026_2026-09",
+    medicao_id: "horizonte-2026_2026-09",
     competencia: "2026-09",
     recebida_em: "2026-10-05T13:30:00.000Z",
     registrada_em: "2026-10-05T13:30:00.000Z",
@@ -693,7 +693,7 @@ describe("autorização da medição aprovada: o mesmo formato da registrada à 
       ["10050", "10050", null, null],
       ["10051", "10051", null, null],
     ]);
-    expect([autorizacao.origem, autorizacao.competencia, autorizacao.medicaoId]).toEqual(["medicao", "2026-10", "safra-2026_2026-10"]);
+    expect([autorizacao.origem, autorizacao.competencia, autorizacao.medicaoId]).toEqual(["medicao", "2026-10", "horizonte-2026_2026-10"]);
   });
 
   it("lê também o formato antigo: a_faturar vira registrada, demandas como números, total_cents como valor", () => {
@@ -743,7 +743,7 @@ describe("autorização da medição aprovada: o mesmo formato da registrada à 
       id: "aut_safra-2026_2026-10",
       pedido: "Medição 10/2026",
       sub: "Medição aprovada",
-      cliente: "Safra",
+      cliente: "DEMO-Banco Horizonte",
       demandas: ["10050", "10051"],
       marcas: [],
       info: "",
@@ -766,7 +766,7 @@ describe("autorização da medição aprovada: o mesmo formato da registrada à 
     const todas = [autorizacaoDoRegistro("aut_safra-2026_2026-10", daMedicao)!, autorizacaoDoRegistro("aut_antiga", antiga)!];
     const busca = (termo: string) => autorizadasAFaturar(todas, { ...contexto, busca: termo }).map((linha) => linha.id);
     expect(busca("10/2026")).toEqual(["aut_safra-2026_2026-10"]);
-    expect(busca("safra")).toEqual(["aut_safra-2026_2026-10", "aut_antiga"]);
+    expect(busca("horizonte")).toEqual(["aut_safra-2026_2026-10", "aut_antiga"]);
     expect(busca("10051")).toEqual(["aut_safra-2026_2026-10"]);
   });
 
@@ -793,9 +793,9 @@ describe("itens do Início", () => {
   it("os executados esperando há mais de 30 dias, o mais antigo primeiro", () => {
     const pendencias = autorizacoesParaOInicio(DEMANDAS, CONTRATOS, NOMES, HOJE);
     expect(pendencias.esperandoMaisDe30).toEqual([
-      { numero: "10029", rotulo: "10029 – RV02", cliente: "Itaú Unibanco", dias: 70 },
-      { numero: "10031", rotulo: "10031 – RV02", cliente: "Itaú Unibanco", dias: 49 },
-      { numero: "10036", rotulo: "10036 – RV02", cliente: "Itaú Unibanco", dias: 36 },
+      { numero: "10029", rotulo: "10029 – RV02", cliente: "DEMO-Banco Aurora", dias: 70 },
+      { numero: "10031", rotulo: "10031 – RV02", cliente: "DEMO-Banco Aurora", dias: 49 },
+      { numero: "10036", rotulo: "10036 – RV02", cliente: "DEMO-Banco Aurora", dias: 36 },
     ]);
   });
 
@@ -806,7 +806,7 @@ describe("itens do Início", () => {
       { numero: "10041", rotulo: "10041 – RV02", cliente: "BTG Pactual", limite: "2026-09-29", restantes: -22, vencido: true, critico: true },
       { numero: "10040", rotulo: "10040 – RV02", cliente: "BTG Pactual", limite: "2026-11-18", restantes: 28, vencido: false, critico: false },
     ]);
-    // A 10044 (BTG, 26 dias) ainda não chegou ao primeiro aviso; o Itaú não tem prazo.
+    // A 10044 (BTG, 26 dias) ainda não chegou ao primeiro aviso; o DEMO-Banco Aurora não tem prazo.
     expect(pendencias.prazos.map((item) => item.numero)).not.toContain("10044");
   });
 

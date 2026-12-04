@@ -95,12 +95,12 @@ do cliente.
 ### 2.3 Comercial v1 (Fase 6, 20/10)
 
 O pedido, em resumo: o Guilherme orça (`comercial`) e o Leonardo aprova
-(`owner`); a LPU do Itaú é um caso de tabela por contrato, nunca regra feita
+(`owner`); a LPU do DEMO-Banco Aurora é um caso de tabela por contrato, nunca regra feita
 para ele; armazenagem não passa por orçamento; prospect entra no cadastro
 desde o primeiro orçamento; o Comercial vem antes da Operação com a base que
 os dois dividem; tabela por contrato com vigência e renovação anual; vale a
-tabela vigente na data do orçamento; contratos vigentes no sistema (Itaú,
-Safra, BTG) com aditivos; autorização de faturamento do Itaú com pedido e
+tabela vigente na data do orçamento; contratos vigentes no sistema (DEMO-Banco Aurora,
+DEMO-Banco Horizonte, BTG) com aditivos; autorização de faturamento do DEMO-Banco Aurora com pedido e
 aceite; tabela noturna escolhida pelo comercial; numeração nova gerada pelo
 sistema, a antiga vira legado; o Comercial substitui a planilha de controle.
 
@@ -239,7 +239,7 @@ interna com divergências; aditivo de orçamento; orçamento da execução.
 
 **Para validar com a operação** (nota da página, ainda sem resposta
 registrada): faturamento só no fim da demanda ou por medição parcial, e PO
-do Itaú na fatura e no aditivo; a assinatura no local cobre os itens
+do DEMO-Banco Aurora na fatura e no aditivo; a assinatura no local cobre os itens
 incluídos em campo ou o aditivo sempre precisa de aprovação formal; quem
 decide item absorvido ou executado a menos; o que vale como aceite sem o
 responsável; vistoria pede assinatura e passa pela revisão; paraquedas,
@@ -428,7 +428,7 @@ mostra:
 | 4. Conferências depois da publicação e `splitCatalogPrices` até `done` | A confirmar; sem roteiro nem cursor (pendência da parte 17) |
 | 5. Conferência da BTG | A confirmar |
 | 6. PR que liga a liberação | Feito (#157), com a plataforma inteira (4.6) |
-| 7. Cargas | Tabelas, contratos e aditivos: **não podem ter rodado pelo código**, `functions/comercial/src/cargas/projeto.ts` recusa `dute-prod` e `dute-btg`. Se nada foi feito por fora, o Comercial em produção está ligado e vazio. Clientes da Omie: fora do plano desde 23/10; os clientes entram à mão pela tela de Clientes do Comercial (Itaú, Safra e BTG primeiro; prospect quando o pedido chegar) |
+| 7. Cargas | Tabelas, contratos e aditivos: **não podem ter rodado pelo código**, `functions/comercial/src/cargas/projeto.ts` recusa `dute-prod` e `dute-btg`. Se nada foi feito por fora, o Comercial em produção está ligado e vazio. Clientes da Omie: fora do plano desde 23/10; os clientes entram à mão pela tela de Clientes do Comercial (DEMO-Banco Aurora, DEMO-Banco Horizonte e BTG primeiro; prospect quando o pedido chegar) |
 | 8. Contador `demand_counters/geral` | Sem ferramenta; a confirmar. Sem o documento a primeira demanda é a 10001 |
 | 9. Papel `comercial` para o Guilherme | A confirmar; o convite já oferece o papel porque a plataforma está ligada |
 | 10. Orçamentos em andamento e histórico como legado | Fora do plano desde 23/10: nada é carregado, o histórico fica na planilha |

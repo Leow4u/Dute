@@ -24,7 +24,7 @@ const DEPOIS = () => new Date("2026-10-23T14:30:00.000Z");
 let db: Firestore;
 let app: ReturnType<typeof initializeApp>;
 
-const cliente: OperacaoProfile = { uid: "cli-1", role: "cliente", name: "Roberto Souza", email: "roberto@itau.example", customer_code: "ITAU" };
+const cliente: OperacaoProfile = { uid: "cli-1", role: "cliente", name: "Roberto Souza", email: "roberto@aurora.example", customer_code: "ITAU" };
 const outroCliente: OperacaoProfile = { uid: "cli-2", role: "cliente", name: "Carla", customer_code: "SAFRA" };
 const interno: OperacaoProfile = { uid: "interno-1", role: "interno", name: "Paula" };
 
@@ -64,8 +64,8 @@ beforeEach(async () => {
   const host = process.env.FIRESTORE_EMULATOR_HOST;
   if (!host) throw new Error("FIRESTORE_EMULATOR_HOST não definido.");
   await fetch(`http://${host}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, { method: "DELETE" });
-  await db.doc("customers/ITAU").set({ code: "ITAU", customer_code: "ITAU", name: "Itaú Unibanco", status: "active" });
-  await db.doc("customers/SAFRA").set({ code: "SAFRA", customer_code: "SAFRA", name: "Safra", status: "active" });
+  await db.doc("customers/ITAU").set({ code: "ITAU", customer_code: "ITAU", name: "DEMO-Banco Aurora", status: "active" });
+  await db.doc("customers/SAFRA").set({ code: "SAFRA", customer_code: "SAFRA", name: "DEMO-Banco Horizonte", status: "active" });
   await db.doc("demand_counters/geral").set({ ultimo: 10049 });
 });
 
@@ -97,11 +97,11 @@ describe("o cliente pede a OS pelo portal", () => {
     const solicitacao = (await db.doc(`service_requests/${pedida.solicitacao_id}`).get()).data() ?? {};
     assert.equal(solicitacao.status, "recebida");
     assert.equal(solicitacao.customer_code, "ITAU");
-    assert.equal(solicitacao.customer_name, "Itaú Unibanco");
+    assert.equal(solicitacao.customer_name, "DEMO-Banco Aurora");
     assert.equal(solicitacao.tipo_servico, "transporte");
     assert.equal(solicitacao.desejada_em, "2026-10-24T11:00:00.000Z");
     assert.equal(solicitacao.recebida_em, "2026-10-23T13:00:00.000Z");
-    assert.deepEqual(solicitacao.contato, { uid: "cli-1", nome: "Roberto Souza", email: "roberto@itau.example" });
+    assert.deepEqual(solicitacao.contato, { uid: "cli-1", nome: "Roberto Souza", email: "roberto@aurora.example" });
     assert.deepEqual(solicitacao.anexos, [
       { arquivo: "an_0123456789abcdef.pdf", caminho: "portal/ITAU/solicitacoes/an_0123456789abcdef.pdf", nome: "NF 4498.pdf", tipo: "application/pdf", tamanho: 180_000 },
     ]);

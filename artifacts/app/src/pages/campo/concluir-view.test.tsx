@@ -25,7 +25,7 @@ const FICHA = fichaDaLeitura("10211-01", {
   edicao: 9,
   demanda: "10211",
   customer_code: "ITAU",
-  cliente_nome: "Itaú Unibanco",
+  cliente_nome: "DEMO-Banco Aurora",
   janela: { data: "2026-10-20", inicio: "07:30", fim: "18:00" },
   locais: { origem: { endereco: "Faria Lima 3500" }, destino: { endereco: "Torre B", complemento: "12º andar", contato: { nome: "Renata Campos" } } },
   equipe: [
@@ -111,7 +111,7 @@ describe("Concluir OS no celular", () => {
     for (const texto of [
       "OS 10211-01",
       "Concluir OS 10211-01",
-      "Itaú Unibanco · Demanda 10211",
+      "DEMO-Banco Aurora · Demanda 10211",
       "Destino",
       "Torre B · 12º andar",
       "Montagem",
@@ -150,7 +150,7 @@ describe("Concluir OS no celular", () => {
   it("sem legenda: só rótulos, dados e ações", () => {
     expect(
       textosForaDaLista(render(), [
-        /^(OS 10211-01|Concluir OS 10211-01|Itaú Unibanco · Demanda 10211|Destino|Torre B · 12º andar|Montagem|13:00)$/,
+        /^(OS 10211-01|Concluir OS 10211-01|DEMO-Banco Aurora · Demanda 10211|Destino|Torre B · 12º andar|Montagem|13:00)$/,
         /^(Itens executados|Corrigir|Cadeira Flexform|Mesa de trabalho|\d\.\d{2} · un|\d+|de \d+|−2|completo|\+10 incluídas em campo · Carlos Silva · 09:32|Motivo da diferença)$/,
         /^(Fotos do final · 1|1 na OS|17:46|Tirar foto)$/,
         /^(Responsável do cliente|Sem responsável no local|Nome|Cargo|Aceite dos itens executados|Limpar|Assinar aqui|Concluir com assinatura)$/,

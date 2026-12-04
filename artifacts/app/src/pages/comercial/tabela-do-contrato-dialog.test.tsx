@@ -53,7 +53,7 @@ describe("adicionar tabela ao contrato", () => {
 
   it("adiciona e remove linhas, preservando o item que ficou e envia a tabela preenchida", async () => {
     const salvar = vi.fn<(form: FormDaTabela) => void>();
-    await act(async () => raiz.render(<TabelaDoContratoDialog aberto contratoNome="Serviços Itaú" inicioDoContrato="2026-01-01" ocupado={false} erro={null} onCancelar={noop} onSalvar={salvar} />));
+    await act(async () => raiz.render(<TabelaDoContratoDialog aberto contratoNome="Serviços DEMO-Banco Aurora" inicioDoContrato="2026-01-01" ocupado={false} erro={null} onCancelar={noop} onSalvar={salvar} />));
     campo("tabela-nome", "Serviços 2026");
     clicar("Adicionar item");
     campo("tabela-item-2-descricao", "Transporte de cadeira");
@@ -71,12 +71,12 @@ describe("adicionar tabela ao contrato", () => {
 
   it("erro de validação mantém o diálogo aberto e não grava; o servidor aparece no próprio diálogo", async () => {
     const salvar = vi.fn();
-    await act(async () => raiz.render(<TabelaDoContratoDialog aberto contratoNome="Serviços Itaú" inicioDoContrato="2026-01-01" ocupado={false} erro={null} onCancelar={noop} onSalvar={salvar} />));
+    await act(async () => raiz.render(<TabelaDoContratoDialog aberto contratoNome="Serviços DEMO-Banco Aurora" inicioDoContrato="2026-01-01" ocupado={false} erro={null} onCancelar={noop} onSalvar={salvar} />));
     clicar("Salvar tabela");
     expect(salvar).not.toHaveBeenCalled();
     expect(document.querySelector('[role="alert"]')?.textContent).toContain("Informe o nome da tabela.");
     campo("tabela-nome", "Minha tabela");
-    await act(async () => raiz.render(<TabelaDoContratoDialog aberto contratoNome="Serviços Itaú" inicioDoContrato="2026-01-01" ocupado={false} erro="A tabela já existe." onCancelar={noop} onSalvar={salvar} />));
+    await act(async () => raiz.render(<TabelaDoContratoDialog aberto contratoNome="Serviços DEMO-Banco Aurora" inicioDoContrato="2026-01-01" ocupado={false} erro="A tabela já existe." onCancelar={noop} onSalvar={salvar} />));
     expect((document.getElementById("tabela-nome") as HTMLInputElement).value).toBe("Minha tabela");
     expect(document.querySelector('[role="alert"]')?.textContent).toContain("A tabela já existe.");
   });

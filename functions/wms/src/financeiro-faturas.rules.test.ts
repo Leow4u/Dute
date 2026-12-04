@@ -73,10 +73,10 @@ beforeEach(async () => {
     await setDoc(doc(database, "financeiro_operations", "op_1"), { kind: "nf_register" });
     await setDoc(doc(database, "client_faturas", "fat_000000000000000000000001"), { id: "fat_000000000000000000000001", customer_code: "ITAU", status: "emitida", valor_cents: 1_484_500 });
     await setDoc(doc(database, "client_faturas", "fat_000000000000000000000009"), { id: "fat_000000000000000000000009", customer_code: "SAFRA", status: "emitida", valor_cents: 10_000 });
-    // Outro cliente do Itaú, sem as faturas no contrato.
-    await setDoc(doc(database, "users", "client-sem"), { nome: "client-sem", email: "sem@example.com", role: "cliente", customer_code: "SANTANDER" });
-    await setDoc(doc(database, "client_access", "SANTANDER"), { customer_code: "SANTANDER", modules: ["wms", "operacao"] });
-    await setDoc(doc(database, "client_faturas", "fat_000000000000000000000005"), { id: "fat_000000000000000000000005", customer_code: "SANTANDER", status: "emitida", valor_cents: 1 });
+    // Outro cliente do DEMO-Banco Aurora, sem as faturas no contrato.
+    await setDoc(doc(database, "users", "client-sem"), { nome: "client-sem", email: "sem@example.com", role: "cliente", customer_code: "DEMO-SERRA" });
+    await setDoc(doc(database, "client_access", "DEMO-SERRA"), { customer_code: "DEMO-SERRA", modules: ["wms", "operacao"] });
+    await setDoc(doc(database, "client_faturas", "fat_000000000000000000000005"), { id: "fat_000000000000000000000005", customer_code: "DEMO-SERRA", status: "emitida", valor_cents: 1 });
   });
 });
 

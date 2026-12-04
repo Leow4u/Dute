@@ -152,11 +152,11 @@ describe("mínimo da ficha no portal", () => {
     await db.collection("skus").doc("ITAU-000001").set({
       cod_btg: "ITAU-000001",
       sku_code: "ITAU-000001",
-      customer_code: "Itaú",
+      customer_code: "DEMO-Banco Aurora",
       produto: "CAMISA POLO",
     });
-    await db.collection("client_inventory").doc("itau").set({
-      customer_code: "Itaú",
+    await db.collection("client_inventory").doc("aurora").set({
+      customer_code: "DEMO-Banco Aurora",
       sku_code: "ITAU-000001",
       qty_on_hand: 4,
       qty_reserved: 0,
@@ -168,7 +168,7 @@ describe("mínimo da ficha no portal", () => {
       const refs = await readClientInventoryForSkuRecord(transaction, db, sku, "ITAU-000001");
       projectMinimumStock(transaction, refs, 12);
     });
-    assert.equal((await db.collection("client_inventory").doc("itau").get()).data()?.estoque_minimo, 12);
+    assert.equal((await db.collection("client_inventory").doc("aurora").get()).data()?.estoque_minimo, 12);
   });
 
   it("registro antigo sem customer_code continua indo para a BTG", async () => {

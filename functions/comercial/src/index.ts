@@ -143,7 +143,7 @@ export const advanceDemand = onCall(async (request) => {
 // --- Medição mensal (parte 16a; domain/medicao.ts e medicoes.ts) ---------------
 
 /**
- * A medição do mês de um contrato por medição mensal (o Safra): abrir a
+ * A medição do mês de um contrato por medição mensal (o DEMO-Banco Horizonte): abrir a
  * competência, incluir ou atualizar uma linha e retirar uma linha, só no
  * rascunho e na edição vista. O servidor precifica cada linha pela tabela do
  * contrato vigente na data da solicitação.

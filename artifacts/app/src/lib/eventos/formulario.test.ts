@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { edicaoDaNecton, produtosDaNecton } from "@/test/eventos-necton";
+import { edicaoDaDemoCerrado, produtosDaDemoCerrado } from "@/test/eventos-demo-cerrado";
 
 import {
   campoDaMensagem,
@@ -22,21 +22,21 @@ import type { EventoView, PrecoDaEdicao } from "./leitura";
  * servidor no campo e o resumo da edição.
  */
 
-const NECTON = edicaoDaNecton();
-const PRODUTOS = produtosDaNecton();
+const DEMO_CERRADO = edicaoDaDemoCerrado();
+const PRODUTOS = produtosDaDemoCerrado();
 const CAPA: EventoView = {
-  id: NECTON.event_id,
+  id: DEMO_CERRADO.event_id,
   customer_code: "BTG",
-  name: "B2B Conference Necton",
-  description: "Lounge, balcão de recepção e brindes da conferência B2B da Necton",
+  name: "B2B Conference DEMO-Banco Cerrado",
+  description: "Lounge, balcão de recepção e brindes da conferência B2B da DEMO-Banco Cerrado",
   status: "active",
   editions_count: 1,
-  last_edition_id: NECTON.id,
+  last_edition_id: DEMO_CERRADO.id,
   last_edition_label: "2027",
 };
-const PRECO: PrecoDaEdicao = { id: NECTON.id, valor_declarado_cents: 10_000_000, fechado_cents: null };
+const PRECO: PrecoDaEdicao = { id: DEMO_CERRADO.id, valor_declarado_cents: 10_000_000, fechado_cents: null };
 
-const formDaNecton = (): FormularioDaEdicao => formularioDaEdicao(NECTON, CAPA, PRECO);
+const formDaDemoCerrado = (): FormularioDaEdicao => formularioDaEdicao(DEMO_CERRADO, CAPA, PRECO);
 
 function semUndefined(valor: unknown): boolean {
   if (valor === undefined) return false;
@@ -46,23 +46,23 @@ function semUndefined(valor: unknown): boolean {
 }
 
 describe("o patch e a criação", () => {
-  it("patchDoFormulario da Necton, com o gravado igual ao formulário: a coleta de 2.190 sem observação, o id e o local dos momentos, nenhum undefined, nenhum evento, nem o valor nem os itens que não mudaram", () => {
-    const form = formDaNecton();
+  it("patchDoFormulario da DEMO-Banco Cerrado, com o gravado igual ao formulário: a coleta de 2.190 sem observação, o id e o local dos momentos, nenhum undefined, nenhum evento, nem o valor nem os itens que não mudaram", () => {
+    const form = formDaDemoCerrado();
     expect(form.coleta).toEqual({ onde: "BTG Pactual · Av. Brigadeiro Faria Lima, 3477", quantidade: "2.190", valorDeclarado: "R$ 100.000,00" });
-    const patch = patchDoFormulario(form, gravadoDaEdicao(NECTON, CAPA, PRECO));
+    const patch = patchDoFormulario(form, gravadoDaEdicao(DEMO_CERRADO, CAPA, PRECO));
     expect(patch.coleta).toEqual({ onde: "BTG Pactual · Av. Brigadeiro Faria Lima, 3477", quantidade: 2190 });
     expect(patch.onde).toEqual({ local: "Hotel Unique", endereco: "Av. Brigadeiro Luís Antônio, 4700", contato: { nome: "Cristiane", telefone: null } });
     expect(patch.cronograma).toHaveLength(7);
     expect(patch.cronograma?.[2]).toMatchObject({ id: "mo_00000003", tipo: "montagem", hora: "10:00", ate: "19:00", local: null });
-    expect(patch.observacoes).toBe(NECTON.observacoes);
+    expect(patch.observacoes).toBe(DEMO_CERRADO.observacoes);
     expect("evento" in patch).toBe(false);
     expect("itens" in patch).toBe(false);
     expect(semUndefined(patch)).toBe(true);
   });
 
   it("o valor declarado e os itens vão quando mudam; cada item só com as seis chaves de entrada", () => {
-    const form = formDaNecton();
-    const gravado = gravadoDaEdicao(NECTON, CAPA, PRECO);
+    const form = formDaDemoCerrado();
+    const gravado = gravadoDaEdicao(DEMO_CERRADO, CAPA, PRECO);
     const comValor = patchDoFormulario({ ...form, coleta: { ...form.coleta, valorDeclarado: "120.000,50" } }, gravado);
     expect(comValor.coleta).toEqual({ onde: "BTG Pactual · Av. Brigadeiro Faria Lima, 3477", quantidade: 2190, valor_declarado_cents: 12_000_050 });
     const semValor = patchDoFormulario({ ...form, coleta: { ...form.coleta, valorDeclarado: "" } }, gravado);
@@ -72,23 +72,23 @@ describe("o patch e a criação", () => {
     for (const item of menos.itens ?? []) {
       expect(Object.keys(item).sort()).toEqual(["category", "client_item_code", "product_name", "quantity", "size", "sku_code"]);
     }
-    expect(menos.itens?.[0]).toEqual(itemDeEntrada(NECTON.itens[1]));
+    expect(menos.itens?.[0]).toEqual(itemDeEntrada(DEMO_CERRADO.itens[1]));
   });
 
   it("com a descrição mudada, evento: { description } sem name; com o nome mudado, evento: { name } sem description; o nome vazio não vai", () => {
-    const form = formDaNecton();
-    const gravado = gravadoDaEdicao(NECTON, CAPA, PRECO);
+    const form = formDaDemoCerrado();
+    const gravado = gravadoDaEdicao(DEMO_CERRADO, CAPA, PRECO);
     expect(patchDoFormulario({ ...form, descricao: "Lounge e brindes" }, gravado).evento).toEqual({ description: "Lounge e brindes" });
     expect(patchDoFormulario({ ...form, descricao: "" }, gravado).evento).toEqual({ description: null });
-    expect(patchDoFormulario({ ...form, nome: " B2B Necton 2027 " }, gravado).evento).toEqual({ name: "B2B Necton 2027" });
+    expect(patchDoFormulario({ ...form, nome: " B2B DEMO-Banco Cerrado 2027 " }, gravado).evento).toEqual({ name: "B2B DEMO-Banco Cerrado 2027" });
     expect("evento" in patchDoFormulario({ ...form, nome: "  " }, gravado)).toBe(false);
   });
 
   it("formularioDaEdicao traz o nome e a descrição da capa, não o event_name da edição; sem a capa, o event_name e a descrição vazia", () => {
-    const renomeada = { ...CAPA, name: "B2B Necton" };
-    expect(formularioDaEdicao(NECTON, renomeada, PRECO)).toMatchObject({ nome: "B2B Necton", descricao: CAPA.description, eventoId: NECTON.event_id });
-    expect(formularioDaEdicao(NECTON, null, null)).toMatchObject({ nome: "B2B Conference Necton", descricao: "", coleta: { valorDeclarado: "" } });
-    expect(gravadoDaEdicao(NECTON, renomeada, PRECO)).toMatchObject({ nome: "B2B Necton", descricao: CAPA.description, valorDeclaradoCents: 10_000_000 });
+    const renomeada = { ...CAPA, name: "B2B DEMO-Banco Cerrado" };
+    expect(formularioDaEdicao(DEMO_CERRADO, renomeada, PRECO)).toMatchObject({ nome: "B2B DEMO-Banco Cerrado", descricao: CAPA.description, eventoId: DEMO_CERRADO.event_id });
+    expect(formularioDaEdicao(DEMO_CERRADO, null, null)).toMatchObject({ nome: "B2B Conference DEMO-Banco Cerrado", descricao: "", coleta: { valorDeclarado: "" } });
+    expect(gravadoDaEdicao(DEMO_CERRADO, renomeada, PRECO)).toMatchObject({ nome: "B2B DEMO-Banco Cerrado", descricao: CAPA.description, valorDeclaradoCents: 10_000_000 });
   });
 
   it("criacaoDoFormulario com eventId leva event_id e sem ele leva name", () => {
@@ -115,7 +115,7 @@ describe("o que falta antes do envio", () => {
       "onde.local": "Informe o local",
       itens: "Escolha ao menos um item ou informe a coleta no cliente",
     });
-    const form = formDaNecton();
+    const form = formDaDemoCerrado();
     expect(problemasDoFormulario(form, PRODUTOS)).toEqual({});
     expect(problemasDoFormulario({ ...form, onde: { ...form.onde, local: " " } }, PRODUTOS)).toEqual({ "onde.local": "Informe o local" });
     const sem = (tipo: string, campo: "data" | "hora") => form.cronograma.map((linha) => (linha.tipo === tipo ? { ...linha, [campo]: "" } : linha));
@@ -125,7 +125,7 @@ describe("o que falta antes do envio", () => {
     expect(problemasDoFormulario(soColeta, PRODUTOS)).toEqual({ cronograma: "Informe a data e a hora da entrega no local" });
     expect(problemasDoFormulario({ ...form, cronograma: sem("montagem", "hora") }, PRODUTOS)).toEqual({});
     expect(problemasDoFormulario({ ...form, cronograma: sem("evento", "data") }, PRODUTOS)).toEqual({ cronograma: "Informe a data do evento" });
-    const gg = NECTON.itens[3];
+    const gg = DEMO_CERRADO.itens[3];
     const produtos = PRODUTOS.map((produto) => (produto.sku === gg.sku_code ? { ...produto, available: 60 } : produto));
     expect(problemasDoFormulario(form, produtos)).toEqual({ itens: "Falta saldo em 1 item: Polo Masculino Piquet Arpoador · GG (no evento 80, disponível 60)" });
     expect(problemasDoFormulario({ ...form, coleta: { ...form.coleta, quantidade: "dois mil" } }, PRODUTOS)).toEqual({ coleta: "A quantidade da coleta inválida" });
@@ -155,10 +155,10 @@ describe("o que falta antes do envio", () => {
 });
 
 describe("o resumo da edição", () => {
-  it("resumoDaEdicao da Necton: a entrega 28/01 08:30, o retorno 30/01 09:00 e, sem a hora do retorno, 30/01", () => {
-    const form = formDaNecton();
+  it("resumoDaEdicao da DEMO-Banco Cerrado: a entrega 28/01 08:30, o retorno 30/01 09:00 e, sem a hora do retorno, 30/01", () => {
+    const form = formDaDemoCerrado();
     expect(resumoDaEdicao(form, PRODUTOS, "2026-11-27")).toEqual({
-      nome: "B2B Conference Necton",
+      nome: "B2B Conference DEMO-Banco Cerrado",
       dias: "28 e 29/01/2027",
       local: "Hotel Unique",
       estoque: "100 itens · 2.000 peças",

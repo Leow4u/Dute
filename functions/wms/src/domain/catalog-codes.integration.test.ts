@@ -22,7 +22,7 @@ import {
 
 const PROJECT_ID = "demo-dute-operations";
 const BTG = "BTG Pactual";
-const ITAU = "Itaú";
+const ITAU = "DEMO-Banco Aurora";
 const operacao: OperationalActor = { uid: "wms-1", name: "Operação", role: "wms", email: "wms@dutelog.com.br" };
 const cristiane: OperationalActor = { uid: "cli-1", name: "Cristiane", role: "cliente", customer_code: BTG };
 
@@ -44,7 +44,7 @@ async function reset() {
   await fetch(`http://${host}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, { method: "DELETE" });
   await db.collection("system_controls").doc("inventory").set({ stock_initialized: true, opening_inventory_required: false });
   await db.collection("customers").doc("BTG_Pactual").set({ code: BTG, customer_code: BTG, name: BTG, sku_prefix: "BTG", status: "active", archived: false });
-  await db.collection("customers").doc("Itau").set({ code: ITAU, customer_code: ITAU, name: "Itaú Unibanco", sku_prefix: "ITAU", status: "active", archived: false });
+  await db.collection("customers").doc("DEMO-Banco Aurora").set({ code: ITAU, customer_code: ITAU, name: "DEMO-Banco Aurora", sku_prefix: "ITAU", status: "active", archived: false });
 }
 
 async function openSession(customer: string, key: string) {
@@ -116,9 +116,9 @@ describe("SKU gerado na sigla do cliente", () => {
     assert.deepEqual(await skuOf("A.01.0802.007.M"), ["BTG-000002"]);
     assert.equal((await db.collection("skus").doc("DIGITADO-1").get()).exists, false);
 
-    const itauSession = await openSession(ITAU, "itau-open");
-    const itau = await count(ITAU, itauSession, { client_item_code: "7781-02", location_id: "D-01", idempotency_key: "itau-count" });
-    assert.equal(itau.sku_code, "ITAU-000001");
+    const itauSession = await openSession(ITAU, "aurora-open");
+    const aurora = await count(ITAU, itauSession, { client_item_code: "7781-02", location_id: "D-01", idempotency_key: "aurora-count" });
+    assert.equal(aurora.sku_code, "ITAU-000001");
 
     assert.equal((await db.collection("sku_counters").doc("BTG").get()).data()?.last, 2);
     assert.equal((await db.collection("sku_counters").doc("ITAU").get()).data()?.last, 1);
@@ -252,8 +252,8 @@ describe("SKU gerado na sigla do cliente", () => {
       status: "archived",
     });
     await assert.rejects(
-      receipt(BTG, "btg-receipt-arquivado-itau", [{ client_item_code: "7781-09", product_name: "Cadeira" }]),
-      /já está cadastrado para o cliente Itaú/,
+      receipt(BTG, "btg-receipt-arquivado-aurora", [{ client_item_code: "7781-09", product_name: "Cadeira" }]),
+      /já está cadastrado para o cliente DEMO-Banco Aurora/,
     );
     assert.equal((await db.collection("sku_counters").doc("BTG").get()).exists, false);
   });
@@ -273,9 +273,9 @@ describe("código de barras único dentro do cliente", () => {
       /já é do SKU BTG-000001/,
     );
 
-    const itauSession = await openSession(ITAU, "itau-open-barcode");
-    const itau = await count(ITAU, itauSession, { client_item_code: "7790-11", barcode: "789100000001", location_id: "D-01", idempotency_key: "itau-barcode" });
-    assert.equal(itau.sku_code, "ITAU-000001");
+    const itauSession = await openSession(ITAU, "aurora-open-barcode");
+    const aurora = await count(ITAU, itauSession, { client_item_code: "7790-11", barcode: "789100000001", location_id: "D-01", idempotency_key: "aurora-barcode" });
+    assert.equal(aurora.sku_code, "ITAU-000001");
     assert.equal((await db.collection("skus").doc("BTG-000001").get()).data()?.barcode_key, "789100000001");
   });
 });
@@ -346,7 +346,7 @@ describe("envio avisado no portal", () => {
     const id = await announce("portal-outro", [
       { sku_code: "7781-02", client_item_code: "7781-02", product_name: "CADEIRA", product_registration: "new" },
     ]);
-    await assert.rejects(approve(id, "portal-outro-ok"), /já está cadastrado para o cliente Itaú/);
+    await assert.rejects(approve(id, "portal-outro-ok"), /já está cadastrado para o cliente DEMO-Banco Aurora/);
     assert.equal((await db.collection("inbound_items").get()).size, 0);
   });
 });

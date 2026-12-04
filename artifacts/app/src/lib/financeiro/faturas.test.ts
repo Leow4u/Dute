@@ -44,7 +44,7 @@ const reais = (texto: string) => texto.replace(/R\$ /g, "R$ ");
 function fatura(numero: string, extra: Record<string, unknown> = {}): FaturaDoFinanceiro {
   const lida = faturaDoFinanceiro(`fat_${numero.padStart(24, "0")}`, {
     customer_code: "ITAU",
-    customer_name: "Itaú Unibanco",
+    customer_name: "DEMO-Banco Aurora",
     status: "emitida",
     valor_cents: 1_484_500,
     nf: { numero, serie: "1", emitida_em: "2026-10-01" },
@@ -101,7 +101,7 @@ describe("a armazenagem na NF (Fase 7)", () => {
 describe("as listas", () => {
   const FATURAS = [
     fatura("1201", { vencimento: "2026-10-30", recebido_cents: 484_500 }),
-    fatura("1202", { vencimento: "2026-10-25", customer_code: "SAFRA", customer_name: "Banco Safra", valor_cents: 50_000, demandas: [{ numero: "10060", valor_cents: 50_000 }] }),
+    fatura("1202", { vencimento: "2026-10-25", customer_code: "SAFRA", customer_name: "DEMO-Banco Horizonte", valor_cents: 50_000, demandas: [{ numero: "10060", valor_cents: 50_000 }] }),
     fatura("1203", { vencimento: "2026-10-10", status: "enviada", enviada: { em: "2026-10-02", meio: "email" } }),
     fatura("1204", { vencimento: "2026-09-30" }),
     fatura("1205", { status: "paga", recebido_cents: 1_484_500, paga_em: "2026-10-20", nf: { numero: "1205", emitida_em: "2026-09-01" } }),
@@ -115,11 +115,11 @@ describe("as listas", () => {
     expect(numeros(faturasDoFiltro(FATURAS, "vencidos", HOJE))).toEqual(["1204", "1203"]);
     expect(numeros(faturasDoFiltro(FATURAS, "pagos", HOJE))).toEqual(["1206", "1205"]);
     // Mesma emissão: pelo cliente e pelo número da NF; a cancelada também aparece.
-    expect(numeros(faturasDoFiltro(FATURAS, "todas", HOJE))).toEqual(["1202", "1201", "1203", "1204", "1206", "1207", "1205"]);
+    expect(numeros(faturasDoFiltro(FATURAS, "todas", HOJE))).toEqual(["1201", "1203", "1204", "1206", "1207", "1202", "1205"]);
   });
 
   it("a busca acha a NF, o cliente ou a demanda", () => {
-    expect(numeros(faturasDoFiltro(FATURAS, "a_receber", HOJE, "safra"))).toEqual(["1202"]);
+    expect(numeros(faturasDoFiltro(FATURAS, "a_receber", HOJE, "horizonte"))).toEqual(["1202"]);
     expect(numeros(faturasDoFiltro(FATURAS, "todas", HOJE, "10060"))).toEqual(["1202"]);
     expect(numeros(faturasDoFiltro(FATURAS, "pagos", HOJE, "1206"))).toEqual(["1206"]);
   });
@@ -133,10 +133,10 @@ describe("as listas", () => {
   it("no Início, as vencidas são críticas e as NFs a vencer ainda não enviadas pedem o envio", () => {
     const { criticos, outros } = pendenciasDaCobranca(FATURAS, HOJE, { vencidos: "/v", aReceber: "/r" });
     expect(criticos.map((item) => [item.tone, item.title, item.detail, item.actionLabel, item.href])).toEqual([
-      ["critical", "2 NFs vencidas", reais("Itaú Unibanco · R$ 29.690,00"), "Cobrar", "/v"],
+      ["critical", "2 NFs vencidas", reais("DEMO-Banco Aurora · R$ 29.690,00"), "Cobrar", "/v"],
     ]);
     expect(outros.map((item) => [item.tone, item.title, item.detail, item.actionLabel, item.href])).toEqual([
-      ["attention", "2 NFs para enviar ao cliente", "Itaú Unibanco · Banco Safra", "Enviar", "/r"],
+      ["attention", "2 NFs para enviar ao cliente", "DEMO-Banco Aurora · DEMO-Banco Horizonte", "Enviar", "/r"],
     ]);
     expect(pendenciasDaCobranca([], HOJE, { vencidos: "/v", aReceber: "/r" })).toEqual({ criticos: [], outros: [] });
   });
@@ -200,7 +200,7 @@ describe("a planilha e a receita (parte 4.2c)", () => {
     expect(linha).toEqual([
       "1234",
       "1",
-      "Itaú Unibanco",
+      "DEMO-Banco Aurora",
       { data: "2026-10-01" },
       { data: "2026-10-30" },
       "Vence em 7 dias",
@@ -227,13 +227,13 @@ describe("a planilha e a receita (parte 4.2c)", () => {
   it("a receita soma os pagamentos registrados por cliente; o estorno fica fora; 'Outros' só junta dois ou mais", () => {
     const pagamento = (id: string, cliente: string, cents: number, extra: Record<string, unknown> = {}) =>
       pagamentoDaNf(id, { fatura_id: "fat_x", customer_code: cliente, valor_cents: cents, recebido_em: "2026-10-10", forma: "pix", ...extra })!;
-    const nomes = new Map([["ITAU", "Itaú Unibanco"]]);
+    const nomes = new Map([["ITAU", "DEMO-Banco Aurora"]]);
     const cinco = ["A", "B", "C", "D", "E"].map((cliente, indice) => pagamento(`p${indice}`, cliente, 100 * (indice + 1)));
     expect(receitaPorCliente(cinco, nomes).linhas).toHaveLength(5);
     expect(receitaPorCliente(cinco, nomes).outros).toBeNull();
     const seis = [...cinco, pagamento("p9", "F", 1)];
     expect(receitaPorCliente(seis, nomes).outros).toEqual({ clientes: 2, cents: 101 });
     const comEstorno = receitaPorCliente([pagamento("a", "ITAU", 1000), pagamento("b", "ITAU", 500, { status: "estornado" })], nomes);
-    expect(comEstorno).toEqual({ linhas: [{ customerCode: "ITAU", cliente: "Itaú Unibanco", cents: 1000 }], outros: null, totalCents: 1000, pagamentos: 1 });
+    expect(comEstorno).toEqual({ linhas: [{ customerCode: "ITAU", cliente: "DEMO-Banco Aurora", cents: 1000 }], outros: null, totalCents: 1000, pagamentos: 1 });
   });
 });

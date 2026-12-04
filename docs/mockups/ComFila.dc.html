@@ -232,36 +232,36 @@ class Component extends DCLogic {
     const H = (l, w, d, x) => ({ l: l, w: w || '', d: d || '', x: !!x });
     const P4 = (a, b, c, e) => [H('Recebido', a[0], a[1]), H('Montado', b[0], b[1]), H('Aprovado por Leonardo', c[0], c[1]), H('Enviado', e[0], e[1])];
     const N = ['', ''];
-    const ITAU = 'Itaú · até 30/06/2027';
-    const COM = 'LPU Itaú v2.0 · Comercial';
-    const NOT = 'LPU Itaú v2.0 · Noturna';
+    const ITAU = 'DEMO-Banco Aurora · até 30/06/2027';
+    const COM = 'LPU DEMO-Banco Aurora v2.0 · Comercial';
+    const NOT = 'LPU DEMO-Banco Aurora v2.0 · Noturna';
     const DUT = 'Tabela Dutelog 2026';
     const D = [
-      { n: '10052', rv: 'RV01', tipo: 'Proposta', cli: 'Itaú Unibanco', ref: 'CE9012', tit: 'Mudança de 32 estações do 6º para o 9º andar', loc: 'CEIC – Torre Olavo Setubal', para: 'Marina Teixeira', emp: 'Souza & Lopes', st: 'mont', dias: '1 dia', ctr: ITAU, tab: COM, base: '20/10/2026',
+      { n: '10052', rv: 'RV01', tipo: 'Proposta', cli: 'DEMO-Banco Aurora', ref: 'CE9012', tit: 'Mudança de 32 estações do 6º para o 9º andar', loc: 'CEIC – Torre Olavo Setubal', para: 'Marina Teixeira', emp: 'Souza & Lopes', st: 'mont', dias: '1 dia', ctr: ITAU, tab: COM, base: '20/10/2026',
         L: { t: [9, 14680], a: [1, 1240] }, hist: P4(['20/10 08:47', 'e-mail de Marina Teixeira'], N, N, N) },
       { n: '10053', rv: 'RV01', tipo: 'Proposta', cli: 'Grupo SBF', pros: true, ref: '', tit: 'Transferência do escritório de Pinheiros', loc: 'Escritório Pinheiros', para: 'Rodrigo Almeida', emp: 'Grupo SBF', st: 'mont', dias: 'hoje', ctr: 'Sem contrato', tab: DUT, base: '21/10/2026',
         L: { t: [6, 7420], v: [2, 1350] }, hist: P4(['21/10 08:15', 'telefone · Rodrigo Almeida'], N, N, N) },
-      { n: '10045', rv: 'RV02', tipo: 'Aditivo', cli: 'Itaú Unibanco', ref: 'CE8977', tit: 'Mudança do 4º e 5º andares', loc: 'CEIC – Torre Conceição', para: 'Paula Nogueira', emp: 'Hass & Megale', st: 'apr', dias: '40 min', ctr: ITAU, tab: COM, base: '14/10/2026',
+      { n: '10045', rv: 'RV02', tipo: 'Aditivo', cli: 'DEMO-Banco Aurora', ref: 'CE8977', tit: 'Mudança do 4º e 5º andares', loc: 'CEIC – Torre Conceição', para: 'Paula Nogueira', emp: 'Hass & Megale', st: 'apr', dias: '40 min', ctr: ITAU, tab: COM, base: '14/10/2026',
         L: { t: [3, 5480], a: [1, 820], v: [1, 260], j: [1, -420] }, hist: P4(['20/10 18:10', 'e-mail de Paula Nogueira'], ['21/10 09:05', 'Guilherme'], ['', 'com Leonardo desde 09:05'], N) },
-      { n: '10050', rv: 'RV01', tipo: 'Proposta', cli: 'Itaú Unibanco', ref: 'SL.260', tit: 'Montagem de 18 estações em L', loc: 'CAT', para: 'Jorge Pacheco', emp: 'Souza & Lopes', st: 'apr', dias: '1 dia', ctr: ITAU, tab: COM, base: '20/10/2026',
+      { n: '10050', rv: 'RV01', tipo: 'Proposta', cli: 'DEMO-Banco Aurora', ref: 'SL.260', tit: 'Montagem de 18 estações em L', loc: 'CAT', para: 'Jorge Pacheco', emp: 'Souza & Lopes', st: 'apr', dias: '1 dia', ctr: ITAU, tab: COM, base: '20/10/2026',
         L: { t: [5, 10650.4], a: [1, 625] }, hist: P4(['20/10 10:30', 'e-mail de Jorge Pacheco'], ['20/10 16:20', 'Guilherme'], ['', 'com Leonardo desde 20/10 16:20'], N) },
       { n: '10048', rv: 'RV01', tipo: 'Proposta', cli: 'BTG Pactual', ref: 'EV-2611', tit: 'Montagem de estande · encontro com investidores', loc: 'Sede · Faria Lima 3477', para: 'Camila Duarte', emp: 'BTG Pactual', st: 'env', dias: 'hoje', ctr: 'BTG · eventos por orçamento', tab: 'Tabela BTG 2026', base: '19/10/2026',
         L: { t: [4, 6900], v: [1, 1050] }, hist: P4(['19/10 14:30', 'e-mail de Camila Duarte'], ['20/10 17:20', 'Guilherme'], ['21/10 08:50', 'celular'], N) },
-      { n: '10041', rv: 'RV01', tipo: 'Proposta', cli: 'Itaú Unibanco', ref: 'FL9464', tit: 'Retirada de mobiliário do 12º andar', loc: 'Faria Lima 3400', para: 'Bruno Siqueira', emp: 'Cushman & Wakefield', st: 'cli', dias: '6 dias', ctr: ITAU, tab: NOT, base: '13/10/2026',
+      { n: '10041', rv: 'RV01', tipo: 'Proposta', cli: 'DEMO-Banco Aurora', ref: 'FL9464', tit: 'Retirada de mobiliário do 12º andar', loc: 'Faria Lima 3400', para: 'Bruno Siqueira', emp: 'Cushman & Wakefield', st: 'cli', dias: '6 dias', ctr: ITAU, tab: NOT, base: '13/10/2026',
         L: { t: [8, 22140], a: [1, 2740] }, hist: P4(['13/10 10:02', 'e-mail de Bruno Siqueira'], ['14/10 16:40', 'Guilherme'], ['15/10 07:58', 'celular'], ['15/10 08:30', 'para Bruno Siqueira']) },
-      { n: '10039', rv: 'RV03', tipo: 'Proposta', cli: 'Banco Safra', spot: true, ref: 'SAF-0921', tit: 'Mudança do arquivo · Agência Augusta', loc: 'Agência Augusta', para: 'Lúcia Ferraz', emp: 'Banco Safra', st: 'cli', dias: '9 dias', ctr: 'Spot', tab: DUT, base: '06/10/2026',
+      { n: '10039', rv: 'RV03', tipo: 'Proposta', cli: 'DEMO-Banco Horizonte', spot: true, ref: 'SAF-0921', tit: 'Mudança do arquivo · Agência Augusta', loc: 'Agência Augusta', para: 'Lúcia Ferraz', emp: 'DEMO-Banco Horizonte', st: 'cli', dias: '9 dias', ctr: 'Spot', tab: DUT, base: '06/10/2026',
         L: { t: [5, 3980], v: [1, 340] }, hist: P4(['06/10 11:20', 'e-mail de Lúcia Ferraz'], ['12/10 14:00', 'Guilherme · RV03'], ['12/10 14:25', 'celular'], ['12/10 15:10', 'para Lúcia Ferraz']) },
-      { n: '10043', rv: 'RV02', tipo: 'Proposta', cli: 'Itaú Unibanco', ref: 'CE8890', tit: 'Instalação de 40 lockers', loc: 'CEA', para: 'Tatiane Rocha', emp: 'MGE', st: 'plan', dias: '1 dia', ctr: ITAU, tab: COM, base: '08/10/2026',
+      { n: '10043', rv: 'RV02', tipo: 'Proposta', cli: 'DEMO-Banco Aurora', ref: 'CE8890', tit: 'Instalação de 40 lockers', loc: 'CEA', para: 'Tatiane Rocha', emp: 'MGE', st: 'plan', dias: '1 dia', ctr: ITAU, tab: COM, base: '08/10/2026',
         L: { t: [3, 11780], a: [1, 600] }, hist: P4(['08/10 09:00', 'e-mail de Tatiane Rocha'], ['09/10 11:10', 'Guilherme · RV02'], ['09/10 11:40', 'celular'], ['09/10 12:05', 'para Tatiane Rocha']).concat([H('Aceite do cliente', '20/10 11:30', 'Tatiane Rocha')]) },
-      { n: '10047', rv: 'RV02', tipo: 'Execução', cli: 'Itaú Unibanco', ref: 'CE9003', tit: 'Retirada de 14 cadeiras e 2 armários', loc: 'CEIC – Torre Olavo Setubal', para: 'Marina Teixeira', emp: 'Souza & Lopes', st: 'exe', dias: '5 dias', ctr: ITAU, tab: COM, base: '15/10/2026',
+      { n: '10047', rv: 'RV02', tipo: 'Execução', cli: 'DEMO-Banco Aurora', ref: 'CE9003', tit: 'Retirada de 14 cadeiras e 2 armários', loc: 'CEIC – Torre Olavo Setubal', para: 'Marina Teixeira', emp: 'Souza & Lopes', st: 'exe', dias: '5 dias', ctr: ITAU, tab: COM, base: '15/10/2026',
         L: { t: [3, 2860], v: [1, 320] }, hist: [H('Recebido', '15/10 17:40', 'telefone · Marina Teixeira'), H('Executado', '16/10', 'RV01 de proposta'), H('Montado'), H('Aprovado por Leonardo'), H('Enviado')] },
-      { n: '10036', rv: 'RV01', tipo: 'Execução', leg: '9898', cli: 'Itaú Unibanco', ref: 'SL.244', tit: 'Transporte de 60 monitores para o CAT', loc: 'CAT', para: 'Jorge Pacheco', emp: 'Souza & Lopes', st: 'exe', dias: '3 dias', ctr: ITAU, tab: COM, base: '18/10/2026',
+      { n: '10036', rv: 'RV01', tipo: 'Execução', leg: '9898', cli: 'DEMO-Banco Aurora', ref: 'SL.244', tit: 'Transporte de 60 monitores para o CAT', loc: 'CAT', para: 'Jorge Pacheco', emp: 'Souza & Lopes', st: 'exe', dias: '3 dias', ctr: ITAU, tab: COM, base: '18/10/2026',
         L: { t: [2, 2940] }, hist: [H('Recebido', '17/10 07:30', 'telefone · Jorge Pacheco'), H('Executado', '18/10'), H('Montado'), H('Aprovado por Leonardo'), H('Enviado')] },
-      { n: '10031', rv: 'RV02', tipo: 'Execução', cli: 'Itaú Unibanco', ref: 'CE8801', tit: 'Mudança do 3º andar', loc: 'CEIC – Torre Conceição', para: 'Paula Nogueira', emp: 'Hass & Megale', st: 'aut', late: true, dias: '38 dias', ctr: ITAU, tab: COM, base: '02/09/2026',
+      { n: '10031', rv: 'RV02', tipo: 'Execução', cli: 'DEMO-Banco Aurora', ref: 'CE8801', tit: 'Mudança do 3º andar', loc: 'CEIC – Torre Conceição', para: 'Paula Nogueira', emp: 'Hass & Megale', st: 'aut', late: true, dias: '38 dias', ctr: ITAU, tab: COM, base: '02/09/2026',
         L: { t: [12, 29870], a: [2, 2010], j: [1, -420] }, hist: [H('Recebido', '02/09 10:15', 'e-mail de Paula Nogueira'), H('Executado', '13/09'), H('Montado', '15/09 11:00', 'Guilherme · RV02 execução'), H('Aprovado por Leonardo', '15/09 11:30', 'celular'), H('Enviado', '15/09 14:00', 'para Paula Nogueira')] },
-      { n: '10038', rv: 'RV02', tipo: 'Execução', cli: 'Itaú Unibanco', ref: 'FL9410', tit: 'Desmontagem de 24 estações', loc: 'Faria Lima 3400', para: 'Bruno Siqueira', emp: 'Cushman & Wakefield', st: 'aut', dias: '12 dias', ctr: ITAU, tab: NOT, base: '01/10/2026',
+      { n: '10038', rv: 'RV02', tipo: 'Execução', cli: 'DEMO-Banco Aurora', ref: 'FL9410', tit: 'Desmontagem de 24 estações', loc: 'Faria Lima 3400', para: 'Bruno Siqueira', emp: 'Cushman & Wakefield', st: 'aut', dias: '12 dias', ctr: ITAU, tab: NOT, base: '01/10/2026',
         L: { t: [4, 8715.6] }, hist: [H('Recebido', '01/10 09:40', 'e-mail de Bruno Siqueira'), H('Executado', '09/10'), H('Montado', '10/10 15:20', 'Guilherme · RV02 execução'), H('Aprovado por Leonardo', '10/10 16:05', 'celular'), H('Enviado', '10/10 16:30', 'para Bruno Siqueira')] },
-      { n: '10034', rv: 'RV01', tipo: 'Proposta', cli: 'Bradesco', ref: '', tit: 'Mudança de agência · Alphaville', loc: 'Agência Alphaville', para: 'Sérgio Nunes', emp: 'Bradesco', st: 'perd', dias: '08/10', ctr: 'Sem contrato', tab: DUT, base: '29/09/2026', motivo: 'Preço · fechou com outro fornecedor',
+      { n: '10034', rv: 'RV01', tipo: 'Proposta', cli: 'DEMO-Banco Litoral', ref: '', tit: 'Mudança de agência · Alphaville', loc: 'Agência Alphaville', para: 'Sérgio Nunes', emp: 'DEMO-Banco Litoral', st: 'perd', dias: '08/10', ctr: 'Sem contrato', tab: DUT, base: '29/09/2026', motivo: 'Preço · fechou com outro fornecedor',
         L: { t: [7, 14200], v: [1, 1000] }, hist: P4(['29/09 10:00', 'e-mail de Sérgio Nunes'], ['30/09 15:30', 'Guilherme'], ['30/09 16:10', 'celular'], ['30/09 16:40', 'para Sérgio Nunes']).concat([H('Perdida', '08/10 09:20', 'Sérgio Nunes', true)]) }
     ];
     const ACT = {

@@ -47,7 +47,7 @@ describe("eventos do Financeiro", () => {
       const schema = FINANCEIRO_EVENT_PAYLOADS[type] as z.ZodTypeAny;
       assert.ok(schema instanceof z.ZodObject, type);
       assert.equal(FINANCEIRO_EVENT_PAYLOADS[type].safeParse(EXEMPLOS[type]).success, true, type);
-      for (const extra of [{ valor_cents: 100 }, { nf: "1234" }, { numero: "1234" }, { customer_name: "Itaú" }, { motivo: "Valor de R$ 100,00 errado" }, { saldo_cents: 1 }]) {
+      for (const extra of [{ valor_cents: 100 }, { nf: "1234" }, { numero: "1234" }, { customer_name: "DEMO-Banco Aurora" }, { motivo: "Valor de R$ 100,00 errado" }, { saldo_cents: 1 }]) {
         assert.equal(FINANCEIRO_EVENT_PAYLOADS[type].safeParse({ ...EXEMPLOS[type], ...extra }).success, false, `${type} ${Object.keys(extra)[0]}`);
       }
     }

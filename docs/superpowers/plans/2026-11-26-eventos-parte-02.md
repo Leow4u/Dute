@@ -396,7 +396,7 @@ git commit -m "feat(app): os wrappers das callables da edição do evento"
 
 ### Pronto quando
 
-No emulador, pelos testes: a edição da Necton (100 itens, 7 momentos, a
+No emulador, pelos testes: a edição da DEMO-Banco Cerrado (100 itens, 7 momentos, a
 coleta de 2.190 e a observação longa) nasce, muda em dois patches, é enviada
 e, numa segunda edição, cancelada e excluída; o CI inteiro verde; nenhuma
 tela ainda. O PR registra em `docs/superpowers/plans/2026-11-26-eventos.md`

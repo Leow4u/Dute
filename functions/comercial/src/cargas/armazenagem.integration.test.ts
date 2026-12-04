@@ -47,7 +47,7 @@ beforeEach(async () => {
     ["btg_2", { id: 2, customer_code: BTG, grupo: "Movimentação", item: "Entrada por peça", valor_unit: 1.25, auto_source: "mov_entrada_pecas", ordem: 2 }],
     ["btg_4", { id: 4, grupo: "Movimentação", item: "Movimento", valor_unit: 0.5, auto_source: "mov_count", ordem: 4 }],
     ["btg_7", { id: 7, customer_code: BTG, grupo: "Serviços", item: "Hora extra", unidade: "h", valor_unit: 3.333, ordem: 7 }],
-    ["safra_1", { id: 1, customer_code: "Banco Safra", grupo: "Movimentação", item: "Entrada por peça", valor_unit: 1, ordem: 1 }],
+    ["safra_1", { id: 1, customer_code: "DEMO-Banco Horizonte", grupo: "Movimentação", item: "Entrada por peça", valor_unit: 1, ordem: 1 }],
   ];
   for (const [id, item] of lpu) lote.set(db.collection("billing_price_list").doc(id), item);
   // Setembro está emitido: a tabela desde 01/10 só precisa cobrir outubro.

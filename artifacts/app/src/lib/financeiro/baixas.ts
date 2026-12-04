@@ -110,7 +110,7 @@ export function baixasLidas(valor: unknown): BaixaDoFinanceiro[] | null {
   return ((valor as Registro).baixas as unknown[]).map(baixaLida).filter((item): item is BaixaDoFinanceiro => item !== null);
 }
 
-/** "Itaú Unibanco · NF 815": o cliente e a NF do pagamento. */
+/** "DEMO-Banco Aurora · NF 815": o cliente e a NF do pagamento. */
 export function tituloDaBaixa(baixa: Pick<BaixaDoFinanceiro, "cliente" | "nfNumero">): string {
   return baixa.nfNumero ? `${baixa.cliente} · NF ${baixa.nfNumero.replace(/^0+(?=\d)/, "")}` : baixa.cliente;
 }

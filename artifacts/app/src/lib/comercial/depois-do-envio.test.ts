@@ -398,14 +398,14 @@ describe("o pedido que cada ação faz", () => {
 
   it("Orçar execução da fila: create_execution com o cliente, o período executado, o contrato e a tabela", () => {
     expect(
-      pedidoDeExecucaoDireta({ customerCode: "ITAU-UNIBANCO", contratoId: "ct-itau", variante: "Noturna", de: "2026-10-18", ate: "2026-10-20" }, "k"),
+      pedidoDeExecucaoDireta({ customerCode: "DEMO-BANCO-AURORA", contratoId: "ct-aurora", variante: "Noturna", de: "2026-10-18", ate: "2026-10-20" }, "k"),
     ).toEqual({
       callable: "saveQuote",
       payload: {
         action: "create_execution",
         request_id: "k",
-        customer_code: "ITAU-UNIBANCO",
-        contrato_id: "ct-itau",
+        customer_code: "DEMO-BANCO-AURORA",
+        contrato_id: "ct-aurora",
         variante: "Noturna",
         executado_de: "2026-10-18",
         executado_ate: "2026-10-20",
@@ -507,26 +507,26 @@ describe("a direta que a Operação abriu e executou (parte 3.10d)", () => {
 
   it("o diálogo pede o contrato do cliente e a tabela, com o vigente sugerido", () => {
     expect(camposDoDialogo("orcar_da_operacao")).toBe("contrato");
-    const contratos = [{ id: "itau-2026" }];
+    const contratos = [{ id: "aurora-2026" }];
     const base = { agora: new Date("2026-10-21T15:00:00.000Z"), contatoId: null, contatos: [], comprometida: false, contratos };
-    expect(formInicialDoDialogo("orcar_da_operacao", { ...base, contratoId: "itau-2026" })).toMatchObject({ contratoId: "itau-2026", variante: "Comercial" });
-    expect(formInicialDoDialogo("orcar_da_operacao", { ...base, contratoId: "itau-antigo" }).contratoId).toBe("");
+    expect(formInicialDoDialogo("orcar_da_operacao", { ...base, contratoId: "aurora-2026" })).toMatchObject({ contratoId: "aurora-2026", variante: "Comercial" });
+    expect(formInicialDoDialogo("orcar_da_operacao", { ...base, contratoId: "aurora-antigo" }).contratoId).toBe("");
     expect(problemasDoContrato({ contratoId: "", variante: "Noturna" }, contratos)).toEqual({});
-    expect(problemasDoContrato({ contratoId: "safra-2026", variante: "Diurna" }, contratos)).toEqual({
+    expect(problemasDoContrato({ contratoId: "horizonte-2026", variante: "Diurna" }, contratos)).toEqual({
       contrato: "Escolha um contrato do cliente.",
       variante: "Escolha a tabela.",
     });
     const contexto = { agora: base.agora, hoje: "2026-10-21", envioEm: null, contatos: [], comprometida: false, contratos };
-    expect(problemasDoDialogo("orcar_da_operacao", { ...formInicialDoDialogo("orcar_da_operacao", base), contratoId: "safra-2026" }, contexto)).toEqual({
+    expect(problemasDoDialogo("orcar_da_operacao", { ...formInicialDoDialogo("orcar_da_operacao", base), contratoId: "horizonte-2026" }, contexto)).toEqual({
       contrato: "Escolha um contrato do cliente.",
     });
   });
 
   it("o pedido é saveQuote price_execution, com os campos que o servidor aceita, e abre a montagem", () => {
-    const pedido = pedidoDaAcao("orcar_da_operacao", DA_OPERACAO, { contratoId: "itau-2026", variante: "Noturna" }, "k-1");
+    const pedido = pedidoDaAcao("orcar_da_operacao", DA_OPERACAO, { contratoId: "aurora-2026", variante: "Noturna" }, "k-1");
     expect(pedido).toEqual({
       callable: "saveQuote",
-      payload: { action: "price_execution", request_id: "k-1", numero: "10301", contrato_id: "itau-2026", variante: "Noturna" },
+      payload: { action: "price_execution", request_id: "k-1", numero: "10301", contrato_id: "aurora-2026", variante: "Noturna" },
       sucesso: "Orçamento de execução criado",
       abreMontagem: true,
     });

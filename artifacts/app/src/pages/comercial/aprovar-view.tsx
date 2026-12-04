@@ -38,7 +38,7 @@ export type CartaoDaAprovacao = {
   /** "Guilherme · 20/10 16:40". */
   orcou: string;
   total: string;
-  /** "LPU Itaú v2.0 · Comercial". */
+  /** "LPU DEMO-Banco Aurora v2.0 · Comercial". */
   tabela: string | null;
   /** "14/10/2026". */
   dataBase: string | null;

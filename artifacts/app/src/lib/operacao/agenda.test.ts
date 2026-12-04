@@ -58,7 +58,7 @@ function entrada(ordens: OsDaFila[], extra: Partial<EntradaDaAgenda> = {}): Entr
     ordens,
     pessoas: [CARLOS, ANA, DIEGO, VALTER, PARADO],
     veiculos: [DEF, GHI],
-    nomesClientes: { ITAU: "Itaú Unibanco", SAFRA: "Banco Safra" },
+    nomesClientes: { ITAU: "DEMO-Banco Aurora", SAFRA: "DEMO-Banco Horizonte" },
     demandas: { "10045": { titulo: "Mudança do 5º andar", tipo: "planejada" }, "10049": { titulo: "Troca de cadeiras", tipo: "paraquedas" } },
     busca: "",
     ...extra,
@@ -113,8 +113,8 @@ describe("as linhas", () => {
     const carlos = agenda.grupos[0].linhas[1];
     expect(carlos.detalhe).toBe("Líder");
     expect(Object.fromEntries(Object.entries(carlos.dias).map(([data, lista]) => [data, lista.map((item) => `${item.numero} ${item.cliente} ${item.janela}`)]))).toEqual({
-      [HOJE]: ["10045-01 Itaú Unibanco 07:30–18:00"],
-      "2026-10-22": ["10045-02 Itaú Unibanco 19:00–23:00"],
+      [HOJE]: ["10045-01 DEMO-Banco Aurora 07:30–18:00"],
+      "2026-10-22": ["10045-02 DEMO-Banco Aurora 19:00–23:00"],
     });
     expect(agenda.grupos[2].linhas[0].detalhe).toBe("Motorista · Rota Sul");
     expect(agenda.grupos[3].linhas.map((linha) => linha.detalhe)).toEqual(["Baú", "Truck · Rota Sul"]);
@@ -137,7 +137,7 @@ describe("as linhas", () => {
       numero: "10045-01",
       status: "agendada",
       demanda: "10045",
-      cliente: "Itaú Unibanco",
+      cliente: "DEMO-Banco Aurora",
       titulo: "Mudança do 5º andar",
       tipo: "planejada",
       vistoria: false,
@@ -216,8 +216,8 @@ describe("a busca", () => {
     expect(nomes("ANA LIMA")).toEqual(["Ana Lima"]);
     expect(nomes("ghi-7j")).toEqual(["GHI-7J89"]);
     expect(nomes("10045-01")).toEqual(["Carlos Silva", "DEF-4G56"]);
-    expect(nomes("itau")).toEqual(["Carlos Silva", "DEF-4G56"]);
-    expect(agendaDaSemana(entrada(ordens, { busca: "safra" })).semEquipe.map((item) => item.numero)).toEqual(["10049-02"]);
+    expect(nomes("aurora")).toEqual(["Carlos Silva", "DEF-4G56"]);
+    expect(agendaDaSemana(entrada(ordens, { busca: "horizonte" })).semEquipe.map((item) => item.numero)).toEqual(["10049-02"]);
     expect(agendaDaSemana(entrada(ordens, { busca: "carlos" })).semEquipe).toEqual([]);
   });
 
@@ -226,6 +226,6 @@ describe("a busca", () => {
     expect(numeros("")).toEqual(["10045-01", "10049-01", "10049-02"]);
     expect(numeros("ana")).toEqual(["10049-01"]);
     expect(numeros("def-4g")).toEqual(["10045-01"]);
-    expect(numeros("safra")).toEqual(["10049-01", "10049-02"]);
+    expect(numeros("horizonte")).toEqual(["10049-01", "10049-02"]);
   });
 });

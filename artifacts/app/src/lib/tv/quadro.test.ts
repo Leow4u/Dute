@@ -99,7 +99,7 @@ const BRUTO = {
       numero: "10060-01",
       tipo: "vistoria",
       coluna: "concluida",
-      cliente: "Itaú Unibanco",
+      cliente: "DEMO-Banco Aurora",
       servicos: ["vistoria"],
       rota: "CEIC",
       dia: "2026-10-23",

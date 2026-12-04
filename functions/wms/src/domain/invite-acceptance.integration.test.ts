@@ -30,7 +30,7 @@ async function convite(dados: Record<string, unknown>, token = TOKEN) {
 }
 
 async function cliente(dados: Record<string, unknown> = {}) {
-  await db.collection("customers").doc("itau").set({ code: "ITAU", name: "Itaú Unibanco", sku_prefix: "ITA", ...dados });
+  await db.collection("customers").doc("aurora").set({ code: "ITAU", name: "DEMO-Banco Aurora", sku_prefix: "ITA", ...dados });
 }
 
 async function eventosDe(uid: string) {
@@ -213,7 +213,7 @@ describe("a consulta do convite pelo link", () => {
       nome: "Ana",
       role: "cliente",
       customer_code: "ITAU",
-      customer_name: "Itaú Unibanco",
+      customer_name: "DEMO-Banco Aurora",
       status: "pending",
     });
 

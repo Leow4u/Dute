@@ -37,7 +37,7 @@ const PEDIDO = { idempotency_key: "k-1", demandas: ["10045"], nf: { numero: "001
 const demanda = (extra: Record<string, unknown> = {}) =>
   demandaLida("10045", {
     customer_code: "ITAU",
-    customer_name: "Itaú Unibanco",
+    customer_name: "DEMO-Banco Aurora",
     etapa: "a_faturar",
     validacao: { rv: 2, etapa: "a_faturar", autorizacao: "pedido_aceite" },
     autorizacao_ids: ["aut_1"],
@@ -228,7 +228,7 @@ describe("o valor da demanda", () => {
     const documento = documentoDaFatura({
       id: "fat_000000000000000000000001",
       customer_code: "ITAU",
-      customer_name: "Itaú Unibanco",
+      customer_name: "DEMO-Banco Aurora",
       demandas: [
         { numero: "10045", rv: 2, medicao_id: null, autorizacao_ids: ["aut_1"], valor_cents: 100_000 },
         { numero: "10046", rv: 0, medicao_id: null, autorizacao_ids: ["aut_1", "aut_2"], valor_cents: 25_050 },
@@ -254,7 +254,7 @@ describe("o valor da demanda", () => {
     const base = {
       id: "fat_000000000000000000000002",
       customer_code: "SAFRA",
-      customer_name: "Banco Safra",
+      customer_name: "DEMO-Banco Horizonte",
       armazenagem: [],
       nf: { numero: "2318", serie: "1", emitida_em: "2026-10-23" },
       vencimento: "2026-11-20",

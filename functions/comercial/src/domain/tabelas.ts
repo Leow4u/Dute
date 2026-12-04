@@ -169,7 +169,7 @@ function mesmaChave(chave: string) {
  * - começa depois da ativa: encerra a ativa na véspera (ou mantém o fim dela,
  *   se já terminou antes) e entra ativa, substituindo-a;
  * - termina antes da ativa começar: é uma tabela antiga carregada depois (a
- *   RFQ de 2021 do Itaú) e entra encerrada;
+ *   RFQ de 2021 do DEMO-Banco Aurora) e entra encerrada;
  * - qualquer outra sobreposição, inclusive com tabela já encerrada, é recusada.
  */
 export function planejarVigencia(

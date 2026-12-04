@@ -380,7 +380,7 @@ export default function SettingsCustomers() {
                     required
                     value={form.name}
                     onChange={(event) => onNameChange(event.target.value)}
-                    placeholder="Itaú Unibanco"
+                    placeholder="DEMO-Banco Aurora"
                   />
                 </FormField>
                 <FormField id="c-code" label="Código operacional">
@@ -389,7 +389,7 @@ export default function SettingsCustomers() {
                     required
                     value={form.code}
                     onChange={(event) => update({ code: event.target.value })}
-                    placeholder="Itaú"
+                    placeholder="DEMO-Banco Aurora"
                   />
                 </FormField>
               </div>

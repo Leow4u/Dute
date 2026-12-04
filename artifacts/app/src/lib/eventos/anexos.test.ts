@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { edicao } from "@/test/eventos-necton";
+import { edicao } from "@/test/eventos-demo-cerrado";
 
 import { documentosDoCliente, ehPlanilha, linhaDoDocumento, problemaDoAnexo, tipoDoArquivo } from "./anexos";
 import { TAMANHO_DO_DOCUMENTO } from "./arquivos";
@@ -19,7 +19,7 @@ function documento(extra: Partial<DocumentoView>): DocumentoView {
   return {
     id: "an_0000000000000001",
     caminho: "portal/BTG/eventos/ced_0123456789abcdef/an_0000000000000001.pdf",
-    nome: "layout-necton-2027.pdf",
+    nome: "layout-demo-cerrado-2027.pdf",
     tipo: "application/pdf",
     tamanho: 1_258_291,
     origem: "cliente",
@@ -46,7 +46,7 @@ describe("os anexos do cliente", () => {
     expect(tipoDoArquivo({ name: "sem-extensao", type: "" })).toBe("");
   });
 
-  it("documentosDoCliente separa o PDF da planilha e ignora o da Dutelog; linhaDoDocumento dá 'layout-necton-2027.pdf · 1,2 MB'", () => {
+  it("documentosDoCliente separa o PDF da planilha e ignora o da Dutelog; linhaDoDocumento dá 'layout-demo-cerrado-2027.pdf · 1,2 MB'", () => {
     const pdf = documento({});
     const planilha = documento({ id: "an_0000000000000002", nome: "produtos-b2b-conference.xlsx", tipo: XLSX, tamanho: 519_168 });
     const daDutelog = documento({ id: "dc_0000000000000003", nome: "romaneio.pdf", origem: "dutelog" });
@@ -55,7 +55,7 @@ describe("os anexos do cliente", () => {
     expect(separados.planilhas.map((item) => item.id)).toEqual([planilha.id]);
     expect(ehPlanilha(planilha)).toBe(true);
     expect(ehPlanilha(pdf)).toBe(false);
-    expect(linhaDoDocumento(pdf)).toBe("layout-necton-2027.pdf · 1,2 MB");
+    expect(linhaDoDocumento(pdf)).toBe("layout-demo-cerrado-2027.pdf · 1,2 MB");
     expect(linhaDoDocumento(planilha)).toBe("produtos-b2b-conference.xlsx · 507 KB");
     expect(documentosDoCliente(null)).toEqual({ layout: [], planilhas: [] });
   });

@@ -51,7 +51,7 @@ function vista(overrides: Partial<EdicaoView> = {}): EdicaoView {
   return viewDaEdicao(EDICAO, {
     customer_code: "BTG Pactual",
     event_id: "cve_fedcba9876543210",
-    event_name: "B2B Conference Necton",
+    event_name: "B2B Conference DEMO-Banco Cerrado",
     status: "rascunho",
     edicao: 3,
     onde: { local: "Hotel Unique", endereco: "Av. Brigadeiro Luís Antônio, 4700", contato: { nome: null, telefone: null } },
@@ -101,7 +101,7 @@ describe("entradaDe: a recusa diz o campo e o limite", () => {
     );
   });
 
-  it("a observação da edição cabe 2000 caracteres: a de 418 da Necton passa, a de 2001 recusa", () => {
+  it("a observação da edição cabe 2000 caracteres: a de 418 da DEMO-Banco Cerrado passa, a de 2001 recusa", () => {
     const entrada = entradaDe(PatchDaEdicaoSchema, patch({ observacoes: "o".repeat(418) }));
     assert.equal(entrada.patch.observacoes?.length, 418);
     recusa(() => entradaDe(PatchDaEdicaoSchema, patch({ observacoes: "o".repeat(2001) })), "As observações para a Dutelog passam de 2000 caracteres");
@@ -110,7 +110,7 @@ describe("entradaDe: a recusa diz o campo e o limite", () => {
   it("sem o nome do evento e sem um evento, a criação recusa", () => {
     recusa(() => entradaDe(CriarEdicaoSchema, { idempotency_key: "edicao-0001" }), "Informe o nome do evento");
     recusa(() => entradaDe(CriarEdicaoSchema, { idempotency_key: "edicao-0001", name: "   " }), "Informe o nome do evento");
-    assert.equal(entradaDe(CriarEdicaoSchema, { idempotency_key: "edicao-0001", name: "B2B Conference Necton" }).name, "B2B Conference Necton");
+    assert.equal(entradaDe(CriarEdicaoSchema, { idempotency_key: "edicao-0001", name: "B2B Conference DEMO-Banco Cerrado" }).name, "B2B Conference DEMO-Banco Cerrado");
     assert.equal(entradaDe(CriarEdicaoSchema, { idempotency_key: "edicao-0001", event_id: "cve_fedcba9876543210" }).event_id, "cve_fedcba9876543210");
   });
 
@@ -196,7 +196,7 @@ describe("entradaDe: a recusa diz o campo e o limite", () => {
 
   it("entradaDoSalvar escolhe o patch quando há id, e a criação sem ele", () => {
     assert.equal("expected_edicao" in entradaDoSalvar(patch({ label: "2027" })), true);
-    assert.equal("idempotency_key" in entradaDoSalvar({ idempotency_key: "edicao-0001", name: "B2B Conference Necton" }), true);
+    assert.equal("idempotency_key" in entradaDoSalvar({ idempotency_key: "edicao-0001", name: "B2B Conference DEMO-Banco Cerrado" }), true);
     recusa(() => entradaDoSalvar({ id: EDICAO, patch: {} }), "Informe a versão da edição");
   });
 
@@ -207,7 +207,7 @@ describe("entradaDe: a recusa diz o campo e o limite", () => {
     // Na criação também; sem o tamanho, só o nome; o SKU conta sem os espaços das pontas.
     const bone = { sku_code: "BTG-BONE", product_name: "Boné", quantity: 4 };
     recusa(
-      () => entradaDoSalvar({ idempotency_key: "edicao-0001", name: "B2B Conference Necton", patch: { itens: [bone, polo, { ...bone, sku_code: " BTG-BONE ", quantity: 1 }] } }),
+      () => entradaDoSalvar({ idempotency_key: "edicao-0001", name: "B2B Conference DEMO-Banco Cerrado", patch: { itens: [bone, polo, { ...bone, sku_code: " BTG-BONE ", quantity: 1 }] } }),
       "O item Boné se repete.",
     );
     // A recusa do campo vem antes: ela diz a linha.
@@ -313,7 +313,7 @@ describe("viewDaEdicao", () => {
     const view = viewDaEdicao(EDICAO, {
       customer_code: "BTG Pactual",
       event_id: "cve_fedcba9876543210",
-      event_name: "B2B Conference Necton",
+      event_name: "B2B Conference DEMO-Banco Cerrado",
       status: "rascunho",
       edicao: 1,
       cronograma: [{ id: "mo_0a1b2c3d", tipo: "evento", previsto: { data: "2027-01-28", hora: "08:00", ate: "20:00" }, feito: null }],

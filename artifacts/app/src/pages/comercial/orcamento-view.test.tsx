@@ -30,8 +30,8 @@ const E = "Estação de trabalho em L 1,40 m";
 
 const DEMANDA = {
   numero: "10045",
-  customer_code: "ITAU-UNIBANCO",
-  customer_name: "Itaú Unibanco",
+  customer_code: "DEMO-BANCO-AURORA",
+  customer_name: "DEMO-Banco Aurora",
   titulo: "Remanejamento do 12º andar",
   ref_cliente: "CE8977",
   solicitante: { contato_id: "ct_renata", empresa: "Souza & Lopes" },
@@ -51,7 +51,7 @@ const ORCAMENTO = {
     { id: "ln_3", lpu_item_id: null, codigo: null, item: "Içamento de divisória de vidro", descricao: "Içamento de divisória de vidro", servico: "Içamento", unidade: "VB", quantidade: "1", preco: "1250", preco_tabela: null, origem: "avulso", motivo: "Fora da LPU", total_cents: 125_000 },
     { id: "ln_4", lpu_item_id: null, codigo: null, item: "Execução junto com a CE8971", descricao: "Execução junto com a CE8971", servico: null, unidade: null, quantidade: "1", preco: "-400", preco_tabela: null, origem: "ajuste", motivo: "Mesma equipe e veículo", total_cents: -40_000 },
   ],
-  condicoes: "Valores pela LPU Itaú v2.0.",
+  condicoes: "Valores pela LPU DEMO-Banco Aurora v2.0.",
   observacoes_internas: "Elevador reservado.",
 };
 
@@ -65,12 +65,12 @@ const DADOS: DadosDoOrcamento = {
   edicao: 4,
   etapa: "em_montagem",
   diasNaEtapa: 1,
-  cliente: "Itaú Unibanco",
+  cliente: "DEMO-Banco Aurora",
   prospect: false,
-  contrato: "Contrato Itaú · até 30/06/2027",
+  contrato: "Contrato DEMO-Banco Aurora · até 30/06/2027",
   contratoHref: null,
   autor: "Guilherme",
-  tabelaNome: "LPU Itaú v2.0",
+  tabelaNome: "LPU DEMO-Banco Aurora v2.0",
   variante: "Comercial",
   dataBase: "2026-10-14",
   subtotalCents: 226_400,
@@ -82,9 +82,9 @@ const DADOS: DadosDoOrcamento = {
 };
 
 const CONTATOS = [
-  contatoDoDocumento("ct_renata", { customer_code: "ITAU-UNIBANCO", nome: "Renata Moraes", empresa: "Souza & Lopes", papel: "gerenciadora" })!,
-  contatoDoDocumento("ct_paula", { customer_code: "ITAU-UNIBANCO", nome: "Paula Nogueira", empresa: "Hass & Megale", papel: "gerenciadora" })!,
-  contatoDoDocumento("ct_velho", { customer_code: "ITAU-UNIBANCO", nome: "Zé Antigo", ativo: false })!,
+  contatoDoDocumento("ct_renata", { customer_code: "DEMO-BANCO-AURORA", nome: "Renata Moraes", empresa: "Souza & Lopes", papel: "gerenciadora" })!,
+  contatoDoDocumento("ct_paula", { customer_code: "DEMO-BANCO-AURORA", nome: "Paula Nogueira", empresa: "Hass & Megale", papel: "gerenciadora" })!,
+  contatoDoDocumento("ct_velho", { customer_code: "DEMO-BANCO-AURORA", nome: "Zé Antigo", ativo: false })!,
 ];
 
 const LOCAIS = [
@@ -160,12 +160,12 @@ const CABECALHO_RASCUNHO = [
   "10045",
   "Em montagem",
   "Proposta",
-  "Itaú Unibanco",
+  "DEMO-Banco Aurora",
   "·",
-  "Contrato Itaú · até 30/06/2027",
+  "Contrato DEMO-Banco Aurora · até 30/06/2027",
   "·",
   "Guilherme",
-  "LPU Itaú v2.0",
+  "LPU DEMO-Banco Aurora v2.0",
   "Comercial",
   "Noturna",
   "Data-base 14/10/2026",
@@ -215,7 +215,7 @@ const BLOCOS_RASCUNHO = [
 const GRADE = [
   "Itens",
   "4",
-  "LPU Itaú v2.0 · Comercial",
+  "LPU DEMO-Banco Aurora v2.0 · Comercial",
   "Código",
   "Item",
   "Serviço",
@@ -249,7 +249,7 @@ const GRADE = [
 
 const RODAPE = [
   "Condições",
-  "Valores pela LPU Itaú v2.0.",
+  "Valores pela LPU DEMO-Banco Aurora v2.0.",
   "Observações internas",
   "Elevador reservado.",
   "Subtotal",
@@ -312,12 +312,12 @@ describe("montar orçamento", () => {
       "10045",
       "Para aprovar",
       "Proposta",
-      "Itaú Unibanco",
+      "DEMO-Banco Aurora",
       "·",
-      "Contrato Itaú · até 30/06/2027",
+      "Contrato DEMO-Banco Aurora · até 30/06/2027",
       "·",
       "Guilherme",
-      "LPU Itaú v2.0",
+      "LPU DEMO-Banco Aurora v2.0",
       "Comercial",
       "Data-base 14/10/2026",
       "Total",
@@ -464,7 +464,7 @@ describe("montar orçamento", () => {
     const operacao = {
       titulo: "OS 10045-01 revisada · 22/10",
       linhas: [{ item: "Mesa", unidade: "un", executado: "64", aCobrar: "60", absorvido: "0", aditivo: "4" }],
-      aditivo: { numero: "10045", cliente: "Itaú Unibanco", pedidoEm: "2026-10-22T21:10:00.000Z", itens: [{ item: "Mesa", quantidade: "4", unidade: "UN", os: "10045-01" }] },
+      aditivo: { numero: "10045", cliente: "DEMO-Banco Aurora", pedidoEm: "2026-10-22T21:10:00.000Z", itens: [{ item: "Mesa", quantidade: "4", unidade: "UN", os: "10045-01" }] },
     };
     const html = render({ dados: { ...DADOS, etapa: "execucao_a_orcar", operacao } });
     const lista = texts(html);
@@ -624,12 +624,12 @@ describe("montar orçamento depois do envio (parte 12b)", () => {
       "10045",
       "Aguardando cliente",
       "Proposta",
-      "Itaú Unibanco",
+      "DEMO-Banco Aurora",
       "·",
-      "Contrato Itaú · até 30/06/2027",
+      "Contrato DEMO-Banco Aurora · até 30/06/2027",
       "·",
       "Guilherme",
-      "LPU Itaú v2.0",
+      "LPU DEMO-Banco Aurora v2.0",
       "Comercial",
       "Data-base 14/10/2026",
       "Total",

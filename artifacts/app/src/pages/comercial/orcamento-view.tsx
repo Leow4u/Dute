@@ -114,7 +114,7 @@ export type DadosDoOrcamento = {
   diasNaEtapa: number | null;
   cliente: string;
   prospect: boolean;
-  /** "Contrato Itaú · até 30/06/2027", "Sem contrato". */
+  /** "Contrato DEMO-Banco Aurora · até 30/06/2027", "Sem contrato". */
   contrato: string;
   contratoHref: string | null;
   autor: string | null;

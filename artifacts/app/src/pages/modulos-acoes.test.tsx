@@ -140,7 +140,7 @@ describe("a ação que grava, nos seis módulos", () => {
   it("Financeiro › Emissões: a linha que grava diz Retomando…; as outras ficam travadas por ela, sem disabled", async () => {
     const [base, outra] =
       emissoesLidas({
-        emissoes: ["Itaú Unibanco", "Banco Safra"].map((nome, indice) => ({
+        emissoes: ["DEMO-Banco Aurora", "DEMO-Banco Horizonte"].map((nome, indice) => ({
           id: `nfe_${String(indice + 1).padStart(20, "0")}`,
           customer_code: indice ? "SAFRA" : "ITAU",
           customer_name: nome,
@@ -174,7 +174,7 @@ describe("a ação que grava, nos seis módulos", () => {
       />,
     );
     const botoes = [...container.querySelectorAll("button")];
-    const daLinha = botoes.find((botao) => botao.getAttribute("aria-label") === "Tentar de novo, Itaú Unibanco")!;
+    const daLinha = botoes.find((botao) => botao.getAttribute("aria-label") === "Tentar de novo, DEMO-Banco Aurora")!;
     await ate(() => rotuloDoBotao(daLinha) === "Retomando…");
     expect(daLinha.getAttribute("aria-busy")).toBe("true");
     expect(daLinha.hasAttribute("disabled")).toBe(false);

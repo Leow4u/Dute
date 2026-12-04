@@ -81,10 +81,10 @@ describe("a proposta", () => {
   });
 
   it("subirProposta sobe para valores/ no tipo do arquivo e devolve o dc_ e o nome que a pessoa vê; o PDF sobe como veio", async () => {
-    const pdf = arquivo("proposta-necton-2027.pdf", "application/pdf");
+    const pdf = arquivo("proposta-demo-cerrado-2027.pdf", "application/pdf");
     const progresso: number[] = [];
     envio.enviar.mockImplementationOnce(async (_alvo, _dados, _metadados, aoProgredir) => aoProgredir?.(1));
-    expect(await subirProposta(pdf, ALVO, NOME, (fracao) => progresso.push(fracao))).toEqual({ arquivo: NOME, nome: "proposta-necton-2027.pdf" });
+    expect(await subirProposta(pdf, ALVO, NOME, (fracao) => progresso.push(fracao))).toEqual({ arquivo: NOME, nome: "proposta-demo-cerrado-2027.pdf" });
     const [alvo, dados, metadados] = envio.enviar.mock.calls[0]!;
     expect(alvo).toEqual({ caminho: "eventos/BTG/ced_0123456789abcdef/valores/dc_0000000000000001.pdf" });
     expect(dados).toBe(pdf);

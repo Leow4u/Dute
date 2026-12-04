@@ -8,7 +8,7 @@ import { memoryLocation } from "wouter/memory-location";
 
 import type { EdicaoView } from "@/lib/eventos/tipos";
 import { botaoPeloRotulo } from "@/test/botoes";
-import { CONVENCAO_CONFIRMADA, ENCONTRO_RETORNADO, FEIRA_EM_RASCUNHO, NECTON_ENVIADA_COM_PEDIDO } from "@/test/eventos-agenda";
+import { CONVENCAO_CONFIRMADA, ENCONTRO_RETORNADO, FEIRA_EM_RASCUNHO, DEMO_CERRADO_ENVIADA_COM_PEDIDO } from "@/test/eventos-agenda";
 
 /**
  * Armazenagem › Eventos, pelo caminho de verdade: a agenda lê as edições de
@@ -48,7 +48,7 @@ vi.mock("@/lib/active-customer-context", () => ({
     falhou: false,
     options: [
       { code: "BTG", name: "BTG Pactual" },
-      { code: "Itau", name: "Itaú" },
+      { code: "DEMO-Banco Aurora", name: "DEMO-Banco Aurora" },
     ],
   }),
 }));
@@ -74,7 +74,7 @@ import PaginaEventos from "./eventos";
 /** A edição como o Firestore a guarda (a leitura a lê pela edicaoDaLeitura). */
 const doc = (view: EdicaoView): Record<string, unknown> => ({ ...view });
 
-const NECTON = { ...NECTON_ENVIADA_COM_PEDIDO, id: "ced_1", edicao: 3 };
+const DEMO_CERRADO = { ...DEMO_CERRADO_ENVIADA_COM_PEDIDO, id: "ced_1", edicao: 3 };
 
 let raiz: Root | null = null;
 let container: HTMLDivElement;
@@ -133,7 +133,7 @@ beforeEach(() => {
   estado.adotar.mockReset();
   estado.lerPrecos.mockReset().mockResolvedValue({ docs: [], metadata: { fromCache: false } });
   estado.consultas = {
-    "eventos:para_confirmar": [doc(NECTON)],
+    "eventos:para_confirmar": [doc(DEMO_CERRADO)],
     "eventos:proximos": [doc(CONVENCAO_CONFIRMADA)],
     "eventos:rascunhos": [doc(FEIRA_EM_RASCUNHO)],
     "eventos:em_andamento": [],
@@ -160,7 +160,7 @@ describe("a agenda dos eventos", () => {
     const fetch = vi.fn(async (url: string) => new Response(JSON.stringify(url.includes("cursor=")
       ? { items: [antiga] } : { items: [recente], next_cursor: "cursor anterior" })));
     vi.stubGlobal("fetch", fetch);
-    estado.consultas["eventos:para_confirmar"] = [doc({ ...NECTON, pedido: null, itens: [] })];
+    estado.consultas["eventos:para_confirmar"] = [doc({ ...DEMO_CERRADO, pedido: null, itens: [] })];
     await montar();
     expect(fetch).not.toHaveBeenCalled();
     await tocar(botaoPeloRotulo(container, "Adotar pedido"));
@@ -186,7 +186,7 @@ describe("a agenda dos eventos", () => {
     expect(dialogo()!.querySelector('[role="alert"]')?.textContent).toBe("A solicitação já pertence a uma edição.");
     await tocar(botaoPeloRotulo(dialogo()!, "Adotar pedido"));
     const entrada = estado.adotar.mock.calls[0]![0];
-    expect(entrada).toEqual({ edition_id: NECTON.id, request_id: antiga.id, idempotency_key: expect.any(String) });
+    expect(entrada).toEqual({ edition_id: DEMO_CERRADO.id, request_id: antiga.id, idempotency_key: expect.any(String) });
     expect(estado.adotar.mock.calls[1]![0]).toEqual(entrada);
     expect(dialogo()).toBeNull();
     expect(estado.toast).toHaveBeenCalledWith({ title: "Pedido adotado pela edição" });
@@ -195,9 +195,9 @@ describe("a agenda dos eventos", () => {
 
   it("lê os seis grupos de todos os clientes, com o nome do cadastro; o filtro conta Próximos com as enviadas", async () => {
     await montar();
-    expect(container.textContent).toContain("B2B Conference Necton");
+    expect(container.textContent).toContain("B2B Conference DEMO-Banco Cerrado");
     expect(container.textContent).toContain("BTG Pactual · Hotel Unique");
-    expect(container.textContent).toContain("Itaú · Centro de convenções Rebouças");
+    expect(container.textContent).toContain("DEMO-Banco Aurora · Centro de convenções Rebouças");
     expect(container.textContent).toContain("Feira de Investimentos");
     const proximos = [...container.querySelectorAll<HTMLButtonElement>('[aria-label="Situação"] button')].find((botao) => botao.textContent?.startsWith("Próximos"));
     expect(proximos?.textContent).toBe("Próximos · 3");
@@ -205,7 +205,7 @@ describe("a agenda dos eventos", () => {
   });
 
   it("o Confirmar abre o diálogo com o separar até proposto e manda a confirmação, sem campo vazio; o sucesso avisa e relê o Início", async () => {
-    estado.confirmar.mockResolvedValue({ id: "ced_1", status: "confirmado", separar_ate: "2027-01-27", order_id: "ord_1", order_number: "PED-0007", edition: NECTON });
+    estado.confirmar.mockResolvedValue({ id: "ced_1", status: "confirmado", separar_ate: "2027-01-27", order_id: "ord_1", order_number: "PED-0007", edition: DEMO_CERRADO });
     await montar();
     const invalidar = vi.spyOn(queryClient, "invalidateQueries");
     await tocar(confirmarDaLinha());
@@ -224,7 +224,7 @@ describe("a agenda dos eventos", () => {
   });
 
   it("a data que a coordenação escolhe vai no lugar da proposta", async () => {
-    estado.confirmar.mockResolvedValue({ id: "ced_1", status: "confirmado", separar_ate: "2027-01-25", order_id: "ord_1", order_number: "PED-0007", edition: NECTON });
+    estado.confirmar.mockResolvedValue({ id: "ced_1", status: "confirmado", separar_ate: "2027-01-25", order_id: "ord_1", order_number: "PED-0007", edition: DEMO_CERRADO });
     await montar();
     await tocar(confirmarDaLinha());
     const campo = dialogo()!.querySelector<HTMLInputElement>('input[placeholder="dd/mm/aaaa"]')!;
@@ -250,7 +250,7 @@ describe("a agenda dos eventos", () => {
   it("depois de um resultado incerto, o aviso diz que não houve confirmação e a nova tentativa leva a mesma chave", async () => {
     estado.confirmar
       .mockRejectedValueOnce(Object.assign(new Error("Sem conexão."), { code: "unavailable" }))
-      .mockResolvedValueOnce({ id: "ced_1", status: "confirmado", separar_ate: "2027-01-27", order_id: "ord_1", order_number: "PED-0007", edition: NECTON });
+      .mockResolvedValueOnce({ id: "ced_1", status: "confirmado", separar_ate: "2027-01-27", order_id: "ord_1", order_number: "PED-0007", edition: DEMO_CERRADO });
     await montar();
     await tocar(confirmarDaLinha());
     await tocar(botaoPeloRotulo(dialogo()!, "Confirmar"));
@@ -273,7 +273,7 @@ describe("a agenda dos eventos", () => {
 
   it("o admin digita o preço e o que ele cobre no Confirmar e fechar preço: confirmarEdicao leva o preço, sem a chave proposta", async () => {
     estado.papel.atual = "admin";
-    estado.confirmar.mockResolvedValue({ id: "ced_1", status: "confirmado", separar_ate: "2027-01-27", order_id: "ord_1", order_number: "PED-0007", edition: NECTON });
+    estado.confirmar.mockResolvedValue({ id: "ced_1", status: "confirmado", separar_ate: "2027-01-27", order_id: "ord_1", order_number: "PED-0007", edition: DEMO_CERRADO });
     await montar();
     expect(confirmarDaLinha()).toBeUndefined();
     await tocar([...container.querySelectorAll<HTMLButtonElement>("button")].find((botao) => botao.textContent === "Confirmar e fechar preço"));
@@ -307,7 +307,7 @@ describe("a agenda dos eventos", () => {
   it("o wms vê a agenda sem o Confirmar", async () => {
     estado.papel.atual = "wms";
     await montar();
-    expect(container.textContent).toContain("B2B Conference Necton");
+    expect(container.textContent).toContain("B2B Conference DEMO-Banco Cerrado");
     expect(confirmarDaLinha()).toBeUndefined();
     expect(container.textContent).not.toContain("Ver pedido");
     expect(container.textContent).toContain("Abrir");
@@ -397,11 +397,11 @@ describe("a agenda dos eventos", () => {
     await montar();
     const busca = container.querySelector<HTMLInputElement>('input[type="search"]')!;
     await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(busca, "itau");
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(busca, "aurora");
       busca.dispatchEvent(new Event("input", { bubbles: true }));
     });
     expect(container.textContent).toContain("Convenção regional");
-    expect(container.textContent).not.toContain("B2B Conference Necton");
+    expect(container.textContent).not.toContain("B2B Conference DEMO-Banco Cerrado");
     expect(container.textContent).not.toContain("Feira de Investimentos");
     expect(container.textContent).toContain("Nenhuma edição encontrada.");
   });

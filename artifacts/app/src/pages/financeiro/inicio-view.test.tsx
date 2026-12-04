@@ -30,7 +30,7 @@ const AUTORIZACOES = new Map([["aut_itau", autorizacaoDoFinanceiro("aut_itau", {
 function linha(numero: string, extra: Record<string, unknown>, valor: number | null): LinhaAFaturar {
   const demanda = demandaDoFinanceiro(numero, {
     customer_code: "ITAU",
-    customer_name: "Itaú Unibanco",
+    customer_name: "DEMO-Banco Aurora",
     etapa: "a_faturar",
     etapa_desde: "2026-10-20T12:00:00.000Z",
     validacao: { rv: 1, autorizacao: "pedido_aceite" },
@@ -42,14 +42,14 @@ function linha(numero: string, extra: Record<string, unknown>, valor: number | n
 
 const LINHAS = [
   linha("10045", {}, 1_234_500),
-  linha("10046", { customer_code: "SAFRA", customer_name: "Banco Safra", validacao: { rv: 0, autorizacao: "nenhuma" }, autorizacao_ids: [] }, 250_000),
+  linha("10046", { customer_code: "SAFRA", customer_name: "DEMO-Banco Horizonte", validacao: { rv: 0, autorizacao: "nenhuma" }, autorizacao_ids: [] }, 250_000),
   linha("10047", { etapa: "aguardando_autorizacao" }, 90_000),
 ];
 
 function fatura(id: string, extra: Record<string, unknown>): FaturaDoFinanceiro {
   return faturaDoFinanceiro(`fat_${id.padStart(24, "0")}`, {
     customer_code: "ITAU",
-    customer_name: "Itaú Unibanco",
+    customer_name: "DEMO-Banco Aurora",
     status: "emitida",
     valor_cents: 100_000,
     nf: { numero: id, serie: "1", emitida_em: "2026-09-20" },
@@ -63,7 +63,7 @@ const FATURAS = [
   // Vencida em 20/10, enviada e com R$ 400,00 recebidos: saldo de R$ 600,00.
   fatura("1201", { status: "enviada", enviada: { em: "2026-09-21", meio: "email" }, recebido_cents: 40_000 }),
   // A vencer e ainda não enviada.
-  fatura("1202", { customer_code: "SAFRA", customer_name: "Banco Safra", valor_cents: 250_000, nf: { numero: "1202", emitida_em: "2026-10-21" }, vencimento: "2026-11-20" }),
+  fatura("1202", { customer_code: "SAFRA", customer_name: "DEMO-Banco Horizonte", valor_cents: 250_000, nf: { numero: "1202", emitida_em: "2026-10-21" }, vencimento: "2026-11-20" }),
   fatura("1203", { status: "paga", recebido_cents: 100_000, paga_em: "2026-10-15" }),
 ];
 
@@ -94,16 +94,16 @@ describe("Início do Financeiro", () => {
       "precisam de você no Financeiro.",
       "Precisa de você",
       "1 NF vencida",
-      "Itaú Unibanco · R$ 600,00",
+      "DEMO-Banco Aurora · R$ 600,00",
       "Cobrar",
       "2 demandas a faturar",
-      "Itaú Unibanco · Banco Safra · R$ 14.845,00",
+      "DEMO-Banco Aurora · DEMO-Banco Horizonte · R$ 14.845,00",
       "Faturar",
       "1 NF para enviar ao cliente",
-      "Banco Safra",
+      "DEMO-Banco Horizonte",
       "Enviar",
       "1 demanda aguardando autorização",
-      "Itaú Unibanco",
+      "DEMO-Banco Aurora",
       "Ver",
       "A faturar",
       "R$ 14.845,00",
@@ -134,7 +134,7 @@ describe("Início do Financeiro", () => {
       /^\d+ demandas? aguardando autorização$/,
       /^\d+ NFs? vencidas?$/,
       /^\d+ NFs? para enviar ao cliente$/,
-      "Banco Safra",
+      "DEMO-Banco Horizonte",
       "Cobrar",
       "Enviar",
       "A receber",
@@ -143,7 +143,7 @@ describe("Início do Financeiro", () => {
       "Para enviar",
       "Abrir A receber",
       /^[^·]+( · [^·]+)* · R\$ [\d.]+,\d{2}$/,
-      "Itaú Unibanco",
+      "DEMO-Banco Aurora",
       "Faturar",
       "Ver",
       "A faturar",

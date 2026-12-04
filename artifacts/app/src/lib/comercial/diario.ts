@@ -5,7 +5,7 @@ import type { ItemDaMedicao, LinhaDaMedicao } from "./medicoes";
 /**
  * Diário de Bordo do cliente (docs/mockups/ComMedicaoMensal.dc.html, parte
  * 16b de docs/plataforma/fase-6-comercial.md): as linhas da medição no
- * formato do arquivo que o Safra pede, geradas no navegador.
+ * formato do arquivo que o DEMO-Banco Horizonte pede, geradas no navegador.
  *
  * É a mesma conta de exportarDiarioDeBordo em functions/comercial
  * (domain/medicao.ts, parte 16a); diario.test.ts roda as duas contra as
@@ -178,7 +178,7 @@ export function csvDoDiario(linhas: readonly Pick<LinhaDoDiario, "colunas">[]): 
   return `﻿${registros.join("\r\n")}\r\n`;
 }
 
-/** "diario-de-bordo-banco-safra-2026-10.csv". */
+/** "diario-de-bordo-banco-horizonte-2026-10.csv". */
 export function nomeDoArquivoDoDiario(cliente: string, competencia: string): string {
   const nome = cliente
     .normalize("NFD")

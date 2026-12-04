@@ -41,14 +41,14 @@ describe("a competência do WMS", () => {
   });
 
   it("o id do portal é o do WMS: o novo e, só na BTG, o antigo", () => {
-    assert.equal(billingDocumentId(" Banco Safra ", "2026-09"), "Banco_Safra__2026-09");
-    assert.equal(billingDocumentId("ITAÚ/SP", "2026-09"), "ITA__SP__2026-09");
+    assert.equal(billingDocumentId(" DEMO-Banco Horizonte ", "2026-09"), "DEMO-Banco_Horizonte__2026-09");
+    assert.equal(billingDocumentId("DEMOÁ/SP", "2026-09"), "DEMO__SP__2026-09");
     assert.deepEqual(idsDoPortal("BTG Pactual", "2026-09"), ["BTG_Pactual__2026-09", "2026-09"]);
-    assert.deepEqual(idsDoPortal("Banco Safra", "2026-09"), ["Banco_Safra__2026-09"]);
+    assert.deepEqual(idsDoPortal("DEMO-Banco Horizonte", "2026-09"), ["DEMO-Banco_Horizonte__2026-09"]);
   });
 
   it("aceita o id novo e o antigo, e nada mais", () => {
-    for (const id of ["BTG_Pactual__2026-09", "Banco_Safra__2026-12", "2026-08"]) assert.match(id, PERIODO_ID, id);
+    for (const id of ["BTG_Pactual__2026-09", "Banco_Horizonte__2026-12", "2026-08"]) assert.match(id, PERIODO_ID, id);
     for (const id of ["BTG Pactual__2026-09", "BTG_Pactual__2026-13", "2026-9", "../2026-09", "BTG_Pactual_2026-09x"]) assert.doesNotMatch(id, PERIODO_ID, id);
   });
 
@@ -65,7 +65,7 @@ describe("a competência do WMS", () => {
     // O id antigo é só da BTG, que nem sempre gravou o cliente.
     const antiga = periodoLido("2026-08", { status: "emitido", invoice_snapshot: { total_cents: 1234 } });
     assert.deepEqual([antiga.customer_code, antiga.competencia, antiga.valor_cents], ["BTG Pactual", "2026-08", 1234]);
-    assert.equal(periodoLido("Banco_Safra__2026-09", { status: "emitido" }).customer_code, "");
+    assert.equal(periodoLido("Banco_Horizonte__2026-09", { status: "emitido" }).customer_code, "");
     assert.equal(periodoLido("BTG_Pactual__2026-09", { ...EMITIDA, faturamento: { fatura_id: "fat_1" } }).fatura_id, "fat_1");
   });
 
@@ -92,7 +92,7 @@ describe("a competência do WMS", () => {
     assert.equal(problemaDaArmazenagem(reservada, "nfe_ffffffffffffffffffff"), "A armazenagem de 09/2026 está na emissão da NFS-e pela Omie.");
     assert.equal(problemaDaArmazenagem(reservada, "nfe_0123456789abcdef0123"), null);
     assert.equal(lido({ invoice_snapshot: null }), "A armazenagem de 09/2026 não tem o total congelado da emissão.");
-    assert.equal(lido({ customer_code: "" }, "Banco_Safra__2026-09"), "A armazenagem de 09/2026 não tem cliente.");
+    assert.equal(lido({ customer_code: "" }, "Banco_Horizonte__2026-09"), "A armazenagem de 09/2026 não tem cliente.");
   });
 
   it("na cobrança, a competência tem de estar nesta NF e no status que a ação pede", () => {

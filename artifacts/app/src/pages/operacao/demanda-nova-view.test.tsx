@@ -36,7 +36,7 @@ function render(extra: Partial<Parameters<typeof DemandaNovaView>[0]> = {}) {
         agora={AGORA}
         form={PREENCHIDO}
         onForm={noop}
-        clientes={[{ valor: "ITAU", rotulo: "Itaú Unibanco" }]}
+        clientes={[{ valor: "ITAU", rotulo: "DEMO-Banco Aurora" }]}
         locais={[{ valor: "loc_faria", rotulo: "Faria Lima" }]}
         busca=""
         onBusca={noop}
@@ -80,7 +80,7 @@ describe("Nova demanda direta", () => {
       "Item avulso",
       "Cadeira Flexform",
       "Quantidade",
-      "Itaú Unibanco",
+      "DEMO-Banco Aurora",
       "Renata Campos",
       "23/10/2026 13:05",
       "Hoje até 19:00 · faltam 5h54",
@@ -99,7 +99,7 @@ describe("Nova demanda direta", () => {
         // O gerúndio e o "Conferir" do BotaoDeAcao, nas camadas escondidas (parte 13g).
         /^(Abrindo a demanda…|Recusando a solicitação…|Conferir)$/,
         /^(Hoje|Nova demanda|Pedido|Cliente|Título|Quem pediu|Telefone|Canal|Recebida em|Hora|Executar até|Hora limite|Tipo|Corrigir)$/,
-        /^(Escolha|Itaú Unibanco|Telefone|WhatsApp|E-mail|Portal|Paraquedas)$/,
+        /^(Escolha|DEMO-Banco Aurora|Telefone|WhatsApp|E-mail|Portal|Paraquedas)$/,
         /^(Locais|Origem|Destino|Andar ou sala|Sem local cadastrado|Faria Lima)$/,
         /^(Itens|Buscar no catálogo|Item avulso|Unidade|Quantidade|Cadeira Flexform|UN|Tirar .+)$/,
         /^(Pedido por|Recebida|Prazo|Renata Campos|23\/10\/2026 13:05|Hoje até 19:00 · faltam 5h54|2|Abrir demanda|Cancelar)$/,
@@ -137,7 +137,7 @@ describe("atender a solicitação do portal (parte 4.4c)", () => {
   const solicitacao = solicitacaoDaOperacao("sol_0123456789abcdef", {
     status: "recebida",
     customer_code: "ITAU",
-    customer_name: "Itaú Unibanco",
+    customer_name: "DEMO-Banco Aurora",
     tipo_servico: "transporte",
     data: "2026-10-24",
     horario: "08:00",
@@ -147,7 +147,7 @@ describe("atender a solicitação do portal (parte 4.4c)", () => {
     destino: "Av. Paulista, 1000",
     descricao: "Levar 12 paletes.\nCuidado com o vidro.",
     anexos: [{ caminho: "portal/ITAU/solicitacoes/an_0123456789abcdef.pdf", nome: "NF 4498.pdf", tipo: "application/pdf" }],
-    contato: { nome: "Roberto Souza", email: "roberto@itau.example" },
+    contato: { nome: "Roberto Souza", email: "roberto@aurora.example" },
   })!;
   const RECUSA = { aberta: false, motivo: "", problema: null, ocupado: false, erro: null };
   function painel(extra: Partial<PainelDaSolicitacao> = {}): PainelDaSolicitacao {
@@ -170,9 +170,9 @@ describe("atender a solicitação do portal (parte 4.4c)", () => {
     expect(textosDaTela(secao.slice(0, secao.indexOf("</section>")))).toEqual([
       "Solicitação do portal",
       "Cliente",
-      "Itaú Unibanco",
+      "DEMO-Banco Aurora",
       "Contato",
-      "Roberto Souza · roberto@itau.example",
+      "Roberto Souza · roberto@aurora.example",
       "Pedido",
       "Transporte / frete · Sáb 24/10 08:00",
       "Origem",

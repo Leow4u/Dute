@@ -22,7 +22,7 @@ import {
 
 const PROJECT_ID = "demo-dute-operations";
 const BTG = "BTG Pactual";
-const ITAU = "Itaú";
+const ITAU = "DEMO-Banco Aurora";
 const NOVO = "Cliente Novo";
 const operacao: OperationalActor = { uid: "wms-1", name: "Operação", role: "wms", email: "wms@dutelog.com.br" };
 const pending = { stock_initialized: false, opening_inventory_required: true, movements_frozen: false };
@@ -47,7 +47,7 @@ async function reset(control: Record<string, unknown>) {
   await db.collection("system_controls").doc("inventory").set(control);
   // Produto novo ganha SKU na sigla do cliente (domain/catalog-codes.ts).
   await db.collection("customers").doc("BTG_Pactual").set({ code: BTG, customer_code: BTG, name: BTG, sku_prefix: "BTG", status: "active" });
-  await db.collection("customers").doc("Itau").set({ code: ITAU, customer_code: ITAU, name: "Itaú Unibanco", sku_prefix: "ITAU", status: "active" });
+  await db.collection("customers").doc("DEMO-Banco Aurora").set({ code: ITAU, customer_code: ITAU, name: "DEMO-Banco Aurora", sku_prefix: "ITAU", status: "active" });
 }
 
 async function control() {
@@ -140,30 +140,30 @@ describe("inventário de abertura por cliente", () => {
     await seedBalance(BTG, "BTG-1", "A.01");
     await seedBalance(ITAU, "ITAU-1", "7781-01");
 
-    const itauSession = await openSession(ITAU, "itau-open-1");
+    const itauSession = await openSession(ITAU, "aurora-open-1");
     assert.equal((await control()).stock_initialized, true);
     assert.equal((await control()).opening_inventory_required, false);
     assert.equal((await control()).opening_inventory_session_id, undefined);
 
-    await outbound(BTG, "BTG-1", "A.01", "btg-during-itau-opening");
-    await assert.rejects(outbound(ITAU, "ITAU-1", "7781-01", "itau-during-own-opening"), /inventário de abertura/);
+    await outbound(BTG, "BTG-1", "A.01", "btg-during-aurora-opening");
+    await assert.rejects(outbound(ITAU, "ITAU-1", "7781-01", "aurora-during-own-opening"), /inventário de abertura/);
 
     await count(ITAU, itauSession, {
       sku_code: "ITAU-SKU-1",
       client_item_code: "7781-02",
       product_name: "Cadeira giratória preta",
-      idempotency_key: "itau-count-1",
+      idempotency_key: "aurora-count-1",
     });
     await completeOpeningInventorySessionTransaction(
       db,
-      { customer_code: ITAU, session_id: itauSession, idempotency_key: "itau-complete-1" },
+      { customer_code: ITAU, session_id: itauSession, idempotency_key: "aurora-complete-1" },
       operacao,
     );
 
     assert.equal((await control()).stock_initialized, true);
     assert.equal((await control()).opening_inventory_session_id, undefined);
-    await outbound(ITAU, "ITAU-1", "7781-01", "itau-after-own-opening");
-    await outbound(BTG, "BTG-1", "A.01", "btg-after-itau-opening");
+    await outbound(ITAU, "ITAU-1", "7781-01", "aurora-after-own-opening");
+    await outbound(BTG, "BTG-1", "A.01", "btg-after-aurora-opening");
   });
 
   it("depois da zeragem, a BTG segue travada e um cliente novo pede normalmente", async () => {
@@ -175,20 +175,20 @@ describe("inventário de abertura por cliente", () => {
     await outbound(NOVO, "NOVO-1", "N-01", "novo-after-reset");
 
     // Concluir a abertura de outro cliente não libera a BTG.
-    const itauSession = await openSession(ITAU, "itau-open-2");
+    const itauSession = await openSession(ITAU, "aurora-open-2");
     await count(ITAU, itauSession, {
       sku_code: "ITAU-SKU-2",
       client_item_code: "7790-11",
       product_name: "Mesa de reunião",
-      idempotency_key: "itau-count-2",
+      idempotency_key: "aurora-count-2",
     });
     await completeOpeningInventorySessionTransaction(
       db,
-      { customer_code: ITAU, session_id: itauSession, idempotency_key: "itau-complete-2" },
+      { customer_code: ITAU, session_id: itauSession, idempotency_key: "aurora-complete-2" },
       operacao,
     );
     assert.equal((await control()).opening_inventory_required, true);
-    await assert.rejects(outbound(BTG, "BTG-2", "A.02", "btg-after-itau-complete"), /inventário de abertura/);
+    await assert.rejects(outbound(BTG, "BTG-2", "A.02", "btg-after-aurora-complete"), /inventário de abertura/);
   });
 
   it("a abertura da BTG continua escrevendo o controle global, como antes", async () => {
@@ -232,14 +232,14 @@ describe("catálogo com dono", () => {
       status: "active",
     });
 
-    const itauSession = await openSession(ITAU, "itau-open-cat");
+    const itauSession = await openSession(ITAU, "aurora-open-cat");
     await assert.rejects(
       count(ITAU, itauSession, {
         sku_code: "BTG-SKU-A01",
         client_item_code: "A.01",
         product_name: "Camisa social branca",
         product_registration: "existing",
-        idempotency_key: "itau-count-btg-existing",
+        idempotency_key: "aurora-count-btg-existing",
       }),
       /O código A\.01 já está cadastrado para o cliente BTG Pactual/,
     );
@@ -248,7 +248,7 @@ describe("catálogo com dono", () => {
         sku_code: "ITAU-NOVO",
         client_item_code: "A.01",
         product_name: "Camisa social branca",
-        idempotency_key: "itau-count-btg-as-new",
+        idempotency_key: "aurora-count-btg-as-new",
       }),
       /cadastrado para o cliente BTG Pactual/,
     );
@@ -258,7 +258,7 @@ describe("catálogo com dono", () => {
         client_item_code: "LEGADO-1",
         product_name: "Gravata legada",
         product_registration: "existing",
-        idempotency_key: "itau-count-legacy",
+        idempotency_key: "aurora-count-legacy",
       }),
       /cadastrado para o cliente BTG Pactual/,
     );
@@ -266,7 +266,7 @@ describe("catálogo com dono", () => {
       sku_code: "ITAU-SKU-3",
       client_item_code: "7802-07",
       product_name: "Armário baixo 2 portas",
-      idempotency_key: "itau-count-own",
+      idempotency_key: "aurora-count-own",
     });
 
     const legacy = (await db.collection("products").doc("LEGADO-1").get()).data() ?? {};
@@ -274,7 +274,7 @@ describe("catálogo com dono", () => {
     const own = (await db.collection("products").doc("7802-07").get()).data() ?? {};
     assert.equal(own.customer_code, ITAU);
     const itauBalances = await db.collection("stock_balances").where("customer_code", "==", ITAU).get();
-    // As tentativas recusadas não gastaram número: o primeiro SKU do Itaú é este.
+    // As tentativas recusadas não gastaram número: o primeiro SKU do DEMO-Banco Aurora é este.
     assert.deepEqual(itauBalances.docs.map((row) => row.data().sku_code), ["ITAU-000001"]);
   });
 
@@ -287,7 +287,7 @@ describe("catálogo com dono", () => {
     });
 
     await assert.rejects(
-      receipt(ITAU, "itau-receipt-btg", {
+      receipt(ITAU, "aurora-receipt-btg", {
         sku_code: "BTG-REC-1",
         client_item_code: "B.01",
         product_registration: "existing",
@@ -295,14 +295,14 @@ describe("catálogo com dono", () => {
       /O código B\.01 já está cadastrado para o cliente BTG Pactual/,
     );
     await assert.rejects(
-      receipt(ITAU, "itau-receipt-btg-new", {
+      receipt(ITAU, "aurora-receipt-btg-new", {
         sku_code: "ITAU-REC-X",
         client_item_code: "B.01",
         product_registration: "new",
       }),
       /cadastrado para o cliente BTG Pactual/,
     );
-    await receipt(ITAU, "itau-receipt-own", {
+    await receipt(ITAU, "aurora-receipt-own", {
       sku_code: "ITAU-REC-1",
       client_item_code: "7815-09",
       product_registration: "new",
@@ -315,7 +315,7 @@ describe("catálogo com dono", () => {
         {
           customer_code: ITAU,
           source: "Agência",
-          idempotency_key: "itau-return-btg",
+          idempotency_key: "aurora-return-btg",
           items: [{ sku_code: "BTG-REC-1", client_item_code: "B.01", product_name: "Produto recebido", quantity: 1 }],
         },
         operacao,

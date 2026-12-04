@@ -20,17 +20,17 @@ const CADASTROS = (
   [
     ["BTG_Pactual", { code: LEGACY_CUSTOMER_CODE, name: LEGACY_CUSTOMER_CODE, sku_prefix: "BTG" }],
     [
-      "ITAU-UNIBANCO",
+      "DEMO-BANCO-AURORA",
       {
-        customer_code: "ITAU-UNIBANCO",
-        name: "Itaú Unibanco",
-        legal_name: "Itaú Unibanco S.A.",
+        customer_code: "DEMO-BANCO-AURORA",
+        name: "DEMO-Banco Aurora",
+        legal_name: "DEMO-Banco Aurora S.A.",
         document: "11222333000181",
         comercial: { cidade: "São Paulo", uf: "SP", responsavel_uid: "u-gui" },
         created_at: new Date(2026, 9, 2),
       },
     ],
-    ["BANCO-SAFRA", { customer_code: "BANCO-SAFRA", name: "Banco Safra" }],
+    ["DEMO-BANCO-HORIZONTE", { customer_code: "DEMO-BANCO-HORIZONTE", name: "DEMO-Banco Horizonte" }],
     ["GRUPO-SBF", { customer_code: "GRUPO-SBF", name: "Grupo SBF", stage: "prospect", comercial: { cidade: "São Paulo", uf: "SP" } }],
     ["VERTICE", { customer_code: "VERTICE", name: "Vértice Engenharia", stage: "prospect", comercial: { cidade: "Barueri", uf: "SP" } }],
   ] as Array<[string, Record<string, unknown>]>
@@ -38,25 +38,25 @@ const CADASTROS = (
 
 const CONTRATOS = (
   [
-    ["ct-itau", { customer_code: "ITAU-UNIBANCO", nome: "Contrato Itaú", vigente_de: "2025-07-01", vigente_ate: "2027-06-30", status: "vigente" }],
-    ["ct-itau-2021", { customer_code: "ITAU-UNIBANCO", nome: "RFQ 2021", vigente_de: "2021-07-01", vigente_ate: "2023-06-30", status: "encerrado" }],
+    ["ct-aurora", { customer_code: "DEMO-BANCO-AURORA", nome: "Contrato DEMO-Banco Aurora", vigente_de: "2025-07-01", vigente_ate: "2027-06-30", status: "vigente" }],
+    ["ct-aurora-2021", { customer_code: "DEMO-BANCO-AURORA", nome: "RFQ 2021", vigente_de: "2021-07-01", vigente_ate: "2023-06-30", status: "encerrado" }],
     ["ct-btg", { customer_code: LEGACY_CUSTOMER_CODE, nome: "Armazenagem", vigente_de: "2024-07-01", vigente_ate: null, status: "vigente" }],
   ] as Array<[string, Record<string, unknown>]>
 ).map(([id, data]) => contratoDoDocumento(id, data)!) as ContratoResumo[];
 
 const LOCAIS = [
   localDoDocumento("loc_1", {
-    customer_code: "ITAU-UNIBANCO",
+    customer_code: "DEMO-BANCO-AURORA",
     nome: "CEIC – Torre Olavo Setubal",
     sigla: "CEIC-OS",
     endereco: { logradouro: "Pça. Alfredo Egydio de Souza Aranha", numero: "100", bairro: "Jabaquara", cidade: null, uf: null, cep: null },
   })!,
-  localDoDocumento("loc_2", { customer_code: "ITAU-UNIBANCO", nome: "Itaú Clube", sigla: null, endereco: null, ativo: false })!,
+  localDoDocumento("loc_2", { customer_code: "DEMO-BANCO-AURORA", nome: "DEMO-Banco Aurora Clube", sigla: null, endereco: null, ativo: false })!,
 ];
 
 const CONTATOS = [
-  contatoDoDocumento("ct_1", { customer_code: "ITAU-UNIBANCO", nome: "Renata Okubo", papel: "gestor_cliente", email: "renata@exemplo.com.br" })!,
-  contatoDoDocumento("ct_2", { customer_code: "ITAU-UNIBANCO", nome: "Camila Duarte", papel: "gerenciadora", empresa: "Souza & Lopes", telefone: "11999990000" })!,
+  contatoDoDocumento("ct_1", { customer_code: "DEMO-BANCO-AURORA", nome: "Renata Okubo", papel: "gestor_cliente", email: "renata@exemplo.com.br" })!,
+  contatoDoDocumento("ct_2", { customer_code: "DEMO-BANCO-AURORA", nome: "Camila Duarte", papel: "gerenciadora", empresa: "Souza & Lopes", telefone: "11999990000" })!,
 ];
 
 const noop = () => undefined;
@@ -71,7 +71,7 @@ function props(overrides: Partial<ClientesViewProps> = {}): ClientesViewProps {
     onSegmento: noop,
     busca: "",
     onBusca: noop,
-    selecionado: CADASTROS.find((cadastro) => cadastro.id === "ITAU-UNIBANCO")!,
+    selecionado: CADASTROS.find((cadastro) => cadastro.id === "DEMO-BANCO-AURORA")!,
     onSelecionar: noop,
     aba: "dados",
     onAba: noop,
@@ -122,16 +122,16 @@ const CABECALHO_E_LISTA = [
   "2",
   "Novo prospect",
   "Clientes",
-  "BS",
-  "Banco Safra",
-  "Sem contrato",
   "BP",
   LEGACY_CUSTOMER_CODE,
   "Contrato sem prazo",
   "Armazenagem",
-  "IU",
-  "Itaú Unibanco",
+  "DB",
+  "DEMO-Banco Aurora",
   "São Paulo/SP · Contrato até 30/06/2027",
+  "DB",
+  "DEMO-Banco Horizonte",
+  "Sem contrato",
   "Prospects",
   "GS",
   "Grupo SBF",
@@ -144,9 +144,9 @@ const CABECALHO_E_LISTA = [
 ];
 
 const FICHA_ITAU = [
-  "IU",
-  "Itaú Unibanco",
-  "Itaú Unibanco S.A.",
+  "DB",
+  "DEMO-Banco Aurora",
+  "DEMO-Banco Aurora S.A.",
   "CNPJ 11.222.333/0001-81",
   "São Paulo/SP",
   "Contrato até 30/06/2027",
@@ -166,9 +166,9 @@ describe("tela de Clientes e prospects", () => {
       ...CABECALHO_E_LISTA,
       ...FICHA_ITAU,
       "Código",
-      "ITAU-UNIBANCO",
+      "DEMO-BANCO-AURORA",
       "Razão social",
-      "Itaú Unibanco S.A.",
+      "DEMO-Banco Aurora S.A.",
       "CNPJ",
       "11.222.333/0001-81",
       "Cidade/UF",
@@ -211,7 +211,7 @@ describe("tela de Clientes e prospects", () => {
       "Editar",
       "Desativar",
       "—",
-      "Itaú Clube",
+      "DEMO-Banco Aurora Clube",
       "Inativo",
       "Editar",
       "Reativar",
@@ -223,7 +223,7 @@ describe("tela de Clientes e prospects", () => {
     expect(lista).toEqual([
       "2 pessoas · 2 empresas",
       "Novo contato",
-      "Itaú Unibanco",
+      "DEMO-Banco Aurora",
       "Cliente",
       "Renata Okubo",
       "Gestor do cliente",
@@ -242,7 +242,7 @@ describe("tela de Clientes e prospects", () => {
 
   it("aba Contratos: cada contrato com a vigência e a situação", () => {
     const lista = texts(render({ aba: "contratos" })).slice(CABECALHO_E_LISTA.length + FICHA_ITAU.length);
-    expect(lista).toEqual(["Contrato Itaú", "01/07/2025 a 30/06/2027", "Vigente", "RFQ 2021", "01/07/2021 a 30/06/2023", "Encerrado"]);
+    expect(lista).toEqual(["Contrato DEMO-Banco Aurora", "01/07/2025 a 30/06/2027", "Vigente", "RFQ 2021", "01/07/2021 a 30/06/2023", "Encerrado"]);
   });
 
   it("prospect: selo Prospect, Sem contrato e a ação Marcar como cliente", () => {

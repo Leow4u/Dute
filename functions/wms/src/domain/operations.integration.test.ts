@@ -1366,10 +1366,10 @@ describe("inventário de abertura transacional", () => {
 
   it("publica para o portal a trava de saída da abertura, da BTG e de outro cliente", async () => {
     await clearFirestore();
-    await db.collection("customers").doc("Itau").set({
-      code: "Itaú",
-      customer_code: "Itaú",
-      name: "Itaú Unibanco",
+    await db.collection("customers").doc("DEMO-Banco Aurora").set({
+      code: "DEMO-Banco Aurora",
+      customer_code: "DEMO-Banco Aurora",
+      name: "DEMO-Banco Aurora",
       sku_prefix: "ITAU",
       status: "active",
     });
@@ -1391,19 +1391,19 @@ describe("inventário de abertura transacional", () => {
       (
         await createOpeningInventorySessionTransaction(
           db,
-          { customer_code: "Itaú", idempotency_key: "portal-status-itau-start" },
+          { customer_code: "DEMO-Banco Aurora", idempotency_key: "portal-status-aurora-start" },
           actor,
         )
       ).session_id,
     );
     assert.equal(await outboundBlocked("BTG Pactual"), true);
-    assert.equal(await outboundBlocked("Itaú"), true);
+    assert.equal(await outboundBlocked("DEMO-Banco Aurora"), true);
     const btgStatus = await db.collection("client_portal_status").doc("BTG Pactual").get();
     assert.equal(btgStatus.data()?.customer_code, "BTG Pactual");
 
     // Sessão aberta antes desta publicação: o documento aparece na próxima contagem.
     await db.collection("client_portal_status").doc("BTG Pactual").delete();
-    await db.collection("client_portal_status").doc("Itaú").delete();
+    await db.collection("client_portal_status").doc("DEMO-Banco Aurora").delete();
     await recordCycleCountTransaction(
       db,
       openingCountInput(btgSession, { idempotency_key: "portal-status-btg-count" }),
@@ -1412,24 +1412,24 @@ describe("inventário de abertura transacional", () => {
     await recordCycleCountTransaction(
       db,
       openingCountInput(itauSession, {
-        customer_code: "Itaú",
+        customer_code: "DEMO-Banco Aurora",
         client_item_code: "7781-02",
         barcode: "7891000000002",
         location_id: "RUA-B/PRAT-01/CX-001",
-        idempotency_key: "portal-status-itau-count",
+        idempotency_key: "portal-status-aurora-count",
       }),
       actor,
     );
     assert.equal(await outboundBlocked("BTG Pactual"), true);
-    assert.equal(await outboundBlocked("Itaú"), true);
+    assert.equal(await outboundBlocked("DEMO-Banco Aurora"), true);
 
     // Concluir a abertura de um cliente não libera o portal do outro.
     await completeOpeningInventorySessionTransaction(
       db,
-      { customer_code: "Itaú", session_id: itauSession, idempotency_key: "portal-status-itau-complete" },
+      { customer_code: "DEMO-Banco Aurora", session_id: itauSession, idempotency_key: "portal-status-aurora-complete" },
       actor,
     );
-    assert.equal(await outboundBlocked("Itaú"), false);
+    assert.equal(await outboundBlocked("DEMO-Banco Aurora"), false);
     assert.equal(await outboundBlocked("BTG Pactual"), true);
 
     await completeOpeningInventorySessionTransaction(
@@ -1438,7 +1438,7 @@ describe("inventário de abertura transacional", () => {
       actor,
     );
     assert.equal(await outboundBlocked("BTG Pactual"), false);
-    assert.equal(await outboundBlocked("Itaú"), false);
+    assert.equal(await outboundBlocked("DEMO-Banco Aurora"), false);
   });
 
   it("normaliza códigos sem diferenciar caixa ou acentos e impede duplicidade", async () => {
@@ -2135,7 +2135,7 @@ describe("ledger manual e congelamento", () => {
     await clearFirestore();
     await db.collection("skus").doc("ITAU-000001").set({
       id: "ITAU-000001",
-      customer_code: "Itaú",
+      customer_code: "DEMO-Banco Aurora",
       cod_btg: "ITAU-000001",
       sku_code: "ITAU-000001",
       sku_code_key: "ITAU-000001",
@@ -2153,7 +2153,7 @@ describe("ledger manual e congelamento", () => {
 
     await assert.rejects(
       createInventoryMovementTransaction(db, entrada, actor),
-      /O SKU ITAU-000001 já está cadastrado para o cliente Itaú/,
+      /O SKU ITAU-000001 já está cadastrado para o cliente DEMO-Banco Aurora/,
     );
     await assert.rejects(
       createInventoryMovementTransaction(
@@ -2171,12 +2171,12 @@ describe("ledger manual e congelamento", () => {
 
     const doCliente = await createInventoryMovementTransaction(
       db,
-      { ...entrada, customer_code: "Itaú", idempotency_key: "manual-owner-3" },
+      { ...entrada, customer_code: "DEMO-Banco Aurora", idempotency_key: "manual-owner-3" },
       actor,
     );
     assert.equal(doCliente.qty_after, 3);
     const saldo = await db.collection("stock_balances").doc(String(doCliente.stock_balance_id)).get();
-    assert.equal(saldo.data()?.customer_code, "Itaú");
+    assert.equal(saldo.data()?.customer_code, "DEMO-Banco Aurora");
   });
 });
 

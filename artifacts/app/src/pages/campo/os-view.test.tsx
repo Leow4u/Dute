@@ -22,7 +22,7 @@ const FICHA = fichaDaLeitura("10211-01", {
   edicao: 5,
   demanda: "10211",
   customer_code: "ITAU",
-  cliente_nome: "Itaú Unibanco",
+  cliente_nome: "DEMO-Banco Aurora",
   servicos: ["transporte"],
   janela: { data: "2026-10-20", inicio: "07:30", fim: "18:00" },
   locais: { origem: { endereco: "Faria Lima 3500" }, destino: { endereco: "Torre B" } },

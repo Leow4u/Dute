@@ -51,7 +51,7 @@ function os(numero: string, extra: Record<string, unknown>): Record<string, unkn
     demanda: numero.slice(0, 5),
     seq: 1,
     customer_code: "ITAU",
-    cliente_nome: "Itaú Unibanco",
+    cliente_nome: "DEMO-Banco Aurora",
     tipo: "servico",
     status: "agendada",
     edicao: 2,
@@ -77,7 +77,7 @@ beforeEach(async () => {
   await fetch(`http://${host}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, { method: "DELETE" });
   const batch = db.batch();
   const set = (path: string, data: Record<string, unknown>) => batch.set(db.doc(path), data);
-  set("demands/10053", { numero: "10053", entrada: "direta", executar_ate: "2026-10-23T14:00:00-03:00", customer_name: "Itaú Unibanco", titulo: "Transporte de 6 cadeiras" });
+  set("demands/10053", { numero: "10053", entrada: "direta", executar_ate: "2026-10-23T14:00:00-03:00", customer_name: "DEMO-Banco Aurora", titulo: "Transporte de 6 cadeiras" });
   set(`${SERVICE_ORDERS_COLLECTION}/10045-01`, os("10045-01", {}));
   set(`${SERVICE_ORDERS_COLLECTION}/10046-01`, os("10046-01", { janela: { data: "2026-10-28", inicio: "09:00", fim: null } }));
   set(`${SERVICE_ORDERS_COLLECTION}/10053-01`, os("10053-01", { status: "em_execucao", janela: { data: "2026-10-23", inicio: "09:30", fim: null }, etapas: [etapa("saida_patio", "2026-10-23T12:30:00.000Z")] }));

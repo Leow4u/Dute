@@ -40,14 +40,14 @@ after(async () => {
   await deleteApp(app);
 });
 
-const cliente: CoreProfile = { uid: "cli-itau", role: "cliente", customerCode: "ITAU", name: "Renata" };
+const cliente: CoreProfile = { uid: "cli-aurora", role: "cliente", customerCode: "ITAU", name: "Renata" };
 const interno: CoreProfile = { uid: "ops-1", role: "interno", name: "Ops" };
 
 function mensagem(id: string, dados: Record<string, unknown>) {
   return db
     .collection("agent_messages")
     .doc(id)
-    .set({ id, conversation_id: "conv_1", customer_code: "ITAU", user_id: "cli-itau", role: "assistant", content: "Montei o cartão.", draft: { tipo: "anotacao", texto: "Entregas na Paulista só pela manhã", visibilidade: "todos" }, ...dados });
+    .set({ id, conversation_id: "conv_1", customer_code: "ITAU", user_id: "cli-aurora", role: "assistant", content: "Montei o cartão.", draft: { tipo: "anotacao", texto: "Entregas na Paulista só pela manhã", visibilidade: "todos" }, ...dados });
 }
 
 beforeEach(async () => {
@@ -72,7 +72,7 @@ describe("a anotação pelo cartão", () => {
     const id = idDaNota("ITAU", "Entregas na Paulista só pela manhã");
     assert.deepEqual(enviada, { id, status: "pending" });
     const nota = (await db.collection("ai_agent_notes").doc(id).get()).data();
-    assert.deepEqual([nota?.customer_code, nota?.status, nota?.visibility, nota?.source_conversation_id, nota?.suggested_by?.uid], ["ITAU", "pending", "todos", "conv_1", "cli-itau"]);
+    assert.deepEqual([nota?.customer_code, nota?.status, nota?.visibility, nota?.source_conversation_id, nota?.suggested_by?.uid], ["ITAU", "pending", "todos", "conv_1", "cli-aurora"]);
     const [evento] = await eventos("agente.anotacao_sugerida");
     assert.deepEqual([evento.payload, evento.actor.role, evento.source], [{ id, conversa: "conv_1" }, "cliente", "functions_core"]);
     assert.equal((await db.collection("agent_messages").doc("msg_agent_1").get()).get("draft_sent.request_id"), id);
@@ -144,7 +144,7 @@ describe("a coordenação escreve a anotação no Conhecimento", () => {
     const { id } = await suggestDuteNoteFor(db, cliente, { agent_message_id: "msg_agent_1" });
     assert.deepEqual(await writeDuteNoteFor(db, interno, { customer_code: "ITAU", text: "Entregas na Paulista só pela manhã", visibility: "equipe" }), { id, status: "active" });
     const nota = (await db.collection("ai_agent_notes").doc(id).get()).data();
-    assert.deepEqual([nota?.status, nota?.visibility, nota?.suggested_by?.uid, nota?.written_by?.uid, nota?.source_message_id], ["active", "equipe", "cli-itau", "ops-1", "msg_agent_1"]);
+    assert.deepEqual([nota?.status, nota?.visibility, nota?.suggested_by?.uid, nota?.written_by?.uid, nota?.source_message_id], ["active", "equipe", "cli-aurora", "ops-1", "msg_agent_1"]);
     assert.deepEqual((await eventos()).map((evento) => evento.type).sort(), ["agente.anotacao_escrita", "agente.anotacao_sugerida"]);
   });
 

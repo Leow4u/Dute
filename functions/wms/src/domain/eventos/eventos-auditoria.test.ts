@@ -170,7 +170,7 @@ describe("createEventoEvent", () => {
         type: "evento.edicao_salva",
         customer_code: "BTG Pactual",
         edition_id: EDICAO,
-        descricao: "B2B Conference Necton · 2027",
+        descricao: "B2B Conference DEMO-Banco Cerrado · 2027",
         payload: exemplo("evento.edicao_salva"),
       },
       cristiane,
@@ -181,7 +181,7 @@ describe("createEventoEvent", () => {
     assert.equal(dados.id, caminho.slice("events/".length));
     assert.equal(dados.type, "evento.edicao_salva");
     assert.equal(dados.title, "Edição do evento salva");
-    assert.equal(dados.description, "B2B Conference Necton · 2027");
+    assert.equal(dados.description, "B2B Conference DEMO-Banco Cerrado · 2027");
     assert.equal(dados.severity, "info");
     assert.equal(dados.entity_type, "client_event_edition");
     assert.equal(dados.entity_id, EDICAO);
@@ -203,7 +203,7 @@ describe("createEventoEvent", () => {
     createEventoEvent(
       transaction,
       db,
-      { type: "evento.arquivado", customer_code: "BTG Pactual", edition_id: null, descricao: "B2B Conference Necton", payload: exemplo("evento.arquivado") },
+      { type: "evento.arquivado", customer_code: "BTG Pactual", edition_id: null, descricao: "B2B Conference DEMO-Banco Cerrado", payload: exemplo("evento.arquivado") },
       cristiane,
     );
     const [{ caminho, dados }] = criados;
@@ -223,7 +223,7 @@ describe("createEventoEvent", () => {
             type: "evento.edicao_enviada",
             customer_code: "BTG Pactual",
             edition_id: EDICAO,
-            descricao: "B2B Conference Necton · 2027",
+            descricao: "B2B Conference DEMO-Banco Cerrado · 2027",
             payload: { ...exemplo("evento.edicao_enviada"), valor_declarado_cents: 100 },
           },
           cristiane,

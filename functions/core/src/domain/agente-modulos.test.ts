@@ -186,8 +186,8 @@ describe("o Comercial, para quem orça", () => {
 
   it("a LPU com o preço da tabela do cliente; o item que não se orça e o inativo ficam de fora", async () => {
     const itens = await rodar("lpu", escopo("comercial"));
-    assert.deepEqual(itens.tabelas.map((tabela: Record<string, unknown>) => [tabela.tabela, tabela.vigente_de, tabela.do_cliente]), [["Tabela Itaú 2026", "2026-01-01", true]]);
-    assert.deepEqual(itens.itens.map((linha: Record<string, unknown>) => [linha.item, linha.precos]), [["Mesa", [{ tabela: "Tabela Itaú 2026", preco: "R$ 850,00" }]]]);
+    assert.deepEqual(itens.tabelas.map((tabela: Record<string, unknown>) => [tabela.tabela, tabela.vigente_de, tabela.do_cliente]), [["Tabela DEMO-Banco Aurora 2026", "2026-01-01", true]]);
+    assert.deepEqual(itens.itens.map((linha: Record<string, unknown>) => [linha.item, linha.precos]), [["Mesa", [{ tabela: "Tabela DEMO-Banco Aurora 2026", preco: "R$ 850,00" }]]]);
     const semTabela = await rodar("lpu", escopo("comercial", "NOVO"), { texto: "montagem" });
     assert.deepEqual(semTabela.tabelas.map((tabela: Record<string, unknown>) => [tabela.tabela, tabela.do_cliente]), [["Padrão Dutelog", false]]);
     assert.deepEqual(semTabela.itens.map((linha: { precos: Array<{ preco: string }> }) => linha.precos.map((preco) => preco.preco)), [["R$ 1.200,00"], ["R$ 900,00"]]);
@@ -210,10 +210,10 @@ describe("o Comercial, para quem orça", () => {
     const dados = {
       ...DADOS,
       price_tables: porId(
-        tabela("pt_itau_2025", "ITAU", "Tabela Itaú 2025", "Comercial", "encerrada", "2025-01-01", "2025-12-31", "700"),
-        tabela("pt_itau_2026", "ITAU", "Tabela Itaú 2026", "Comercial", "encerrada", "2026-01-01", "2026-12-31", "850"),
-        tabela("pt_itau_2027", "ITAU", "Tabela Itaú 2027", "Comercial", "ativa", "2027-01-01", null, "990"),
-        tabela("pt_itau_noite", "ITAU", "Tabela Itaú Noturna", "Noturna", "ativa", "2026-03-01", null, "1100"),
+        tabela("pt_itau_2025", "ITAU", "Tabela DEMO-Banco Aurora 2025", "Comercial", "encerrada", "2025-01-01", "2025-12-31", "700"),
+        tabela("pt_itau_2026", "ITAU", "Tabela DEMO-Banco Aurora 2026", "Comercial", "encerrada", "2026-01-01", "2026-12-31", "850"),
+        tabela("pt_itau_2027", "ITAU", "Tabela DEMO-Banco Aurora 2027", "Comercial", "ativa", "2027-01-01", null, "990"),
+        tabela("pt_itau_noite", "ITAU", "Tabela DEMO-Banco Aurora Noturna", "Noturna", "ativa", "2026-03-01", null, "1100"),
         tabela("pt_brad_2025", "BRAD", "Tabela Brad 2025", "Comercial", "encerrada", "2025-01-01", "2025-12-31", "600"),
         tabela("pt_padrao", null, "Padrão Dutelog", "Comercial", "ativa", "2026-01-01", null, "900"),
         tabela("pt_padrao_fds", null, "Padrão Fim de semana", "Fim de semana", "ativa", "2026-01-01", null, "1300"),
@@ -221,15 +221,15 @@ describe("o Comercial, para quem orça", () => {
     };
     const precos = (resposta: Record<string, any>) => resposta.itens.find((linha: Record<string, unknown>) => linha.item === "Mesa")?.precos;
 
-    const itau = await rodarCom(dados, "lpu", escopo("comercial"));
-    assert.equal(itau.dia, "2026-10-23");
+    const aurora = await rodarCom(dados, "lpu", escopo("comercial"));
+    assert.equal(aurora.dia, "2026-10-23");
     // Uma por variante: a Comercial e a Noturna do cliente; a Padrão só na variante em que ele não tem tabela.
-    assert.deepEqual(precos(itau), [
-      { tabela: "Tabela Itaú 2026 · Comercial", preco: "R$ 850,00" },
+    assert.deepEqual(precos(aurora), [
+      { tabela: "Tabela DEMO-Banco Aurora 2026 · Comercial", preco: "R$ 850,00" },
       { tabela: "Padrão Fim de semana · Fim de semana", preco: "R$ 1.300,00" },
-      { tabela: "Tabela Itaú Noturna · Noturna", preco: "R$ 1.100,00" },
+      { tabela: "Tabela DEMO-Banco Aurora Noturna · Noturna", preco: "R$ 1.100,00" },
     ]);
-    assert.deepEqual(itau.tabelas[0], { tabela: "Tabela Itaú 2026 · Comercial", vigente_de: "2026-01-01", vigente_ate: "2026-12-31", do_cliente: true });
+    assert.deepEqual(aurora.tabelas[0], { tabela: "Tabela DEMO-Banco Aurora 2026 · Comercial", vigente_de: "2026-01-01", vigente_ate: "2026-12-31", do_cliente: true });
 
     // O cliente que tem tabela na variante, mas nenhuma que valha hoje, fica sem preço nela: nunca a Padrão por engano.
     const brad = await rodarCom(dados, "lpu", escopo("comercial", "BRAD"));

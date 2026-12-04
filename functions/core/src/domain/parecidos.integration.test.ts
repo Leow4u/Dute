@@ -66,7 +66,7 @@ beforeEach(async () => {
   batch.set(db.doc("demands/20050"), { numero: "20050", customer_code: "SAFRA", etapa: "em_montagem" });
   batch.set(db.doc(`${AI_CASE_MEMORY_COLLECTION}/10045`), lembranca("10045", "ITAU", 14, "2026-10-20T00:00:00.000Z"));
   batch.set(db.doc(`${AI_CASE_MEMORY_COLLECTION}/10046`), lembranca("10046", "ITAU", 30, "2026-10-21T00:00:00.000Z"));
-  // O do Safra é idêntico ao pedido do Itaú e nunca aparece para ele.
+  // O do DEMO-Banco Horizonte é idêntico ao pedido do DEMO-Banco Aurora e nunca aparece para ele.
   batch.set(db.doc(`${AI_CASE_MEMORY_COLLECTION}/20001`), lembranca("20001", "SAFRA", 12, "2026-10-22T00:00:00.000Z"));
   await batch.commit();
 });
@@ -97,7 +97,7 @@ describe("os orçamentos parecidos", () => {
     assert.equal(resultado.lembrancas, 2);
     assert.deepEqual(await tudo(), antes);
 
-    // Pela demanda do Safra, só o do Safra.
+    // Pela demanda do DEMO-Banco Horizonte, só o do DEMO-Banco Horizonte.
     assert.deepEqual((await findSimilarQuotesFor(db, comercial, { ...PEDIDO, demanda: "20050" })).casos.map((caso) => caso.demanda), ["20001"]);
   });
 

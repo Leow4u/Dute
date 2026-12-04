@@ -30,7 +30,7 @@ import { clientScopedInventoryId, type OperationalActor } from "./operations.js"
  * A zona da BTG: A-01 com a CX-000121 da abertura (12 polos M e 8 G), A-02
  * com a CX-000141 da abertura (10 G) e a CX-000140 do recebimento (6 G, de
  * 06/11), B-09 com a CX-000130 da abertura (10 M), B-10 e C-02 vazias; Z-01
- * é do Itaú. Os saldos e o razão fecham com as caixas.
+ * é do DEMO-Banco Aurora. Os saldos e o razão fecham com as caixas.
  */
 
 const PROJECT_ID = "demo-dute-operations";
@@ -109,7 +109,7 @@ beforeEach(async () => {
     posicao("B-09", 9),
     posicao("B-10", 10),
     posicao("C-02", 12),
-    posicao("Z-01", 20, { customer_code: "Itaú" }),
+    posicao("Z-01", 20, { customer_code: "DEMO-Banco Aurora" }),
     caixaDaAbertura("CX-000121", "A-01", "2026-10-22T13:00:00.000Z", [
       [POLO_M, 12],
       [POLO_G, 8],
@@ -374,7 +374,7 @@ describe("as recusas do mover", () => {
   });
 
   it("a caixa de outro cliente", async () => {
-    await db.collection("warehouse_boxes").doc("CX-000500").set({ code: "CX-000500", customer_code: "Itaú", status: "stored", location_id: "Z-01", ...MEDIDAS });
+    await db.collection("warehouse_boxes").doc("CX-000500").set({ code: "CX-000500", customer_code: "DEMO-Banco Aurora", status: "stored", location_id: "Z-01", ...MEDIDAS });
     const erro = await recusa(mover({ box_code: "CX-000500", from_location_id: "Z-01", to_location_id: "B-09" }));
     assert.deepEqual([erro.code, erro.message], ["permission-denied", "A caixa pertence a outro cliente."]);
     await nadaMudou();
@@ -577,7 +577,7 @@ describe("a prévia do mover", () => {
     const antes = await contar();
     await previa();
     assert.deepEqual(await contar(), antes);
-    await db.collection("warehouse_boxes").doc("CX-000500").set({ code: "CX-000500", customer_code: "Itaú", status: "stored", location_id: "Z-01", ...MEDIDAS });
+    await db.collection("warehouse_boxes").doc("CX-000500").set({ code: "CX-000500", customer_code: "DEMO-Banco Aurora", status: "stored", location_id: "Z-01", ...MEDIDAS });
     assert.equal((await recusa(previa("CX-000500"))).code, "permission-denied");
     assert.equal(codigoDa(await recusa(previa("CX-000999"))), "BOX_MOVE_BOX_NOT_FOUND");
   });

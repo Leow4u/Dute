@@ -1,7 +1,7 @@
 import { TIPOS_DE_MOMENTO } from "@workspace/dominio";
 import { describe, expect, it } from "vitest";
 
-import { cronogramaDaNecton, feito, momento } from "@/test/eventos-necton";
+import { cronogramaDaDemoCerrado, feito, momento } from "@/test/eventos-demo-cerrado";
 
 import {
   adicionarOutro,
@@ -22,15 +22,15 @@ import {
  * EventosPortalLista.dc.html e as linhas do formulário que viram o patch.
  */
 
-const NECTON = cronogramaDaNecton();
+const DEMO_CERRADO = cronogramaDaDemoCerrado();
 
-function semHoraEm(tipos: readonly string[], cronograma = NECTON) {
+function semHoraEm(tipos: readonly string[], cronograma = DEMO_CERRADO) {
   return cronograma.map((item) => (tipos.includes(item.tipo) ? { ...item, previsto: { ...item.previsto, hora: null } } : item));
 }
 
 describe("o período da edição", () => {
   it("periodoDaEdicao: 28 e 29/01/2027, 14 a 16/05/2026, 03/09/2026, 30/01 a 02/02/2027, null sem montagem nem evento; rotuloDoPeriodo: Próxima e Última edição", () => {
-    expect(periodoDaEdicao(NECTON)).toBe("28 e 29/01/2027");
+    expect(periodoDaEdicao(DEMO_CERRADO)).toBe("28 e 29/01/2027");
     expect(
       periodoDaEdicao([momento("entrega_no_local", { data: "2026-05-14" }), momento("evento", { data: "2026-05-15" }), momento("desmontagem", { data: "2026-05-16" })]),
     ).toBe("14 a 16/05/2026");
@@ -38,9 +38,9 @@ describe("o período da edição", () => {
     expect(periodoDaEdicao([momento("montagem", { data: "2027-01-30" }), momento("desmontagem", { data: "2027-02-02" })])).toBe("30/01 a 02/02/2027");
     expect(periodoDaEdicao([momento("montagem", { data: "2026-12-30" }), momento("evento", { data: "2027-01-02" })])).toBe("30/12/2026 a 02/01/2027");
     expect(periodoDaEdicao([momento("coleta_no_cliente", { data: "2027-01-28" }), momento("retorno_ao_estoque", { data: "2027-01-30" })])).toBeNull();
-    expect(rotuloDoPeriodo(NECTON, "2026-11-27")).toBe("Próxima edição");
-    expect(rotuloDoPeriodo(NECTON, "2027-01-29")).toBe("Próxima edição");
-    expect(rotuloDoPeriodo(NECTON, "2027-01-30")).toBe("Última edição");
+    expect(rotuloDoPeriodo(DEMO_CERRADO, "2026-11-27")).toBe("Próxima edição");
+    expect(rotuloDoPeriodo(DEMO_CERRADO, "2027-01-29")).toBe("Próxima edição");
+    expect(rotuloDoPeriodo(DEMO_CERRADO, "2027-01-30")).toBe("Última edição");
     expect(rotuloDoPeriodo([], "2026-11-27")).toBeNull();
   });
 
@@ -53,7 +53,7 @@ describe("o período da edição", () => {
 
 describe("a linha do cronograma no cartão", () => {
   it("linhaDoCronograma: 'Montagem 28/01 10:00 · Evento 29/01 08:00 às 20:00 · Desmontagem 29/01 20:00' e, com o feito, 'Montagem feita 24/11 09:40 · Evento começou 25/11 08:00 · Desmontagem 25/11 18:00'", () => {
-    expect(linhaDoCronograma(NECTON)).toBe("Montagem 28/01 10:00 · Evento 29/01 08:00 às 20:00 · Desmontagem 29/01 20:00");
+    expect(linhaDoCronograma(DEMO_CERRADO)).toBe("Montagem 28/01 10:00 · Evento 29/01 08:00 às 20:00 · Desmontagem 29/01 20:00");
     const workshop = [
       momento("montagem", { data: "2026-11-24", hora: "08:00", ate: "12:00" }, { feito: feito("2026-11-24T11:00:00.000Z", "2026-11-24T12:40:00.000Z") }),
       momento("evento", { data: "2026-11-25", hora: "08:00", ate: "18:00" }, { feito: feito("2026-11-25T11:00:00.000Z") }),
@@ -70,7 +70,7 @@ describe("a linha do cronograma no cartão", () => {
     expect(linhaDoCronograma(semHora)).toBe("Montagem 28/01 · Evento 29/01 até 20:00 · Desmontagem 29/01");
     const semAte = semHora.map((item) => (item.tipo === "montagem" || item.tipo === "evento" ? { ...item, previsto: { ...item.previsto, ate: null } } : item));
     expect(linhaDoCronograma(semAte)).toBe("Montagem 28/01 · Evento 29/01 · Desmontagem 29/01");
-    const eventoSemAte = NECTON.map((item) => (item.tipo === "evento" ? { ...item, previsto: { ...item.previsto, ate: null } } : item));
+    const eventoSemAte = DEMO_CERRADO.map((item) => (item.tipo === "evento" ? { ...item, previsto: { ...item.previsto, ate: null } } : item));
     expect(linhaDoCronograma(eventoSemAte)).toBe("Montagem 28/01 10:00 · Evento 29/01 08:00 · Desmontagem 29/01 20:00");
   });
 });
@@ -108,7 +108,7 @@ describe("os ids que o servidor dá", () => {
 describe("as linhas do formulário", () => {
   it("linhasDoFormulario dá os sete tipos na ordem, com o id e o local do momento gravado, e os outros gravados; adicionarOutro acrescenta a linha vazia até cinco", () => {
     const gravado = [
-      ...NECTON.map((item) => (item.tipo === "montagem" ? { ...item, previsto: { ...item.previsto, local: "Salão Azul" } } : item)),
+      ...DEMO_CERRADO.map((item) => (item.tipo === "montagem" ? { ...item, previsto: { ...item.previsto, local: "Salão Azul" } } : item)),
       momento("outro", { data: "2027-01-27", hora: "15:00" }, { id: "mo_000000aa", rotulo: "Ensaio" }),
     ];
     const linhas = linhasDoFormulario(gravado);
@@ -135,7 +135,7 @@ describe("as linhas do formulário", () => {
   });
 
   it("cronogramaDasLinhas pula a linha sem data, manda o id só na linha que o tem (a nova vai sem a chave) e null em ate, local e observacao vazios", () => {
-    const linhas = linhasDoFormulario(NECTON).map((linha) => (linha.tipo === "desmontagem" ? { ...linha, data: "" } : linha));
+    const linhas = linhasDoFormulario(DEMO_CERRADO).map((linha) => (linha.tipo === "desmontagem" ? { ...linha, data: "" } : linha));
     const nova: LinhaDoCronograma = { id: null, tipo: "outro", rotulo: " Ensaio ", data: "2027-01-27", hora: "", ate: "", local: "", observacao: "" };
     const soComRotulo: LinhaDoCronograma = { ...nova, rotulo: "Só o rótulo", data: "" };
     const cronograma = cronogramaDasLinhas([...linhas, nova, soComRotulo]);

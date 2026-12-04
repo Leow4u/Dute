@@ -294,23 +294,23 @@ describe("o texto de cada modelo", () => {
 
 describe("quem recebe", () => {
   const contatos = [
-    { nome: "Gestora", email: "Gestora@Itau.com", papel: "gestor_cliente", avisos: ["os_agendada", "nf_emitida"] },
-    { nome: "Financeiro", email: "financeiro@itau.com", papel: "financeiro", avisos: ["nf_emitida"] },
+    { nome: "Gestora", email: "Gestora@aurora.example", papel: "gestor_cliente", avisos: ["os_agendada", "nf_emitida"] },
+    { nome: "Financeiro", email: "financeiro@aurora.example", papel: "financeiro", avisos: ["nf_emitida"] },
     { nome: "Gerenciadora", email: "obra@gerenciadora.com", papel: "gerenciadora", avisos: ["os_agendada", "nf_emitida"] },
-    { nome: "Sem o modelo", email: "outro@itau.com", papel: "outro", avisos: [] },
-    { nome: "Inativo", email: "inativo@itau.com", papel: "gestor_cliente", avisos: ["os_agendada"], ativo: false },
+    { nome: "Sem o modelo", email: "outro@aurora.example", papel: "outro", avisos: [] },
+    { nome: "Inativo", email: "inativo@aurora.example", papel: "gestor_cliente", avisos: ["os_agendada"], ativo: false },
     { nome: "Sem e-mail", email: null, papel: "gestor_cliente", avisos: ["os_agendada"] },
     { nome: "E-mail inválido", email: "sem-arroba", papel: "gestor_cliente", avisos: ["os_agendada"] },
-    { nome: "Repetido", email: "gestora@itau.com", papel: "gestor_cliente", avisos: ["os_agendada"] },
+    { nome: "Repetido", email: "gestora@aurora.example", papel: "gestor_cliente", avisos: ["os_agendada"] },
   ];
 
   it("o e-mail só vai a quem ligou o modelo, ativo e com e-mail", () => {
-    assert.deepEqual(destinatariosDoModelo("os_agendada", contatos), ["gestora@itau.com", "obra@gerenciadora.com"]);
+    assert.deepEqual(destinatariosDoModelo("os_agendada", contatos), ["gestora@aurora.example", "obra@gerenciadora.com"]);
     assert.deepEqual(destinatariosDoModelo("os_concluida", contatos), []);
   });
 
   it("a NF, que leva valor, só ao gestor e ao financeiro do cliente, nunca à gerenciadora", () => {
-    assert.deepEqual(destinatariosDoModelo("nf_emitida", contatos), ["financeiro@itau.com", "gestora@itau.com"]);
+    assert.deepEqual(destinatariosDoModelo("nf_emitida", contatos), ["financeiro@aurora.example", "gestora@aurora.example"]);
     assert.equal(contatoPodeReceber("nf_emitida", "gerenciadora"), false);
     assert.equal(contatoPodeReceber("nf_emitida", "outro"), false);
     assert.equal(contatoPodeReceber("os_concluida", "gerenciadora"), true);
@@ -336,8 +336,8 @@ describe("o e-mail", () => {
   });
 
   it("o assunto, o texto e o link da tela do portal no endereço do ambiente", () => {
-    assert.deepEqual(emailDoAviso(aviso, ["gestora@itau.com"], "https://app.dutelog.com.br/"), {
-      to: ["gestora@itau.com"],
+    assert.deepEqual(emailDoAviso(aviso, ["gestora@aurora.example"], "https://app.dutelog.com.br/"), {
+      to: ["gestora@aurora.example"],
       subject: "OS 10050-01 agendada · Dutelog",
       text: "OS 10050-01 agendada\nDesmontagem, transporte e montagem · 28/10/2026 08:00–12:00\n\nhttps://app.dutelog.com.br/portal/servicos?os=10050-01\n\nDutelog Soluções Logísticas",
     });
@@ -346,7 +346,7 @@ describe("o e-mail", () => {
   it("o da OS concluída diz que o comprovante, com a assinatura e as fotos do final, está no link", () => {
     const concluida = avisoDoEvento(evento("os.completed", { id: "10050-01", instante: "2026-10-28T14:40:00.000Z" }), OS)!;
     assert.equal(
-      emailDoAviso(concluida, ["gestora@itau.com"], "https://app.dutelog.com.br")?.text,
+      emailDoAviso(concluida, ["gestora@aurora.example"], "https://app.dutelog.com.br")?.text,
       "OS 10050-01 concluída\nDesmontagem, transporte e montagem · concluída em 28/10/2026 11:40\n\nO comprovante, com a assinatura e as fotos do final, está no portal:\nhttps://app.dutelog.com.br/portal/servicos/comprovante?os=10050-01\n\nDutelog Soluções Logísticas",
     );
   });
@@ -365,7 +365,7 @@ describe("o e-mail", () => {
 });
 
 describe("o envio pelo Resend", () => {
-  const email = { id: "mail_evt_1", from: "Dutelog <avisos@dutelog.com.br>", to: ["gestora@itau.com"], subject: "OS agendada · Dutelog", text: "texto" };
+  const email = { id: "mail_evt_1", from: "Dutelog <avisos@dutelog.com.br>", to: ["gestora@aurora.example"], subject: "OS agendada · Dutelog", text: "texto" };
 
   it("manda a chave no cabeçalho e o id do e-mail como chave de idempotência", async () => {
     const chamadas: Array<{ url: string; init: RequestInit }> = [];
@@ -398,7 +398,7 @@ describe("o envio pelo Resend", () => {
     assert.equal(emailParaQualquerContato("dute-prod"), true);
     for (const projeto of ["dute-homolog", "dute-btg", "", undefined]) assert.equal(emailParaQualquerContato(projeto), false, String(projeto));
     assert.equal(soDaDutelog(["ana@dutelog.com.br", " Leo@Dutelog.com.br "]), true);
-    for (const para of [["gestora@itau.com"], ["ana@dutelog.com.br", "gestora@itau.com"], ["ana@dutelog.com.br.itau.com"], []]) {
+    for (const para of [["gestora@aurora.example"], ["ana@dutelog.com.br", "gestora@aurora.example"], ["ana@dutelog.com.br.aurora.example"], []]) {
       assert.equal(soDaDutelog(para), false, para.join(","));
     }
     const enviados: string[][] = [];

@@ -74,7 +74,7 @@ toda data sai no horário de São Paulo, como `lib/warehouse-ops/romaneio.ts`.
 
 **Files:**
 - Create: `artifacts/app/src/lib/eventos/registrada.ts`
-- Create: `artifacts/app/src/test/edicao-da-necton.ts` (a edição sintética que todos os testes desta parte usam)
+- Create: `artifacts/app/src/test/edicao-da-demo-cerrado.ts` (a edição sintética que todos os testes desta parte usam)
 - Create: `artifacts/app/src/pages/client/evento-registrado-view.tsx`, `artifacts/app/src/pages/client/evento-registrado.tsx`
 - Modify: `artifacts/app/src/pages/client/evento-formulario.tsx` (parte 4: em `ClienteEventoEdicao`, fora de `rascunho`, renderiza `<ClienteEventoRegistrado id={id} />` no lugar do `Redirect`; `null` continua indo à lista). `App.tsx` e `pages/client/index.ts` não mudam para essa rota: a rota, o `telaSobDemanda` e o export de `ClienteEventoEdicao` são da parte 4, e os dois arquivos só ganham o romaneio na T2. A lista (`pages/client/eventos.tsx`) também é da parte 4 e não muda nesta tarefa.
 - Test: `artifacts/app/src/lib/eventos/registrada.test.ts`, `artifacts/app/src/pages/client/evento-registrado-view.test.tsx`, `artifacts/app/src/pages/client/evento-formulario-registrada.test.tsx` (jsdom: o ramo de `ClienteEventoEdicao`)
@@ -87,7 +87,7 @@ toda data sai no horário de São Paulo, como `lib/warehouse-ops/romaneio.ts`.
   - `type LinhaDoQueFoi = { chave: string; nome: string; codigo: string; foi: number | null; voltou: number | null; diferenca: string | null }`; `linhasDoQueFoiEVoltou(edicao)` (`nome` por `nomeComTamanho`; `diferenca` "2 não voltaram", "2 avariadas · alça quebrada", "1 avariada · tampo riscado", "1 não voltou · 2 avariadas", igual ou antes do retorno → null); `linhasComDiferenca(linhas)`; `LINHAS_A_VISTA_DO_QUE_FOI = 8` (nomes que não colidem com `comDiferenca` e `LINHAS_A_VISTA_NO_RETORNO` da parte 9; a frase "Mostrando 8 de N itens" é o `textoDoMostrando` da parte 4, consumido, não refeito).
   - `totaisDoRetorno(edicao): { foi: number | null; voltou: number | null; naoVoltaram: number; avariadas: number; coleta: { quantidade: number; voltou: number | null; distribuidos: number | null } | null }` e `textoDosTotais(totais): { foi: [string, string]; voltou: [string, string] }` → `["2.000 peças", "100 itens e 2.190 produtos do cliente"]`, `["1.994 peças", "3 não voltaram · 3 avariadas · 1.930 produtos"]`; sem o fato, "—".
   - `type LinhaDaEdicao = { id: string; texto: string; esta: boolean }`; `edicoesDoEvento(edicoes: readonly EdicaoView[], atualId: string)`, da mais recente à mais antiga, "2026 · 14 a 16/05/2026 · Expo Center Norte · fechada" (sem o período quando `periodoDaEdicao` é null) e "· esta" na atual; `podeCancelarNoPortal(status)` (só `enviado`); `hrefDoRomaneioDaEdicao(id)` → `/portal/eventos/romaneio?id=<id>`.
-- Produces (`test/edicao-da-necton.ts`): `EDICAO_DA_NECTON: EdicaoView` (`id: "ced_necton2027"`, "B2B Conference Necton", `label: "2027"`, `status: "fechado"`, o onde e o contato da prancha, os sete momentos com previsto e feito, dez itens com `foi`/`voltou`/`avariadas`/`nao_voltaram` somando 2.000/1.994/3/3, coleta 2.190 com `voltou: 1930`, `pedido` PED-0007 com `volumes_total: 38`, lacre 88412 e dois volumes com itens, equipe, 15 fotos em cinco momentos, dois documentos do cliente), `EDICAO_ENVIADA_SO_COLETA` (`status: "enviado"`, `itens: []`, `pedido: null`), `edicaoEm(status, sobrescrita?)`, `NOMES_E_CODIGOS_DA_NECTON`.
+- Produces (`test/edicao-da-demo-cerrado.ts`): `EDICAO_DA_DEMO_CERRADO: EdicaoView` (`id: "ced_democerrado2027"`, "B2B Conference DEMO-Banco Cerrado", `label: "2027"`, `status: "fechado"`, o onde e o contato da prancha, os sete momentos com previsto e feito, dez itens com `foi`/`voltou`/`avariadas`/`nao_voltaram` somando 2.000/1.994/3/3, coleta 2.190 com `voltou: 1930`, `pedido` PED-0007 com `volumes_total: 38`, lacre 88412 e dois volumes com itens, equipe, 15 fotos em cinco momentos, dois documentos do cliente), `EDICAO_ENVIADA_SO_COLETA` (`status: "enviado"`, `itens: []`, `pedido: null`), `edicaoEm(status, sobrescrita?)`, `NOMES_E_CODIGOS_DA_DEMO_CERRADO`.
 - Produces (páginas): `EventoRegistradoView({ estado: "carregando" | "nao_encontrada" | "erro" | "pronta", edicao, edicoes: LinhaDaEdicao[], onImprimir, cancelar?: { aberto, ocupado, erro: string | null, onAbrir, onConfirmar, onFechar }, leitura? })`; `ClienteEventoRegistrado({ id })`: a edição por `useEdicaoDoEvento(id)` (parte 4, sem `useDocumentoDoPortal` direto; o `estado` como em `comprovante.tsx`: `null` → `nao_encontrada`, `erro` → `erro`, `undefined` → `carregando`, senão `pronta`; `tentando`, `tentar`, `falta` e `lidaEm` vão na `leitura`), `useLeituraDoPortal` das edições do evento com `where("customer_code","==",code)` e `where("event_id","==",eventId)` (duas igualdades sem `orderBy`: não pede índice) e `edicaoDaLeitura` no `mapear`, o cancelar por `cancelarEdicao({ id, idempotency_key })` com a chave gerada ao abrir o diálogo e mantida até fechar. As páginas desta tarefa exportam só `EventoRegistradoView` (`evento-registrado-view.tsx`) e `ClienteEventoRegistrado({ id })` (`evento-registrado.tsx`, importado por `evento-formulario.tsx`), um componente por arquivo, como o par `comprovante.tsx`/`comprovante-view.tsx` (`evento-registrado.tsx` não reexporta a view); nenhum segundo `ClienteEventoEdicao`, que segue sendo o da parte 4.
 - Produces (o ramo de `ClienteEventoEdicao`, parte 4): `rascunho` → `ClienteEventoFormulario`, como antes; qualquer outro status → `<ClienteEventoRegistrado id={id} />`; `null` (apagada, ou de outro cliente) → `Redirect` a `ROTA_EVENTOS`, como antes; a espera e o `erro` ficam como a parte 4 os deixou.
 
@@ -106,46 +106,46 @@ it("o previsto sem hora diz só o dia", () => {
   expect(previstoEmTexto({ tipo: "montagem", data: "2027-01-28", hora: null, ate: "19:00" })).toBe("previsto 28/01 até 19:00");
 });
 it("a capa e o que aconteceu, na ordem da prancha", () => {
-  expect(resumoDaCapa(EDICAO_DA_NECTON)).toBe("Edição 2027 · 28 e 29/01/2027 · Hotel Unique · PED-0007");
+  expect(resumoDaCapa(EDICAO_DA_DEMO_CERRADO)).toBe("Edição 2027 · 28 e 29/01/2027 · Hotel Unique · PED-0007");
   expect(resumoDaCapa(edicaoEm("enviado", { cronograma: [], pedido: null }))).toBe("Edição 2027 · Hotel Unique"); // periodoDaEdicao null: sem o período
-  expect(linhasDoQueAconteceu(EDICAO_DA_NECTON).map((l) => l.titulo)).toEqual(["Pedido enviado", "Confirmado", "Separado", "Coleta no cliente", "Entrega no local", "Montagem", "Evento", "Desmontagem e coleta", "Retorno ao estoque Dutelog", "Entrega de volta no cliente", "Edição fechada"]);
-  expect(linhasDoQueAconteceu(EDICAO_DA_NECTON)[2]).toMatchObject({ por: "no armazém", dados: ["38 volumes · lacre 88412"], romaneio: true });
+  expect(linhasDoQueAconteceu(EDICAO_DA_DEMO_CERRADO).map((l) => l.titulo)).toEqual(["Pedido enviado", "Confirmado", "Separado", "Coleta no cliente", "Entrega no local", "Montagem", "Evento", "Desmontagem e coleta", "Retorno ao estoque Dutelog", "Entrega de volta no cliente", "Edição fechada"]);
+  expect(linhasDoQueAconteceu(EDICAO_DA_DEMO_CERRADO)[2]).toMatchObject({ por: "no armazém", dados: ["38 volumes · lacre 88412"], romaneio: true });
   const soColeta = linhasDoQueAconteceu(EDICAO_ENVIADA_SO_COLETA);
   expect(soColeta.map((l) => l.titulo)).toEqual(["Pedido enviado", "Coleta no cliente", "Entrega no local", "Montagem", "Evento", "Desmontagem e coleta", "Retorno ao estoque Dutelog", "Entrega de volta no cliente"]);
   expect(soColeta.slice(1).every((l) => l.feito === null && l.previsto !== null)).toBe(true);
 });
 it("o que foi e o que voltou: a diferença por item e os totais", () => {
-  const linhas = linhasDoQueFoiEVoltou(EDICAO_DA_NECTON);
+  const linhas = linhasDoQueFoiEVoltou(EDICAO_DA_DEMO_CERRADO);
   expect(linhas[0]).toMatchObject({ nome: "Polo Masculino Piquet Arpoador · G", codigo: "A.01.0809.002.G", foi: 200, voltou: 198, diferenca: "2 não voltaram" });
   expect(linhasComDiferenca(linhas)).toHaveLength(4);
   expect(textoDoMostrando(LINHAS_A_VISTA_DO_QUE_FOI, linhas.length)).toBe("Mostrando 8 de 10 itens"); // textoDoMostrando é o da parte 4
-  expect(totaisDoRetorno(EDICAO_DA_NECTON)).toEqual({ foi: 2000, voltou: 1994, naoVoltaram: 3, avariadas: 3, coleta: { quantidade: 2190, voltou: 1930, distribuidos: 260 } });
+  expect(totaisDoRetorno(EDICAO_DA_DEMO_CERRADO)).toEqual({ foi: 2000, voltou: 1994, naoVoltaram: 3, avariadas: 3, coleta: { quantidade: 2190, voltou: 1930, distribuidos: 260 } });
   expect(textoDosTotais(totaisDoRetorno(EDICAO_ENVIADA_SO_COLETA)).foi).toEqual(["—", "2.190 produtos do cliente"]);
 });
 it("as edições do evento, o cancelar e o romaneio", () => {
-  expect(edicoesDoEvento([EDICAO_DA_NECTON, edicaoEm("fechado", { id: "ced_2026", label: "2026" })], "ced_necton2027")[0]).toMatchObject({ esta: true });
+  expect(edicoesDoEvento([EDICAO_DA_DEMO_CERRADO, edicaoEm("fechado", { id: "ced_2026", label: "2026" })], "ced_democerrado2027")[0]).toMatchObject({ esta: true });
   expect(STATUS_DA_EDICAO.filter(podeCancelarNoPortal)).toEqual(["enviado"]);
-  expect(hrefDoRomaneioDaEdicao("ced_necton2027")).toBe("/portal/eventos/romaneio?id=ced_necton2027");
+  expect(hrefDoRomaneioDaEdicao("ced_democerrado2027")).toBe("/portal/eventos/romaneio?id=ced_democerrado2027");
 });
 ```
 
 `evento-registrado-view.test.tsx` (`renderToStaticMarkup` em `<Router ssrPath="/portal/eventos/edicao">`, como `comprovante-view.test.tsx`):
 
 ```ts
-it("a edição fechada da Necton: só rótulos, dados e ações; sem caixa, fatura, legenda nem nome da equipe da Dutelog fora de Equipe", () => {
-  const html = render("pronta", EDICAO_DA_NECTON);
+it("a edição fechada da DEMO-Banco Cerrado: só rótulos, dados e ações; sem caixa, fatura, legenda nem nome da equipe da Dutelog fora de Equipe", () => {
+  const html = render("pronta", EDICAO_DA_DEMO_CERRADO);
   expect(textosForaDaLista(html, [
-    "Eventos", "B2B Conference Necton", "Fechado", "Edição 2027 · 28 e 29/01/2027 · Hotel Unique · PED-0007", "PDF da edição", "Nova edição a partir desta",
+    "Eventos", "B2B Conference DEMO-Banco Cerrado", "Fechado", "Edição 2027 · 28 e 29/01/2027 · Hotel Unique · PED-0007", "PDF da edição", "Nova edição a partir desta",
     "Foi", "2.000 peças", "100 itens e 2.190 produtos do cliente", "Voltou", "1.994 peças", "3 não voltaram · 3 avariadas · 1.930 produtos", "Fotos", "15",
     "O que aconteceu", "Pedido enviado", "pelo cliente", "Confirmado", "pela Dutelog", "Separado", "no armazém", "38 volumes · lacre 88412", "Romaneio", "Edição fechada",
     ...TIPOS_DE_MOMENTO.filter((t) => t !== "outro").map((t) => ROTULO_DO_MOMENTO[t]), /^previsto \d\d\/\d\d \d\d:\d\d( às \d\d:\d\d)?$/, /^\d\d\/\d\d(\/\d{4})? \d\d:\d\d( às \d\d:\d\d)?$/, /^\d+ fotos?$/, "2.190 produtos", "1.994 peças · 3 não voltaram · 3 avariadas",
-    "O que foi e o que voltou", "Todos · 10", "Com diferença · 4", "Buscar item", "Item", "Código", "Diferença", ...NOMES_E_CODIGOS_DA_NECTON, /^\d+$/, /não voltar(am|ou)|avariadas?/, "Do estoque Dutelog", "10 itens", "Produtos coletados no cliente", "260 distribuídos no evento", "Mostrando 8 de 10 itens", "Ver os 10 itens",
+    "O que foi e o que voltou", "Todos · 10", "Com diferença · 4", "Buscar item", "Item", "Código", "Diferença", ...NOMES_E_CODIGOS_DA_DEMO_CERRADO, /^\d+$/, /não voltar(am|ou)|avariadas?/, "Do estoque Dutelog", "10 itens", "Produtos coletados no cliente", "260 distribuídos no evento", "Mostrando 8 de 10 itens", "Ver os 10 itens",
     "Edições", "2027 · 28 e 29/01/2027 · Hotel Unique · fechada · esta", "Onde", "Hotel Unique", "Av. Brigadeiro Luís Antônio, 4700 · Jardim Paulista · São Paulo/SP", "Contato no local", "Cristiane", "Coleta e entrega de volta", "BTG Pactual · Faria Lima, 3477",
     "Equipe", "Dutelog", "Rafael S. e Marcos A.", "Cliente", "2 pessoas na montagem e no evento", "Veículo", "utilitário Dutelog",
   ])).toEqual([]);
   expect(html).not.toMatch(/CX-|Fatura|FAT-|R\$|Carregando/);
   expect(html).toMatch(/<article[^>]*class="print-area /);
-  expect(html).toMatch(/href="\/portal\/eventos\/romaneio\?id=ced_necton2027"/);
+  expect(html).toMatch(/href="\/portal\/eventos\/romaneio\?id=ced_democerrado2027"/);
 });
 it("em enviado, 'Cancelar' aparece e, só com coleta, não há pedido nem Romaneio; de confirmado em diante, sem Cancelar", () => {
   const enviada = render("pronta", EDICAO_ENVIADA_SO_COLETA, { cancelar: CANCELAR_FECHADO });
@@ -161,17 +161,17 @@ it("carregando, não encontrada, erro e o axe", async () => {
   expect(textosDaTela(render("carregando", null))).toEqual(["Eventos"]);
   expect(textosDaTela(render("nao_encontrada", null))).toContain("Edição não encontrada");
   expect(render("erro", null)).toMatch(/role="alert"[^>]*>Não foi possível carregar a edição\./);
-  for (const html of [render("pronta", EDICAO_DA_NECTON), render("pronta", EDICAO_ENVIADA_SO_COLETA, { cancelar: CANCELAR_FECHADO })]) expect(await violacoesDeAcessibilidade(html)).toEqual([]);
+  for (const html of [render("pronta", EDICAO_DA_DEMO_CERRADO), render("pronta", EDICAO_ENVIADA_SO_COLETA, { cancelar: CANCELAR_FECHADO })]) expect(await violacoesDeAcessibilidade(html)).toEqual([]);
 });
 ```
 
-`evento-formulario-registrada.test.tsx` (jsdom, no molde de `evento-formulario-rascunho.test.tsx` da parte 4: `vi.mock("@/lib/eventos/use-eventos")` com `useEdicaoDoEvento` devolvendo `{ edicao: estado.edicao, erro: false, tentando: false, tentar: vi.fn(), falta: null, lidaEm: null }`, o resto que `ClienteEventoEdicao` lê simulado como lá, e `vi.mock("@/pages/client/evento-registrado", () => ({ ClienteEventoRegistrado: ({ id }: { id: string }) => <p>Edição registrada {id}</p> }))`; monta em `/portal/eventos/edicao?id=ced_necton2027`; `ate` espera o estado chegar, como em `components/portal/sino-carregando.test.tsx`, sem tempo fixo):
+`evento-formulario-registrada.test.tsx` (jsdom, no molde de `evento-formulario-rascunho.test.tsx` da parte 4: `vi.mock("@/lib/eventos/use-eventos")` com `useEdicaoDoEvento` devolvendo `{ edicao: estado.edicao, erro: false, tentando: false, tentar: vi.fn(), falta: null, lidaEm: null }`, o resto que `ClienteEventoEdicao` lê simulado como lá, e `vi.mock("@/pages/client/evento-registrado", () => ({ ClienteEventoRegistrado: ({ id }: { id: string }) => <p>Edição registrada {id}</p> }))`; monta em `/portal/eventos/edicao?id=ced_democerrado2027`; `ate` espera o estado chegar, como em `components/portal/sino-carregando.test.tsx`, sem tempo fixo):
 
 ```ts
 it("fora de rascunho, a rota da edição abre a edição registrada, não a lista", async () => {
-  estado.edicao = edicaoEm("enviado", { id: "ced_necton2027" });
+  estado.edicao = edicaoEm("enviado", { id: "ced_democerrado2027" });
   // monta ClienteEventoEdicao
-  await ate(() => document.body.textContent?.includes("Edição registrada ced_necton2027"));
+  await ate(() => document.body.textContent?.includes("Edição registrada ced_democerrado2027"));
   expect(window.location.pathname).toBe("/portal/eventos/edicao");
 });
 it("a edição apagada ou de outro cliente continua voltando à lista", async () => {
@@ -217,7 +217,7 @@ Run: o comando do passo 2 e `cd C:\DEV\Dute; corepack pnpm run typecheck`. Expec
 - [ ] **Step 5: Commit**
 
 ```bash
-git add artifacts/app/src/lib/eventos/registrada.ts artifacts/app/src/lib/eventos/registrada.test.ts artifacts/app/src/test/edicao-da-necton.ts artifacts/app/src/pages/client/evento-registrado-view.tsx artifacts/app/src/pages/client/evento-registrado-view.test.tsx artifacts/app/src/pages/client/evento-registrado.tsx artifacts/app/src/pages/client/evento-formulario.tsx artifacts/app/src/pages/client/evento-formulario-registrada.test.tsx
+git add artifacts/app/src/lib/eventos/registrada.ts artifacts/app/src/lib/eventos/registrada.test.ts artifacts/app/src/test/edicao-da-demo-cerrado.ts artifacts/app/src/pages/client/evento-registrado-view.tsx artifacts/app/src/pages/client/evento-registrado-view.test.tsx artifacts/app/src/pages/client/evento-registrado.tsx artifacts/app/src/pages/client/evento-formulario.tsx artifacts/app/src/pages/client/evento-formulario-registrada.test.tsx
 git commit -m "feat(app): a edição registrada do evento no portal, com o cancelar da enviada"
 ```
 
@@ -229,7 +229,7 @@ git commit -m "feat(app): a edição registrada do evento no portal, com o cance
 - Test: `artifacts/app/src/lib/eventos/romaneio.test.ts`; `artifacts/app/src/pages/client/evento-romaneio-view.test.tsx`; `artifacts/app/src/lib/modules.test.ts` (`ROUTE_ACCESS`, linhas 108 a 120: `["/portal/eventos/romaneio", ["cliente"]]`; `portalModuleForPath("/portal/eventos/romaneio?id=ced_1")` → `"events"` no `it` das linhas 429 a 438); `artifacts/app/src/lib/document-title.test.ts` (linha 63: `["/portal/eventos/romaneio", "Dutelog | Romaneio"]`)
 
 **Interfaces:**
-- Consumes: `EVENTOS_LIBERADO` (`lib/liberacao.ts`, parte 1), para o spread da rota; `RomaneioDocumento` (`features/warehouse-ops/romaneio-documento.tsx`); `FolhaDoRomaneio`, `periodoDaSeparacao` (`lib/warehouse-ops/romaneio.ts`, linhas 12 a 51); `VolumeDoPedido`, `ItemDoVolume` (`lib/warehouse-ops/volumes-do-pedido.ts`, linhas 29 a 53); `pedidos-romaneio-view.tsx` (linhas 19 a 26 e 54 a 121) como molde; T1 (`EDICAO_DA_NECTON`, `hrefDoRomaneioDaEdicao`); `hrefDaEdicao`, `idDaEdicaoNaBusca` (parte 4); `nomeComTamanho`; `useEdicaoDoEvento(id)` (parte 4, `lib/eventos/use-eventos.ts`: a edição, sem `useDocumentoDoPortal` direto); `useClientOverview` (`pages/client/shared.tsx`, linha 417) para o nome do cliente.
+- Consumes: `EVENTOS_LIBERADO` (`lib/liberacao.ts`, parte 1), para o spread da rota; `RomaneioDocumento` (`features/warehouse-ops/romaneio-documento.tsx`); `FolhaDoRomaneio`, `periodoDaSeparacao` (`lib/warehouse-ops/romaneio.ts`, linhas 12 a 51); `VolumeDoPedido`, `ItemDoVolume` (`lib/warehouse-ops/volumes-do-pedido.ts`, linhas 29 a 53); `pedidos-romaneio-view.tsx` (linhas 19 a 26 e 54 a 121) como molde; T1 (`EDICAO_DA_DEMO_CERRADO`, `hrefDoRomaneioDaEdicao`); `hrefDaEdicao`, `idDaEdicaoNaBusca` (parte 4); `nomeComTamanho`; `useEdicaoDoEvento(id)` (parte 4, `lib/eventos/use-eventos.ts`: a edição, sem `useDocumentoDoPortal` direto); `useClientOverview` (`pages/client/shared.tsx`, linha 417) para o nome do cliente.
 - Produces (`lib/eventos/romaneio.ts`): `volumesDaEdicao(pedido: EdicaoView["pedido"]): VolumeDoPedido[]` (`id: "vol_<numero>"`, `aberto: false`, `unidades` = soma das `quantidade`, `caixa: null`, `pesoKg: peso_kg ?? null`, `fechadoEm: null`, `itens: [{ nome: nomeComTamanho({ nome: product_name, codigo: client_item_code, tamanho: size }), codigo: client_item_code, quantidade, tamanho? }]`); `folhaDoRomaneioDaEdicao(edicao, cliente: string): FolhaDoRomaneio | null` (null sem `pedido` ou sem `volumes`; `numero: order_number`, `destino: "<local> · <endereco>"`, `paraQuando`: o previsto de `entrega_no_local` como "28/01/2027 08:30", `lacre`, `separado: periodoDaSeparacao(separado_em, separado_em)`, `por: ""`); `type EstadoDoRomaneioDoEvento = "carregando" | "nao_encontrada" | "erro" | "sem_pedido" | "em_separacao" | "pronto"`; `estadoDoRomaneioDaEdicao(edicao: EdicaoView | null | undefined, erro: boolean)`.
 - Produces (páginas): `EventoRomaneioView({ estado, folha, voltar: { href, rotulo }, onImprimir, onTentar?, leitura? })` com `MENSAGENS = { carregando: "Carregando o romaneio…", nao_encontrada: "Edição não encontrada", erro: "Não foi possível carregar o romaneio.", sem_pedido: "Esta edição não tem pedido.", em_separacao: "Pedido em separação" }`; `ClienteEventoRomaneio()` (o `id` por `idDaEdicaoNaBusca`, a edição por `useEdicaoDoEvento(id)` e o `estado` por `estadoDoRomaneioDaEdicao(edicao, erro)`).
 
@@ -238,7 +238,7 @@ git commit -m "feat(app): a edição registrada do evento no portal, com o cance
 ```ts
 // romaneio.test.ts
 it("a folha sai da cópia da edição: sem caixa nem quem separou, com o destino e o para quando", () => {
-  const folha = folhaDoRomaneioDaEdicao(EDICAO_DA_NECTON, "BTG Pactual")!;
+  const folha = folhaDoRomaneioDaEdicao(EDICAO_DA_DEMO_CERRADO, "BTG Pactual")!;
   expect(folha).toMatchObject({ numero: "PED-0007", cliente: "BTG Pactual", destino: "Hotel Unique · Av. Brigadeiro Luís Antônio, 4700 · Jardim Paulista · São Paulo/SP", paraQuando: "28/01/2027 08:30", lacre: "88412", separado: "26/01/2027", por: "" });
   expect(folha.volumes[0]).toMatchObject({ numero: 1, caixa: null, itens: [{ nome: "Polo Masculino Piquet Arpoador · G", codigo: "A.01.0809.002.G", quantidade: 200 }] });
   expect(folha.unidades).toBe(folha.volumes.reduce((soma, volume) => soma + volume.unidades, 0));
@@ -250,11 +250,11 @@ it("o estado: sem pedido, em separação, lendo, não encontrada e erro", () => 
 });
 // evento-romaneio-view.test.tsx
 it("a barra fora do papel e a folha; nada de caixa, posição ou valor; cada estado só com a frase dele; axe", async () => {
-  const html = render("pronto", folhaDoRomaneioDaEdicao(EDICAO_DA_NECTON, "BTG Pactual"));
-  expect(textosDaTela(html).slice(0, 3)).toEqual(["B2B Conference Necton · 2027", "Romaneio", "Imprimir"]);
+  const html = render("pronto", folhaDoRomaneioDaEdicao(EDICAO_DA_DEMO_CERRADO, "BTG Pactual"));
+  expect(textosDaTela(html).slice(0, 3)).toEqual(["B2B Conference DEMO-Banco Cerrado · 2027", "Romaneio", "Imprimir"]);
   expect(html).toMatch(/<article aria-label="Romaneio PED-0007" class="print-area /);
   expect(html).not.toMatch(/CX-|R\$/);
-  for (const [estado, frase] of Object.entries(MENSAGENS)) expect(textosDaTela(render(estado as EstadoDoRomaneioDoEvento, null))).toEqual(["B2B Conference Necton · 2027", "Romaneio", "Imprimir", frase]);
+  for (const [estado, frase] of Object.entries(MENSAGENS)) expect(textosDaTela(render(estado as EstadoDoRomaneioDoEvento, null))).toEqual(["B2B Conference DEMO-Banco Cerrado · 2027", "Romaneio", "Imprimir", frase]);
   expect(await violacoesDeAcessibilidade(html)).toEqual([]);
 });
 ```
@@ -289,7 +289,7 @@ git commit -m "feat(app): o romaneio da edição do evento no portal, da cópia 
 ### Task 3: o preço, o valor declarado e a proposta
 
 **Files:**
-- Modify: `artifacts/app/src/lib/eventos/registrada.ts`; `artifacts/app/src/test/edicao-da-necton.ts` (`PRECO_DA_NECTON`); `artifacts/app/src/pages/client/evento-registrado-view.tsx`; `artifacts/app/src/pages/client/evento-registrado.tsx`
+- Modify: `artifacts/app/src/lib/eventos/registrada.ts`; `artifacts/app/src/test/edicao-da-demo-cerrado.ts` (`PRECO_DA_DEMO_CERRADO`); `artifacts/app/src/pages/client/evento-registrado-view.tsx`; `artifacts/app/src/pages/client/evento-registrado.tsx`
 - Test: `artifacts/app/src/lib/eventos/registrada.test.ts`; `artifacts/app/src/pages/client/evento-registrado-view.test.tsx`
 
 **Interfaces:**
@@ -300,17 +300,17 @@ git commit -m "feat(app): o romaneio da edição do evento no portal, da cópia 
 
 ```ts
 it("o preço vem do documento de preço, nunca da edição", () => {
-  expect(precoDoPortal({ fechado_cents: 980000, fechado_observacao: "Frete, equipe e montagem", fechado_em: "2026-12-05T14:02:00.000Z", valor_declarado_cents: 8640000, documentos: [{ caminho: "eventos/BTG/ced_necton2027/valores/dc_0123456789abcdef.pdf", nome: "proposta-necton-2027.pdf", registrado_em: "2026-12-05T14:02:00.000Z" }] }))
-    .toEqual({ fechado: "R$ 9.800,00", cobre: "Frete, equipe e montagem", fechadoEm: "05/12/2026", valorDeclarado: "R$ 86.400,00", valorDeclaradoCents: 8640000, proposta: { caminho: "eventos/BTG/ced_necton2027/valores/dc_0123456789abcdef.pdf", nome: "proposta-necton-2027.pdf", data: "05/12/2026" } });
+  expect(precoDoPortal({ fechado_cents: 980000, fechado_observacao: "Frete, equipe e montagem", fechado_em: "2026-12-05T14:02:00.000Z", valor_declarado_cents: 8640000, documentos: [{ caminho: "eventos/BTG/ced_democerrado2027/valores/dc_0123456789abcdef.pdf", nome: "proposta-demo-cerrado-2027.pdf", registrado_em: "2026-12-05T14:02:00.000Z" }] }))
+    .toEqual({ fechado: "R$ 9.800,00", cobre: "Frete, equipe e montagem", fechadoEm: "05/12/2026", valorDeclarado: "R$ 86.400,00", valorDeclaradoCents: 8640000, proposta: { caminho: "eventos/BTG/ced_democerrado2027/valores/dc_0123456789abcdef.pdf", nome: "proposta-demo-cerrado-2027.pdf", data: "05/12/2026" } });
   expect(precoDoPortal(null)).toEqual({ fechado: null, cobre: null, fechadoEm: null, valorDeclarado: null, valorDeclaradoCents: null, proposta: null });
   expect(precoDoPortal({ valor_declarado_cents: 8640000 }).fechado).toBeNull();
 });
 // na view
 it("com preço: o cartão e o bloco com Cobre, Fechado em, Valor declarado e Proposta; sem: 'Sem preço fechado' e nenhum R$", () => {
-  const html = render("pronta", EDICAO_DA_NECTON, { preco: PRECO_DA_NECTON });
-  expect(textosDaTela(html)).toEqual(expect.arrayContaining(["Preço fechado", "R$ 9.800,00", "Frete, equipe e montagem", "Cobre", "Fechado em", "05/12/2026", "Valor declarado", "R$ 86.400,00", "Proposta", "proposta-necton-2027.pdf"]));
+  const html = render("pronta", EDICAO_DA_DEMO_CERRADO, { preco: PRECO_DA_DEMO_CERRADO });
+  expect(textosDaTela(html)).toEqual(expect.arrayContaining(["Preço fechado", "R$ 9.800,00", "Frete, equipe e montagem", "Cobre", "Fechado em", "05/12/2026", "Valor declarado", "R$ 86.400,00", "Proposta", "proposta-demo-cerrado-2027.pdf"]));
   expect(html.match(/R\$/g)).toHaveLength(3);
-  const sem = render("pronta", EDICAO_DA_NECTON, { preco: precoDoPortal(null) });
+  const sem = render("pronta", EDICAO_DA_DEMO_CERRADO, { preco: precoDoPortal(null) });
   expect(textosDaTela(sem)).toContain("Sem preço fechado");
   expect(sem).not.toMatch(/R\$|Fatura/);
 });
@@ -334,34 +334,34 @@ Run: o comando do passo 2. Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add artifacts/app/src/lib/eventos/registrada.ts artifacts/app/src/lib/eventos/registrada.test.ts artifacts/app/src/test/edicao-da-necton.ts artifacts/app/src/pages/client/evento-registrado-view.tsx artifacts/app/src/pages/client/evento-registrado-view.test.tsx artifacts/app/src/pages/client/evento-registrado.tsx
+git add artifacts/app/src/lib/eventos/registrada.ts artifacts/app/src/lib/eventos/registrada.test.ts artifacts/app/src/test/edicao-da-demo-cerrado.ts artifacts/app/src/pages/client/evento-registrado-view.tsx artifacts/app/src/pages/client/evento-registrado-view.test.tsx artifacts/app/src/pages/client/evento-registrado.tsx
 git commit -m "feat(app): o preço fechado, o valor declarado e a proposta na edição do portal"
 ```
 
 ### Task 4: fotos e documentos
 
 **Files:**
-- Modify: `artifacts/app/src/lib/eventos/registrada.ts`; `artifacts/app/src/test/edicao-da-necton.ts` (`URLS_DA_NECTON`); `artifacts/app/src/pages/client/evento-registrado-view.tsx`; `artifacts/app/src/pages/client/evento-registrado.tsx`
+- Modify: `artifacts/app/src/lib/eventos/registrada.ts`; `artifacts/app/src/test/edicao-da-demo-cerrado.ts` (`URLS_DA_DEMO_CERRADO`); `artifacts/app/src/pages/client/evento-registrado-view.tsx`; `artifacts/app/src/pages/client/evento-registrado.tsx`
 - Test: `artifacts/app/src/lib/eventos/registrada.test.ts`; `artifacts/app/src/pages/client/evento-registrado-view.test.tsx`
 
 **Interfaces:**
 - Consumes: `useUrlsDasFotosComEstado(caminhos)` (`lib/operacao/use-urls-das-fotos.ts`, linha 24: `urls`, `lendo`, `falharam`, `tentando`, `tentar`); `FalhaNaSecao`; `fotos[]` (`caminho`, `momento_id`, `legenda`, `instante`) e `documentos[]` (`id`, `caminho`, `nome`, `origem`, `momento_id`, `registrado_em`) da edição; `pedido.comprovante`, `pedido.entregue_em`; T1 (`hrefDoRomaneioDaEdicao`); T3 (`PrecoDoPortal.proposta`); o `<a target="_blank" rel="noreferrer">` de `pages/client/documentos.tsx`, linha 152.
-- Produces: `type GrupoDeFotos = { momentoId: string; titulo: string; fotos: Array<{ caminho: string; legenda: string | null; alt: string }> }`; `gruposDeFotosDoPortal(edicao): GrupoDeFotos[]` (o nome não repete o `fotosPorMomento(fotos)` de `ficha.ts`, parte 8; na ordem do cronograma; `titulo` "Montagem · 28/01 · 6 fotos"; `alt` "Foto 1 de Montagem"); `FOTOS_A_VISTA = 6`; `type LinhaDeDocumento = { chave: string; titulo: string; detalhe: string; caminho: string | null; href: string | null }`; `documentosDaEdicao(edicao, preco): LinhaDeDocumento[]`: os `documentos` do cliente ("layout-necton-2027.pdf", "pelo cliente · 20/11/2026"), os da Dutelog ("pela Dutelog · Entrega no local · 28/01/2027" quando têm momento), a proposta ("Proposta · proposta-necton-2027.pdf", "05/12/2026"), o romaneio ("Romaneio PED-0007", "38 volumes · lacre 88412", `href`) e, sem documento da Dutelog em `entrega_no_local`, o comprovante como texto ("Comprovante de entrega", `pedido.comprovante` + " · " + `diaEHoraCurtos(entregue_em)`, sem `caminho` nem `href`). Na view: `urls`, `fotos: { lendo, falharam, tentando, onTentar }` e `onVerTodas(momentoId)`; a view decide os caminhos à vista (seis por grupo até "Ver as N fotos", mais os documentos) e o contêiner só pede URL deles.
+- Produces: `type GrupoDeFotos = { momentoId: string; titulo: string; fotos: Array<{ caminho: string; legenda: string | null; alt: string }> }`; `gruposDeFotosDoPortal(edicao): GrupoDeFotos[]` (o nome não repete o `fotosPorMomento(fotos)` de `ficha.ts`, parte 8; na ordem do cronograma; `titulo` "Montagem · 28/01 · 6 fotos"; `alt` "Foto 1 de Montagem"); `FOTOS_A_VISTA = 6`; `type LinhaDeDocumento = { chave: string; titulo: string; detalhe: string; caminho: string | null; href: string | null }`; `documentosDaEdicao(edicao, preco): LinhaDeDocumento[]`: os `documentos` do cliente ("layout-demo-cerrado-2027.pdf", "pelo cliente · 20/11/2026"), os da Dutelog ("pela Dutelog · Entrega no local · 28/01/2027" quando têm momento), a proposta ("Proposta · proposta-demo-cerrado-2027.pdf", "05/12/2026"), o romaneio ("Romaneio PED-0007", "38 volumes · lacre 88412", `href`) e, sem documento da Dutelog em `entrega_no_local`, o comprovante como texto ("Comprovante de entrega", `pedido.comprovante` + " · " + `diaEHoraCurtos(entregue_em)`, sem `caminho` nem `href`). Na view: `urls`, `fotos: { lendo, falharam, tentando, onTentar }` e `onVerTodas(momentoId)`; a view decide os caminhos à vista (seis por grupo até "Ver as N fotos", mais os documentos) e o contêiner só pede URL deles.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```ts
 it("as fotos por momento e os documentos, com o romaneio e o comprovante", () => {
-  expect(gruposDeFotosDoPortal(EDICAO_DA_NECTON).map((g) => g.titulo)).toEqual(["Coleta no cliente · 28/01 · 1 foto", "Montagem · 28/01 · 6 fotos", "Evento · 29/01 · 4 fotos", "Desmontagem e coleta · 29/01 · 2 fotos", "Retorno ao estoque Dutelog · 30/01 · 2 fotos"]);
-  expect(gruposDeFotosDoPortal(EDICAO_DA_NECTON)[1].fotos[0].alt).toBe("Foto 1 de Montagem");
-  const documentos = documentosDaEdicao(EDICAO_DA_NECTON, PRECO_DA_NECTON);
-  expect(documentos.map((d) => d.titulo)).toEqual(["layout-necton-2027.pdf", "produtos-b2b-conference.xlsx", "Proposta · proposta-necton-2027.pdf", "Romaneio PED-0007", "Comprovante de entrega"]);
-  expect(documentos[3]).toMatchObject({ detalhe: "38 volumes · lacre 88412", href: "/portal/eventos/romaneio?id=ced_necton2027", caminho: null });
+  expect(gruposDeFotosDoPortal(EDICAO_DA_DEMO_CERRADO).map((g) => g.titulo)).toEqual(["Coleta no cliente · 28/01 · 1 foto", "Montagem · 28/01 · 6 fotos", "Evento · 29/01 · 4 fotos", "Desmontagem e coleta · 29/01 · 2 fotos", "Retorno ao estoque Dutelog · 30/01 · 2 fotos"]);
+  expect(gruposDeFotosDoPortal(EDICAO_DA_DEMO_CERRADO)[1].fotos[0].alt).toBe("Foto 1 de Montagem");
+  const documentos = documentosDaEdicao(EDICAO_DA_DEMO_CERRADO, PRECO_DA_DEMO_CERRADO);
+  expect(documentos.map((d) => d.titulo)).toEqual(["layout-demo-cerrado-2027.pdf", "produtos-b2b-conference.xlsx", "Proposta · proposta-demo-cerrado-2027.pdf", "Romaneio PED-0007", "Comprovante de entrega"]);
+  expect(documentos[3]).toMatchObject({ detalhe: "38 volumes · lacre 88412", href: "/portal/eventos/romaneio?id=ced_democerrado2027", caminho: null });
   expect(documentosDaEdicao(EDICAO_ENVIADA_SO_COLETA, precoDoPortal(null))).toEqual([]);
 });
 // na view
 it("seis fotos à vista por momento e 'Ver as 6 fotos'; a URL que não veio é dita, nunca some calada; Abrir abre o arquivo", () => {
-  const html = render("pronta", EDICAO_DA_NECTON, { preco: PRECO_DA_NECTON, urls: URLS_DA_NECTON, fotos: { lendo: false, falharam: [CAMINHO_DA_FOTO_2], tentando: false, onTentar } });
+  const html = render("pronta", EDICAO_DA_DEMO_CERRADO, { preco: PRECO_DA_DEMO_CERRADO, urls: URLS_DA_DEMO_CERRADO, fotos: { lendo: false, falharam: [CAMINHO_DA_FOTO_2], tentando: false, onTentar } });
   expect(html.match(/<img [^>]*alt="Foto \d+ de Montagem"/g)).toHaveLength(5);
   expect(textosDaTela(html)).toEqual(expect.arrayContaining(["Ver as 6 fotos", "Uma imagem não carregou.", "Tentar de novo", "Documentos", "Abrir"]));
   expect(html).toMatch(/<a [^>]*href="https:\/\/exemplo.invalid\/layout.pdf"[^>]*target="_blank"[^>]*rel="noreferrer"/);
@@ -387,7 +387,7 @@ Run: o comando da T3 e `cd C:\DEV\Dute; corepack pnpm run typecheck`. Expected: 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add artifacts/app/src/lib/eventos/registrada.ts artifacts/app/src/lib/eventos/registrada.test.ts artifacts/app/src/test/edicao-da-necton.ts artifacts/app/src/pages/client/evento-registrado-view.tsx artifacts/app/src/pages/client/evento-registrado-view.test.tsx artifacts/app/src/pages/client/evento-registrado.tsx
+git add artifacts/app/src/lib/eventos/registrada.ts artifacts/app/src/lib/eventos/registrada.test.ts artifacts/app/src/test/edicao-da-demo-cerrado.ts artifacts/app/src/pages/client/evento-registrado-view.tsx artifacts/app/src/pages/client/evento-registrado-view.test.tsx artifacts/app/src/pages/client/evento-registrado.tsx
 git commit -m "feat(app): as fotos por momento e os documentos da edição no portal"
 ```
 
@@ -407,32 +407,32 @@ git commit -m "feat(app): as fotos por momento e os documentos da edição no po
 ```ts
 // nova-edicao.test.ts
 it("copia o que se repete e deixa de fora as datas e o feito", () => {
-  const nova = conteudoDaNovaEdicao(EDICAO_DA_NECTON, { valorDeclaradoCents: 8640000 });
-  expect(nova.eventId).toBe(EDICAO_DA_NECTON.event_id);
+  const nova = conteudoDaNovaEdicao(EDICAO_DA_DEMO_CERRADO, { valorDeclaradoCents: 8640000 });
+  expect(nova.eventId).toBe(EDICAO_DA_DEMO_CERRADO.event_id);
   expect(Object.keys(nova.patch).sort()).toEqual(["coleta", "itens", "observacoes", "onde"]);
   expect(nova.patch.itens![0]).toEqual({ sku_code: "BTG-000101", client_item_code: "A.01.0809.002.G", product_name: "Polo Masculino Piquet Arpoador", size: "G", category: "Polo", quantity: 200 });
-  expect(nova.patch.itens).toEqual(EDICAO_DA_NECTON.itens.map(itemDeEntrada)); // a redução da parte 4, não uma própria
+  expect(nova.patch.itens).toEqual(EDICAO_DA_DEMO_CERRADO.itens.map(itemDeEntrada)); // a redução da parte 4, não uma própria
   expect(nova.patch.coleta).toEqual({ onde: "BTG Pactual · Faria Lima, 3477", quantidade: 2190, valor_declarado_cents: 8640000 });
   expect(nova.cronogramaSemData.map((m) => [m.tipo, m.data, m.hora])).toEqual([["coleta_no_cliente", "", "05:00"], ["entrega_no_local", "", "08:30"], ["montagem", "", "10:00"], ["evento", "", "08:00"], ["desmontagem", "", "20:00"], ["retorno_ao_estoque", "", "09:00"], ["entrega_de_volta", "", "10:00"]]);
   expect(nova.cronogramaSemData.some((m) => "id" in m)).toBe(false);
   expect(JSON.stringify(nova)).not.toMatch(/feito|voltou|avariadas|nao_voltaram|"label"/);
-  expect(hrefDaNovaEdicao("ced_necton2027")).toBe("/portal/eventos/novo?a_partir_de=ced_necton2027");
-  expect(aPartirDeDaBusca("?a_partir_de=ced_necton2027")).toBe("ced_necton2027");
+  expect(hrefDaNovaEdicao("ced_democerrado2027")).toBe("/portal/eventos/novo?a_partir_de=ced_democerrado2027");
+  expect(aPartirDeDaBusca("?a_partir_de=ced_democerrado2027")).toBe("ced_democerrado2027");
 });
 it("a hora vai como está: o momento que a origem gravou só com o dia segue sem hora", () => {
-  const origem = edicaoEm("fechado", { cronograma: EDICAO_DA_NECTON.cronograma.map((m) => (m.tipo === "montagem" ? { ...m, previsto: { ...m.previsto, hora: null } } : m)) });
+  const origem = edicaoEm("fechado", { cronograma: EDICAO_DA_DEMO_CERRADO.cronograma.map((m) => (m.tipo === "montagem" ? { ...m, previsto: { ...m.previsto, hora: null } } : m)) });
   expect(conteudoDaNovaEdicao(origem, null).cronogramaSemData.map((m) => m.hora)).toEqual(["05:00", "08:30", null, "08:00", "20:00", "09:00", "10:00"]); // decisão 12 da spec; o null só vira "" na linha do formulário
 });
 // evento-formulario.a-partir-de.test.tsx (jsdom; vi.mock de "@/lib/wms/eventos" devolvendo { id: "ced_nova", edicao: 1, created: true, edition })
 it("abre pré-preenchido, grava uma vez com origem_edicao_id e passa a edicao?id= sem entrada no histórico", async () => {
-  // monta em /portal/eventos/novo?a_partir_de=ced_necton2027; as assinaturas (a origem por useEdicaoDoEvento, o preço por useDocumentoDoPortal) devolvem EDICAO_DA_NECTON e o preço dela
+  // monta em /portal/eventos/novo?a_partir_de=ced_democerrado2027; as assinaturas (a origem por useEdicaoDoEvento, o preço por useDocumentoDoPortal) devolvem EDICAO_DA_DEMO_CERRADO e o preço dela
   await ate(() => salvarEdicao.mock.calls.length === 1);
-  expect(salvarEdicao.mock.calls[0][0]).toMatchObject({ event_id: EDICAO_DA_NECTON.event_id, origem_edicao_id: "ced_necton2027", patch: expect.objectContaining({ itens: EDICAO_DA_NECTON.itens.map(itemDeEntrada) }) });
+  expect(salvarEdicao.mock.calls[0][0]).toMatchObject({ event_id: EDICAO_DA_DEMO_CERRADO.event_id, origem_edicao_id: "ced_democerrado2027", patch: expect.objectContaining({ itens: EDICAO_DA_DEMO_CERRADO.itens.map(itemDeEntrada) }) });
   expect(salvarEdicao.mock.calls[0][0]).not.toHaveProperty("patch.cronograma");
   expect(window.location.search).toBe("?id=ced_nova");
   expect(window.history.length).toBe(comprimentoAntes);
   expect([...document.querySelectorAll('input[aria-label^="Data"]')].map((i) => (i as HTMLInputElement).value)).toEqual(["", "", "", "", "", "", ""]);
-  expect(document.body.textContent).toContain("B2B Conference Necton");
+  expect(document.body.textContent).toContain("B2B Conference DEMO-Banco Cerrado");
 });
 ```
 
@@ -463,7 +463,7 @@ git commit -m "feat(app): a nova edição do evento a partir da anterior, sem da
 
 ### Pronto quando
 
-No emulador, com a edição da Necton das partes 2 a 10 (enviada, confirmada
+No emulador, com a edição da DEMO-Banco Cerrado das partes 2 a 10 (enviada, confirmada
 com preço e proposta, separada em 38 volumes, entregue, registrada, retornada
 e fechada): `/portal/eventos/edicao?id=`, aberta pelo "Abrir" da lista da
 parte 4, mostra a edição como a prancha, com o previsto ×

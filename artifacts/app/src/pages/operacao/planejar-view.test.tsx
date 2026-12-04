@@ -61,7 +61,7 @@ function tela(form: FormularioDoPlano, extra: Partial<Parameters<typeof Planejar
         estado="pronto"
         numero="10045"
         demanda={DEMANDA}
-        cliente="Itaú Unibanco"
+        cliente="DEMO-Banco Aurora"
         saldo={SALDO}
         restante={restantes(SALDO, form)}
         locais={[{ rotulo: "Origem", nome: "Faria Lima", endereco: "Av. Brig. Faria Lima, 3500", complemento: "5º andar" }]}
@@ -105,7 +105,7 @@ describe("Planejar OS", () => {
       "Demanda 10045",
       "Planejar OS · Demanda 10045",
       "Planejada",
-      "Itaú Unibanco",
+      "DEMO-Banco Aurora",
       "Mudança do 5º andar",
       "Quando",
       "Data",
@@ -167,7 +167,7 @@ describe("Planejar OS", () => {
       textosForaDaLista(render(COM_EQUIPE), [
         // O gerúndio e o "Conferir" do BotaoDeAcao, nas camadas escondidas (parte 13g).
         /^(Agendando…|Salvando o rascunho…|Conferir)$/,
-        /^(Demanda 10045|Planejar OS · Demanda 10045|Planejada|Itaú Unibanco|·|Mudança do 5º andar)$/,
+        /^(Demanda 10045|Planejar OS · Demanda 10045|Planejada|DEMO-Banco Aurora|·|Mudança do 5º andar)$/,
         /^(Quando|Mais uma OS|Data|Início|Fim)$/,
         /^(Itens do saldo|Igualar ao saldo|Cadeira Flexform|Mesa de trabalho|Saldo 160 un|Saldo 60 un|Nesta OS|Restante|0)$/,
         /^(Equipe · 2|Carlos Silva|Valter Moreira|Terceiro · Rota Sul|no app|Sem papel|Líder|Motorista|Papel de .+|Tirar .+|Adicionar pessoa|Escolha|Freelancer|Diego Alves · Montador)$/,

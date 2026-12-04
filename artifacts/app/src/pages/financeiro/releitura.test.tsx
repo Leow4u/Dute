@@ -45,7 +45,7 @@ beforeEach(() => {
   window.history.replaceState({}, "", `/financeiro/nf?nf=${NF}`);
   (globalThis as unknown as { __nf: unknown }).__nf = faturaDoFinanceiro(NF, {
     customer_code: "ITAU",
-    customer_name: "Itaú",
+    customer_name: "DEMO-Banco Aurora",
     status: "emitida",
     valor_cents: 1000,
     recebido_cents: 0,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { edicao } from "@/test/eventos-necton";
+import { edicao } from "@/test/eventos-demo-cerrado";
 import { EDICOES, EVENTOS, FEIRA_2026, HOJE, PRECOS, RASCUNHO } from "@/test/eventos-lista";
 
 import { cartoesDaLista, contagemDosFiltros, filtrarCartoes } from "./lista";
@@ -26,15 +26,15 @@ describe("os cartões da lista", () => {
   it("cartoesDaLista: a aberta é a atual, as anteriores por label, 'Nova edição a partir de 2026' só sem edição aberta; abrir fora do rascunho, continuar e excluirRascunho só nele", () => {
     const cartoes = cartoesDaLista(EVENTOS, EDICOES, PRECOS, HOJE);
     expect(cartoes.map((item) => item.evento.name)).toEqual([
-      "B2B Conference Necton",
+      "B2B Conference DEMO-Banco Cerrado",
       "Encontro de Parceiros",
       "Workshop de líderes",
       "Lançamento do Fundo",
       "Convenção de vendas",
       "Feira de Investimentos",
     ]);
-    const necton = cartao("B2B Conference Necton", cartoes);
-    expect(necton).toMatchObject({
+    const demoCerrado = cartao("B2B Conference DEMO-Banco Cerrado", cartoes);
+    expect(demoCerrado).toMatchObject({
       selo: "Enviado à Dutelog",
       quando: { texto: "28 e 29/01/2027", rotulo: "Próxima edição" },
       local: "Hotel Unique · Av. Brigadeiro Luís Antônio, 4700",
@@ -45,7 +45,7 @@ describe("os cartões da lista", () => {
       esta: true,
       acoes: { abrir: true, continuar: false, excluirRascunho: false, novaEdicaoAPartirDe: null },
     });
-    expect(necton.anteriores).toEqual([]);
+    expect(demoCerrado.anteriores).toEqual([]);
 
     const rascunho = cartao("Encontro de Parceiros", cartoes);
     expect(rascunho).toMatchObject({ selo: "Rascunho", etapa: 0, acoes: { abrir: false, continuar: true, excluirRascunho: true, novaEdicaoAPartirDe: null } });
@@ -98,7 +98,7 @@ describe("os cartões da lista", () => {
     const cartoes = cartoesDaLista(EVENTOS, EDICOES, PRECOS, HOJE);
     expect(contagemDosFiltros(cartoes)).toEqual({ proximos: 2, em_andamento: 1, fechados: 3, todos: 6 });
     expect(filtrarCartoes(cartoes, "em_andamento", "").map((item) => item.evento.name)).toEqual(["Workshop de líderes"]);
-    expect(filtrarCartoes(cartoes, "todos", "unique").map((item) => item.evento.name)).toEqual(["B2B Conference Necton"]);
+    expect(filtrarCartoes(cartoes, "todos", "unique").map((item) => item.evento.name)).toEqual(["B2B Conference DEMO-Banco Cerrado"]);
     expect(filtrarCartoes(cartoes, "todos", "Nações").map((item) => item.evento.name)).toEqual(["Workshop de líderes"]);
     expect(filtrarCartoes(cartoes, "proximos", "feira")).toEqual([]);
     expect(filtrarCartoes(cartoes, "fechados", "feira").map((item) => item.evento.name)).toEqual(["Feira de Investimentos"]);

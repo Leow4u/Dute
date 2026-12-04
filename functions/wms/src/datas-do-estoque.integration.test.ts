@@ -14,7 +14,7 @@ import { Timestamp, getFirestore } from "firebase-admin/firestore";
 
 const PROJECT_ID = "demo-dute-operations";
 const BTG = "BTG Pactual";
-const ITAU = "Itaú";
+const ITAU = "DEMO-Banco Aurora";
 /** O mesmo código nos dois clientes: a fronteira é o customer_code, não o SKU. */
 const SKU = "POLO-GG";
 
@@ -79,7 +79,7 @@ before(async () => {
   const users = db.collection("users");
   await Promise.all([
     users.doc("cliente-btg").set({ role: "cliente", nome: "Compras BTG", customer_code: BTG }),
-    users.doc("cliente-itau").set({ role: "cliente", nome: "Compras Itaú", customer_code: ITAU }),
+    users.doc("cliente-aurora").set({ role: "cliente", nome: "Compras DEMO-Banco Aurora", customer_code: ITAU }),
     users.doc("wms-a").set({ role: "wms", nome: "Guilherme" }),
     users.doc("financeiro-a").set({ role: "financeiro", nome: "Financeiro" }),
   ]);
@@ -122,7 +122,7 @@ describe("as datas de entrada do estoque (getStockDates)", () => {
       code: "permission-denied",
       message: "Cliente não pode agir em outro contrato.",
     });
-    assert.deepEqual(await datas("cliente-itau", { sku_code: SKU }), { datas: [{ desde: "2026-10-25", pecas: 7 }] });
+    assert.deepEqual(await datas("cliente-aurora", { sku_code: SKU }), { datas: [{ desde: "2026-10-25", pecas: 7 }] });
   });
 
   it("a equipe recebe também por prateleira, a de data livre mais antiga primeiro, e o RECEBIMENTO sem data", async () => {

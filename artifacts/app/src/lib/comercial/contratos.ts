@@ -442,7 +442,7 @@ export function contratoEscolhido(itens: readonly ItemDaLista[], todos: readonly
 
 // --- Ficha ------------------------------------------------------------------------------
 
-/** "Contrato CT-0001", "Nº Itaú 4600008821" (com o nome do cliente; sem ele, "Nº no cliente"). */
+/** "Contrato CT-0001", "Nº DEMO-Banco Aurora 4600008821" (com o nome do cliente; sem ele, "Nº no cliente"). */
 export function numerosDoContrato(dados: ContratoDados, cliente?: string): string[] {
   return dados.numeros.map((numero) => {
     const rotulo = numero.tipo === "sistema_cliente" && cliente ? `Nº ${cliente}` : ROTULO_DO_NUMERO[numero.tipo];

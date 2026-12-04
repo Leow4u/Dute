@@ -21,7 +21,7 @@ const FICHA = fichaDaLeitura("10045-01", {
   edicao: 4,
   demanda: "10045",
   customer_code: "ITAU",
-  cliente_nome: "Itaú Unibanco",
+  cliente_nome: "DEMO-Banco Aurora",
   servicos: ["vistoria"],
   janela: { data: "2026-10-22", inicio: "14:00", fim: "16:00" },
   locais: { origem: { nome: "CEIC", endereco: "Av. Paulista, 1842 · São Paulo/SP" }, destino: null },

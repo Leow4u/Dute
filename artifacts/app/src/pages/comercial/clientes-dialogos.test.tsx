@@ -39,7 +39,7 @@ describe("avisos por e-mail do contato", () => {
   });
 
   it("o gestor do cliente vê os modelos, com os marcados", () => {
-    const container = render(form({ email: "renata@itau.com", papel: "gestor_cliente", avisos: ["os_agendada", "nf_emitida"] }));
+    const container = render(form({ email: "renata@aurora.example", papel: "gestor_cliente", avisos: ["os_agendada", "nf_emitida"] }));
     expect(textos(container)).toEqual(["Avisos por e-mail", "OS agendada", "OS em execução", "OS concluída", "NF emitida", "Solicitação recebida", "Itens parados", "Produtos disponíveis em estoque"]);
     const marcados = [...container.querySelectorAll('[role="checkbox"][aria-checked="true"]')].map((item) => item.id);
     expect(marcados).toEqual(["contato-aviso-os_agendada", "contato-aviso-nf_emitida"]);
@@ -51,7 +51,7 @@ describe("avisos por e-mail do contato", () => {
   });
 
   it("a configuração de estoque oferece só seus modelos sem apagar preferências dos demais módulos", () => {
-    const contato = form({ email: "renata@itau.com", papel: "gestor_cliente", avisos: ["nf_emitida", "estoque_disponivel"] });
+    const contato = form({ email: "renata@aurora.example", papel: "gestor_cliente", avisos: ["nf_emitida", "estoque_disponivel"] });
     const container = new JSDOM(html(contato, ["estoque_parado", "estoque_disponivel"])).window.document.body;
     expect(textos(container)).toEqual(["Avisos por e-mail", "Itens parados", "Produtos disponíveis em estoque"]);
     expect(container.querySelector('[role="checkbox"][aria-checked="true"]')?.id).toBe("contato-aviso-estoque_disponivel");
@@ -59,6 +59,6 @@ describe("avisos por e-mail do contato", () => {
   });
 
   it("sem violações de acessibilidade", async () => {
-    expect(await violacoesDeAcessibilidade(html(form({ email: "renata@itau.com", papel: "financeiro", avisos: ["nf_emitida"] })))).toEqual([]);
+    expect(await violacoesDeAcessibilidade(html(form({ email: "renata@aurora.example", papel: "financeiro", avisos: ["nf_emitida"] })))).toEqual([]);
   });
 });

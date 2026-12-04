@@ -43,7 +43,7 @@ function documento(origem: "cliente" | "dutelog", uid: string, role: string): Do
   return {
     id: origem === "cliente" ? "an_0123456789abcdef" : "dc_0123456789abcdef",
     caminho: "x",
-    nome: "layout-necton.pdf",
+    nome: "layout-demo-cerrado.pdf",
     tipo: "application/pdf",
     tamanho: 1200,
     origem,
@@ -68,7 +68,7 @@ function recusa(chamada: () => unknown, mensagem: string | RegExp) {
 }
 
 const FOTO = { edition_id: EDICAO, arquivo: "ft_0123456789abcdef.jpg", momento_id: "mo_0a1b2c3d", idempotency_key: "foto-0001" };
-const ANEXO = { edition_id: EDICAO, arquivo: "an_0123456789abcdef.pdf", nome: "layout-necton.pdf", idempotency_key: "anexo-0001" };
+const ANEXO = { edition_id: EDICAO, arquivo: "an_0123456789abcdef.pdf", nome: "layout-demo-cerrado.pdf", idempotency_key: "anexo-0001" };
 const RETIRADA = { edition_id: EDICAO, documento_id: "an_0123456789abcdef", idempotency_key: "tirar-0001" };
 
 describe("os arquivos da edição do evento", () => {
@@ -156,7 +156,7 @@ describe("os arquivos da edição do evento", () => {
   });
 
   it("as entradas válidas passam: o momento e a legenda são opcionais, o instante leva o fuso", () => {
-    assert.deepEqual(entradaDe(AnexarDocumentoSchema, { ...ANEXO, nome: "  layout-necton.pdf  " }), ANEXO);
+    assert.deepEqual(entradaDe(AnexarDocumentoSchema, { ...ANEXO, nome: "  layout-demo-cerrado.pdf  " }), ANEXO);
     assert.deepEqual(entradaDe(AnexarDocumentoSchema, { ...ANEXO, arquivo: "dc_0123456789abcdef.xlsx", momento_id: "mo_0a1b2c3d" }).momento_id, "mo_0a1b2c3d");
     const foto = entradaDe(AnexarFotoSchema, { ...FOTO, legenda: " Carga na doca ", instante: "2027-01-27T05:12:00-03:00" });
     assert.equal(foto.legenda, "Carga na doca");

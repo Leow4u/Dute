@@ -49,7 +49,7 @@ after(async () => {
 const demanda = (numero: string, extra: Record<string, unknown> = {}) => ({
   numero,
   customer_code: "ITAU",
-  customer_name: "Itaú Unibanco",
+  customer_name: "DEMO-Banco Aurora",
   entrada: "comercial",
   cobranca: "por_demanda",
   etapa: "a_faturar",
@@ -68,12 +68,12 @@ beforeEach(async () => {
 async function prepararDemandas() {
   const batch = db.batch();
   const set = (path: string, data: Record<string, unknown>) => batch.set(db.doc(path), data);
-  set("customers/itau", { customer_code: "ITAU", legal_name: "Itaú Unibanco S.A.", document: "60.701.190/0001-04" });
-  set("customers/safra", { customer_code: "SAFRA", legal_name: "Banco Safra S.A.", document: "58.160.789/0001-28" });
+  set("customers/aurora", { customer_code: "ITAU", legal_name: "DEMO-Banco Aurora S.A.", document: "60.701.190/0001-04" });
+  set("customers/horizonte", { customer_code: "SAFRA", legal_name: "DEMO-Banco Horizonte S.A.", document: "58.160.789/0001-28" });
   set("demands/10045", demanda("10045"));
   set("quotes/10045/revisoes/1", { total_cents: 1_234_500 });
   set("client_authorizations/aut_itau", { id: "aut_itau", customer_code: "ITAU", tipo: "pedido_aceite", status: "registrada", demandas: [{ numero: "10045", rv: 1 }], demanda_numeros: ["10045"], nf_ids: [] });
-  set("demands/10050", demanda("10050", { customer_code: "SAFRA", customer_name: "Banco Safra", validacao: { rv: 0, autorizacao: "nenhuma" }, autorizacao_ids: [] }));
+  set("demands/10050", demanda("10050", { customer_code: "SAFRA", customer_name: "DEMO-Banco Horizonte", validacao: { rv: 0, autorizacao: "nenhuma" }, autorizacao_ids: [] }));
   set("quotes/10050/revisoes/0", { total_cents: 10_000 });
   set(`${BILLING_PERIODS_COLLECTION}/ITAU__2026-09`, { customer_code: "ITAU", competencia: "2026-09", status: "emitido", invoice_snapshot: { total_cents: 7_508 } });
   await batch.commit();
@@ -233,7 +233,7 @@ describe("a rotina da Omie", () => {
     const daMedicao = (numero: string) =>
       demanda(numero, {
         customer_code: "SAFRA",
-        customer_name: "Banco Safra",
+        customer_name: "DEMO-Banco Horizonte",
         cobranca: "medicao_mensal",
         medicao_id: medicaoId,
         validacao: { etapa: "a_faturar", autorizacao: "medicao_aprovada", medicao_id: medicaoId },
@@ -517,7 +517,7 @@ describe("a rotina da Omie", () => {
 
   it("o CT-e registrado à mão com o mesmo número não impede a fatura da NFS-e da Omie", async () => {
     const omie = omieDeMentira();
-    await registerNfFor(db, financeiro, { idempotency_key: "nf-safra", demandas: ["10050"], nf: { numero: "815", emitida_em: "2026-10-23" }, vencimento: "2026-11-20", forma: "pix" }, agora);
+    await registerNfFor(db, financeiro, { idempotency_key: "nf-horizonte", demandas: ["10050"], nf: { numero: "815", emitida_em: "2026-10-23" }, vencimento: "2026-11-20", forma: "pix" }, agora);
     await emitir();
     for (let passo = 0; passo < 4; passo += 1) await rodar(omie.transporte);
     await rodar(omie.transporte, 2);

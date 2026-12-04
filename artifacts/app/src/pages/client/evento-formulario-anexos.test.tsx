@@ -6,7 +6,7 @@ import { Route, Router, Switch } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 
 import type { DocumentoView, EdicaoView } from "@/lib/eventos/tipos";
-import { edicaoDaNecton } from "@/test/eventos-necton";
+import { edicaoDaDemoCerrado } from "@/test/eventos-demo-cerrado";
 
 /**
  * O layout e a planilha anexados à edição pelo portal (spec, "Fotos e
@@ -37,8 +37,8 @@ vi.mock("@/lib/wms/eventos", () => ({
   },
 }));
 vi.mock("@/lib/eventos/use-eventos", async () => {
-  const necton = await import("@/test/eventos-necton");
-  const capa = { id: necton.edicaoDaNecton().event_id, customer_code: "BTG", name: "B2B Conference Necton", description: null, status: "active", editions_count: 1, last_edition_id: null, last_edition_label: null };
+  const demoCerrado = await import("@/test/eventos-demo-cerrado");
+  const capa = { id: demoCerrado.edicaoDaDemoCerrado().event_id, customer_code: "BTG", name: "B2B Conference DEMO-Banco Cerrado", description: null, status: "active", editions_count: 1, last_edition_id: null, last_edition_label: null };
   const aoVivo = { erro: false, tentando: false, tentar: () => undefined, falta: null, lidaEm: null };
   return {
     useEdicaoDoEvento: (id: string | null) => ({ ...aoVivo, edicao: id ? estado.viva.get(id) : undefined }),
@@ -61,7 +61,7 @@ const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 const LAYOUT: DocumentoView = {
   id: "an_00000000000000a1",
   caminho: "portal/BTG/eventos/ced_0123456789abcdef/an_00000000000000a1.pdf",
-  nome: "layout-necton-2027.pdf",
+  nome: "layout-demo-cerrado-2027.pdf",
   tipo: "application/pdf",
   tamanho: 1_258_291,
   origem: "cliente",
@@ -69,7 +69,7 @@ const LAYOUT: DocumentoView = {
   registrado_por: null,
   registrado_em: null,
 };
-const NECTON: EdicaoView = { ...edicaoDaNecton(), documentos: [LAYOUT] };
+const DEMO_CERRADO: EdicaoView = { ...edicaoDaDemoCerrado(), documentos: [LAYOUT] };
 
 let raiz: Root | null = null;
 let container: HTMLDivElement | null = null;
@@ -118,7 +118,7 @@ beforeEach(() => {
   estado.enviados = [];
   estado.tiradas = [];
   estado.toasts = [];
-  estado.viva = new Map([[NECTON.id, NECTON]]);
+  estado.viva = new Map([[DEMO_CERRADO.id, DEMO_CERRADO]]);
 });
 
 afterEach(() => {
@@ -132,21 +132,21 @@ afterEach(() => {
 
 describe("os anexos no formulário", () => {
   it("escolher o PDF chama enviarAnexoDoEvento com o cliente, a edição e o arquivo; a linha vem do documento vivo; Tirar chama tirarDocumento", async () => {
-    await abrir(`/portal/eventos/edicao?id=${NECTON.id}`);
-    expect(container!.textContent).toContain("layout-necton-2027.pdf · 1,2 MB");
+    await abrir(`/portal/eventos/edicao?id=${DEMO_CERRADO.id}`);
+    expect(container!.textContent).toContain("layout-demo-cerrado-2027.pdf · 1,2 MB");
     const pdf = arquivoDe("layout-novo.pdf", "application/pdf", 2_000);
     await escolher('input[type="file"][data-anexo="layout"]', pdf);
     expect(estado.enviados).toHaveLength(1);
-    expect(estado.enviados[0]).toMatchObject({ code: "BTG", editionId: NECTON.id, arquivo: pdf });
+    expect(estado.enviados[0]).toMatchObject({ code: "BTG", editionId: DEMO_CERRADO.id, arquivo: pdf });
     await act(async () => estado.enviados[0].resolver({ documento_id: "an_00000000000000b2" }));
-    await act(async () => botao("Tirar layout-necton-2027.pdf").click());
+    await act(async () => botao("Tirar layout-demo-cerrado-2027.pdf").click());
     expect(estado.tiradas).toHaveLength(1);
-    expect(estado.tiradas[0]).toMatchObject({ edition_id: NECTON.id, documento_id: LAYOUT.id });
+    expect(estado.tiradas[0]).toMatchObject({ edition_id: DEMO_CERRADO.id, documento_id: LAYOUT.id });
     expect(typeof estado.tiradas[0].idempotency_key).toBe("string");
   });
 
   it("a planilha de 11 MB mostra a frase e não chama nada; a planilha sem tipo sobe pela extensão", async () => {
-    await abrir(`/portal/eventos/edicao?id=${NECTON.id}`);
+    await abrir(`/portal/eventos/edicao?id=${DEMO_CERRADO.id}`);
     await escolher('input[type="file"][data-anexo="planilha"]', arquivoDe("produtos.xlsx", XLSX, 11 * 1024 * 1024));
     expect(container!.textContent).toContain("produtos.xlsx: O documento passa de 10 MB.");
     expect(estado.enviados).toHaveLength(0);

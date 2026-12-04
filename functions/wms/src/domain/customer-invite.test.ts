@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { inviteCustomerProblem } from "./customer-invite.js";
 
-const comSigla = { code: "Itaú", customer_code: "Itaú", name: "Itaú Unibanco", sku_prefix: "ITAU", status: "active" };
+const comSigla = { code: "DEMO-Banco Aurora", customer_code: "DEMO-Banco Aurora", name: "DEMO-Banco Aurora", sku_prefix: "ITAU", status: "active" };
 
 function problem(customerCode: string, customers: Array<Record<string, unknown>>, role = "cliente") {
   return inviteCustomerProblem({ role, customerCode, customers });
@@ -14,8 +14,8 @@ function problem(customerCode: string, customers: Array<Record<string, unknown>>
 
 describe("convite de usuário cliente", () => {
   it("cliente com cadastro ativo e sigla recebe convite", () => {
-    assert.equal(problem("Itaú", [comSigla]), null);
-    assert.equal(problem("Itaú", [{ ...comSigla, status: "paused" }]), null);
+    assert.equal(problem("DEMO-Banco Aurora", [comSigla]), null);
+    assert.equal(problem("DEMO-Banco Aurora", [{ ...comSigla, status: "paused" }]), null);
   });
 
   it("prospect do Comercial não recebe convite", () => {
@@ -25,18 +25,18 @@ describe("convite de usuário cliente", () => {
   });
 
   it("cadastro arquivado não recebe convite", () => {
-    assert.match(problem("Itaú", [{ ...comSigla, status: "archived", archived: true }]) ?? "", /arquivado/);
-    assert.match(problem("Itaú", [{ ...comSigla, status: "archived" }]) ?? "", /arquivado/);
+    assert.match(problem("DEMO-Banco Aurora", [{ ...comSigla, status: "archived", archived: true }]) ?? "", /arquivado/);
+    assert.match(problem("DEMO-Banco Aurora", [{ ...comSigla, status: "archived" }]) ?? "", /arquivado/);
   });
 
   it("cliente \"Sem portal\" não recebe convite (pergunta 69)", () => {
-    assert.equal(problem("Itaú", [{ ...comSigla, portal_status: "inactive" }]), "O cliente Itaú está sem portal.");
-    assert.equal(problem("Itaú", [{ ...comSigla, portal_status: "active" }]), null);
+    assert.equal(problem("DEMO-Banco Aurora", [{ ...comSigla, portal_status: "inactive" }]), "O cliente DEMO-Banco Aurora está sem portal.");
+    assert.equal(problem("DEMO-Banco Aurora", [{ ...comSigla, portal_status: "active" }]), null);
   });
 
   it("código sem cadastro não recebe convite", () => {
     assert.match(problem("Inexistente", []) ?? "", /não está cadastrado/);
-    assert.match(problem("itaú", [comSigla]) ?? "", /não está cadastrado/);
+    assert.match(problem("zeta", [comSigla]) ?? "", /não está cadastrado/);
   });
 
   it("cliente sem sigla (sem armazenagem) não recebe convite", () => {

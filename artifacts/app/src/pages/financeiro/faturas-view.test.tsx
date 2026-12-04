@@ -22,7 +22,7 @@ const HOJE = "2026-10-23";
 function fatura(numero: string, extra: Record<string, unknown> = {}): FaturaDoFinanceiro {
   return faturaDoFinanceiro(`fat_${numero.padStart(24, "0")}`, {
     customer_code: "ITAU",
-    customer_name: "Itaú Unibanco",
+    customer_name: "DEMO-Banco Aurora",
     status: "emitida",
     valor_cents: 1_484_500,
     nf: { numero, serie: "1", emitida_em: "2026-10-20" },
@@ -39,7 +39,7 @@ function fatura(numero: string, extra: Record<string, unknown> = {}): FaturaDoFi
 const PARCIAL = fatura("1234", { recebido_cents: 500_000 });
 const FATURAS = [
   PARCIAL,
-  fatura("1235", { customer_code: "SAFRA", customer_name: "Banco Safra", valor_cents: 50_000, vencimento: "2026-10-23", status: "enviada", enviada: { em: "2026-10-21", meio: "portal_do_cliente" }, demandas: [{ numero: "10060", valor_cents: 50_000 }] }),
+  fatura("1235", { customer_code: "SAFRA", customer_name: "DEMO-Banco Horizonte", valor_cents: 50_000, vencimento: "2026-10-23", status: "enviada", enviada: { em: "2026-10-21", meio: "portal_do_cliente" }, demandas: [{ numero: "10060", valor_cents: 50_000 }] }),
   fatura("1190", { vencimento: "2026-10-10", nf: { numero: "1190", serie: "2", emitida_em: "2026-09-10" } }),
   fatura("1180", { status: "paga", recebido_cents: 1_484_500, paga_em: "2026-10-22", nf: { numero: "1180", emitida_em: "2026-09-01" } }),
 ];
@@ -111,12 +111,12 @@ describe("A receber, Vencidos, Pagos e Faturas", () => {
       "2",
       "R$ 10.345,00",
       "NF 1235",
-      "Banco Safra",
+      "DEMO-Banco Horizonte",
       "Emitida 20/10/2026 · vence 23/10/2026",
       "R$ 500,00",
       "Vence hoje",
       "NF 1234",
-      "Itaú Unibanco",
+      "DEMO-Banco Aurora",
       "Emitida 20/10/2026 · vence 20/11/2026",
       "R$ 9.845,00",
       "de R$ 14.845,00",
@@ -161,7 +161,7 @@ describe("A receber, Vencidos, Pagos e Faturas", () => {
       /^\d+$/,
       /^(de )?R\$ [\d.]+,\d{2}$/,
       /^NF \d+( · série \w+)?$/,
-      /^(Itaú Unibanco|Banco Safra)$/,
+      /^(DEMO-Banco Aurora|DEMO-Banco Horizonte)$/,
       /^Emitida \d{2}\/\d{2}\/\d{4} · vence \d{2}\/\d{2}\/\d{4}$/,
       /^(Vence hoje|Vence amanhã|Vence em \d+ dias|Vencida há \d+ dias?|Paga em \d{2}\/\d{2}\/\d{4}|Cancelada)$/,
       "Para enviar",
@@ -209,7 +209,7 @@ describe("A receber, Vencidos, Pagos e Faturas", () => {
   it("Vencidos: a NF vencida sem pagamento pode ser enviada, receber pagamento ou ter o registro cancelado", () => {
     const html = render({ filtro: "vencidos", aberta: FATURAS[2], pagamentos: [] });
     const textos = textosVisiveis(html);
-    expect(textos.slice(0, 10)).toEqual(["Vencidos", "Exportar XLSX", "NFs", "1", "R$ 14.845,00", "NF 1190 · série 2", "Itaú Unibanco", "Emitida 10/09/2026 · vence 10/10/2026", "Para enviar", "Vencida há 13 dias"]);
+    expect(textos.slice(0, 10)).toEqual(["Vencidos", "Exportar XLSX", "NFs", "1", "R$ 14.845,00", "NF 1190 · série 2", "DEMO-Banco Aurora", "Emitida 10/09/2026 · vence 10/10/2026", "Para enviar", "Vencida há 13 dias"]);
     expect(textos).toContain("Nenhum pagamento");
     expect(textos).toContain("Cancelar registro");
     expect((html.match(PRINCIPAL) ?? []).length).toBe(1);
@@ -259,11 +259,11 @@ describe("A receber, Vencidos, Pagos e Faturas", () => {
   });
 
   it("Pagos sem NF aberta: a receita do mês por cliente, com os outros somados, o total e quantos pagamentos", () => {
-    const nomes = new Map([["ITAU", "Itaú Unibanco"], ["SAFRA", "Banco Safra"], ["BTG", "BTG Pactual"], ["XP", "XP"], ["C6", "C6 Bank"], ["INTER", "Banco Inter"]]);
+    const nomes = new Map([["ITAU", "DEMO-Banco Aurora"], ["SAFRA", "DEMO-Banco Horizonte"], ["BTG", "BTG Pactual"], ["DEMO-Banco Vale", "DEMO-Banco Vale"], ["C6", "DEMO-Banco Nuvem"], ["INTER", "DEMO-Banco Campo"]]);
     const pagamento = (id: string, cliente: string, cents: number, extra: Record<string, unknown> = {}) =>
       pagamentoDaNf(`pag_${id.padStart(24, "0")}`, { fatura_id: "fat_x", customer_code: cliente, valor_cents: cents, recebido_em: "2026-10-10", forma: "pix", ...extra })!;
     const dados = receitaPorCliente(
-      [pagamento("1", "ITAU", 900_000), pagamento("2", "ITAU", 100_000), pagamento("3", "SAFRA", 500_000), pagamento("4", "BTG", 300_000), pagamento("5", "XP", 200_000), pagamento("6", "C6", 50_000), pagamento("7", "INTER", 40_000), pagamento("8", "SAFRA", 999_999, { status: "estornado" })],
+      [pagamento("1", "ITAU", 900_000), pagamento("2", "ITAU", 100_000), pagamento("3", "SAFRA", 500_000), pagamento("4", "BTG", 300_000), pagamento("5", "DEMO-Banco Vale", 200_000), pagamento("6", "C6", 50_000), pagamento("7", "INTER", 40_000), pagamento("8", "SAFRA", 999_999, { status: "estornado" })],
       nomes,
     );
     const html = render({ filtro: "pagos", aberta: null, receita: { mes: "2026-10", dados, erro: false } });
@@ -271,13 +271,13 @@ describe("A receber, Vencidos, Pagos e Faturas", () => {
     expect(textos).toEqual([
       "Receita por cliente",
       "Mês",
-      "Itaú Unibanco",
+      "DEMO-Banco Aurora",
       "R$ 10.000,00",
-      "Banco Safra",
+      "DEMO-Banco Horizonte",
       "R$ 5.000,00",
       "BTG Pactual",
       "R$ 3.000,00",
-      "XP",
+      "DEMO-Banco Vale",
       "R$ 2.000,00",
       "Outros 2 clientes",
       "R$ 900,00",

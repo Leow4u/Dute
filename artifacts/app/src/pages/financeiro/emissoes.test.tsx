@@ -34,7 +34,7 @@ function bruta(id: string, extra: Record<string, unknown>) {
   return {
     id,
     customer_code: "ITAU",
-    customer_name: "Itaú Unibanco",
+    customer_name: "DEMO-Banco Aurora",
     etapa: "rejeitada",
     motivo_da_parada: null,
     mensagem: "A prefeitura recusou a NFS-e.",
@@ -72,7 +72,7 @@ vi.mock("@/lib/financeiro/api", () => ({
             pagamento_id: "pag_000000000000000000000001",
             fatura_id: "fat_000000000000000000000001",
             customer_code: "ITAU",
-            customer_name: "Itaú Unibanco",
+            customer_name: "DEMO-Banco Aurora",
             nf_numero: "815",
             etapa: "parada",
             motivo_da_parada: "titulo_liquidado",
@@ -90,7 +90,7 @@ vi.mock("@/lib/financeiro/api", () => ({
       return {
         emissoes: [
           bruta(REJEITADA, {}),
-          bruta(PARADA, { customer_code: "SAFRA", customer_name: "Banco Safra", etapa: "parada", motivo_da_parada: "falhas_seguidas", mensagem: "A Omie não respondeu.", edicao: 7 }),
+          bruta(PARADA, { customer_code: "SAFRA", customer_name: "DEMO-Banco Horizonte", etapa: "parada", motivo_da_parada: "falhas_seguidas", mensagem: "A Omie não respondeu.", edicao: 7 }),
         ],
       };
     }
@@ -145,7 +145,7 @@ async function montar() {
   await esperar();
 }
 
-/** Pelo nome acessível da linha ("Tentar de novo, Itaú Unibanco") ou pelo texto do botão ("Confirmar desistência"). */
+/** Pelo nome acessível da linha ("Tentar de novo, DEMO-Banco Aurora") ou pelo texto do botão ("Confirmar desistência"). */
 async function clicar(nome: string) {
   const botao = [...container!.querySelectorAll("button")].find((item) => item.getAttribute("aria-label") === nome || rotuloDoBotao(item) === nome);
   if (!botao) throw new Error(`Botão "${nome}" não encontrado.`);
@@ -189,14 +189,14 @@ describe("as emissões com as callables", () => {
     expect(container!.textContent).toContain("Precisam de você");
 
     estado.falhar = true;
-    await clicar("Tentar de novo, Itaú Unibanco");
+    await clicar("Tentar de novo, DEMO-Banco Aurora");
     expect(container!.querySelector('[role="alert"]')?.textContent).toContain("Falha interna");
     expect(estado.leiturasDaLista).toBe(2);
 
     estado.falhar = false;
-    await clicar("Tentar de novo, Itaú Unibanco");
+    await clicar("Tentar de novo, DEMO-Banco Aurora");
     // O aviso fica escrito, sem região viva solta (parte 13g).
-    expect(container!.textContent).toContain("Itaú Unibanco: emissão retomada");
+    expect(container!.textContent).toContain("DEMO-Banco Aurora: emissão retomada");
     expect(container!.querySelector('[role="status"]')).toBeNull();
     expect(container!.querySelector('[role="alert"]')).toBeNull();
     expect(acoes()).toEqual([
@@ -206,13 +206,13 @@ describe("as emissões com as callables", () => {
     expect(estado.leiturasDaLista).toBe(3);
 
     // Outra intenção, outra chave.
-    await clicar("Tentar de novo, Banco Safra");
+    await clicar("Tentar de novo, DEMO-Banco Horizonte");
     expect(acoes().at(-1)).toEqual({ idempotency_key: "k-2", id: PARADA, acao: "retomar", expected_edicao: 7 });
   });
 
   it("a confirmação que sai com o foco nela, no fim da gravação, leva o foco ao título da seção, nunca ao body (revisão da parte 13g)", async () => {
     await montar();
-    await clicar("Desistir, Banco Safra");
+    await clicar("Desistir, DEMO-Banco Horizonte");
     const confirmar = [...container!.querySelectorAll("button")].find((item) => rotuloDoBotao(item) === "Confirmar desistência")!;
     confirmar.focus();
     await clicar("Confirmar desistência");
@@ -224,7 +224,7 @@ describe("as emissões com as callables", () => {
 
   it("desistir só chama depois da confirmação; voltar fecha sem chamar", async () => {
     await montar();
-    await clicar("Desistir, Banco Safra");
+    await clicar("Desistir, DEMO-Banco Horizonte");
     expect(acoes()).toEqual([]);
     expect(container!.textContent).toContain("Confirmar desistência");
 
@@ -232,7 +232,7 @@ describe("as emissões com as callables", () => {
     expect(container!.textContent).not.toContain("Confirmar desistência");
     expect(acoes()).toEqual([]);
 
-    await clicar("Desistir, Banco Safra");
+    await clicar("Desistir, DEMO-Banco Horizonte");
     estado.falhar = true;
     await clicar("Confirmar desistência");
     expect(container!.querySelector('[role="alert"]')?.textContent).toContain("Falha interna");
@@ -240,7 +240,7 @@ describe("as emissões com as callables", () => {
     estado.falhar = false;
     await clicar("Confirmar desistência");
     // O aviso fica escrito, sem região viva solta (parte 13g).
-    expect(container!.textContent).toContain("Banco Safra: emissão desistida");
+    expect(container!.textContent).toContain("DEMO-Banco Horizonte: emissão desistida");
     expect(container!.querySelector('[role="status"]')).toBeNull();
     expect(container!.textContent).not.toContain("Confirmar desistência");
     expect(acoes()).toEqual([
@@ -254,7 +254,7 @@ describe("as emissões com as callables", () => {
     expect(container!.textContent).toContain("Baixas na Omie");
     expect(estado.leiturasDasBaixas).toBe(1);
 
-    await clicar("Dispensar, Itaú Unibanco · NF 815");
+    await clicar("Dispensar, DEMO-Banco Aurora · NF 815");
     expect(acoes("actOnNfSettlement")).toEqual([]);
     estado.falhar = true;
     await clicar("Confirmar dispensa");
@@ -262,7 +262,7 @@ describe("as emissões com as callables", () => {
     estado.falhar = false;
     await clicar("Confirmar dispensa");
     // O aviso fica escrito, sem região viva solta (parte 13g).
-    expect(container!.textContent).toContain("Itaú Unibanco · NF 815: baixa dispensada");
+    expect(container!.textContent).toContain("DEMO-Banco Aurora · NF 815: baixa dispensada");
     expect(container!.querySelector('[role="status"]')).toBeNull();
     expect(acoes("actOnNfSettlement")).toEqual([
       { idempotency_key: "k-1", id: BAIXA, acao: "dispensar", expected_edicao: 9 },
@@ -271,7 +271,7 @@ describe("as emissões com as callables", () => {
     expect(estado.leiturasDasBaixas).toBe(3);
     expect(estado.leiturasDaLista).toBe(3);
 
-    await clicar("Tentar de novo, Itaú Unibanco · NF 815");
+    await clicar("Tentar de novo, DEMO-Banco Aurora · NF 815");
     expect(acoes("actOnNfSettlement").at(-1)).toEqual({ idempotency_key: "k-2", id: BAIXA, acao: "retomar", expected_edicao: 9 });
     // A ação da baixa não chama a da emissão.
     expect(acoes()).toEqual([]);

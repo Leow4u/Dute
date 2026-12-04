@@ -50,12 +50,12 @@ describe("as edições enviadas do Início", () => {
   it("edicoesEnviadas lê cada documento pela edicaoDaLeitura: o Início recebe o status, e o documento sem status sai", async () => {
     lerDocs.mockResolvedValue({
       docs: [
-        { id: "ced_1", data: () => ({ customer_code: "BTG Pactual", event_id: "cev_1", event_name: "B2B Conference Necton", label: "2027", status: "enviado", edicao: 3, updated_at: Timestamp.fromDate(new Date("2026-11-20T12:00:00Z")) }) },
+        { id: "ced_1", data: () => ({ customer_code: "BTG Pactual", event_id: "cev_1", event_name: "B2B Conference DEMO-Banco Cerrado", label: "2027", status: "enviado", edicao: 3, updated_at: Timestamp.fromDate(new Date("2026-11-20T12:00:00Z")) }) },
         { id: "ced_x", data: () => ({ customer_code: "BTG Pactual", event_name: "Sem status", label: "2027" }) },
       ],
       metadata: { fromCache: false },
     });
-    expect(await edicoesEnviadas()).toEqual([{ id: "ced_1", event_name: "B2B Conference Necton", label: "2027", customer_code: "BTG Pactual", status: "enviado" }]);
+    expect(await edicoesEnviadas()).toEqual([{ id: "ced_1", event_name: "B2B Conference DEMO-Banco Cerrado", label: "2027", customer_code: "BTG Pactual", status: "enviado" }]);
     expect(lerDocs).toHaveBeenCalledTimes(1);
   });
 

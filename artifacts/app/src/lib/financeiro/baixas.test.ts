@@ -32,7 +32,7 @@ function bruta(numero: number, extra: Record<string, unknown> = {}): Record<stri
     pagamento_id: `pag_${String(numero).padStart(24, "0")}`,
     fatura_id: `fat_${String(numero).padStart(24, "0")}`,
     customer_code: "ITAU",
-    customer_name: "Itaú Unibanco",
+    customer_name: "DEMO-Banco Aurora",
     nf_numero: "00815",
     etapa: "na_fila",
     motivo_da_parada: null,
@@ -68,7 +68,7 @@ describe("as baixas na Omie", () => {
       pagamentoId: "pag_000000000000000000000001",
       faturaId: "fat_000000000000000000000001",
       customerCode: "ITAU",
-      cliente: "Itaú Unibanco",
+      cliente: "DEMO-Banco Aurora",
       nfNumero: "00815",
       etapa: "na_fila",
       motivo: null,
@@ -87,8 +87,8 @@ describe("as baixas na Omie", () => {
   });
 
   it("o título é o cliente e a NF, sem os zeros da frente; sem a NF, só o cliente", () => {
-    expect(tituloDaBaixa(baixa(1))).toBe("Itaú Unibanco · NF 815");
-    expect(tituloDaBaixa(baixa(1, { nf_numero: null }))).toBe("Itaú Unibanco");
+    expect(tituloDaBaixa(baixa(1))).toBe("DEMO-Banco Aurora · NF 815");
+    expect(tituloDaBaixa(baixa(1, { nf_numero: null }))).toBe("DEMO-Banco Aurora");
   });
 
   it("só a parada tem ação; a ordem põe as paradas primeiro e deixa de fora as que acabaram", () => {
@@ -101,9 +101,9 @@ describe("as baixas na Omie", () => {
   });
 
   it("o Precisa de você: as paradas, críticas, com os clientes e o valor, levam às Emissões; as que andam não entram", () => {
-    const paradas = [baixa(1, { etapa: "parada" }), baixa(2, { etapa: "parada", customer_name: "Banco Safra", valor_cents: 50_000 }), baixa(3, { etapa: "parada", customer_name: "XP", valor_cents: 25_000 })];
+    const paradas = [baixa(1, { etapa: "parada" }), baixa(2, { etapa: "parada", customer_name: "DEMO-Banco Horizonte", valor_cents: 50_000 }), baixa(3, { etapa: "parada", customer_name: "DEMO-Banco Vale", valor_cents: 25_000 })];
     expect(pendenciasDasBaixas([...paradas, baixa(4)], ROTA_EMISSOES).map((item) => [item.id, item.tone, item.title, item.detail, item.href, item.actionLabel])).toEqual([
-      ["financeiro-baixas-paradas", "critical", "3 baixas paradas na Omie", reais("Itaú Unibanco · Banco Safra e mais 1 · R$ 5.750,00"), ROTA_EMISSOES, "Abrir"],
+      ["financeiro-baixas-paradas", "critical", "3 baixas paradas na Omie", reais("DEMO-Banco Aurora · DEMO-Banco Horizonte e mais 1 · R$ 5.750,00"), ROTA_EMISSOES, "Abrir"],
     ]);
     expect(pendenciasDasBaixas([paradas[0]], ROTA_EMISSOES).map((item) => item.title)).toEqual(["1 baixa parada na Omie"]);
     expect(pendenciasDasBaixas([baixa(4), baixa(5, { etapa: "cancelando" })], ROTA_EMISSOES)).toEqual([]);

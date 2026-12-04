@@ -115,7 +115,7 @@ type LinhaDoc = {
 };
 
 export function linhaDoDoc(linha: LinhaDoc & Partial<Documento>): Documento {
-  return { demanda_numero: null, janela: "diurna", tabela_id: "safra-2026", ...linha };
+  return { demanda_numero: null, janela: "diurna", tabela_id: "horizonte-2026", ...linha };
 }
 
 export const L1 = linhaDoDoc({
@@ -131,7 +131,7 @@ export const L1 = linhaDoDoc({
   itens: [VUC("1", 62000), AJUDANTE_UTIL("2", 56000)],
   total_cents: 118000,
   marcas: [],
-  anexo: { nome: "OS 10031-01.pdf", referencia: "OneDrive/Safra/10031.pdf" },
+  anexo: { nome: "OS 10031-01.pdf", referencia: "OneDrive/DEMO-Banco Horizonte/10031.pdf" },
 });
 
 export const L2 = linhaDoDoc({
@@ -155,7 +155,7 @@ export const L2 = linhaDoDoc({
   ],
   total_cents: 173000,
   marcas: ["dia_nao_bate_tarifa"],
-  anexo: { nome: "OS 10034-01.pdf", referencia: "OneDrive/Safra/10034.pdf" },
+  anexo: { nome: "OS 10034-01.pdf", referencia: "OneDrive/DEMO-Banco Horizonte/10034.pdf" },
 });
 
 export const L3 = linhaDoDoc({
@@ -171,7 +171,7 @@ export const L3 = linhaDoDoc({
   itens: [TRUCK_AVULSO, AJUDANTE_DOMINGO("4", 190400)],
   total_cents: 325400,
   marcas: ["rota_fora_da_tabela"],
-  anexo: { nome: "OS 10038-01.pdf", referencia: "OneDrive/Safra/10038.pdf" },
+  anexo: { nome: "OS 10038-01.pdf", referencia: "OneDrive/DEMO-Banco Horizonte/10038.pdf" },
 });
 
 export const L4 = linhaDoDoc({
@@ -199,8 +199,8 @@ export function medicaoDoDoc(sobrescrever: Documento = {}): Documento {
   return {
     id: "safra_2026-10",
     schema_version: 1,
-    customer_code: "BANCO-SAFRA",
-    contrato_id: "safra",
+    customer_code: "DEMO-BANCO-HORIZONTE",
+    contrato_id: "horizonte",
     competencia: "2026-10",
     variante: "Comercial",
     status: "rascunho",

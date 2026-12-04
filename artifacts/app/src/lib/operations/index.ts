@@ -186,7 +186,7 @@ export function portalModulesFor(profile: OperationProfile | null | undefined): 
 /** Sigla do SKU: 2 a 6 letras ou números, começando por letra. Igual às Functions. */
 export const SKU_PREFIX_PATTERN = /^[A-Z][A-Z0-9]{1,5}$/;
 
-/** Maiúsculas, sem acento e sem separadores: "itaú " vira "ITAU". */
+/** Maiúsculas, sem acento e sem separadores: "áurora " vira "AURORA". */
 export function canonicalSkuPrefix(value: string | null | undefined): string {
   return String(value ?? "")
     .normalize("NFD")
@@ -205,7 +205,7 @@ export function skuPrefixProblem(value: string | null | undefined): string | nul
   return null;
 }
 
-/** Sugestão a partir do nome: a primeira palavra, até 6 caracteres ("Itaú Unibanco" → ITAU). */
+/** Sugestão a partir do nome: a primeira palavra, até 6 caracteres ("DEMO-Banco Aurora" → DEMOBA). */
 export function suggestSkuPrefix(name: string | null | undefined): string {
   const first = String(name ?? "")
     .trim()

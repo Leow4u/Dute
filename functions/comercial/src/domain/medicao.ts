@@ -20,7 +20,7 @@ import { normalizarVariante, tabelaVigente, type PrecoDaTabela, type StatusTabel
  * "Medição mensal"; parte 16a).
  *
  * - `medicoes/{contrato_id}_{AAAA-MM}`: as linhas executadas no mês de um
- *   contrato por medição mensal (o Safra), que o cliente aprova antes da NF.
+ *   contrato por medição mensal (o DEMO-Banco Horizonte), que o cliente aprova antes da NF.
  * - Cada linha é uma OS executada. A data da solicitação é a data-base do
  *   preço da linha: vale a tabela do contrato vigente nela, mesmo que a
  *   tabela mude no meio da competência. O servidor sempre recalcula.
@@ -111,7 +111,7 @@ export function rotuloDaCompetencia(competencia: string): string {
   return `${nome}/${ano}`;
 }
 
-/** Id da medição: o contrato e a competência ("safra-2026_2026-10"). Uma por contrato e mês. */
+/** Id da medição: o contrato e a competência ("horizonte-2026_2026-10"). Uma por contrato e mês. */
 export function medicaoId(contratoId: string, competencia: string): string {
   if (!competenciaValida(competencia)) throw new ErroMedicao(`Competência inválida: ${competencia} (use AAAA-MM).`);
   return `${contratoId}_${competencia}`;

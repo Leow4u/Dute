@@ -26,9 +26,9 @@ type Registro = Record<string, unknown>;
 
 const DEMANDA: Registro = {
   numero: "10045",
-  customer_code: "ITAU-UNIBANCO",
-  customer_name: "Itaú Unibanco S.A.",
-  contrato_id: "itau-2026",
+  customer_code: "DEMO-BANCO-AURORA",
+  customer_name: "DEMO-Banco Aurora S.A.",
+  contrato_id: "aurora-2026",
   titulo: "Mudança de 24 estações de trabalho",
   ref_cliente: "CE8977",
   solicitante: { contato_id: "ct_renata", empresa: "Souza & Lopes" },
@@ -46,7 +46,7 @@ const LINHAS = [
 const QUOTE: Registro = {
   numero: "10045",
   rotulo: "10045 – RV01",
-  customer_code: "ITAU-UNIBANCO",
+  customer_code: "DEMO-BANCO-AURORA",
   rv: 1,
   tipo_rv: "proposta",
   status: "aprovado",
@@ -81,7 +81,7 @@ const CONTEXTO = {
   contato: { nome: "Renata Albuquerque", empresa: "Souza & Lopes" },
   origem: "CEIC – Torre Olavo Setubal",
   destino: "Faria Lima 3400",
-  contrato: { nome: "Contrato Itaú", numeros: ["2021/0187"] },
+  contrato: { nome: "Contrato DEMO-Banco Aurora", numeros: ["2021/0187"] },
   autorNome: null,
 };
 
@@ -178,7 +178,7 @@ describe("a fonte: prévia até o envio, cópia congelada depois", () => {
       contatoId: "ct_renata",
       origemLocalId: "loc_ceic",
       destinoLocalId: "loc_fl",
-      contratoId: "itau-2026",
+      contratoId: "aurora-2026",
     });
   });
 });
@@ -197,7 +197,7 @@ describe("o documento", () => {
       ["Prévia em", "21/10/2026", 2],
       ["Data-base de preço", "14/10/2026", 2],
       ["Data de execução", "29/10/2026", 2],
-      ["Cliente", "Itaú Unibanco S.A.", 2],
+      ["Cliente", "DEMO-Banco Aurora S.A.", 2],
       ["Contrato nº", "2021/0187", 1],
       ["Tabela", "LPU v2.0 · Comercial", 3],
       ["Para", "Renata Albuquerque · Souza & Lopes", 4],

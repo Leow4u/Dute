@@ -194,7 +194,7 @@ describe("eventos do cadastro da Operação", () => {
         entity_id: EXEMPLOS[type].id as string,
         payload: EXEMPLOS[type] as never,
         actor: EVENTOS_DO_CLIENTE.includes(type)
-          ? { uid: "c1", role: "cliente", name: "Roberto", email: "roberto@itau.example" }
+          ? { uid: "c1", role: "cliente", name: "Roberto", email: "roberto@aurora.example" }
           : { uid: "u1", role: "interno", name: "Leonardo", email: "leonardo@dutelog.com.br" },
         customer_code: doCliente(type) ? "ITAU" : null,
         occurred_at: "2026-10-22T03:00:00.000Z",

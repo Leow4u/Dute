@@ -38,7 +38,7 @@ async function aviso(id: string, cliente: string, dias: number) {
 }
 
 async function email(id: string, cliente: string, dias: number, status: string) {
-  await db.collection(EMAIL_OUTBOX_COLLECTION).doc(id).set({ id, customer_code: cliente, to: ["gestora@itau.com"], subject: "OS agendada", text: "A OS foi agendada.", status, created_at: diasAtras(dias) });
+  await db.collection(EMAIL_OUTBOX_COLLECTION).doc(id).set({ id, customer_code: cliente, to: ["gestora@aurora.example"], subject: "OS agendada", text: "A OS foi agendada.", status, created_at: diasAtras(dias) });
 }
 
 async function ids(colecao: string) {
@@ -88,7 +88,7 @@ describe("a retenção dos avisos", () => {
         { cliente: "SAFRA", avisos: 1, emails: 1 },
       ],
     });
-    assert.equal(JSON.stringify(evento).includes("gestora@itau.com"), false);
+    assert.equal(JSON.stringify(evento).includes("gestora@aurora.example"), false);
   });
 
   it("rodar de novo não apaga mais nada nem grava outro evento", async () => {

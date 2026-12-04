@@ -68,7 +68,7 @@ function quadro() {
     agora: AGORA,
     demandas: [DIRETA, PLANEJAR],
     ordens: [ABERTA, AGENDADA, PROXIMA],
-    nomesClientes: { ITAU: "Itaú Unibanco" },
+    nomesClientes: { ITAU: "DEMO-Banco Aurora" },
     nomesPessoas: {},
     placas: {},
     filtros: SEM_FILTRO,
@@ -84,7 +84,7 @@ function tela(extra: Partial<Parameters<typeof HojeView>[0]> = {}) {
       resumo="Sexta, 23 de outubro · 2 OS · 1 demanda para planejar"
       quadro={quadro()}
       filtros={SEM_FILTRO}
-      opcoes={{ clientes: [{ valor: "ITAU", rotulo: "Itaú Unibanco" }], pessoas: [{ valor: "col_jp", rotulo: "João Pereira" }] }}
+      opcoes={{ clientes: [{ valor: "ITAU", rotulo: "DEMO-Banco Aurora" }], pessoas: [{ valor: "col_jp", rotulo: "João Pereira" }] }}
       busca=""
       onBusca={noop}
       onFiltros={noop}
@@ -132,7 +132,7 @@ describe("Hoje", () => {
 
   it("a OS para agendar mostra o prazo da direta, os serviços, Sem equipe e Escalar", () => {
     const textos = textosDaTela(render());
-    for (const texto of ["Paraquedas", "OS 10053-01", "Itaú Unibanco", "Transporte de 6 cadeiras · Agência Rebouças → Faria Lima", "Hoje até 19:00", "· faltam 4h40", "Transporte", "Sem equipe", "Escalar"]) {
+    for (const texto of ["Paraquedas", "OS 10053-01", "DEMO-Banco Aurora", "Transporte de 6 cadeiras · Agência Rebouças → Faria Lima", "Hoje até 19:00", "· faltam 4h40", "Transporte", "Sem equipe", "Escalar"]) {
       expect(textos, texto).toContain(texto);
     }
   });
@@ -166,7 +166,7 @@ describe("Hoje", () => {
       "Cliente",
       "Equipe",
       /^(Todos os tipos|Todas as entradas|Todos os clientes|Toda a equipe)$/,
-      /^(Paraquedas|Emergencial|Planejada|Comercial|Direta|Armazenagem|Itaú Unibanco|João Pereira)$/,
+      /^(Paraquedas|Emergencial|Planejada|Comercial|Direta|Armazenagem|DEMO-Banco Aurora|João Pereira)$/,
       /^(Para planejar|Para agendar|Agendadas hoje|Em execução|Em revisão)$/,
       /^\d+$/,
       /^OS \d{5}-\d{2}$/,
@@ -255,7 +255,7 @@ describe("a vistoria pedida no Hoje (parte 3.11c)", () => {
   it("o cartão diz a vistoria e o dia, e leva a planejar a vistoria; sem legenda", async () => {
     const pedida = { ...PLANEJAR, numero: "10060", etapa: "em_montagem", escopo: [], osNumeros: [], entrada: "comercial" as const, visitaTecnica: "2026-10-28", escopoRv: null };
     const html = render({
-      quadro: quadroDoHoje({ hoje: HOJE, agora: AGORA, demandas: [pedida], ordens: [], nomesClientes: { ITAU: "Itaú Unibanco" }, nomesPessoas: {}, placas: {}, filtros: SEM_FILTRO, busca: "" }),
+      quadro: quadroDoHoje({ hoje: HOJE, agora: AGORA, demandas: [pedida], ordens: [], nomesClientes: { ITAU: "DEMO-Banco Aurora" }, nomesPessoas: {}, placas: {}, filtros: SEM_FILTRO, busca: "" }),
     });
     const textos = textosDaTela(html);
     expect(textos).toContain("Vistoria · 28/10/2026");
@@ -270,7 +270,7 @@ describe("a solicitação do portal em Para planejar (parte 4.4c)", () => {
   const solicitacao = solicitacaoDaOperacao("sol_0123456789abcdef", {
     status: "recebida",
     customer_code: "ITAU",
-    customer_name: "Itaú Unibanco",
+    customer_name: "DEMO-Banco Aurora",
     tipo_servico: "transporte",
     data: "2026-10-24",
     horario: "08:00",
@@ -279,11 +279,11 @@ describe("a solicitação do portal em Para planejar (parte 4.4c)", () => {
     origem: "Rua das Indústrias, 450",
     destino: "Av. Paulista, 1000",
     descricao: "Levar 12 paletes de mobiliário.",
-    contato: { nome: "Roberto Souza", email: "roberto@itau.example" },
+    contato: { nome: "Roberto Souza", email: "roberto@aurora.example" },
   })!;
   const comSolicitacao = () =>
     render({
-      quadro: quadroDoHoje({ hoje: HOJE, agora: AGORA, demandas: [PLANEJAR], ordens: [], solicitacoes: [solicitacao], nomesClientes: { ITAU: "Itaú Unibanco" }, nomesPessoas: {}, placas: {}, filtros: SEM_FILTRO, busca: "" }),
+      quadro: quadroDoHoje({ hoje: HOJE, agora: AGORA, demandas: [PLANEJAR], ordens: [], solicitacoes: [solicitacao], nomesClientes: { ITAU: "DEMO-Banco Aurora" }, nomesPessoas: {}, placas: {}, filtros: SEM_FILTRO, busca: "" }),
     });
 
   it("vem antes das demandas, com o tipo, Portal, o cliente, o pedido, os endereços e o texto do cliente; Atender leva ao formulário", () => {
@@ -295,7 +295,7 @@ describe("a solicitação do portal em Para planejar (parte 4.4c)", () => {
       "2",
       "Emergencial",
       "Portal",
-      "Itaú Unibanco",
+      "DEMO-Banco Aurora",
       "Transporte / frete · Sáb 24/10 08:00",
       "Rua das Indústrias, 450 → Av. Paulista, 1000",
       "Levar 12 paletes de mobiliário.",

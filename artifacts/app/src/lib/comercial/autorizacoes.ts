@@ -101,7 +101,7 @@ function centavosOuNull(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
-/** Sem acento e em minúsculas: a busca não diferencia "Itaú" de "itau". */
+/** Sem acento e em minúsculas: a busca não diferencia "DEMO-Banco Aurora" de "aurora". */
 function semAcento(value: string): string {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 }

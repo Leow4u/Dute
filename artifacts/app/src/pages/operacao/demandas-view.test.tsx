@@ -36,10 +36,10 @@ const DIRETA: DemandaDaOperacao = {
 };
 
 const LINHAS: LinhaDeDemanda[] = [
-  { demanda: DIRETA, cliente: "Itaú Unibanco", etapa: "para_agendar", os: "1 · para agendar", proximo: null, prazo: { texto: "Hoje até 19:00", falta: "faltam 4h40", atrasada: false } },
+  { demanda: DIRETA, cliente: "DEMO-Banco Aurora", etapa: "para_agendar", os: "1 · para agendar", proximo: null, prazo: { texto: "Hoje até 19:00", falta: "faltam 4h40", atrasada: false } },
   {
     demanda: { ...DIRETA, numero: "10043", tipo: "planejada", entrada: "comercial", titulo: "Instalação de 40 lockers", executarAte: null },
-    cliente: "Banco Safra",
+    cliente: "DEMO-Banco Horizonte",
     etapa: "para_planejar",
     os: "Nenhuma",
     proximo: "Planejar OS",
@@ -55,7 +55,7 @@ function lista(extra: Partial<Parameters<typeof DemandasView>[0]> = {}) {
         resumo="Sexta, 23 de outubro · 14:20 · 2 demandas"
         linhas={LINHAS}
         filtros={SEM_FILTRO_DE_DEMANDAS}
-        clientes={[{ valor: "ITAU", rotulo: "Itaú Unibanco" }]}
+        clientes={[{ valor: "ITAU", rotulo: "DEMO-Banco Aurora" }]}
         busca=""
         onBusca={noop}
         onFiltros={noop}
@@ -69,7 +69,7 @@ describe("Demandas", () => {
   it("lista número, título, cliente, tipo, entrada, etapa, OS e o próximo passo, com o link da ficha", () => {
     const html = lista();
     const textos = textosDaTela(html);
-    for (const texto of ["Demandas", "Sexta, 23 de outubro · 14:20 · 2 demandas", "10053", "Troca de cadeiras", "Itaú Unibanco", "Paraquedas", "Direta", "Para agendar", "1 · para agendar", "Hoje até 19:00 · faltam 4h40", "Planejar OS", "Todas as etapas"]) {
+    for (const texto of ["Demandas", "Sexta, 23 de outubro · 14:20 · 2 demandas", "10053", "Troca de cadeiras", "DEMO-Banco Aurora", "Paraquedas", "Direta", "Para agendar", "1 · para agendar", "Hoje até 19:00 · faltam 4h40", "Planejar OS", "Todas as etapas"]) {
       expect(textos, texto).toContain(texto);
     }
     expect(html).toContain('href="/operacao/demanda?numero=10053"');
@@ -85,7 +85,7 @@ describe("Demandas", () => {
         "Nova demanda",
         /^(Tipo|Entrada|Cliente|Etapa)$/,
         /^(Todos os tipos|Todas as entradas|Todos os clientes|Todas as etapas)$/,
-        /^(Paraquedas|Emergencial|Planejada|Comercial|Direta|Armazenagem|Itaú Unibanco|Banco Safra)$/,
+        /^(Paraquedas|Emergencial|Planejada|Comercial|Direta|Armazenagem|DEMO-Banco Aurora|DEMO-Banco Horizonte)$/,
         /^(No comercial|Aguardando cliente|Para planejar|Para agendar|Agendada|Em execução|Em revisão|Execução a orçar|A faturar|Faturada|Paga|Perdida|Cancelada)$/,
         /^(Demanda|OS|Próximo)$/,
         /^\d{5}$/,
@@ -145,7 +145,7 @@ function ficha(extra: Partial<Parameters<typeof DemandaView>[0]> = {}) {
         estado="pronto"
         numero="10053"
         demanda={DIRETA}
-        cliente="Itaú Unibanco"
+        cliente="DEMO-Banco Aurora"
         etapa="agendada"
         escopo={[{ id: "ln_1", item: "Cadeira Flexform", unidade: "UN", escopo: "40", nasOs: "25", osNumeros: ["10053-01"], saldo: "15" }]}
         ordens={[ABERTA]}
@@ -169,7 +169,7 @@ describe("Demanda", () => {
       "· Troca de cadeiras",
       "Paraquedas",
       "Agendada",
-      "Itaú Unibanco",
+      "DEMO-Banco Aurora",
       "Direta",
       "Escopo e saldo",
       "Pedido",

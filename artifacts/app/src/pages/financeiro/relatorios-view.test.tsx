@@ -15,7 +15,7 @@ import { RelatoriosDoFinanceiroView, hrefDoRelatorioDoFinanceiro, type Relatorio
 
 const HOJE = "2026-10-23";
 const FATURAS = [
-  faturaDoFinanceiro(`fat_${"1".padStart(24, "0")}`, { customer_code: "ITAU", customer_name: "Itaú Unibanco", status: "emitida", valor_cents: 1_000_000, nf: { numero: "1001", emitida_em: "2026-10-01" }, vencimento: "2026-10-10" })!,
+  faturaDoFinanceiro(`fat_${"1".padStart(24, "0")}`, { customer_code: "ITAU", customer_name: "DEMO-Banco Aurora", status: "emitida", valor_cents: 1_000_000, nf: { numero: "1001", emitida_em: "2026-10-01" }, vencimento: "2026-10-10" })!,
 ];
 const ABERTAS = nfsEmAberto(FATURAS);
 const noop = () => undefined;
@@ -27,7 +27,7 @@ function tela(props: Partial<RelatoriosDoFinanceiroViewProps> = {}) {
         relatorio="a_receber"
         filtro={{ de: "2026-08-01", ate: HOJE, cliente: null }}
         hoje={HOJE}
-        clientes={[{ code: "ITAU", nome: "Itaú Unibanco" }]}
+        clientes={[{ code: "ITAU", nome: "DEMO-Banco Aurora" }]}
         estado="pronto"
         problema={null}
         resumo={resumoAReceber(ABERTAS, HOJE)}

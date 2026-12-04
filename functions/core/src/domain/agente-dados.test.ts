@@ -124,7 +124,7 @@ export const DADOS_DOS_MODULOS: ColecoesFalsas = {
     { id: "10090", numero: "10090", customer_code: "SAFRA", status: "enviado", total_cents: 999900, linhas: [{ lpu_item_id: "lpu_mesa", item: "Mesa SAFRA", quantidade: "12" }], updated_at: "2026-10-23T12:00:00.000Z" },
   ),
   price_tables: porId(
-    { id: "pt_itau", customer_code: "ITAU", nome: "Tabela Itaú 2026", status: "ativa", vigente_de: "2026-01-01", precos: { lpu_mesa: { preco: "850.00" } } },
+    { id: "pt_itau", customer_code: "ITAU", nome: "Tabela DEMO-Banco Aurora 2026", status: "ativa", vigente_de: "2026-01-01", precos: { lpu_mesa: { preco: "850.00" } } },
     { id: "pt_padrao", customer_code: null, nome: "Padrão Dutelog", status: "ativa", vigente_de: "2026-01-01", precos: { lpu_mesa: { preco: "900" }, lpu_arm: { preco: "1200" } } },
     { id: "pt_safra", customer_code: "SAFRA", nome: "Tabela SAFRA", status: "ativa", precos: { lpu_mesa: { preco: "1" } } },
   ),

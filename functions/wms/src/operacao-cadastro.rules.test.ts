@@ -207,7 +207,7 @@ describe("OS: leitura", () => {
       const database = context.firestore();
       await setDoc(doc(database, "service_orders", "10045-01"), { numero: "10045-01", customer_code: "ITAU", status: "agendada", itens: [], equipe_uids: ["painel-a"] });
       await setDoc(doc(database, "demands", "10045"), { numero: "10045", customer_code: "ITAU", etapa: "em_execucao" });
-      await setDoc(doc(database, "customers", "ITAU"), { customer_code: "ITAU", name: "Itaú Unibanco" });
+      await setDoc(doc(database, "customers", "ITAU"), { customer_code: "ITAU", name: "DEMO-Banco Aurora" });
       await setDoc(doc(database, "events", "ev1"), { type: "os.started", customer_code: "ITAU" });
     });
     const tv = signedAs("painel-a");

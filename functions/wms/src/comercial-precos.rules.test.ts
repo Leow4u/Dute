@@ -93,7 +93,7 @@ async function seed() {
       id: "pt_itau",
       nome: "LPU de teste",
       customer_code: "ITAU",
-      contract_id: "itau-2026",
+      contract_id: "aurora-2026",
       variante: "Comercial",
       vigente_de: "2026-06-30",
       vigente_ate: null,
@@ -104,7 +104,7 @@ async function seed() {
     await setDoc(doc(database, "client_authorizations", "aut_teste"), {
       id: "aut_teste",
       customer_code: "ITAU",
-      contrato_id: "itau-2026",
+      contrato_id: "aurora-2026",
       tipo: "pedido_aceite",
       pedido: "4500000001",
       aceite: "1000000001",

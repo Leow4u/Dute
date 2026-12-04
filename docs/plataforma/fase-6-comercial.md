@@ -9,7 +9,7 @@ registro de cada parte entra no fim, como em `fase-2-nucleo.md`.
 
 1. Quem orça é o Guilherme (papel `comercial`); o Leonardo aprova antes de
    enviar. Hoje é em Excel e Word, de 20 a 25 orçamentos por mês.
-2. O sistema atende todos os clientes. A LPU do Itaú é um caso de tabela por
+2. O sistema atende todos os clientes. A LPU do DEMO-Banco Aurora é um caso de tabela por
    contrato, nunca uma regra feita para ele.
 3. Armazenagem não passa por orçamento: a cobrança continua no WMS. O Comercial
    cobre serviço que vira OS (transporte, mudança, montagem, desmontagem).
@@ -21,8 +21,8 @@ registro de cada parte entra no fim, como em `fase-2-nucleo.md`.
 7. Vale a tabela vigente na data do orçamento, mesmo com a execução depois. As
    revisões, inclusive a feita depois da execução, mantêm a mesma data.
 8. Os contratos vigentes ficam no sistema, com vencimento, aditivos e tabelas.
-   Hoje são três clientes recorrentes: Itaú, Safra e BTG.
-9. No Itaú, depois da execução chega por e-mail a autorização de faturamento,
+   Hoje são três clientes recorrentes: DEMO-Banco Aurora, DEMO-Banco Horizonte e BTG.
+9. No DEMO-Banco Aurora, depois da execução chega por e-mail a autorização de faturamento,
    com pedido e aceite juntos. A Dutelog emite a NF com esses números, sobe no
    portal do cliente e lança na Omie.
 10. A tabela noturna é para serviço noturno; quem escolhe é o comercial.
@@ -38,15 +38,15 @@ registro de cada parte entra no fim, como em `fase-2-nucleo.md`.
   registrada.
 - A numeração tem várias séries ao mesmo tempo e números repetidos. A revisão
   só existe no nome do arquivo, mas o cliente a cita no pedido e no aceite.
-- 94% dos orçamentos do Itaú citam um polo (CEIC, CAT, CEA, Faria Lima e
+- 94% dos orçamentos do DEMO-Banco Aurora citam um polo (CEIC, CAT, CEA, Faria Lima e
   outros); muitos ligam dois polos.
 - Há preço fora da LPU sem nenhuma marcação, e nenhum PDF diz se usou a tabela
   comercial ou a noturna.
 - A planilha de controle tem situação desatualizada, não tem data de emissão,
   deixou de registrar pedido, aceite e perdas em 2024, e uma NF pode cobrir
   vários orçamentos (e o contrário).
-- Os três contratos cobram de jeitos diferentes: o Itaú por demanda, com
-  autorização depois da execução; o Safra por medição mensal; o BTG pela
+- Os três contratos cobram de jeitos diferentes: o DEMO-Banco Aurora por demanda, com
+  autorização depois da execução; o DEMO-Banco Horizonte por medição mensal; o BTG pela
   fatura do WMS, com eventos orçados à parte.
 - A Omie só tem o contas a receber; a NFS-e é emitida fora dela.
 - No código: `customers` não aceita prospect (sigla obrigatória, módulos e
@@ -61,7 +61,7 @@ registro de cada parte entra no fim, como em `fase-2-nucleo.md`.
 |---|---|
 | Espinha comum | A **Demanda** é o serviço pedido, do e-mail à NF. Agrupa o orçamento e as revisões, as OS (Fase 3) e as autorizações. Não tem preço |
 | Numeração | Um número por serviço, a partir de 10001, num contador em transação. Demanda e orçamento "10045"; revisões "10045 – RV01"; OS "OS 10045-01". O número antigo fica em `numero_legado` |
-| Revisões | Até o envio, corrigir regrava a mesma RV. Enviada, a RV fica congelada; mudar é RV nova. Tipos: proposta, aditivo e execução (o orçamento refeito depois do serviço, que o Itaú usa como medição) |
+| Revisões | Até o envio, corrigir regrava a mesma RV. Enviada, a RV fica congelada; mudar é RV nova. Tipos: proposta, aditivo e execução (o orçamento refeito depois do serviço, que o DEMO-Banco Aurora usa como medição) |
 | Preço | A data-base é a da primeira RV; todas herdam. A linha guarda tabela, variante e origem do preço: tabela, alterado, avulso ou ajuste. Alterado e ajuste pedem motivo e aparecem marcados na aprovação |
 | Tabelas | `lpu_items` sem preço, com id próprio (o código do cliente se repete e é só atributo). `price_tables` imutáveis, por cliente ou contrato e variante (Comercial, Noturna), com vigência sem sobreposição. A Padrão Dutelog não tem cliente. Reajuste ou renovação cria tabela nova |
 | Contratos | Por `customer_code`, com vigência, renovação, aviso, reajuste, regime de cobrança (por demanda, medição mensal, WMS), regra de pagamento, documentos e aditivos em histórico |
@@ -69,8 +69,8 @@ registro de cada parte entra no fim, como em `fase-2-nucleo.md`.
 | Locais e contatos | Locais e contatos ligados ao `customer_code`. O contato guarda a empresa (a gerenciadora) |
 | Aprovação | Só o owner, em um toque, na ficha ou no celular; "Aprovar e enviar" no computador. O item "para aprovar" entra no Início |
 | Envio | "Enviar" grava no servidor, congela a RV e abre a impressão. O PDF vai pelo Outlook, como hoje |
-| Autorização de faturamento | Registro genérico do "pode faturar" do cliente. No Itaú leva pedido, aceite, valor, tomador, centro de custo e código de serviço, e se liga a uma ou várias demandas |
-| Medição mensal | As demandas do mês de um contrato com esse regime (o Safra) viram uma medição, que o cliente aprova antes da NF |
+| Autorização de faturamento | Registro genérico do "pode faturar" do cliente. No DEMO-Banco Aurora leva pedido, aceite, valor, tomador, centro de custo e código de serviço, e se liga a uma ou várias demandas |
+| Medição mensal | As demandas do mês de um contrato com esse regime (o DEMO-Banco Horizonte) viram uma medição, que o cliente aprova antes da NF |
 | Dinheiro | Decimal em texto e centavos inteiros por linha, com arredondamento por linha como o cálculo do WMS (`billing.ts`). O servidor sempre recalcula |
 | Eventos | Sem valor, sem nome nem contato de cliente, título e descrição de modelo fixo. Nenhum tipo usa as palavras do roteador de avisos do WMS (`index.ts`, "order", "invoice", "receb"...) |
 | Leitura | `canReadPrices()`: owner, admin, comercial e financeiro (o financeiro desde a parte 15, pergunta 4). `canReadBilling` não muda |
@@ -139,7 +139,7 @@ Cada parte roda numa sessão própria.
    produção.
 6. **Cadastro comercial**: prospect, locais e contatos, com regras.
 7. **Catálogo e tabelas** com vigência, e as cargas (Padrão Dutelog, LPU do
-   Itaú v2.0 Comercial e Noturna, RFQ 2021 encerrada, Safra).
+   DEMO-Banco Aurora v2.0 Comercial e Noturna, RFQ 2021 encerrada, DEMO-Banco Horizonte).
 8. **Contratos e aditivos** (dados), ligados às tabelas.
 9. **Demanda e orçamento** no backend até a aprovação: contador, RVs, linhas
    com origem, data-base.
@@ -184,9 +184,9 @@ cargas. Os itens abaixo ficam como registro do desenho original.
   revisão. Quem comprou desde 2024 entra como cliente (desde a primeira
   compra); o resto, como prospect; o cadastro que já existe só ganha os ids
   da Omie. Roteiro em `comercial-cargas.md`.
-- Tabelas: a LPU do Itaú conferida contra o PDF assinado (o PDF prevalece), a
-  Padrão Dutelog e a do Safra, cada uma com vigência; a RFQ 2021 entra encerrada.
-- Contratos: Itaú, Safra e BTG, com os PDFs como anexos.
+- Tabelas: a LPU do DEMO-Banco Aurora conferida contra o PDF assinado (o PDF prevalece), a
+  Padrão Dutelog e a do DEMO-Banco Horizonte, cada uma com vigência; a RFQ 2021 entra encerrada.
+- Contratos: DEMO-Banco Aurora, DEMO-Banco Horizonte e BTG, com os PDFs como anexos.
 - Histórico da planilha e orçamentos em andamento: como legado, só leitura, na
   parte 17.
 - Cargas em Node dentro de `functions/comercial`, com dry-run por padrão,
@@ -222,7 +222,7 @@ Storage.
    da RV fechada?** Hoje não: a RV de execução com qualquer linha fora da tabela
    passa pelo owner, e tirar dela o ajuste da RV fechada também. Recomendo
    aceitar a linha igual à fechada (mesmo id, origem, item e preço; no ajuste,
-   o mesmo valor), porque os orçamentos do Itaú quase sempre têm alterado ou
+   o mesmo valor), porque os orçamentos do DEMO-Banco Aurora quase sempre têm alterado ou
    ajuste. (Parte 11)
 9. **De que data corre o prazo de perda do portal (90 dias no BTG)?** O
    contrato fala em atraso na solicitação no portal do fornecedor; a
@@ -474,7 +474,7 @@ Storage.
   raiz do CNPJ do tomador difere da do cadastro, ou o cadastro não tem CNPJ
   válido para conferir) e `rv_nao_validada`.
 - O tomador vem inteiro (pode ser filial) ou com a raiz mascarada, como no
-  e-mail de autorização do Itaú ("11.222.XXX/0001-81"): o servidor completa
+  e-mail de autorização do DEMO-Banco Aurora ("11.222.XXX/0001-81"): o servidor completa
   com a raiz do cadastro e confere os dígitos verificadores. Se a parte à
   mostra é de outra raiz, se os dígitos não fecham ou se o cadastro não tem
   CNPJ, pede o CNPJ inteiro.
@@ -540,7 +540,7 @@ Storage.
   a janela saem dos atributos do item (categoria, item, serviço, descrição, a
   descrição do cliente na tabela e a unidade). É diária o item que diz
   "diária", ou o de pessoa (ajudante, motorista) ou na unidade dia que diz o
-  dia da tarifa, como a tabela do Safra ("Ajudante de Sábado das 08:00 às
+  dia da tarifa, como a tabela do DEMO-Banco Horizonte ("Ajudante de Sábado das 08:00 às
   17:00", "Sáb. | 08h às 17h"). A janela sai da palavra (diurna, noturna) ou
   do horário (das 6h às 18h é diurna; o resto, noturna). Quando a tabela tem
   uma única diária da mesma família (o item sem dia, janela nem horário) para
@@ -581,7 +581,7 @@ Storage.
   horário do ajudante são a descrição do item na tabela do cliente, a chave
   do Diário; a linha com dois tipos de veículo sai em uma linha do Diário por
   veículo; o solicitante é a área, nunca a pessoa; a chave orçamentária sai
-  vazia). A convenção da tabela do Safra está em `comercial-cargas.md`.
+  vazia). A convenção da tabela do DEMO-Banco Horizonte está em `comercial-cargas.md`.
 - Eventos `medicao.created`, `line_saved`, `line_removed`, `sent`,
   `approved`, `contested` e `reopened`, e `client_authorization.recorded`
   com o tipo e a medição; `quote.validated` ganha a autorização da medição

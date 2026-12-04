@@ -259,7 +259,7 @@ quando".
       `:133`);
     - na falha da leitura ao vivo, `FalhaAoVivo` e `FaixaAoVivo` com
       `novaTentativaDe`;
-    - nos dados de teste, `src/test/eventos-necton.ts` e
+    - nos dados de teste, `src/test/eventos-demo-cerrado.ts` e
       `src/test/eventos-agenda.ts`.
 28. A asserção "sem ação" confere que nenhum botão ou link diz "Registrar",
     "Registrar fim", "Registrar momento", "Adicionar fotos", "Adicionar",
@@ -278,7 +278,7 @@ quando".
 
 31. Os ajudantes vêm de `confirmacao.integration.test.ts`, não de
     `areas-de-passagem`, que cria a solicitação comum. São estes: o
-    `beforeEach` (70-98), `necton` (133), `enviar` (153), `confirmar` (167),
+    `beforeEach` (70-98), `demoCerrado` (133), `enviar` (153), `confirmar` (167),
     `confirmadaComPedido` (271), `separadaPelaBancada` (279), `avancar` (254)
     e os atores (51-54).
 32. Caso 10: "o wms registra na edição de outro cliente". O cliente não passa
@@ -332,7 +332,7 @@ quando".
 
 - [ ] **Step 1: Write the failing unit test**
 
-`momentos.test.ts` (node:test, puro), com a Necton como edição (sete
+`momentos.test.ts` (node:test, puro), com a DEMO-Banco Cerrado como edição (sete
 momentos, `montagem` com `ate: "19:00"`, `desmontagem` sem `ate`):
 
 ```ts
@@ -493,14 +493,14 @@ git commit -m "feat(wms): as callables do registro dos momentos e da equipe da e
 
 - [ ] **Step 1: Write the failing tests**
 
-`ficha.test.ts` (vitest) com a Necton no estado da prancha (`no_evento`,
+`ficha.test.ts` (vitest) com a DEMO-Banco Cerrado no estado da prancha (`no_evento`,
 coleta, entrega e montagem feitas, o evento começado):
 
 ```ts
 it("as linhas na ordem da prancha: pedido, separado, os sete momentos e fechar", () => {
-  expect(linhasDaFicha(necton, "admin").map((l) => l.titulo)).toEqual(["Pedido confirmado", "Separado", "Coleta no cliente", "Entrega no local", "Montagem", "Evento", "Desmontagem e coleta", "Retorno ao estoque Dutelog", "Entrega de volta no cliente", "Fechar a edição"]);
-  expect(linhasDaFicha(necton, "admin").map((l) => l.acao)).toEqual([null, "ver_pedido", "editar", "editar", "editar", "registrar_fim", "registrar", null, "registrar", null]);
-  expect(linhasDaFicha(necton, "suporte").map((l) => l.acao)).toEqual([null, "ver_pedido", null, null, null, null, null, null, null, null]);
+  expect(linhasDaFicha(demoCerrado, "admin").map((l) => l.titulo)).toEqual(["Pedido confirmado", "Separado", "Coleta no cliente", "Entrega no local", "Montagem", "Evento", "Desmontagem e coleta", "Retorno ao estoque Dutelog", "Entrega de volta no cliente", "Fechar a edição"]);
+  expect(linhasDaFicha(demoCerrado, "admin").map((l) => l.acao)).toEqual([null, "ver_pedido", "editar", "editar", "editar", "registrar_fim", "registrar", null, "registrar", null]);
+  expect(linhasDaFicha(demoCerrado, "suporte").map((l) => l.acao)).toEqual([null, "ver_pedido", null, null, null, null, null, null, null, null]);
 });
 it("o previsto e o feito como a prancha escreve", () => {
   expect(textoDoPrevisto(coleta)).toBe("previsto 28/01 05:00 · Faria Lima");
@@ -516,7 +516,7 @@ it("o previsto sem hora diz só o dia: a hora só é obrigatória na entrega no 
   expect(textoDoPrevisto({ ...montagemSemHora, previsto: { ...montagemSemHora.previsto, ate: null } })).toBe("previsto 28/01");
 });
 it("o que falta: os momentos sem feito, e nada quando tudo foi registrado", () => {
-  expect(oQueFalta(necton)).toBe("Faltam desmontagem, retorno e entrega de volta");
+  expect(oQueFalta(demoCerrado)).toBe("Faltam desmontagem, retorno e entrega de volta");
   expect(oQueFalta(soEntregaDeVolta)).toBe("Falta a entrega de volta");
   expect(oQueFalta(tudoFeito)).toBeNull();
 });
@@ -533,21 +533,21 @@ it("a primeira linha: em enviado, 'Pedido enviado' com o número da solicitaçã
 });
 ```
 
-A `enviadaComSolicitacao` é a Necton em `enviado`: o `pedido` só com a
+A `enviadaComSolicitacao` é a DEMO-Banco Cerrado em `enviado`: o `pedido` só com a
 solicitação (`request_id` e `request_number: "PED-0007"`, o resto nulo), e
 `confirmada_em` e `separar_ate` nulos. A parte 10 dá ao `tudoFeito` uma
 foto em `retorno_ao_estoque` quando as fotos do retorno entram na conta de
 `oQueFalta`. O nome e o caminho dos arquivos são testados na parte 3
 (`arquivos.test.ts`). O previsto sem hora é testado em cópias dos momentos:
-a Necton continua com a hora em todos.
+a DEMO-Banco Cerrado continua com a hora em todos.
 
 `evento-view.test.tsx`, no molde de `estoque-mapa-mover-view.test.tsx`
 (`renderToStaticMarkup` dentro de `Router ssrPath="/eventos/edicao"`; as
 camadas do `BotaoDeAcao` fora da lista derrubam o teste): cinco estados, a
-Necton em `no_evento` (a prancha), uma edição `confirmado` sem pedido, uma
+DEMO-Banco Cerrado em `no_evento` (a prancha), uma edição `confirmado` sem pedido, uma
 `fechado`, uma `rascunho` e uma `enviado` (com a solicitação em `pedido`);
 `foraDaLista(html, PERMITIDOS)` é `[]`, com a lista literal da
-prancha: "Voltar a Eventos", "B2B Conference Necton", "No evento", "BTG
+prancha: "Voltar a Eventos", "B2B Conference DEMO-Banco Cerrado", "No evento", "BTG
 Pactual · edição 2027 · 28 e 29/01 · Hotel Unique · PED-0007 separado ·
 lacre 88412", "Romaneio", "Adicionar fotos", "Registrar momento", "A edição,
 momento a momento", "o previsto pelo cliente e o feito pela Dutelog",
@@ -575,7 +575,7 @@ a `no_evento`), "Pedido enviado" e o número da solicitação, "PED-0007";
 `fechado` e para quem não opera não há botão de ação
 (`acoesPrincipais(html)` é `[]` além de "Romaneio" e "Ver pedido").
 
-O previsto sem hora entra na `confirmado` sem pedido, não na Necton: a
+O previsto sem hora entra na `confirmado` sem pedido, não na DEMO-Banco Cerrado: a
 Montagem dela vem com `previsto.hora: null` (o dia 28/01 e o `ate` 19:00),
 e a linha diz "previsto 28/01 até 19:00", só com o dia.
 
@@ -605,7 +605,7 @@ mesmo link pela leitura por id (o `useDocumento` simulado devolve a
 solicitação com o `event_edition_id`). O `it` da parte 6 no mesmo arquivo
 ("a solicitação do evento diz 'Evento · nome · label' em Para aprovar; …")
 ganha "Evento" na lista de `textosForaDaLista`, ao lado de `...PERMITIDOS`
-e "Evento · B2B Conference Necton · 2027", porque o `vi.mock` de
+e "Evento · B2B Conference DEMO-Banco Cerrado · 2027", porque o `vi.mock` de
 `@/lib/liberacao` vale para o arquivo inteiro. Em
 `customer-requests-detalhe.test.tsx`, com o mesmo mock de `@/lib/liberacao`,
 o detalhe da solicitação do evento tem o mesmo link.
@@ -658,7 +658,7 @@ it("10. a edição de outro cliente não existe para o cliente, e existe para qu
 
 `evento.test.tsx` (jsdom, no molde de `estoque-mapa-mover.test.tsx`; `vi.mock`
 de `@/lib/wms/eventos`, `@/lib/operacao/leitura` (`useDocumento`/`useLeitura`
-devolvendo a Necton e os `events`), `firebase/storage`, `@/lib/envio-de-fotos`,
+devolvendo a DEMO-Banco Cerrado e os `events`), `firebase/storage`, `@/lib/envio-de-fotos`,
 `@/lib/auth`, `@/hooks/use-toast`):
 
 ```ts
@@ -675,7 +675,7 @@ it("o suporte não vê Registrar, Adicionar fotos, Anexar nem Editar; a fechada 
 ```
 
 No caso do previsto sem hora, o `useDocumento` simulado devolve uma cópia
-da Necton confirmada com a Desmontagem sem hora (`previsto.hora: null`): o
+da DEMO-Banco Cerrado confirmada com a Desmontagem sem hora (`previsto.hora: null`): o
 fixture continua com a hora em todos os momentos. A recusa da Entrega no
 local é o `salvarEdicao` simulado rejeitando com o código
 `failed-precondition` e a frase "Informe a data e a hora da entrega no
@@ -718,7 +718,7 @@ git commit -m "test(wms): a ficha registra, corrige e fotografa os momentos da e
 - Modify: `docs/plataforma/lgpd.md` (a linha "Fotos da edição do evento" da tabela 1.8: `removeEventPhoto`, só a coordenação, retira o registro e deixa o arquivo, e o evento `evento.foto_retirada` e o recibo não levam a legenda; o item 5 de 4.1: o documento e a foto retirados somem do registro e o arquivo fica no bucket)
 
 **Interfaces:**
-- Consumes: de `arquivos.ts` (parte 3), `type RecusaDaRetirada = { code: "failed-precondition" | "permission-denied"; mensagem: string }`, `type FotoDaEdicao`, `fotosLidas(data: Record<string, unknown>): FotoDaEdicao[]`, `codigoDaEdicao(db: Firestore, editionId: string, actor: OperationalActor): Promise<string>`, `lerEdicaoParaArquivos(transaction: Transaction, db: Firestore, editionId: string, actor: OperationalActor): Promise<{ ref: DocumentReference; data: Record<string, unknown> }>` e os locais do módulo `idDaEdicao`, `idempotencyKey`, `COORDENACAO`, `digest(value: unknown, length = 32)`, `chaveUsada()` e `reciboDe(id: string, kind: string, customerCode: string, inputHash: string, actor: OperationalActor, result: Record<string, unknown>)`, com `removeEventDocumentTransaction` e `problemaParaTirarDocumento` como molde; `edicaoAberta(status: unknown): boolean` de `./dominio.js` (parte 1); `OPERATIONS_COLLECTION`, `actorRef(actor: OperationalActor): ActorRef` e `descricaoDaEdicao(nome: unknown, label: unknown): string` de `./edicao-gravacao.js` (parte 2); `createEventoEvent(transaction: Transaction, db: Firestore, evento: EventoDeAuditoria, actor: OperationalActor)` e os locais `id` e `contagem` de `./eventos-auditoria.js` (parte 2); `entradaDe` e `ROTULO_DO_CAMPO` de `./edicao.js` (parte 2); `getProfile`, `requireOperationsCoordinator(profile: Profile)` (recusa "Ação permitida somente para administração ou coordenação operacional."), `PROJECT_ID` e `db` do `index.ts`; `assertEventosLiberado` (parte 1); `COORDENACAO` e `SO_COORDENACAO` da matriz; em `arquivos.integration.test.ts`, os ajudantes `fotografar`, `edicaoDaNecton` (devolve `{ id, edicao, coleta, entrega, evento }`), `mudarStatus`, `gravada`, `eventosDoTipo`, `recibosDe`, `recusa`, `subiu`, `fotoDaDutelog` e `hex`, o bucket falso (`noBucket`, `apagados`) e os atores `manoel` (`interno`) e `rafael` (`wms`). No app: `chamarEventos<T>(nome: CallableDosEventos, dados: object): Promise<T>` e `CALLABLES_DOS_EVENTOS` de `lib/wms/eventos.ts`; `EdicaoView`, `FotoView` e `StatusDaEdicao` de `lib/eventos/tipos.ts`; `ROTULO_DO_MOMENTO` de `@workspace/dominio`; `PropsDaFicha` e `EventoView` (T4); `Confirmacao` de `components/ui/confirmacao.tsx` (`aberta`, `ocupada`, `titulo`, `descricao?`, `confirmar`, `confirmando`, `perigo?`, `onConfirmar`, `onFechar`, `focoAoFechar?`); `useTentativaDaEscrita` e `avisoDoErroDaEscrita(erro: unknown, naRecusa: string): { title: string; variant?: "destructive" }` de `lib/carregando/tentativa-da-escrita.ts`; `Trash2` de `lucide-react` e o botão de remover foto do Receber (`features/warehouse-ops/receiving.tsx`, linhas 1277-1290) como molde.
+- Consumes: de `arquivos.ts` (parte 3), `type RecusaDaRetirada = { code: "failed-precondition" | "permission-denied"; mensagem: string }`, `type FotoDaEdicao`, `fotosLidas(data: Record<string, unknown>): FotoDaEdicao[]`, `codigoDaEdicao(db: Firestore, editionId: string, actor: OperationalActor): Promise<string>`, `lerEdicaoParaArquivos(transaction: Transaction, db: Firestore, editionId: string, actor: OperationalActor): Promise<{ ref: DocumentReference; data: Record<string, unknown> }>` e os locais do módulo `idDaEdicao`, `idempotencyKey`, `COORDENACAO`, `digest(value: unknown, length = 32)`, `chaveUsada()` e `reciboDe(id: string, kind: string, customerCode: string, inputHash: string, actor: OperationalActor, result: Record<string, unknown>)`, com `removeEventDocumentTransaction` e `problemaParaTirarDocumento` como molde; `edicaoAberta(status: unknown): boolean` de `./dominio.js` (parte 1); `OPERATIONS_COLLECTION`, `actorRef(actor: OperationalActor): ActorRef` e `descricaoDaEdicao(nome: unknown, label: unknown): string` de `./edicao-gravacao.js` (parte 2); `createEventoEvent(transaction: Transaction, db: Firestore, evento: EventoDeAuditoria, actor: OperationalActor)` e os locais `id` e `contagem` de `./eventos-auditoria.js` (parte 2); `entradaDe` e `ROTULO_DO_CAMPO` de `./edicao.js` (parte 2); `getProfile`, `requireOperationsCoordinator(profile: Profile)` (recusa "Ação permitida somente para administração ou coordenação operacional."), `PROJECT_ID` e `db` do `index.ts`; `assertEventosLiberado` (parte 1); `COORDENACAO` e `SO_COORDENACAO` da matriz; em `arquivos.integration.test.ts`, os ajudantes `fotografar`, `edicaoDaDemoCerrado` (devolve `{ id, edicao, coleta, entrega, evento }`), `mudarStatus`, `gravada`, `eventosDoTipo`, `recibosDe`, `recusa`, `subiu`, `fotoDaDutelog` e `hex`, o bucket falso (`noBucket`, `apagados`) e os atores `manoel` (`interno`) e `rafael` (`wms`). No app: `chamarEventos<T>(nome: CallableDosEventos, dados: object): Promise<T>` e `CALLABLES_DOS_EVENTOS` de `lib/wms/eventos.ts`; `EdicaoView`, `FotoView` e `StatusDaEdicao` de `lib/eventos/tipos.ts`; `ROTULO_DO_MOMENTO` de `@workspace/dominio`; `PropsDaFicha` e `EventoView` (T4); `Confirmacao` de `components/ui/confirmacao.tsx` (`aberta`, `ocupada`, `titulo`, `descricao?`, `confirmar`, `confirmando`, `perigo?`, `onConfirmar`, `onFechar`, `focoAoFechar?`); `useTentativaDaEscrita` e `avisoDoErroDaEscrita(erro: unknown, naRecusa: string): { title: string; variant?: "destructive" }` de `lib/carregando/tentativa-da-escrita.ts`; `Trash2` de `lucide-react` e o botão de remover foto do Receber (`features/warehouse-ops/receiving.tsx`, linhas 1277-1290) como molde.
 - Produces (`arquivos.ts`):
   - `RetirarFotoSchema` (`.strict()`): `edition_id` 1..120, `foto_id` regex `/^ft_[a-f0-9]{16}$/`, `idempotency_key` 8..200; sem `customer_code`, como `AnexarFotoSchema`. `type RetirarFoto = z.output<typeof RetirarFotoSchema>`.
   - `problemaParaRetirarFoto(status: string, actor: { role: string }): RecusaDaRetirada | null`, primeiro o status, depois o papel, como `problemaParaTirarDocumento`: fora de `edicaoAberta` → `failed-precondition` "A edição já está fechada."; papel fora de owner, admin e interno → `permission-denied` "Só a coordenação retira fotos."; senão `null`.
@@ -767,7 +767,7 @@ mesma posição, e "os títulos são os da timeline" confere o título:
 ```
 
 `arquivos.integration.test.ts`: o ajudante `retirarFoto` ao lado de `tirar` e
-`fotografar`, e o caso 11 depois do 10. A edição de `edicaoDaNecton` não tem
+`fotografar`, e o caso 11 depois do 10. A edição de `edicaoDaDemoCerrado` não tem
 Montagem (coleta, entrega, evento e retorno): a foto anexada por engano, a
 `errada`, é a da coleta. As duas fotos são do `rafael`, para o `wms` recusar
 também na que anexou.
@@ -778,7 +778,7 @@ async function retirarFoto(ator: Ator, raw: Record<string, unknown>) {
 }
 
 it("11. retirar a foto: a coordenação retira a foto anexada por engano em no_evento (sai de fotos, a edicao igual, evento foto_retirada { fotos: 1 } e recibo evento.foto.remove, os dois sem a legenda, nada apagado); a mesma chave devolve o mesmo; a foto que já saiu, not-found 'Foto não encontrada.', também na repetição do anexo dela; o wms, 'Só a coordenação retira fotos.', também na que ele anexou; em fechado, 'A edição já está fechada.'", async () => {
-  const edicao = await edicaoDaNecton("necton-arquivos-0011");
+  const edicao = await edicaoDaDemoCerrado("demo-cerrado-arquivos-0011");
   await mudarStatus(edicao.id, "no_evento");
   const errada = `ft_${hex(0x111)}.jpg`;
   const certa = `ft_${hex(0x112)}.jpg`;
@@ -855,7 +855,7 @@ outra" ganha no mapa `chamadas` a linha abaixo, logo depois da de
       removeEventPhoto: () => retirarFoto({ edition_id: EDICAO, foto_id: "ft_0123456789abcdef", idempotency_key: "retirar-foto-0002" }),
 ```
 
-`ficha.test.ts` (T4). A `comTresFotos` é a `necton` com `fotos` trocado por
+`ficha.test.ts` (T4). A `comTresFotos` é a `demoCerrado` com `fotos` trocado por
 três, nesta ordem: `ft_0000000000000001` na Coleta no cliente e
 `ft_0000000000000002` e `ft_0000000000000003` na Montagem (o `momento_id` é
 o `id` de `coleta` e de `montagem`, os momentos que o teste já usa). A
@@ -880,9 +880,9 @@ it("o rótulo da foto: a posição entre as do mesmo momento, com o nome dele; a
 });
 ```
 
-`evento-view.test.tsx` (T4), com os estados que ele já monta (a Necton em
+`evento-view.test.tsx` (T4), com os estados que ele já monta (a DEMO-Banco Cerrado em
 `no_evento`, com as onze fotos da prancha, e a `fechado`) e mais um, a
-Necton em `no_evento` com as três fotos da `comTresFotos`. A prancha mostra
+DEMO-Banco Cerrado em `no_evento` com as três fotos da `comTresFotos`. A prancha mostra
 seis miniaturas e "Ver as 11 fotos": quantas ficam à vista é escolha de T4,
 e por isso a conta exata é a das três.
 
@@ -898,7 +898,7 @@ function rotulosDeRetirar(html: string): string[] {
 it("com retiraFoto, as miniaturas de Fotos têm o botão de retirar com o rótulo da foto, só ícone: os textos da tela não mudam", async () => {
   const html = tela(noEvento, { retiraFoto: true });
   const rotulos = rotulosDeRetirar(html);
-  const nomes = necton.fotos.map((foto) => `Retirar ${rotuloDaFoto(necton, foto.id)}`);
+  const nomes = demoCerrado.fotos.map((foto) => `Retirar ${rotuloDaFoto(demoCerrado, foto.id)}`);
   expect(rotulos.length).toBeGreaterThan(0);
   expect(new Set(rotulos).size).toBe(rotulos.length);
   expect(rotulos.filter((rotulo) => !nomes.includes(rotulo))).toEqual([]);
@@ -916,11 +916,11 @@ it("sem retiraFoto (o wms e o suporte) e na fechada, nenhum botão de retirar", 
 
 `tela(estado, extra)` é o do molde (`estoque-mapa-mover-view.test.tsx`), com
 o nome que T4 deu a ele; `noEvento`, `noEventoComTresFotos` e `fechada` são
-os estados acima; `necton` é a edição do primeiro; `PERMITIDOS` é a lista de
+os estados acima; `demoCerrado` é a edição do primeiro; `PERMITIDOS` é a lista de
 T4, sem texto novo, porque o botão é só ícone.
 
 `evento.test.tsx` (T5), quatro `it` novos. Nos três primeiros o
-`useDocumento` simulado devolve a Necton em `no_evento` com as três fotos da
+`useDocumento` simulado devolve a DEMO-Banco Cerrado em `no_evento` com as três fotos da
 `comTresFotos`, todas à vista, e o `vi.mock` de `@/lib/wms/eventos` ganha
 `retirarFoto`.
 
@@ -928,7 +928,7 @@ T4, sem texto novo, porque o botão é só ícone.
 it("o admin retira a foto: 'Retirar foto 2 de Montagem' abre a confirmação 'Retirar a foto 2 de Montagem?'; 'Retirar foto' chama retirarFoto com edition_id, foto_id e a chave, sem campo undefined; a confirmação não fecha em andamento e fecha no sucesso, com o toast 'Foto retirada'", ...)
 it("a recusa do servidor (not-found, 'Foto não encontrada.') deixa a confirmação aberta, e o toast diz 'Foto não retirada' com a frase na descrição", ...)
 it("o wms não vê o botão de retirar a foto", ...)
-it("com as onze fotos da Necton, 'Ver as 11 fotos' deixa as onze com o botão de retirar", ...)
+it("com as onze fotos da DEMO-Banco Cerrado, 'Ver as 11 fotos' deixa as onze com o botão de retirar", ...)
 ```
 
 No primeiro, `retirarFoto` é chamado uma vez, com `edition_id` (o id da
@@ -941,10 +941,10 @@ continua na tela e o `toast` leva `title: "Foto não retirada"`,
 `variant: "destructive"` e `description: "Foto não encontrada."`. No
 terceiro, com o papel `wms` no `@/lib/auth` simulado, nenhum botão tem o
 nome começado por "Retirar foto", e "Adicionar fotos" continua na tela. No
-quarto, o `useDocumento` simulado devolve a Necton das onze fotos da
+quarto, o `useDocumento` simulado devolve a DEMO-Banco Cerrado das onze fotos da
 prancha: depois do clique em "Ver as 11 fotos", os nomes dos botões
 começados por "Retirar foto", sem repetir, são os onze de
-`necton.fotos.map((foto) => "Retirar " + rotuloDaFoto(necton, foto.id))`,
+`demoCerrado.fotos.map((foto) => "Retirar " + rotuloDaFoto(demoCerrado, foto.id))`,
 um por foto, onde quer que T4 as abra. A conta é dos nomes, não dos botões:
 se as miniaturas do bloco continuarem na tela atrás do que abriu, o mesmo
 nome aparece duas vezes.
@@ -1021,7 +1021,7 @@ git commit -m "feat(wms): a coordenação retira da edição a foto anexada por 
 
 ### Pronto quando
 
-No emulador, pela ficha, com a edição da Necton confirmada e separada: a
+No emulador, pela ficha, com a edição da DEMO-Banco Cerrado confirmada e separada: a
 entrega (o pedido vai a entregue pela própria ficha), a montagem com o fim,
 o evento começado, uma hora digitada errada corrigida, as fotos por momento,
 o layout anexado e a equipe gravada; a ficha aberta pela agenda ("Abrir",

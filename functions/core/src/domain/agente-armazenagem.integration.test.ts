@@ -82,8 +82,8 @@ describe("as ferramentas da Armazenagem no banco", () => {
   it("o razão do período vem pelo cliente, na ordem, e os instantes voltam em ISO", async () => {
     const periodo = await rodar("movimentacoes", escopo("cliente", "ITAU"));
     assert.deepEqual([periodo.pecas_que_entraram, periodo.pecas_que_sairam], [10, 3]);
-    const daSafra = await rodar("movimentacoes", escopo("cliente", "SAFRA"));
-    assert.deepEqual([daSafra.pecas_que_entraram, daSafra.pecas_que_sairam], [0, 500]);
+    const daHorizonte = await rodar("movimentacoes", escopo("cliente", "SAFRA"));
+    assert.deepEqual([daHorizonte.pecas_que_entraram, daHorizonte.pecas_que_sairam], [0, 500]);
     const lista = await rodar("listar_pedidos", escopo("cliente", "ITAU"), {});
     assert.deepEqual(
       lista.pedidos.map((pedido: Record<string, unknown>) => [pedido.numero, pedido.atualizado_em]),

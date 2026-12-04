@@ -27,9 +27,9 @@ vi.mock("@/lib/comercial/leitura", () => ({
   SEM_NOVA_TENTATIVA: { tentando: false, tentar: () => undefined },
   useLeitura: (chave: string | null, _consulta: unknown, mapear: (id: string, dados: Registro) => unknown) => {
     const fonte = chave === "contracts"
-      ? [{ id: "ct_itau", dados: { customer_code: "ITAU", nome: "Serviços Itaú", vigente_de: "2026-01-01", status: "vigente", edicao: 1 } }]
+      ? [{ id: "ct_itau", dados: { customer_code: "ITAU", nome: "Serviços DEMO-Banco Aurora", vigente_de: "2026-01-01", status: "vigente", edicao: 1 } }]
       : chave === "customers"
-        ? [{ id: "ITAU", dados: { customer_code: "ITAU", name: "Itaú", stage: "cliente" } }]
+        ? [{ id: "ITAU", dados: { customer_code: "ITAU", name: "DEMO-Banco Aurora", stage: "cliente" } }]
         : chave?.startsWith("tabelas:") ? estado.tabelas : [];
     return { itens: fonte.map((row) => mapear(row.id, row.dados)).filter(Boolean), erro: false };
   },
@@ -99,7 +99,7 @@ describe("tabela criada na ficha do contrato", () => {
 
   it("na Armazenagem não mostra o contrato de outro cliente ativo", async () => {
     await act(async () => raiz.render(<ComercialContratosPage rotaBase="/faturamento/contratos" clienteCodigo="SAFRA" />));
-    expect(container.textContent).not.toContain("Serviços Itaú");
+    expect(container.textContent).not.toContain("Serviços DEMO-Banco Aurora");
     expect(container.textContent).toContain("Nenhum contrato vigente");
   });
 

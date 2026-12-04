@@ -40,7 +40,7 @@ beforeEach(async () => {
   if (!host) throw new Error("FIRESTORE_EMULATOR_HOST não definido.");
   await fetch(`http://${host}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, { method: "DELETE" });
   const batch = db.batch();
-  batch.set(db.collection("users").doc("cli-itau"), { role: "cliente", customer_code: "ITAU", nome: "Renata", email: "renata@itau.com" });
+  batch.set(db.collection("users").doc("cli-aurora"), { role: "cliente", customer_code: "ITAU", nome: "Renata", email: "renata@aurora.example" });
   batch.set(db.collection("users").doc("ops-1"), { role: "interno", nome: "Ops" });
   batch.set(db.collection("customers").doc("cus_itau"), { customer_code: "ITAU", operation_template: "uniformes" });
   batch.set(db.collection("customers").doc("cus_safra"), { customer_code: "SAFRA" });
@@ -51,7 +51,7 @@ beforeEach(async () => {
     id: "msg_agent_1",
     conversation_id: "conv_1",
     customer_code: "ITAU",
-    user_id: "cli-itau",
+    user_id: "cli-aurora",
     role: "assistant",
     content: "Posso criar a rotina.",
     draft: { tipo: "rotina", nome: "Saldo diário", pergunta: "Quanto tenho de polo M?", frequency: "daily", days: [], day_of_month: null, time: "08:00" },
@@ -59,7 +59,7 @@ beforeEach(async () => {
   await batch.commit();
 });
 
-const cliente: CoreProfile = { uid: "cli-itau", role: "cliente", customerCode: "ITAU", name: "Renata", email: "renata@itau.com" };
+const cliente: CoreProfile = { uid: "cli-aurora", role: "cliente", customerCode: "ITAU", name: "Renata", email: "renata@aurora.example" };
 const interno: CoreProfile = { uid: "ops-1", role: "interno", name: "Ops" };
 const agora = () => AGORA;
 
@@ -100,7 +100,7 @@ describe("a rotina da pessoa", () => {
     const salva = await doc("agent_routines", id);
     assert.deepEqual(
       [salva?.user_id, salva?.customer_code, salva?.modulo, salva?.frequency, salva?.time, salva?.active, salva?.next_run_at, salva?.conversation_id, salva?.retry_pending, salva?.last_status],
-      ["cli-itau", "ITAU", "wms", "daily", "08:00", true, AMANHA_8H, `routine_${id}`, false, null],
+      ["cli-aurora", "ITAU", "wms", "daily", "08:00", true, AMANHA_8H, `routine_${id}`, false, null],
     );
     assert.deepEqual((await doc("agent_messages", "msg_agent_1"))?.draft_sent, { request_id: id, request_number: "Saldo diário", sent_at: AGORA.toISOString() });
 
@@ -170,7 +170,7 @@ describe("a rodada das rotinas", () => {
     assert.deepEqual(pedidos[0].historico, []);
     assert.match(pedidos[0].mensagem, /^Quanto tenho de polo M\?\n\n\(Rotina agendada "Saldo diário", sexta-feira, 23\/10\/2026\./);
     const conversa = await doc("agent_conversations", `routine_${id}`);
-    assert.deepEqual([conversa?.title, conversa?.routine_id, conversa?.modulo, conversa?.user_id, conversa?.customer_code], ["Rotina: Saldo diário", id, "wms", "cli-itau", "ITAU"]);
+    assert.deepEqual([conversa?.title, conversa?.routine_id, conversa?.modulo, conversa?.user_id, conversa?.customer_code], ["Rotina: Saldo diário", id, "wms", "cli-aurora", "ITAU"]);
     const mensagens = (await todos("agent_messages")).filter((item) => item.conversation_id === `routine_${id}`);
     assert.deepEqual(mensagens.map((item) => [item.role, item.source]).sort(), [["assistant", "genkit_teste"], ["user", "rotina"]]);
     assert.equal(mensagens.find((item) => item.role === "user")?.content, "Quanto tenho de polo M?");
@@ -192,7 +192,7 @@ describe("a rodada das rotinas", () => {
     const { id: daEquipe } = await saveDuteRoutineFor(db, interno, rotina({ customer_code: "ITAU", modulo: "operacao" }), agora);
     const { id: outroCliente } = await saveDuteRoutineFor(db, interno, rotina({ customer_code: "SAFRA" }), agora);
     for (const id of [doCliente, daEquipe, outroCliente]) await vencer(id);
-    await db.collection("users").doc("cli-itau").update({ access_disabled: true });
+    await db.collection("users").doc("cli-aurora").update({ access_disabled: true });
     await db.collection("users").doc("ops-1").update({ role: "campo" });
 
     assert.deepEqual(await rodarRotinasVencidas(db, { gerar: modelo(pedidos), agora, novoId }), { rodadas: 3, ok: 0, falhas: 0, sem_acesso: 3, adiadas: 0 });

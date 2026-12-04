@@ -3426,8 +3426,7 @@ sem ver valor.
     baixa) diz qual linha grava, com as chaves de idempotência de sempre. As
     confirmações destrutivas mantêm a variante;
   - a ação de uma linha entre várias iguais leva o objeto (`objeto` no
-    `BotaoDeAcao`): o nome é o rótulo à vista com ele ("Retomando…, Itaú
-    Unibanco"), e aos 300 ms o Anunciador diz "Retomando, Itaú Unibanco"
+    `BotaoDeAcao`): o nome é o rótulo à vista com ele ("Retomando…, demo-banco aurora"), e aos 300 ms o Anunciador diz "Retomando, DEMO-Banco Aurora"
     (momento 4). Antes, o nome fixo dizia "Tentar de novo" com "Retomando…"
     na tela. Vale para as Emissões, a Exportação, os locais e os contatos do
     Clientes e o aplicar da tarifa nas Medições;
@@ -3477,7 +3476,7 @@ sem ver valor.
     fim, o foco vai ao título "Colaboradores". Na ficha do RH, ao "Ana
     Souza"; nas Emissões, a "Precisam de você"; no Aprovar a 390 px, ao
     Próximo. Antes, ao `body` nos quatro;
-  - Emissões e Exportação aos 400 ms: o nome "Retomando…, Itaú Unibanco" e
+  - Emissões e Exportação aos 400 ms: o nome "Retomando…, DEMO-Banco Aurora" e
     "Baixando…, Setembro de 2026 · versão 1", e o axe não acusa
     `label-content-name-mismatch` (antes, um nó em cada);
   - o relatório no escuro, lendo: a caixa e "Carregando o relatório…" em

@@ -19,13 +19,13 @@ import {
 
 /**
  * O tempo por item da LPU (parte 5.1a), num caso resolvido à mão:
- * - no Itaú, a 10045-01 fez só 10 do item A, com 2 pessoas em 100 minutos
+ * - no DEMO-Banco Aurora, a 10045-01 fez só 10 do item A, com 2 pessoas em 100 minutos
  *   (200 homem-minutos): A leva 20 por unidade;
  * - a 10046-01 fez 5 de A e 10 de B, com 2 pessoas em 150 minutos (300): com
  *   A em 20, B também dá 20;
- * - no Safra, a 20001-01 fez 10 de A com 1 pessoa em 300 minutos: 30.
+ * - no DEMO-Banco Horizonte, a 20001-01 fez 10 de A com 1 pessoa em 300 minutos: 30.
  * Na geral, A e B se ajustam com as três: A em 25 e B em 17,5. A medida do
- * Itaú nunca usa a OS do Safra. Dados sintéticos.
+ * DEMO-Banco Aurora nunca usa a OS do DEMO-Banco Horizonte. Dados sintéticos.
  */
 
 const DIA = "2026-10-20";
@@ -84,9 +84,9 @@ describe("o tempo de trabalho da OS", () => {
 });
 
 describe("o homem-minuto por unidade", () => {
-  it("o caso resolvido à mão: no Itaú, A e B em 20; no Safra, A em 30; na geral, A em 25 e B em 17,5", () => {
-    const itau = ajustarTempos([OS_1, OS_2]);
-    assert.deepEqual([itau.get("lpu_a")?.porUnidade, itau.get("lpu_b")?.porUnidade].map((valor) => Math.round((valor ?? 0) * 1000) / 1000), [20, 20]);
+  it("o caso resolvido à mão: no DEMO-Banco Aurora, A e B em 20; no DEMO-Banco Horizonte, A em 30; na geral, A em 25 e B em 17,5", () => {
+    const aurora = ajustarTempos([OS_1, OS_2]);
+    assert.deepEqual([aurora.get("lpu_a")?.porUnidade, aurora.get("lpu_b")?.porUnidade].map((valor) => Math.round((valor ?? 0) * 1000) / 1000), [20, 20]);
     const geral = ajustarTempos([OS_1, OS_2, OS_3]);
     assert.deepEqual([geral.get("lpu_a")?.porUnidade, geral.get("lpu_b")?.porUnidade].map((valor) => Math.round((valor ?? 0) * 1000) / 1000), [25, 17.5]);
     // O tempo repartido soma o das OS.
@@ -108,7 +108,7 @@ describe("o homem-minuto por unidade", () => {
     );
     assert.equal(medidas[0].id, idDaMedida("duracao_item", "ITAU", "lpu_a"));
     assert.notEqual(idDaMedida("duracao_item", "ITAU", "lpu_a"), idDaMedida("duracao_item", null, "lpu_a"));
-    // Nenhuma medida do Itaú cita a OS do Safra.
+    // Nenhuma medida do DEMO-Banco Aurora cita a OS do DEMO-Banco Horizonte.
     assert.ok(medidas.filter((medida) => medida.customer_code === "ITAU").every((medida) => !medida.os_recentes.includes("20001-01")));
     assert.doesNotMatch(JSON.stringify(medidas), /valor|preco|cents|R\$/);
   });
@@ -134,7 +134,7 @@ describe("o erro do planejamento (parte 5.1b)", () => {
     ...extra,
   });
 
-  it("no Itaú, +25%, −25% e +50% dão 17% de erro médio, duas acima da janela; no Safra, 0; na geral, 13%", () => {
+  it("no DEMO-Banco Aurora, +25%, −25% e +50% dão 17% de erro médio, duas acima da janela; no DEMO-Banco Horizonte, 0; na geral, 13%", () => {
     const lista = [
       planejamentoDaOs("10045-01", revisada("ITAU", 240, 300, "2026-10-20T20:00:00.000Z")),
       planejamentoDaOs("10046-01", revisada("ITAU", 240, 180, "2026-10-21T20:00:00.000Z")),
@@ -196,7 +196,7 @@ describe("o prazo de aprovação do orçamento (parte 5.1b)", () => {
     ...extra,
   });
 
-  it("no Itaú, 2, 6 e 9 dias dão mediana 6 e média 5,7; a demanda reaberta conta o último fechamento; o evento de outra codebase não conta", () => {
+  it("no DEMO-Banco Aurora, 2, 6 e 9 dias dão mediana 6 e média 5,7; a demanda reaberta conta o último fechamento; o evento de outra codebase não conta", () => {
     const eventos = [
       ganha("10045", "ITAU", 2, "2026-10-01T12:00:00.000Z"),
       ganha("10046", "ITAU", 4, "2026-10-02T12:00:00.000Z"),

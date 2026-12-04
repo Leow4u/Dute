@@ -313,7 +313,7 @@ export function peopleLabel(count: number): string {
 
 /**
  * A sigla que abre a linha do cliente na lista: a inicial das duas primeiras
- * palavras ("Itaú Unibanco" vira "IU") ou, com uma palavra só, as duas
+ * palavras ("DEMO-Banco Aurora" vira "DA") ou, com uma palavra só, as duas
  * primeiras letras ("BTG" vira "BT"). Sem letra, "?".
  */
 export function customerInitials(name: string): string {

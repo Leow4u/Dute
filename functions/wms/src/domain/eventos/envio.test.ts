@@ -15,27 +15,27 @@ import { chaveDaSolicitacaoDaEdicao, solicitacaoDaEdicao } from "./envio.js";
 
 const EDICAO = "ced_0123456789abcdef";
 
-/** A Necton de 28/01/2027, como a edição a lê: dois itens, o segundo sem o código do cliente. */
-function daNecton(onde: Record<string, unknown> = { local: "Hotel Unique", endereco: "Av. Brigadeiro Luís Antônio, 4700" }) {
+/** A DEMO-Banco Cerrado de 28/01/2027, como a edição a lê: dois itens, o segundo sem o código do cliente. */
+function daDemoCerrado(onde: Record<string, unknown> = { local: "Hotel Unique", endereco: "Av. Brigadeiro Luís Antônio, 4700" }) {
   return viewDaEdicao(EDICAO, {
     customer_code: "BTG Pactual",
-    event_name: "B2B Conference Necton",
+    event_name: "B2B Conference DEMO-Banco Cerrado",
     label: "2027",
     onde,
     cronograma: [{ id: "mo_0a1b2c3d", tipo: "entrega_no_local", previsto: { data: "2027-01-28", hora: "08:30" } }],
     itens: [
       { sku_code: "BTG-000001", client_item_code: "POLO-P", product_name: "Polo Masculino Piquet Preto", quantity: 1200 },
-      { sku_code: "BTG-000002", product_name: "Caneca Necton", quantity: 300 },
+      { sku_code: "BTG-000002", product_name: "Caneca DEMO-Banco Cerrado", quantity: 300 },
     ],
   });
 }
 
 describe("a solicitação da edição do evento", () => {
   it("a solicitação da edição: retirada, título, descrição, destino, o prazo da entrega no local, os itens e a chave", () => {
-    const pedido = solicitacaoDaEdicao(daNecton());
+    const pedido = solicitacaoDaEdicao(daDemoCerrado());
     assert.equal(pedido.type, "retirada");
-    assert.equal(pedido.title, "Evento · B2B Conference Necton · 2027");
-    assert.equal(pedido.description, "Evento B2B Conference Necton, edição 2027: entrega em Hotel Unique");
+    assert.equal(pedido.title, "Evento · B2B Conference DEMO-Banco Cerrado · 2027");
+    assert.equal(pedido.description, "Evento B2B Conference DEMO-Banco Cerrado, edição 2027: entrega em Hotel Unique");
     assert.equal(pedido.destination, "Hotel Unique · Av. Brigadeiro Luís Antônio, 4700");
     assert.equal(pedido.due_at, "2027-01-28T11:30:00.000Z");
     assert.deepEqual(pedido.items[0], { sku_code: "BTG-000001", client_item_code: "POLO-P", product_name: "Polo Masculino Piquet Preto", quantity: 1200 });
@@ -44,7 +44,7 @@ describe("a solicitação da edição do evento", () => {
   });
 
   it("sem endereço, o destino é só o local; a chave da solicitação é evento:<id>", () => {
-    assert.equal(solicitacaoDaEdicao(daNecton({ local: "Hotel Unique" })).destination, "Hotel Unique");
+    assert.equal(solicitacaoDaEdicao(daDemoCerrado({ local: "Hotel Unique" })).destination, "Hotel Unique");
     assert.equal(chaveDaSolicitacaoDaEdicao("ced_1"), "evento:ced_1");
   });
 
@@ -54,38 +54,38 @@ describe("a solicitação da edição do evento", () => {
       ["BTG-000001", { client_item_code: "POLO-PR", product_name: "Camisa Polo Masculina Piquet Preta" }],
       ["BTG-000002", { client_item_code: null, product_name: null }],
     ]);
-    assert.deepEqual(solicitacaoDaEdicao(daNecton(), doEstoque).items, [
+    assert.deepEqual(solicitacaoDaEdicao(daDemoCerrado(), doEstoque).items, [
       { sku_code: "BTG-000001", client_item_code: "POLO-PR", product_name: "Camisa Polo Masculina Piquet Preta", quantity: 1200 },
-      { sku_code: "BTG-000002", product_name: "Caneca Necton", quantity: 300 },
+      { sku_code: "BTG-000002", product_name: "Caneca DEMO-Banco Cerrado", quantity: 300 },
     ]);
-    assert.deepEqual(solicitacaoDaEdicao(daNecton()).items, [
+    assert.deepEqual(solicitacaoDaEdicao(daDemoCerrado()).items, [
       { sku_code: "BTG-000001", client_item_code: "POLO-P", product_name: "Polo Masculino Piquet Preto", quantity: 1200 },
-      { sku_code: "BTG-000002", product_name: "Caneca Necton", quantity: 300 },
+      { sku_code: "BTG-000002", product_name: "Caneca DEMO-Banco Cerrado", quantity: 300 },
     ]);
   });
 
   it("os campos que acompanham a edição: com e sem label, sem endereço e sem a hora da entrega", () => {
-    assert.deepEqual(camposDaSolicitacao(daNecton()), {
-      title: "Evento · B2B Conference Necton · 2027",
-      description: "Evento B2B Conference Necton, edição 2027: entrega em Hotel Unique",
+    assert.deepEqual(camposDaSolicitacao(daDemoCerrado()), {
+      title: "Evento · B2B Conference DEMO-Banco Cerrado · 2027",
+      description: "Evento B2B Conference DEMO-Banco Cerrado, edição 2027: entrega em Hotel Unique",
       destination: "Hotel Unique · Av. Brigadeiro Luís Antônio, 4700",
       due_at: "2027-01-28T11:30:00.000Z",
     });
-    assert.deepEqual(camposDaSolicitacao({ ...daNecton(), label: null }), {
-      title: "Evento · B2B Conference Necton",
-      description: "Evento B2B Conference Necton: entrega em Hotel Unique",
+    assert.deepEqual(camposDaSolicitacao({ ...daDemoCerrado(), label: null }), {
+      title: "Evento · B2B Conference DEMO-Banco Cerrado",
+      description: "Evento B2B Conference DEMO-Banco Cerrado: entrega em Hotel Unique",
       destination: "Hotel Unique · Av. Brigadeiro Luís Antônio, 4700",
       due_at: "2027-01-28T11:30:00.000Z",
     });
     // Sem endereço, o destino é só o local; sem local nem endereço, o destino é null e a descrição não diz a entrega.
-    assert.equal(camposDaSolicitacao(daNecton({ local: "Hotel Unique" })).destination, "Hotel Unique");
-    const semOnde = camposDaSolicitacao(daNecton({}));
+    assert.equal(camposDaSolicitacao(daDemoCerrado({ local: "Hotel Unique" })).destination, "Hotel Unique");
+    const semOnde = camposDaSolicitacao(daDemoCerrado({}));
     assert.equal(semOnde.destination, null);
-    assert.equal(semOnde.description, "Evento B2B Conference Necton, edição 2027");
+    assert.equal(semOnde.description, "Evento B2B Conference DEMO-Banco Cerrado, edição 2027");
     // Sem a hora da entrega no local, o prazo é null: a hora não vem do evento.
     const semHora = viewDaEdicao(EDICAO, {
       customer_code: "BTG Pactual",
-      event_name: "B2B Conference Necton",
+      event_name: "B2B Conference DEMO-Banco Cerrado",
       label: "2027",
       onde: { local: "Hotel Unique" },
       cronograma: [
@@ -94,6 +94,6 @@ describe("a solicitação da edição do evento", () => {
       ],
     });
     assert.equal(camposDaSolicitacao(semHora).due_at, null);
-    assert.equal(camposDaSolicitacao(semHora).title, "Evento · B2B Conference Necton · 2027");
+    assert.equal(camposDaSolicitacao(semHora).title, "Evento · B2B Conference DEMO-Banco Cerrado · 2027");
   });
 });

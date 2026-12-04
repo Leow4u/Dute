@@ -36,7 +36,7 @@ function osEmRevisao(numero: string, demanda: string, itens: unknown[], extra: R
     demanda,
     seq: Number(numero.slice(-2)),
     customer_code: "ITAU",
-    cliente_nome: "Itaú Unibanco",
+    cliente_nome: "DEMO-Banco Aurora",
     status: "em_revisao",
     escopo_rv: null,
     itens,

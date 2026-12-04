@@ -35,7 +35,7 @@ vi.mock("@/lib/operacao/leitura", () => ({
     erro: false,
   }),
   useLeitura: (chave: string | null) => ({
-    itens: chave === "customers" ? [{ code: "ITAU", nome: "Itaú Unibanco" }] : [],
+    itens: chave === "customers" ? [{ code: "ITAU", nome: "DEMO-Banco Aurora" }] : [],
     erro: false,
   }),
 }));
@@ -49,7 +49,7 @@ function solicitacao(extra: Record<string, unknown> = {}) {
   return {
     status: "recebida",
     customer_code: "ITAU",
-    customer_name: "Itaú Unibanco",
+    customer_name: "DEMO-Banco Aurora",
     tipo_servico: "transporte",
     data: "2026-10-28",
     horario: "08:00",
@@ -58,7 +58,7 @@ function solicitacao(extra: Record<string, unknown> = {}) {
     origem: "Faria Lima 3500",
     destino: "Paulista 1000",
     descricao: "Mudança de andar",
-    contato: { nome: "Cristiane", email: "cristiane@itau.com.br" },
+    contato: { nome: "Cristiane", email: "cristiane@aurora.example" },
     ...extra,
   };
 }

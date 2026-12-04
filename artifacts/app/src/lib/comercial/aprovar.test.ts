@@ -33,8 +33,8 @@ function demanda(numero: string, extra: Registro = {}): { id: string; data: Regi
     id: numero,
     data: {
       numero,
-      customer_code: "ITAU-UNIBANCO",
-      customer_name: "Itaú Unibanco",
+      customer_code: "DEMO-BANCO-AURORA",
+      customer_name: "DEMO-Banco Aurora",
       titulo: "Mudança de layout · 12º andar",
       ref_cliente: "CE8977",
       solicitante: { contato_id: "ct_renata", empresa: "Souza & Lopes" },
@@ -64,7 +64,7 @@ function orcamento(numero: string, extra: Registro = {}): { id: string; data: Re
       status: "para_aprovar",
       edicao: 2,
       data_base: "2026-10-14",
-      tabela: { id: "pt_itau", nome: "LPU Itaú v2.0", variante: "Comercial" },
+      tabela: { id: "pt_itau", nome: "LPU DEMO-Banco Aurora v2.0", variante: "Comercial" },
       linhas: LINHAS,
       total_cents: 593_000,
       marcas: ["preco_alterado", "item_avulso", "ajuste"],
@@ -298,7 +298,7 @@ describe("o item do Início", () => {
         demanda("10051", { etapa: "em_montagem" }),
       ]),
     ).toEqual([
-      { numero: "10045", cliente: "Itaú Unibanco" },
+      { numero: "10045", cliente: "DEMO-Banco Aurora" },
       { numero: "10052", cliente: "Grupo SBF" },
     ]);
   });

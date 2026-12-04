@@ -150,7 +150,7 @@ por cima do texto das tarefas, do Review Focus e do "Pronto quando".
 13. Na integração (casos 3 a 12), a edição nasce pela entrada validada.
     Copie de `edicao.integration.test.ts` o `criar` (38-40), o `gravada`
     (60-62) e o `momento` (81), com o import de `entradaDoSalvar`.
-    - Caso 3: `criar({ idempotency_key: "necton-envio-0003", name: "B2B Conference Necton", patch: { onde: { local: "Hotel Unique", endereco: "Av. Brigadeiro Luís Antônio, 4700" }, cronograma: [momento("entrega_no_local", "2027-01-28", "08:30"), momento("evento", "2027-01-28", "09:00", { ate: "18:00" }), momento("retorno_ao_estoque", "2027-01-30", "10:00")], itens: [{ sku_code: "BTG-000001", client_item_code: "POLO-P", product_name: "Polo Masculino Piquet Preto", quantity: 1200 }] } })`.
+    - Caso 3: `criar({ idempotency_key: "demo-cerrado-envio-0003", name: "B2B Conference DEMO-Banco Cerrado", patch: { onde: { local: "Hotel Unique", endereco: "Av. Brigadeiro Luís Antônio, 4700" }, cronograma: [momento("entrega_no_local", "2027-01-28", "08:30"), momento("evento", "2027-01-28", "09:00", { ate: "18:00" }), momento("retorno_ao_estoque", "2027-01-30", "10:00")], itens: [{ sku_code: "BTG-000001", client_item_code: "POLO-P", product_name: "Polo Masculino Piquet Preto", quantity: 1200 }] } })`.
     - Caso 5: o mesmo, com `quantity: 2500`.
     - Caso 6: `patch: { onde: {...}, coleta: { quantidade: 300 }, cronograma: [momento("coleta_no_cliente", "2027-01-27", "07:00"), momento("evento", "2027-01-28", "09:00")] }`.
 
@@ -227,11 +227,11 @@ por cima do texto das tarefas, do Review Focus e do "Pronto quando".
     comentário das linhas 13 a 18 é do molde e não vem junto.
 23. A solicitação do evento entra pelo `beforeEach`, e não pelo `it`, porque a
     tela lê a lista uma vez:
-    `function solicitacaoDoEvento() { return { ...solicitacao("evento", 1200), title: "Evento · B2B Conference Necton · 2027", description: "Evento B2B Conference Necton, edição 2027: entrega em Hotel Unique", event_edition_id: "ced_0123456789abcdef", items: [{ sku_code: "BTG-000001", quantity: 1200 }] }; }`.
+    `function solicitacaoDoEvento() { return { ...solicitacao("evento", 1200), title: "Evento · B2B Conference DEMO-Banco Cerrado · 2027", description: "Evento B2B Conference DEMO-Banco Cerrado, edição 2027: entrega em Hotel Unique", event_edition_id: "ced_0123456789abcdef", items: [{ sku_code: "BTG-000001", quantity: 1200 }] }; }`.
     A linha 181 vira
     `estado.solicitacoes = [solicitacao("1042", 12), solicitacaoDoEvento()];`,
     e a espera das linhas 194 e 195 procura "Pedido 1042". No passo 2, o FAIL
-    esperado é o `linha` lançar "sem a linha Evento · B2B Conference Necton ·
+    esperado é o `linha` lançar "sem a linha Evento · B2B Conference DEMO-Banco Cerrado ·
     2027".
 24. Antes do axe, volte ao relógio de verdade:
     `const html = grupo.outerHTML; vi.useRealTimers(); expect(await violacoesDeAcessibilidade(html)).toEqual([]);`.
@@ -359,8 +359,8 @@ git commit -m "feat(wms): a solicitação e o pedido levam o id da edição do e
 
 - [ ] **Step 1: Write the failing tests**
 
-`envio.test.ts` (node:test, puro), com uma `EdicaoView` da Necton no próprio
-teste (`event_name: "B2B Conference Necton"`, `label: "2027"`, `onde.local:
+`envio.test.ts` (node:test, puro), com uma `EdicaoView` da DEMO-Banco Cerrado no próprio
+teste (`event_name: "B2B Conference DEMO-Banco Cerrado"`, `label: "2027"`, `onde.local:
 "Hotel Unique"`, `onde.endereco: "Av. Brigadeiro Luís Antônio, 4700"`,
 `entrega_no_local` previsto `2027-01-28` às `08:30`, dois itens, o segundo sem
 `client_item_code`):
@@ -369,8 +369,8 @@ teste (`event_name: "B2B Conference Necton"`, `label: "2027"`, `onde.local:
 it("a solicitação da edição: retirada, título, descrição, destino, o prazo da entrega no local, os itens e a chave", () => {
   const pedido = solicitacaoDaEdicao(edicao);
   assert.equal(pedido.type, "retirada");
-  assert.equal(pedido.title, "Evento · B2B Conference Necton · 2027");
-  assert.equal(pedido.description, "Evento B2B Conference Necton, edição 2027: entrega em Hotel Unique");
+  assert.equal(pedido.title, "Evento · B2B Conference DEMO-Banco Cerrado · 2027");
+  assert.equal(pedido.description, "Evento B2B Conference DEMO-Banco Cerrado, edição 2027: entrega em Hotel Unique");
   assert.equal(pedido.destination, "Hotel Unique · Av. Brigadeiro Luís Antônio, 4700");
   assert.equal(pedido.due_at, "2027-01-28T11:30:00.000Z");
   assert.deepEqual(pedido.items[0], { sku_code: "BTG-000001", client_item_code: "POLO-P", product_name: "Polo Masculino Piquet Preto", quantity: 1200 });
@@ -527,19 +527,19 @@ git commit -m "feat(wms): o retorno do pedido de evento é só pela edição"
 
 **Interfaces:**
 - Consumes: `requestTitle`, `CustomerRequest` de `pages/customer-requests.tsx` (`pedidos.tsx` os importa na linha 132); `textosForaDaLista`, `violacoesDeAcessibilidade` de `src/test`.
-- Produces: `requestTitle(request)` = `request.title || request.description || "Solicitação sem descrição"` quando `request.event_edition_id` existe; senão como hoje (`description || title || …`). A linha de "Para aprovar" da solicitação do evento diz o `title` ("Evento · B2B Conference Necton · 2027"); a lista do portal (`pages/client/shared.tsx`, `requestTitle`) já prefere o `title` e não muda.
+- Produces: `requestTitle(request)` = `request.title || request.description || "Solicitação sem descrição"` quando `request.event_edition_id` existe; senão como hoje (`description || title || …`). A linha de "Para aprovar" da solicitação do evento diz o `title` ("Evento · B2B Conference DEMO-Banco Cerrado · 2027"); a lista do portal (`pages/client/shared.tsx`, `requestTitle`) já prefere o `title` e não muda.
 
 - [ ] **Step 1: Write the failing test**
 
 ```ts
 it("a solicitação do evento diz 'Evento · nome · label' em Para aprovar; a comum continua pela descrição", async () => {
-  // estado.solicitacoes = [solicitacao("1042", 12), { ...solicitacao("evento", 1200), title: "Evento · B2B Conference Necton · 2027",
-  //   description: "Evento B2B Conference Necton, edição 2027: entrega em Hotel Unique", event_edition_id: "ced_0123456789abcdef", items: [{ sku_code: "BTG-000001", quantity: 1200 }] }]
+  // estado.solicitacoes = [solicitacao("1042", 12), { ...solicitacao("evento", 1200), title: "Evento · B2B Conference DEMO-Banco Cerrado · 2027",
+  //   description: "Evento B2B Conference DEMO-Banco Cerrado, edição 2027: entrega em Hotel Unique", event_edition_id: "ced_0123456789abcdef", items: [{ sku_code: "BTG-000001", quantity: 1200 }] }]
   const grupo = grupoParaAprovar();
-  expect(linha("Evento · B2B Conference Necton · 2027")).toBeTruthy();
+  expect(linha("Evento · B2B Conference DEMO-Banco Cerrado · 2027")).toBeTruthy();
   expect(grupo.textContent).not.toContain("entrega em Hotel Unique");
   expect(linha("Pedido 1042")).toBeTruthy();
-  expect(textosForaDaLista(grupo.outerHTML, [...PERMITIDOS, "Evento · B2B Conference Necton · 2027", /^Retirada · BTG Pactual · 1 item · 1\.200 un\.$/])).toEqual([]);
+  expect(textosForaDaLista(grupo.outerHTML, [...PERMITIDOS, "Evento · B2B Conference DEMO-Banco Cerrado · 2027", /^Retirada · BTG Pactual · 1 item · 1\.200 un\.$/])).toEqual([]);
   expect(await violacoesDeAcessibilidade(grupo.outerHTML)).toEqual([]);
 });
 it("requestTitle prefere o título só na solicitação do evento", () => {
@@ -629,7 +629,7 @@ git commit -m "feat(wms): o id da edição do evento não entra pelo navegador"
 
 ### Pronto quando
 
-No emulador, pelos testes: a edição da Necton é enviada e nasce `PED-0001`
+No emulador, pelos testes: a edição da DEMO-Banco Cerrado é enviada e nasce `PED-0001`
 ligado a ela, com a reserva, o título e o prazo da entrega no local; o clique
 duplo não duplica; o saldo insuficiente não grava nada; o cliente cancela e a
 reserva volta; `receiveOrderReturn` recusa o pedido de evento; Pedidos › Para

@@ -13,7 +13,7 @@ import { L2, itemDoDoc, linhaDoDoc, medicaoDoDoc, VUC, AJUDANTE_UTIL, CLASSE_VEI
 import { exportarDiarioDeBordo as exportarNoServidor } from "../../../../../functions/comercial/src/domain/medicao";
 
 /**
- * Diário de Bordo do Safra (parte 16b de docs/plataforma/fase-6-comercial.md):
+ * Diário de Bordo do DEMO-Banco Horizonte (parte 16b de docs/plataforma/fase-6-comercial.md):
  * o arquivo que o cliente pede, gerado no navegador pela mesma função pura
  * do servidor (domain/medicao.ts, exportarDiarioDeBordo). Os dois rodam as
  * mesmas medições abaixo e precisam devolver as mesmas linhas.
@@ -213,7 +213,7 @@ describe("arquivo CSV", () => {
   });
 
   it("nome do arquivo: cliente, competência", () => {
-    expect(nomeDoArquivoDoDiario("Banco Safra S.A.", "2026-10")).toBe("diario-de-bordo-banco-safra-s-a-2026-10.csv");
+    expect(nomeDoArquivoDoDiario("DEMO-Banco Horizonte S.A.", "2026-10")).toBe("diario-de-bordo-demo-banco-horizonte-s-a-2026-10.csv");
     expect(nomeDoArquivoDoDiario("", "2026-10")).toBe("diario-de-bordo-2026-10.csv");
   });
 });

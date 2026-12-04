@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
-import { EDICAO_DA_NECTON, EDICAO_ENVIADA_SO_COLETA } from "@/test/edicao-da-necton";
+import { EDICAO_DA_DEMO_CERRADO, EDICAO_ENVIADA_SO_COLETA } from "@/test/edicao-da-demo-cerrado";
 import { botaoPeloRotulo, depoisDoToqueDuplo } from "@/test/botoes";
 import type { EdicaoView } from "@/lib/eventos/tipos";
 import { ClienteEventoEdicao } from "./evento-formulario";
@@ -35,7 +35,7 @@ vi.mock("@/features/eventos/arquivos-do-portal", () => ({ useConteudoDaEdicaoReg
 let root: Root;
 let container: HTMLElement;
 let rota: ReturnType<typeof memoryLocation>;
-async function montar(edicao: EdicaoView | null, id = edicao?.id ?? EDICAO_DA_NECTON.id) {
+async function montar(edicao: EdicaoView | null, id = edicao?.id ?? EDICAO_DA_DEMO_CERRADO.id) {
   estado.edicao = edicao;
   rota = memoryLocation({ path: `/portal/eventos/edicao?id=${encodeURIComponent(id)}`, record: true });
   await act(async () => root.render(<Router hook={rota.hook} searchHook={rota.searchHook}><ClienteEventoEdicao /></Router>));
@@ -85,7 +85,7 @@ describe("a rota do portal com a edição registrada", () => {
   });
 
   it("o filtro de diferenças e o diálogo com a lista completa mostram os itens corretos", async () => {
-    await montar(EDICAO_DA_NECTON);
+    await montar(EDICAO_DA_DEMO_CERRADO);
     await tocar(botaoPeloRotulo(container, "Ver os 10 itens"));
     const dialogo = document.querySelector<HTMLElement>('[role="dialog"]')!;
     expect(dialogo.querySelectorAll("tbody tr")).toHaveLength(10);
@@ -94,11 +94,11 @@ describe("a rota do portal com a edição registrada", () => {
   });
 
   it("pagina 30 linhas e busca pelo código além da primeira página", async () => {
-    const base = EDICAO_DA_NECTON.itens[0]!;
+    const base = EDICAO_DA_DEMO_CERRADO.itens[0]!;
     const itens = Array.from({ length: 35 }, (_, posicao) => ({
       ...base, sku_code: `sku_${posicao}`, client_item_code: `COD-${posicao}`,
     }));
-    await montar({ ...EDICAO_DA_NECTON, itens, itens_total: itens.length });
+    await montar({ ...EDICAO_DA_DEMO_CERRADO, itens, itens_total: itens.length });
     await tocar(botaoPeloRotulo(container, "Ver os 35 itens"));
     const dialogo = document.querySelector<HTMLElement>('[role="dialog"]')!;
     expect(dialogo.querySelectorAll("tbody tr")).toHaveLength(30);
@@ -114,9 +114,9 @@ describe("a rota do portal com a edição registrada", () => {
   });
 
   it("um documento de outro cliente em memória não abre a edição nem suas leituras relacionadas", async () => {
-    await montar({ ...EDICAO_DA_NECTON, customer_code: "OUTRO" });
+    await montar({ ...EDICAO_DA_DEMO_CERRADO, customer_code: "OUTRO" });
     expect(container.textContent).toContain("Edição não encontrada");
-    expect(container.textContent).not.toContain(EDICAO_DA_NECTON.event_name);
+    expect(container.textContent).not.toContain(EDICAO_DA_DEMO_CERRADO.event_name);
     expect(estado.colecao).toHaveBeenLastCalledWith(null);
     expect(estado.arquivos).toHaveBeenLastCalledWith(null, "BTG");
   });

@@ -142,11 +142,11 @@ describe("buildHomeInbox", () => {
 });
 
 describe("o evento para confirmar (eventos, parte 7)", () => {
-  const edicao = { id: "ced_1", event_name: "B2B Conference Necton", label: "2027", customer_code: "BTG Pactual", status: "enviado" as const };
+  const edicao = { id: "ced_1", event_name: "B2B Conference DEMO-Banco Cerrado", label: "2027", customer_code: "BTG Pactual", status: "enviado" as const };
   const solicitacaoDaEdicao = { id: "q5", status: "open", title: "Retirada do evento", event_edition_id: "ced_1" };
 
   it("a edição enviada vira 'Evento para confirmar' para a coordenação, leva a /eventos e não aparece para o wms; a de outro status não conta", () => {
-    expect(buildHomeInbox({ role: "admin", eventEditions: [edicao] }).items).toContainEqual({ id: "event-editions", tone: "attention", title: "1 evento para confirmar", detail: "B2B Conference Necton (BTG Pactual)", href: "/eventos", actionLabel: "Confirmar" });
+    expect(buildHomeInbox({ role: "admin", eventEditions: [edicao] }).items).toContainEqual({ id: "event-editions", tone: "attention", title: "1 evento para confirmar", detail: "B2B Conference DEMO-Banco Cerrado (BTG Pactual)", href: "/eventos", actionLabel: "Confirmar" });
     expect(buildHomeInbox({ role: "admin", eventEditions: [edicao, { ...edicao, id: "ced_2", event_name: "Convenção regional" }] }).items.find((item) => item.id === "event-editions")?.title).toBe("2 eventos para confirmar");
     expect(buildHomeInbox({ role: "wms", eventEditions: [edicao] }).items.map((item) => item.id)).not.toContain("event-editions");
     expect(buildHomeInbox({ role: "admin", eventEditions: [{ ...edicao, status: "no_evento" as const }] }).items.map((item) => item.id)).not.toContain("event-editions");
@@ -154,12 +154,12 @@ describe("o evento para confirmar (eventos, parte 7)", () => {
 
   it("com duas edições, o detalhe separa uma da outra: o evento e o cliente entre parênteses, e ' · ' entre as edições; sem o nome, só o cliente; sem o cliente, só o nome", () => {
     const detalhe = (eventEditions: (typeof edicao)[]) => buildHomeInbox({ role: "admin", eventEditions }).items.find((item) => item.id === "event-editions")?.detail;
-    const necton = { ...edicao, customer_code: "BTG" };
-    const convencao = { ...edicao, id: "ced_2", event_name: "Convenção regional", customer_code: "Itau" };
-    expect(detalhe([necton, convencao])).toBe("B2B Conference Necton (BTG) · Convenção regional (Itau)");
-    expect(detalhe([necton, convencao, { ...necton, id: "ced_3", event_name: "Feira de Investimentos" }])).toBe("B2B Conference Necton (BTG) · Convenção regional (Itau) e mais 1");
-    expect(detalhe([{ ...necton, event_name: "" }, convencao])).toBe("BTG · Convenção regional (Itau)");
-    expect(detalhe([{ ...necton, customer_code: "" }])).toBe("B2B Conference Necton");
+    const demoCerrado = { ...edicao, customer_code: "BTG" };
+    const convencao = { ...edicao, id: "ced_2", event_name: "Convenção regional", customer_code: "DEMO-Banco Aurora" };
+    expect(detalhe([demoCerrado, convencao])).toBe("B2B Conference DEMO-Banco Cerrado (BTG) · Convenção regional (DEMO-Banco Aurora)");
+    expect(detalhe([demoCerrado, convencao, { ...demoCerrado, id: "ced_3", event_name: "Feira de Investimentos" }])).toBe("B2B Conference DEMO-Banco Cerrado (BTG) · Convenção regional (DEMO-Banco Aurora) e mais 1");
+    expect(detalhe([{ ...demoCerrado, event_name: "" }, convencao])).toBe("BTG · Convenção regional (DEMO-Banco Aurora)");
+    expect(detalhe([{ ...demoCerrado, customer_code: "" }])).toBe("B2B Conference DEMO-Banco Cerrado");
   });
 
   it("só quem confirma a edição (owner, admin e interno) vê o item; o suporte e o financeiro, não", () => {
@@ -185,14 +185,14 @@ describe("o evento para confirmar (eventos, parte 7)", () => {
 
 describe("o retorno do evento para registrar (eventos, parte 9)", () => {
   const noEvento = (id: string, customer_code: string, event_name: string) => ({ id, status: "no_evento" as const, customer_code, event_name, label: "2027" });
-  const eventEditions = [noEvento("ced_1", "BTG Pactual", "B2B Conference Necton"), noEvento("ced_2", "Itaú", "Convenção regional"), { ...noEvento("ced_3", "BTG Pactual", "Feira"), status: "enviado" as const }];
+  const eventEditions = [noEvento("ced_1", "BTG Pactual", "B2B Conference DEMO-Banco Cerrado"), noEvento("ced_2", "DEMO-Banco Aurora", "Convenção regional"), { ...noEvento("ced_3", "BTG Pactual", "Feira"), status: "enviado" as const }];
 
   it("a edição no evento pede o retorno a quem opera, de todos os clientes", () => {
     const item = buildHomeInbox({ role: "wms", eventEditions }).items.find((i) => i.id === "event-returns");
     expect([item?.tone, item?.title, item?.detail, item?.href, item?.actionLabel]).toEqual([
       "attention",
       "2 retornos de evento para registrar",
-      "B2B Conference Necton (BTG Pactual) · Convenção regional (Itaú)",
+      "B2B Conference DEMO-Banco Cerrado (BTG Pactual) · Convenção regional (DEMO-Banco Aurora)",
       "/eventos",
       "Registrar retorno",
     ]);

@@ -55,7 +55,7 @@ até o Leonardo dizer o contrário. Mudar uma resposta é um PR pequeno na parte
 que a usa.
 
 1. **Faturamento** no fim da demanda; medição parcial só para contrato que a
-   exige (o Safra já tem a medição mensal). O PO do Itaú entra pela
+   exige (o DEMO-Banco Horizonte já tem a medição mensal). O PO do DEMO-Banco Aurora entra pela
    autorização de faturamento, que já existe; o aditivo recebe o próprio
    aceite.
 2. **A assinatura no local** aceita as quantidades executadas; o preço do que

@@ -88,14 +88,14 @@ async function retirarFoto(ator: Ator, raw: Record<string, unknown>) {
 
 const momento = (tipo: string, data: string, hora: string | null, extra: Record<string, unknown> = {}) => ({ tipo, data, hora, ...extra });
 
-/** A edição da Necton em rascunho, com o cronograma da coleta, da entrega, do evento e do retorno. */
-async function edicaoDaNecton(chave: string) {
+/** A edição da DEMO-Banco Cerrado em rascunho, com o cronograma da coleta, da entrega, do evento e do retorno. */
+async function edicaoDaDemoCerrado(chave: string) {
   const criada = await saveEventEditionTransaction(
     db,
     {
       ...entradaDoSalvar({
         idempotency_key: chave,
-        name: "B2B Conference Necton",
+        name: "B2B Conference DEMO-Banco Cerrado",
         patch: {
           onde: { local: "Hotel Unique", endereco: "Av. Brigadeiro Luís Antônio, 4700", contato: { nome: "Cristiane", telefone: "11 99999-0000" } },
           cronograma: [
@@ -169,10 +169,10 @@ after(async () => {
 
 describe("os arquivos da edição do evento no servidor", () => {
   it("1. o cliente anexa o layout no rascunho: id, caminho portal/…, tipo e tamanho do bucket, origem cliente, a edicao igual (o anexo não sobe o CAS) e o evento documento_anexado sem o nome do arquivo; a mesma chave devolve o mesmo; o mesmo arquivo com outra chave recusa 'O arquivo já está na edição.'", async () => {
-    const edicao = await edicaoDaNecton("necton-arquivos-0001");
+    const edicao = await edicaoDaDemoCerrado("demo-cerrado-arquivos-0001");
     const arquivo = `an_${hex(0xa1)}.pdf`;
     subiu(anexoDoCliente(edicao.id, arquivo), "application/pdf", 1_234_567);
-    const entrada = { edition_id: edicao.id, arquivo, nome: "layout-necton-2027.pdf", idempotency_key: "anexar-layout-0001" };
+    const entrada = { edition_id: edicao.id, arquivo, nome: "layout-demo-cerrado-2027.pdf", idempotency_key: "anexar-layout-0001" };
 
     const r = await anexar(cristiane, entrada);
     assert.equal(r.id, edicao.id);
@@ -182,7 +182,7 @@ describe("os arquivos da edição do evento no servidor", () => {
     assert.deepEqual(r.documento, {
       id: `an_${hex(0xa1)}`,
       caminho: anexoDoCliente(edicao.id, arquivo),
-      nome: "layout-necton-2027.pdf",
+      nome: "layout-demo-cerrado-2027.pdf",
       tipo: "application/pdf",
       tamanho: 1_234_567,
       origem: "cliente",
@@ -199,8 +199,8 @@ describe("os arquivos da edição do evento no servidor", () => {
     assert.equal(anexados.length, 1);
     assert.deepEqual(anexados[0]!.payload, { edition_id: edicao.id, documento_id: `an_${hex(0xa1)}`, origem: "cliente" });
     assert.equal(anexados[0]!.source, "functions_client_events");
-    assert.equal(anexados[0]!.description, "B2B Conference Necton · 2027");
-    assert.doesNotMatch(JSON.stringify(anexados[0]), /layout-necton/);
+    assert.equal(anexados[0]!.description, "B2B Conference DEMO-Banco Cerrado · 2027");
+    assert.doesNotMatch(JSON.stringify(anexados[0]), /layout-demo-cerrado/);
     const [recibo] = (await recibosDe(edicao.id)).filter((op) => op.kind === "evento.documento.attach");
     assert.deepEqual(recibo?.result, { id: edicao.id, edicao: edicao.edicao, documento_id: `an_${hex(0xa1)}`, documentos: 1 });
     assert.equal(recibo?.customer_code, BTG);
@@ -216,7 +216,7 @@ describe("os arquivos da edição do evento no servidor", () => {
   });
 
   it("2. o arquivo que não chegou recusa 'O arquivo não chegou ao armazenamento. Envie de novo.'; o .pdf com text/html e a planilha de 10 MiB + 1 são apagados e recusados, e a edição não muda", async () => {
-    const edicao = await edicaoDaNecton("necton-arquivos-0002");
+    const edicao = await edicaoDaDemoCerrado("demo-cerrado-arquivos-0002");
     await recusa(
       anexar(cristiane, { edition_id: edicao.id, arquivo: `an_${hex(0xb1)}.pdf`, nome: "layout.pdf", idempotency_key: "anexar-0002-a" }),
       "failed-precondition",
@@ -269,7 +269,7 @@ describe("os arquivos da edição do evento no servidor", () => {
   });
 
   it("3. a Dutelog anexa no rascunho o layout recebido por telefone e, em enviado, a planilha com o momento da coleta (origem dutelog, caminho eventos/…/docs/…); o momento fora do cronograma, 'O momento não está no cronograma.'; o an_ pela Dutelog, 'O arquivo não é do caminho de quem anexa.'", async () => {
-    const edicao = await edicaoDaNecton("necton-arquivos-0003");
+    const edicao = await edicaoDaDemoCerrado("demo-cerrado-arquivos-0003");
     const layout = `dc_${hex(0xc1)}.pdf`;
     subiu(docDaDutelog(edicao.id, layout), "application/pdf", 900_000);
     const r1 = await anexar(manoel, { edition_id: edicao.id, arquivo: layout, nome: "layout-por-telefone.pdf", idempotency_key: "anexar-0003-a" });
@@ -310,7 +310,7 @@ describe("os arquivos da edição do evento no servidor", () => {
   });
 
   it("4. o 21º documento recusa 'A edição já tem 20 documentos.'", async () => {
-    const edicao = await edicaoDaNecton("necton-arquivos-0004");
+    const edicao = await edicaoDaDemoCerrado("demo-cerrado-arquivos-0004");
     const autor = { uid: "rafael", name: "Rafael", role: "wms" };
     const dezenove = Array.from({ length: 19 }, (_, n) => ({
       id: `dc_${hex(0xd00 + n)}`,
@@ -337,7 +337,7 @@ describe("os arquivos da edição do evento no servidor", () => {
   });
 
   it("5. tirar: o cliente tira o próprio em enviado (sai de documentos, a edicao igual, evento documento_retirado, nada apagado) e a colega da mesma empresa tira o que ela anexou; em confirmado, 'Depois da confirmação, só a Dutelog retira documentos.'; o da Dutelog, permission-denied; o wms tira só o que anexou; o interno tira qualquer um; o id que não existe, not-found 'Documento não encontrado.'", async () => {
-    const edicao = await edicaoDaNecton("necton-arquivos-0005");
+    const edicao = await edicaoDaDemoCerrado("demo-cerrado-arquivos-0005");
     const sobe = async (ator: Ator, arquivo: string, chave: string) => {
       subiu(arquivo.startsWith("an_") ? anexoDoCliente(edicao.id, arquivo) : docDaDutelog(edicao.id, arquivo), "application/pdf");
       return anexar(ator, { edition_id: edicao.id, arquivo, nome: `${chave}.pdf`, idempotency_key: chave });
@@ -398,7 +398,7 @@ describe("os arquivos da edição do evento no servidor", () => {
   });
 
   it("6. a foto: o wms anexa em confirmado com momento, legenda e instante (fotos[0], evento foto_anexada { fotos: 1 } sem a legenda); sem instante, instante === registrado_em; em enviado, 'A edição ainda não foi confirmada.'; em fechado, 'A edição já está fechada.'; a mesma foto de novo, already-exists", async () => {
-    const edicao = await edicaoDaNecton("necton-arquivos-0006");
+    const edicao = await edicaoDaDemoCerrado("demo-cerrado-arquivos-0006");
     const primeira = `ft_${hex(0xf1)}.jpg`;
     subiu(fotoDaDutelog(edicao.id, primeira), "image/jpeg", 2_400_000);
     await mudarStatus(edicao.id, "enviado");
@@ -454,7 +454,7 @@ describe("os arquivos da edição do evento no servidor", () => {
   });
 
   it("7. a foto errada: image/gif sob .jpg é apagada e recusada ('O arquivo enviado não é uma foto.'); 8 MiB, 'A foto passa de 8 MB.'; a 201ª, 'A edição já tem 200 fotos.'", async () => {
-    const edicao = await edicaoDaNecton("necton-arquivos-0007");
+    const edicao = await edicaoDaDemoCerrado("demo-cerrado-arquivos-0007");
     await mudarStatus(edicao.id, "no_evento");
     const gif = subiu(fotoDaDutelog(edicao.id, `ft_${hex(0x71)}.jpg`), "image/gif", 5_000);
     await recusa(
@@ -491,7 +491,7 @@ describe("os arquivos da edição do evento no servidor", () => {
   });
 
   it("8. o cliente de outro código recebe not-found 'Edição não encontrada.' ao anexar e ao tirar; em cancelado, cliente e Dutelog recebem 'A edição já está fechada.'", async () => {
-    const edicao = await edicaoDaNecton("necton-arquivos-0008");
+    const edicao = await edicaoDaDemoCerrado("demo-cerrado-arquivos-0008");
     const arquivo = `an_${hex(0x81)}.pdf`;
     subiu(anexoDoCliente(edicao.id, arquivo), "application/pdf");
     await anexar(cristiane, { edition_id: edicao.id, arquivo, nome: "layout.pdf", idempotency_key: "anexar-0008-a" });
@@ -548,10 +548,10 @@ describe("os arquivos da edição do evento no servidor", () => {
   });
 
   it("9. nenhum evento desta parte leva dinheiro, nome de arquivo ou legenda, e o recibo não guarda o nome nem a legenda", async () => {
-    const edicao = await edicaoDaNecton("necton-arquivos-0009");
+    const edicao = await edicaoDaDemoCerrado("demo-cerrado-arquivos-0009");
     const arquivo = `an_${hex(0x91)}.pdf`;
     subiu(anexoDoCliente(edicao.id, arquivo), "application/pdf");
-    await anexar(cristiane, { edition_id: edicao.id, arquivo, nome: "layout-necton.pdf", idempotency_key: "anexar-0009-a" });
+    await anexar(cristiane, { edition_id: edicao.id, arquivo, nome: "layout-demo-cerrado.pdf", idempotency_key: "anexar-0009-a" });
     await mudarStatus(edicao.id, "confirmado");
     const foto = `ft_${hex(0x92)}.jpg`;
     subiu(fotoDaDutelog(edicao.id, foto), "image/jpeg");
@@ -563,13 +563,13 @@ describe("os arquivos da edição do evento no servidor", () => {
       eventos.map((evento) => evento.type).filter((tipo) => tipo !== "evento.edicao_salva").sort(),
       ["evento.documento_anexado", "evento.documento_retirado", "evento.foto_anexada"],
     );
-    assert.doesNotMatch(JSON.stringify(eventos), /cents|valor|layout-necton|Carga na doca/);
+    assert.doesNotMatch(JSON.stringify(eventos), /cents|valor|layout-demo-cerrado|Carga na doca/);
     const recibos = (await recibosDe(edicao.id)).filter((op) => String(op.kind).startsWith("evento."));
     assert.deepEqual(recibos.map((op) => op.kind).sort(), ["evento.documento.attach", "evento.documento.remove", "evento.foto.attach"]);
-    assert.doesNotMatch(JSON.stringify(recibos), /layout-necton|Carga na doca/);
+    assert.doesNotMatch(JSON.stringify(recibos), /layout-demo-cerrado|Carga na doca/);
   });
   it("10. anexar, tirar e fotografar não sobem a edicao: o salvamento da aba com a edicao lida antes grava, sem 'A edição mudou em outra aba'", async () => {
-    const edicao = await edicaoDaNecton("necton-arquivos-0010");
+    const edicao = await edicaoDaDemoCerrado("demo-cerrado-arquivos-0010");
     const layout = `an_${hex(0x101)}.pdf`;
     subiu(anexoDoCliente(edicao.id, layout), "application/pdf");
     const anexo = await anexar(cristiane, { edition_id: edicao.id, arquivo: layout, nome: "layout.pdf", idempotency_key: "anexar-0010-a" });
@@ -606,7 +606,7 @@ describe("os arquivos da edição do evento no servidor", () => {
   });
 
   it("11. retirar a foto: a coordenação retira a foto anexada por engano em no_evento (sai de fotos, a edicao igual, evento foto_retirada { fotos: 1 } e recibo evento.foto.remove, os dois sem a legenda, nada apagado); a mesma chave devolve o mesmo; a foto que já saiu, not-found 'Foto não encontrada.', também na repetição do anexo dela; o wms, 'Só a coordenação retira fotos.', também na que ele anexou; em fechado, 'A edição já está fechada.'", async () => {
-    const edicao = await edicaoDaNecton("necton-arquivos-0011");
+    const edicao = await edicaoDaDemoCerrado("demo-cerrado-arquivos-0011");
     await mudarStatus(edicao.id, "no_evento");
     const errada = `ft_${hex(0x111)}.jpg`;
     const certa = `ft_${hex(0x112)}.jpg`;

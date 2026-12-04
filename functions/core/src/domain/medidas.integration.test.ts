@@ -59,7 +59,7 @@ beforeEach(async () => {
   await fetch(`http://${host}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, { method: "DELETE" });
   const batch = db.batch();
   const set = (numero: string, dados: Record<string, unknown>) => batch.set(db.collection(SERVICE_ORDERS_COLLECTION).doc(numero), dados);
-  // 10 de A com 2 pessoas em 100 minutos; 5 de A e 10 de B com 2 pessoas em 150; no Safra, 10 de A com 1 pessoa em 300.
+  // 10 de A com 2 pessoas em 100 minutos; 5 de A e 10 de B com 2 pessoas em 150; no DEMO-Banco Horizonte, 10 de A com 1 pessoa em 300.
   set("10045-01", os("ITAU", "09:00", "10:40", 2, [linha("ln_1", "lpu_a", "10")], "2026-10-20T20:00:00.000Z"));
   set("10046-01", os("ITAU", "09:00", "11:30", 2, [linha("ln_1", "lpu_a", "5"), linha("ln_2", "lpu_b", "10")], "2026-10-21T20:00:00.000Z"));
   set("20001-01", os("SAFRA", "08:00", "13:00", 1, [linha("ln_1", "lpu_a", "10")], "2026-10-22T20:00:00.000Z"));
@@ -98,7 +98,7 @@ describe("a rotina das medidas", () => {
     assert.equal((await runMeasuresFor(db, { agora: () => depois(1.5) })).recalculou, false);
 
     const rodada = await runMeasuresFor(db, { agora: () => depois(5) });
-    // Saem o tempo e o passar do planejado de B, no Itaú e na geral.
+    // Saem o tempo e o passar do planejado de B, no DEMO-Banco Aurora e na geral.
     assert.deepEqual([rodada.recalculou, rodada.eventos, rodada.amostras, rodada.apagadas], [true, 1, 2, 4]);
     assert.deepEqual(await medidas(), [
       ["cliente", "ITAU", "lpu_a", 20, 1],

@@ -45,7 +45,7 @@ vi.mock("@/lib/financeiro/api", async () => {
             {
               id: "nfe_00000000000000000001",
               customer_code: "ITAU",
-              customer_name: "Itaú Unibanco",
+              customer_name: "DEMO-Banco Aurora",
               etapa: "autorizada",
               motivo_da_parada: null,
               mensagem: null,
@@ -109,7 +109,7 @@ async function montarERelerCom(emissoes: typeof estado.emissoes, baixas: typeof 
       </ProvedorDaConexao>,
     );
   });
-  await vi.waitFor(() => expect(container.textContent).toContain("Itaú Unibanco"), { timeout: 3_000 });
+  await vi.waitFor(() => expect(container.textContent).toContain("DEMO-Banco Aurora"), { timeout: 3_000 });
   // As listas lidas; a releitura do intervalo (a de depois da ação) falha em cada uma pelo seu motivo.
   estado.emissoes = emissoes;
   estado.baixas = baixas;
@@ -146,7 +146,7 @@ describe("Emissões com uma lista sem conexão e a outra recusada pelo servidor 
     expect(textos).toContain("Não foi possível atualizar as baixas.");
     expect(textos).not.toContain("Não foi possível atualizar as emissões.");
     // As emissões lidas ficam na tela.
-    expect(textos).toContain("Itaú Unibanco · NFS-e 815");
+    expect(textos).toContain("DEMO-Banco Aurora · NFS-e 815");
     expect(await violacoesDeAcessibilidade(container.innerHTML)).toEqual([]);
   });
 

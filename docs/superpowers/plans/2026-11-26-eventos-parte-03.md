@@ -133,8 +133,8 @@ As do índice. Nesta parte, ainda:
 - [ ] **Step 1: Write the failing test**
 
 `eventos-arquivos.rules.test.ts`, a estrutura de `operacao-solicitacoes.rules.test.ts`
-(`endereco`, `regras`, `PAPEIS` com os onze papéis; `client-itau` com
-`client_access` `modules: ["wms", "financeiro"]`, `client-safra` com
+(`endereco`, `regras`, `PAPEIS` com os onze papéis; `client-aurora` com
+`client_access` `modules: ["wms", "financeiro"]`, `client-horizonte` com
 `modules: ["operacao"]` (sem armazenagem) e `client-btg` sem `client_access`
 (o padrão, com armazenagem); `EDICAO = "ced_0123456789abcdef"`;
 `subir(uid, caminho, conteudo, contentType)`; nomes únicos por caso, porque o
@@ -146,7 +146,7 @@ it("1. fotos e documentos da Dutelog: quem opera (owner, admin, interno, wms) so
 it("2. fotos e documentos: a equipe interna (owner, admin, interno, wms, financeiro, suporte) e o próprio cliente leem; o outro cliente, o comercial e o campo não", ...)
 it("3. valores: owner, admin, comercial e financeiro sobem e leem; o próprio cliente lê; wms, interno, suporte e o outro cliente não sobem nem leem", ...)
 it("4. o anexo do portal: o cliente com armazenagem sobe no próprio código (o sem client_access também); o sem armazenagem, o outro código e a equipe não; a equipe interna e o próprio cliente leem", ...)
-// client-itau sobe `portal/ITAU/eventos/${EDICAO}/an_<único>.pdf`; client-btg em BTG; client-safra não sobe em SAFRA; client-itau não sobe em SAFRA; owner-a, ops-a e wms-a não sobem; client-safra e client-btg não leem o do ITAU
+// client-aurora sobe `portal/ITAU/eventos/${EDICAO}/an_<único>.pdf`; client-btg em BTG; client-horizonte não sobe em SAFRA; client-aurora não sobe em SAFRA; owner-a, ops-a e wms-a não sobem; client-horizonte e client-btg não leem o do ITAU
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -190,7 +190,7 @@ it("6. documentos: PDF, imagem ou .xlsx com o tipo da planilha, até 10 MiB; .xl
 it("7. valores: só PDF ou imagem; a planilha recusa, mesmo para quem lê valores", ...)
 it("8. o anexo do portal: an_ com 16 hex, PDF, imagem ou planilha, até 10 MiB; nome fora do padrão, .exe, 10 MiB + 1, regravar e apagar recusam", ...)
 it("9. com o portal desligado (arquivado ou \"Sem portal\"), o cliente não sobe nem lê o anexo nem a foto; a equipe continua lendo (pergunta 69)", ...)
-// setDoc client_access/ITAU com portal_ativo: false depois de uma subida; assertFails para client-itau em put e getMetadata; assertSucceeds para ops-a
+// setDoc client_access/ITAU com portal_ativo: false depois de uma subida; assertFails para client-aurora em put e getMetadata; assertSucceeds para ops-a
 ```
 
 - [ ] **Step 2: Run the file**
@@ -332,7 +332,7 @@ git commit -m "feat(wms): as callables do documento e da foto da edição do eve
 - Test: `functions/wms/src/domain/eventos/arquivos.integration.test.ts` (na lista de `test:integration`, depois de `lib/domain/eventos/edicao.integration.test.js`)
 
 **Interfaces:**
-- Consumes: T3; `saveEventEditionTransaction` de `./edicao-gravacao.js` (parte 2) para a edição nascer; os atores de `client-events.integration.test.ts` (`cristiane`, `outraCliente`, `manoel`) e `rafael = { uid: "rafael", role: "wms", name: "Rafael" }`; o `beforeEach` que limpa o emulador; `eventsFor(id)`. O bucket falso: `noBucket = new Map<string, ArquivoNoBucket>()`, `apagados: string[]`, `bucket = { conferir: async (c) => noBucket.get(c) ?? null, apagar: async (c) => { apagados.push(c); noBucket.delete(c); } }`. A edição nasce com o cronograma da Necton (coleta, entrega, evento, retorno) e muda de status por `update({ status })` direto no documento (as transições são das partes 6 a 9).
+- Consumes: T3; `saveEventEditionTransaction` de `./edicao-gravacao.js` (parte 2) para a edição nascer; os atores de `client-events.integration.test.ts` (`cristiane`, `outraCliente`, `manoel`) e `rafael = { uid: "rafael", role: "wms", name: "Rafael" }`; o `beforeEach` que limpa o emulador; `eventsFor(id)`. O bucket falso: `noBucket = new Map<string, ArquivoNoBucket>()`, `apagados: string[]`, `bucket = { conferir: async (c) => noBucket.get(c) ?? null, apagar: async (c) => { apagados.push(c); noBucket.delete(c); } }`. A edição nasce com o cronograma da DEMO-Banco Cerrado (coleta, entrega, evento, retorno) e muda de status por `update({ status })` direto no documento (as transições são das partes 6 a 9).
 
 - [ ] **Step 1: Write the failing tests** (1 a 3 existem de T3; acrescente 4 a 9)
 
@@ -346,7 +346,7 @@ it("6. a foto: o wms anexa em confirmado com momento, legenda e instante (fotos[
 it("7. a foto errada: image/gif sob .jpg é apagada e recusada ('O arquivo enviado não é uma foto.'); 8 MiB, 'A foto passa de 8 MB.'; a 201ª, 'A edição já tem 200 fotos.'", ...)
 it("8. o cliente de outro código recebe not-found 'Edição não encontrada.' ao anexar e ao tirar; em cancelado, cliente e Dutelog recebem 'A edição já está fechada.'", ...)
 it("9. nenhum evento desta parte leva dinheiro, nome de arquivo ou legenda", ...)
-// assert.doesNotMatch(JSON.stringify(await eventsFor(id)), /cents|valor|layout-necton|Carga na doca/)
+// assert.doesNotMatch(JSON.stringify(await eventsFor(id)), /cents|valor|layout-demo-cerrado|Carga na doca/)
 ```
 
 - [ ] **Step 2: Run tests to verify they fail**

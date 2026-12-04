@@ -108,11 +108,11 @@ async function criar(raw: Record<string, unknown>) {
   return saveEventEditionTransaction(db, { ...entradaDoSalvar(raw), customer_code: BTG }, cliente);
 }
 
-/** A Necton de 28/01/2027 com a polo G e o boné do estoque: a entrega, o evento e o retorno. */
-async function necton(chave: string) {
+/** A DEMO-Banco Cerrado de 28/01/2027 com a polo G e o boné do estoque: a entrega, o evento e o retorno. */
+async function demoCerrado(chave: string) {
   return criar({
     idempotency_key: chave,
-    name: "B2B Conference Necton",
+    name: "B2B Conference DEMO-Banco Cerrado",
     patch: {
       onde: { local: "Hotel Unique" },
       cronograma: [
@@ -140,9 +140,9 @@ async function confirmar(raw: Record<string, unknown>) {
   return confirmEventEditionTransaction(db, entradaDe(ConfirmarEdicaoSchema, raw, ROTULOS_DA_CONFIRMACAO), coordenacao);
 }
 
-/** A Necton enviada: a solicitação aberta, com a reserva, e a edição na versão 2. */
+/** A DEMO-Banco Cerrado enviada: a solicitação aberta, com a reserva, e a edição na versão 2. */
 async function enviadaComPedido(sufixo: string) {
-  const criada = await necton(`necton-momentos-${sufixo}`);
+  const criada = await demoCerrado(`demo-cerrado-momentos-${sufixo}`);
   await enviar(criada.id, `enviar-momentos-${sufixo}`);
   return criada.id;
 }
@@ -243,7 +243,7 @@ async function linhasDoPedido(orderId: string) {
   return { pickTaskId, linhaPolo: linhaDe(POLO), linhaBone: linhaDe(BONE) };
 }
 
-/** A Necton enviada e confirmada, com o separar até padrão: o pedido aprovado, por separar. */
+/** A DEMO-Banco Cerrado enviada e confirmada, com o separar até padrão: o pedido aprovado, por separar. */
 async function confirmadaComPedido(sufixo: string) {
   const id = await enviadaComPedido(sufixo);
   const confirmada = await confirmar({ id, expected_edicao: 2, idempotency_key: `confirmar-momentos-${sufixo}` });
@@ -717,14 +717,14 @@ describe("o registro dos momentos da edição do evento", () => {
   });
 
   it("10. o wms registra e salva a equipe na edição de outro cliente: a equipe opera todos os clientes, e o evento leva o cliente da edição", async () => {
-    const ITAU = "Itaú";
-    const clienteDoItau = { uid: "client-itau", email: "eventos@itau.com.br", name: "Eventos Itaú", role: "cliente", customer_code: ITAU };
-    await db.collection("customers").doc("Itau").set({ code: ITAU, customer_code: ITAU, name: "Itaú Unibanco", sku_prefix: "ITAU", status: "active" });
+    const ITAU = "DEMO-Banco Aurora";
+    const clienteDoAurora = { uid: "client-aurora", email: "eventos@aurora.example", name: "Eventos DEMO-Banco Aurora", role: "cliente", customer_code: ITAU };
+    await db.collection("customers").doc("DEMO-Banco Aurora").set({ code: ITAU, customer_code: ITAU, name: "DEMO-Banco Aurora", sku_prefix: "ITAU", status: "active" });
     const criada = await saveEventEditionTransaction(
       db,
       {
         ...entradaDoSalvar({
-          idempotency_key: "convencao-itau-0010",
+          idempotency_key: "convencao-aurora-0010",
           name: "Convenção regional",
           patch: {
             onde: { local: "Expo Center Norte" },
@@ -734,20 +734,20 @@ describe("o registro dos momentos da edição do evento", () => {
         }),
         customer_code: ITAU,
       },
-      clienteDoItau,
+      clienteDoAurora,
     );
-    await sendEventEditionTransaction(db, { id: criada.id, expected_edicao: 1, idempotency_key: "enviar-itau-0010", customer_code: ITAU }, clienteDoItau, {
-      criarSolicitacao: criarSolicitacaoDaEdicao(db, clienteDoItau),
+    await sendEventEditionTransaction(db, { id: criada.id, expected_edicao: 1, idempotency_key: "enviar-aurora-0010", customer_code: ITAU }, clienteDoAurora, {
+      criarSolicitacao: criarSolicitacaoDaEdicao(db, clienteDoAurora),
     });
-    await confirmar({ id: criada.id, expected_edicao: 2, idempotency_key: "confirmar-itau-0010" });
+    await confirmar({ id: criada.id, expected_edicao: 2, idempotency_key: "confirmar-aurora-0010" });
     const { montagem } = await momentosDe(criada.id);
 
-    const registrado = await registrar({ edition_id: criada.id, momento_id: montagem, inicio: "2027-02-10T07:05:00-03:00", idempotency_key: "registrar-itau-0010" });
+    const registrado = await registrar({ edition_id: criada.id, momento_id: montagem, inicio: "2027-02-10T07:05:00-03:00", idempotency_key: "registrar-aurora-0010" });
     assert.equal(registrado.edition.customer_code, ITAU);
     assert.equal((await feitoDe(criada.id, montagem))?.origem, "registro");
     const [registro] = await eventosDoTipo(criada.id, "evento.momento_registrado");
     assert.equal(registro?.customer_code, ITAU);
-    const recibo = await dados(`${OPERATIONS_COLLECTION}/${reciboDoRegistro(criada.id, montagem, "registrar-itau-0010")}`);
+    const recibo = await dados(`${OPERATIONS_COLLECTION}/${reciboDoRegistro(criada.id, montagem, "registrar-aurora-0010")}`);
     assert.equal(recibo.customer_code, ITAU);
 
     const salvo = await saveEventEditionTeamTransaction(db, entradaDe(SalvarEquipeSchema, { edition_id: criada.id, expected_edicao: 4, observacoes_dutelog: "Portão 3" }), guilherme);

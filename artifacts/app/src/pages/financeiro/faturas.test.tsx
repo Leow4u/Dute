@@ -57,7 +57,7 @@ import { rotuloDoBotao } from "@/test/botoes";
 function nf(extra: Record<string, unknown> = {}) {
   return faturaDoFinanceiro(NF, {
     customer_code: "ITAU",
-    customer_name: "Itaú Unibanco",
+    customer_name: "DEMO-Banco Aurora",
     status: "emitida",
     valor_cents: 1_000_000,
     recebido_cents: 0,

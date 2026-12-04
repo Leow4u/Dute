@@ -20,7 +20,7 @@ const os = (numero: string, extra: Record<string, unknown> = {}) =>
   osDoRelatorio(numero, {
     numero,
     customer_code: "ITAU",
-    cliente_nome: "Itaú Unibanco",
+    cliente_nome: "DEMO-Banco Aurora",
     status: "revisada",
     servicos: ["transporte"],
     janela: { data: "2026-10-06", fim: "12:00" },
@@ -39,7 +39,7 @@ function tela(props: Partial<RelatoriosViewProps> = {}) {
   const base: RelatoriosViewProps = {
     relatorio: "periodo",
     filtro: FILTRO,
-    clientes: [{ code: "ITAU", nome: "Itaú Unibanco" }],
+    clientes: [{ code: "ITAU", nome: "DEMO-Banco Aurora" }],
     estado: "pronto",
     problema: null,
     resumo: resumoDasOsEmTexto(resumoDasOs(OSS)),
@@ -73,7 +73,7 @@ describe("Relatórios da Operação", () => {
       "Até",
       "Cliente",
       "Todos",
-      "Itaú Unibanco",
+      "DEMO-Banco Aurora",
       "Agrupar",
       "Semana",
       "Mês",
@@ -157,7 +157,7 @@ describe("o acerto da memória (parte 5.6)", () => {
       relatorio: RELATORIO_DO_ACERTO,
       relatorios: [...RELATORIOS_DA_OPERACAO, RELATORIO_DO_ACERTO],
       resumo: resumoDoAcerto(sugestoes),
-      tabela: tabelaDoAcerto(sugestoes, () => "Itaú Unibanco"),
+      tabela: tabelaDoAcerto(sugestoes, () => "DEMO-Banco Aurora"),
     });
 
   it("é o último da lista, com o link dele, os números e a tabela por cliente, sem legenda", () => {
@@ -167,7 +167,7 @@ describe("o acerto da memória (parte 5.6)", () => {
     expect(
       textosForaDaLista(html(), [
         "Relatórios", "Excel", "PDF", "OS por período", "OS por cliente", "OS por tipo", "Produtividade da equipe", "Uso dos veículos", "Solicitações do portal", "Acerto da memória",
-        "De", "Até", "Cliente", "Todos", "Itaú Unibanco", "01/10/2026 a 23/10/2026",
+        "De", "Até", "Cliente", "Todos", "DEMO-Banco Aurora", "01/10/2026 a 23/10/2026",
         "Sugestões", "Aceite", "Erro da sugestão", "Erro do planejado", "Aceitas", "Mudadas", "Recusadas", "Aceite (%)", "Com o tempo real", "Erro da sugestão (%)", "Erro do planejado (%)", "Total",
         /^\d+%?$/,
       ]),

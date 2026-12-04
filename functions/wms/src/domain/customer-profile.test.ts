@@ -23,7 +23,7 @@ import {
 const actor = "admin-1";
 
 function create(data: Record<string, unknown>) {
-  return buildCustomerPayload({ action: "create", data, before: {}, documentId: "Itau", actorUid: actor });
+  return buildCustomerPayload({ action: "create", data, before: {}, documentId: "DEMO-Banco Aurora", actorUid: actor });
 }
 
 describe("modelo de operação", () => {
@@ -46,7 +46,7 @@ describe("modelo de operação", () => {
 
 describe("sigla do SKU", () => {
   it("normaliza maiúsculas, acento e espaço", () => {
-    assert.equal(normalizeSkuPrefix(" itaú "), "ITAU");
+    assert.equal(normalizeSkuPrefix(" áurora "), "AURORA");
     assert.equal(normalizeSkuPrefix("btg"), "BTG");
     assert.equal(canonicalSkuPrefix("B-T G"), "BTG");
   });
@@ -61,11 +61,11 @@ describe("sigla do SKU", () => {
 
 describe("payload do cadastro", () => {
   it("create: código, nome, modelo e sigla; defaults de cobrança e autoria", () => {
-    const payload = create({ code: "Itaú", name: "Itaú Unibanco", sku_prefix: "itau", operation_template: "mobiliario", notes: "contrato X" });
-    assert.equal(payload.code, "Itaú");
-    assert.equal(payload.customer_code, "Itaú");
-    assert.equal(payload.name, "Itaú Unibanco");
-    assert.equal(payload.sku_prefix, "ITAU");
+    const payload = create({ code: "DEMO-Banco Aurora", name: "DEMO-Banco Aurora", sku_prefix: "aurora", operation_template: "mobiliario", notes: "contrato X" });
+    assert.equal(payload.code, "DEMO-Banco Aurora");
+    assert.equal(payload.customer_code, "DEMO-Banco Aurora");
+    assert.equal(payload.name, "DEMO-Banco Aurora");
+    assert.equal(payload.sku_prefix, "AURORA");
     assert.equal(payload.operation_template, "mobiliario");
     assert.equal(payload.portal_status, "active");
     assert.equal(payload.status, "active");
@@ -77,8 +77,8 @@ describe("payload do cadastro", () => {
   });
 
   it("create exige a sigla e o nome", () => {
-    assert.throws(() => create({ code: "Itaú", name: "Itaú", operation_template: "mobiliario" }), /Informe a sigla/);
-    assert.throws(() => create({ code: "Itaú", sku_prefix: "ITAU" }), /Código e nome/);
+    assert.throws(() => create({ code: "DEMO-Banco Aurora", name: "DEMO-Banco Aurora", operation_template: "mobiliario" }), /Informe a sigla/);
+    assert.throws(() => create({ code: "DEMO-Banco Aurora", sku_prefix: "ITAU" }), /Código e nome/);
   });
 
   it("update mantém o que não veio e não deixa trocar o código", () => {
@@ -124,17 +124,17 @@ describe("payload do cadastro", () => {
 describe("projeção client_profiles", () => {
   it("publica só os campos públicos, nunca observação, CNPJ ou contato", () => {
     const payload = create({
-      code: "Itaú",
-      name: "Itaú Unibanco",
+      code: "DEMO-Banco Aurora",
+      name: "DEMO-Banco Aurora",
       sku_prefix: "ITAU",
       operation_template: "mobiliario",
       notes: "só interno",
       document: "00.000.000/0001-00",
-      primary_contact_email: "x@itau.com",
+      primary_contact_email: "x@aurora.example",
     });
-    const projection = clientProfileProjection("Itau", payload, {});
+    const projection = clientProfileProjection("DEMO-Banco Aurora", payload, {});
     assert.deepEqual(Object.keys(projection).sort(), [...CLIENT_PROFILE_PUBLIC_FIELDS, "id", "updated_at"].sort());
-    assert.equal(projection.customer_code, "Itaú");
+    assert.equal(projection.customer_code, "DEMO-Banco Aurora");
     assert.equal(projection.operation_template, "mobiliario");
     assert.equal(projection.sku_prefix, "ITAU");
     assert.equal(projection.portal_status, "active");
@@ -144,10 +144,10 @@ describe("projeção client_profiles", () => {
   });
 
   it("no arquivamento, completa com o documento anterior e desliga o portal", () => {
-    const before = { code: "Itaú", name: "Itaú Unibanco", sku_prefix: "ITAU", operation_template: "mobiliario", portal_status: "active" };
-    const archived = buildCustomerPayload({ action: "archive", data: {}, before, documentId: "Itau", actorUid: actor });
-    const projection = clientProfileProjection("Itau", archived, before);
-    assert.equal(projection.name, "Itaú Unibanco");
+    const before = { code: "DEMO-Banco Aurora", name: "DEMO-Banco Aurora", sku_prefix: "ITAU", operation_template: "mobiliario", portal_status: "active" };
+    const archived = buildCustomerPayload({ action: "archive", data: {}, before, documentId: "DEMO-Banco Aurora", actorUid: actor });
+    const projection = clientProfileProjection("DEMO-Banco Aurora", archived, before);
+    assert.equal(projection.name, "DEMO-Banco Aurora");
     assert.equal(projection.operation_template, "mobiliario");
     assert.equal(projection.portal_status, "inactive");
     assert.equal(projection.archived, true);
@@ -180,15 +180,15 @@ describe("módulos contratados", () => {
   });
 
   it("create grava os módulos validados, nunca a lista crua do navegador", () => {
-    const payload = create({ code: "Itaú", name: "Itaú", sku_prefix: "ITAU", modules: ["operacao", "wms", "wms"] });
+    const payload = create({ code: "DEMO-Banco Aurora", name: "DEMO-Banco Aurora", sku_prefix: "ITAU", modules: ["operacao", "wms", "wms"] });
     assert.deepEqual(payload.modules, ["wms", "operacao"]);
-    assert.throws(() => create({ code: "Itaú", name: "Itaú", sku_prefix: "ITAU", modules: ["tudo"] }), /Módulo desconhecido/);
-    assert.deepEqual(create({ code: "Itaú", name: "Itaú", sku_prefix: "ITAU" }).modules, ["wms", "financeiro"]);
+    assert.throws(() => create({ code: "DEMO-Banco Aurora", name: "DEMO-Banco Aurora", sku_prefix: "ITAU", modules: ["tudo"] }), /Módulo desconhecido/);
+    assert.deepEqual(create({ code: "DEMO-Banco Aurora", name: "DEMO-Banco Aurora", sku_prefix: "ITAU" }).modules, ["wms", "financeiro"]);
   });
 
   it("alteração que não manda o campo mantém os módulos de antes", () => {
-    const before = { code: "Itaú", name: "Itaú", sku_prefix: "ITAU", modules: ["operacao"] };
-    const payload = buildCustomerPayload({ action: "update", data: { name: "Itaú Unibanco" }, before, documentId: "Itau", actorUid: actor });
+    const before = { code: "DEMO-Banco Aurora", name: "DEMO-Banco Aurora", sku_prefix: "ITAU", modules: ["operacao"] };
+    const payload = buildCustomerPayload({ action: "update", data: { name: "DEMO-Banco Aurora" }, before, documentId: "DEMO-Banco Aurora", actorUid: actor });
     assert.deepEqual(payload.modules, ["operacao"]);
   });
 
@@ -199,8 +199,8 @@ describe("módulos contratados", () => {
   });
 
   it("projeção client_profiles leva os módulos", () => {
-    const payload = create({ code: "Itaú", name: "Itaú", sku_prefix: "ITAU", modules: ["operacao"] });
-    assert.deepEqual(clientProfileProjection("Itau", payload, {}).modules, ["operacao"]);
+    const payload = create({ code: "DEMO-Banco Aurora", name: "DEMO-Banco Aurora", sku_prefix: "ITAU", modules: ["operacao"] });
+    assert.deepEqual(clientProfileProjection("DEMO-Banco Aurora", payload, {}).modules, ["operacao"]);
     assert.deepEqual(clientProfileProjection("BTG_Pactual", { code: "BTG Pactual" }, {}).modules, ["wms", "financeiro"]);
   });
 });
@@ -208,7 +208,7 @@ describe("módulos contratados", () => {
 describe("código operacional", () => {
   it("serve de id de documento e de caminho nas regras", () => {
     assert.equal(customerCodeProblem("BTG Pactual"), null);
-    assert.equal(customerCodeProblem("Itaú"), null);
+    assert.equal(customerCodeProblem("DEMO-Banco Aurora"), null);
     assert.match(customerCodeProblem("BTG/SP") ?? "", /barra/);
     assert.ok(customerCodeProblem("."));
     assert.ok(customerCodeProblem(".."));
@@ -260,10 +260,10 @@ describe("prospect do Comercial e cadastro sem sigla", () => {
   });
 
   it("o WMS nunca grava stage", () => {
-    const payload = create({ code: "Itaú", name: "Itaú", sku_prefix: "ITAU", stage: "prospect" });
+    const payload = create({ code: "DEMO-Banco Aurora", name: "DEMO-Banco Aurora", sku_prefix: "ITAU", stage: "prospect" });
     assert.equal("stage" in payload, false);
-    const before = { code: "Itaú", name: "Itaú", sku_prefix: "ITAU" };
-    const updated = buildCustomerPayload({ action: "update", data: { stage: "prospect" }, before, documentId: "Itau", actorUid: actor });
+    const before = { code: "DEMO-Banco Aurora", name: "DEMO-Banco Aurora", sku_prefix: "ITAU" };
+    const updated = buildCustomerPayload({ action: "update", data: { stage: "prospect" }, before, documentId: "DEMO-Banco Aurora", actorUid: actor });
     assert.equal("stage" in updated, false);
   });
 
@@ -291,9 +291,9 @@ describe("projeção client_access", () => {
   });
 
   it("o arquivamento mantém os módulos", () => {
-    const before = { code: "Itaú", name: "Itaú", sku_prefix: "ITAU", modules: ["operacao"] };
-    const archived = buildCustomerPayload({ action: "archive", data: {}, before, documentId: "Itau", actorUid: actor });
-    assert.deepEqual(clientAccessProjection("Itau", archived, before)?.data.modules, ["operacao"]);
+    const before = { code: "DEMO-Banco Aurora", name: "DEMO-Banco Aurora", sku_prefix: "ITAU", modules: ["operacao"] };
+    const archived = buildCustomerPayload({ action: "archive", data: {}, before, documentId: "DEMO-Banco Aurora", actorUid: actor });
+    assert.deepEqual(clientAccessProjection("DEMO-Banco Aurora", archived, before)?.data.modules, ["operacao"]);
   });
 
   it("cadastro antigo com código que não serve de id fica sem projeção", () => {
@@ -301,17 +301,17 @@ describe("projeção client_access", () => {
   });
 
   it("leva o portal ligado; arquivar e \"Sem portal\" o desligam, e voltar a \"Ativo\" o religa (pergunta 69)", () => {
-    const ativo = create({ code: "Itaú", name: "Itaú", sku_prefix: "ITAU" });
-    assert.equal(clientAccessProjection("Itau", ativo, {})?.data.portal_ativo, true);
-    const before = { code: "Itaú", name: "Itaú", sku_prefix: "ITAU", status: "active", portal_status: "active", modules: ["wms"] };
-    const archived = buildCustomerPayload({ action: "archive", data: {}, before, documentId: "Itau", actorUid: actor });
-    assert.equal(clientAccessProjection("Itau", archived, before)?.data.portal_ativo, false);
+    const ativo = create({ code: "DEMO-Banco Aurora", name: "DEMO-Banco Aurora", sku_prefix: "ITAU" });
+    assert.equal(clientAccessProjection("DEMO-Banco Aurora", ativo, {})?.data.portal_ativo, true);
+    const before = { code: "DEMO-Banco Aurora", name: "DEMO-Banco Aurora", sku_prefix: "ITAU", status: "active", portal_status: "active", modules: ["wms"] };
+    const archived = buildCustomerPayload({ action: "archive", data: {}, before, documentId: "DEMO-Banco Aurora", actorUid: actor });
+    assert.equal(clientAccessProjection("DEMO-Banco Aurora", archived, before)?.data.portal_ativo, false);
     const update = (data: Record<string, unknown>, anterior: Record<string, unknown>) =>
-      buildCustomerPayload({ action: "update", data, before: anterior, documentId: "Itau", actorUid: actor });
+      buildCustomerPayload({ action: "update", data, before: anterior, documentId: "DEMO-Banco Aurora", actorUid: actor });
     const semPortal = update({ portal_status: "inactive" }, before);
-    assert.equal(clientAccessProjection("Itau", semPortal, before)?.data.portal_ativo, false);
+    assert.equal(clientAccessProjection("DEMO-Banco Aurora", semPortal, before)?.data.portal_ativo, false);
     const religado = update({ portal_status: "active" }, { ...before, portal_status: "inactive" });
-    assert.equal(clientAccessProjection("Itau", religado, { ...before, portal_status: "inactive" })?.data.portal_ativo, true);
+    assert.equal(clientAccessProjection("DEMO-Banco Aurora", religado, { ...before, portal_status: "inactive" })?.data.portal_ativo, true);
     // O modelo sem portal grava "Sem portal", e a projeção acompanha.
     const insumos = create({ code: "Dutelog", name: "Dutelog", sku_prefix: "DUT", operation_template: "insumos" });
     assert.equal(clientAccessProjection("Dutelog", insumos, {})?.data.portal_ativo, false);

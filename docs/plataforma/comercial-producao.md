@@ -10,7 +10,7 @@ Leonardo na conversa. Sem dado real neste arquivo.
 Decisões do Leonardo em 23/10/2026: a carga dos clientes da Omie (passo 7.1)
 e a carga do legado (passo 10) saem do plano por ora; a integração com a Omie
 para lançar a NF fica fora até nova decisão. Os clientes entram à mão pela
-tela de Clientes do Comercial (Itaú, Safra e BTG primeiro; prospect quando o
+tela de Clientes do Comercial (DEMO-Banco Aurora, DEMO-Banco Horizonte e BTG primeiro; prospect quando o
 pedido chegar). Tabelas e contratos continuam entrando pelas cargas. O passo
 1 foi feito no #152 (21/10). A comparação do que foi feito com o que estava
 alinhado está em `alinhamento-comercial-operacao.md`.
@@ -118,9 +118,9 @@ passam a ler preço, contratos e orçamentos (vazios até as cargas).
    1. clientes: à mão, pela tela de Clientes do Comercial. A carga da Omie
       saiu do plano em 23/10/2026 (o roteiro dela segue em
       `comercial-cargas.md` como registro);
-   2. contratos (Itaú, Safra, BTG), sem o aditivo de preço;
-   3. tabelas (Padrão Dutelog, depois LPU do Itaú Comercial e Noturna
-      conferida contra o PDF, RFQ 2021 encerrada; Safra quando o arquivo
+   2. contratos (DEMO-Banco Aurora, DEMO-Banco Horizonte, BTG), sem o aditivo de preço;
+   3. tabelas (Padrão Dutelog, depois LPU do DEMO-Banco Aurora Comercial e Noturna
+      conferida contra o PDF, RFQ 2021 encerrada; DEMO-Banco Horizonte quando o arquivo
       chegar), copiando `tabela.id` de cada relatório;
    4. contratos de novo, com os `tabela_ids`, para os aditivos.
 8. **Contador das demandas**: `demand_counters/geral`, campo `ultimo`. Sem o

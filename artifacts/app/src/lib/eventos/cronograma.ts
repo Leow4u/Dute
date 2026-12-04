@@ -194,7 +194,7 @@ function trechoDoMomento(momento: MomentoView): string {
   if (inicio) return `${rotulo} começou ${inicio}`;
   const dia = formatarDia(momento.previsto.data);
   const hora = momento.previsto.hora;
-  // O fim previsto só conta no evento: a montagem da Necton, até 19:00, mostra só o começo.
+  // O fim previsto só conta no evento: a montagem da DEMO-Banco Cerrado, até 19:00, mostra só o começo.
   const ate = momento.tipo === "evento" ? momento.previsto.ate : null;
   if (hora && ate) return `${rotulo} ${dia} ${hora} às ${ate}`;
   if (hora) return `${rotulo} ${dia} ${hora}`;

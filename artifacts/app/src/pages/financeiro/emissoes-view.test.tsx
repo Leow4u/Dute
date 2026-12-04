@@ -24,7 +24,7 @@ function emissao(numero: number, extra: Record<string, unknown>): EmissaoDoFinan
         {
           id: `nfe_${String(numero).padStart(20, "0")}`,
           customer_code: "ITAU",
-          customer_name: "Itaú Unibanco",
+          customer_name: "DEMO-Banco Aurora",
           etapa: "na_fila",
           motivo_da_parada: null,
           mensagem: null,
@@ -56,7 +56,7 @@ const REJEITADA = emissao(1, {
 });
 const PARADA = emissao(2, {
   customer_code: "SAFRA",
-  customer_name: "Banco Safra",
+  customer_name: "DEMO-Banco Horizonte",
   etapa: "parada",
   motivo_da_parada: "cliente_nao_achado",
   mensagem: "Nenhum cliente ativo com o CNPJ 12.345.678/0001-90 na Omie.",
@@ -64,10 +64,10 @@ const PARADA = emissao(2, {
   total_cents: 50_000,
   vencimento: "2026-11-23",
 });
-const CANCELADA = emissao(3, { customer_name: "C6 Bank", etapa: "parada", motivo_da_parada: "cancelada_na_omie", mensagem: "A OS foi cancelada na Omie.", demandas: ["10070"] });
+const CANCELADA = emissao(3, { customer_name: "DEMO-Banco Nuvem", etapa: "parada", motivo_da_parada: "cancelada_na_omie", mensagem: "A OS foi cancelada na Omie.", demandas: ["10070"] });
 const NA_PREFEITURA = emissao(4, { customer_name: "BTG Pactual", etapa: "na_prefeitura", armazenagem: ["BTG__2026-09"], total_cents: 300_000 });
 const AUTORIZADA = emissao(5, {
-  customer_name: "XP",
+  customer_name: "DEMO-Banco Vale",
   etapa: "autorizada",
   demandas: ["10080"],
   total_cents: 200_000,
@@ -75,7 +75,7 @@ const AUTORIZADA = emissao(5, {
   url_nfse: "https://nfse.exemplo.gov.br/consulta?n=1234",
   url_pdf: "https://app.omie.com.br/nfse/1234.pdf",
 });
-const DESISTIDA = emissao(6, { customer_name: "Banco Inter", etapa: "desistida", demandas: ["10090"], total_cents: 40_000 });
+const DESISTIDA = emissao(6, { customer_name: "DEMO-Banco Campo", etapa: "desistida", demandas: ["10090"], total_cents: 40_000 });
 
 const EMISSOES = [REJEITADA, PARADA, NA_PREFEITURA, AUTORIZADA, DESISTIDA];
 
@@ -88,7 +88,7 @@ function baixa(numero: number, extra: Record<string, unknown>): BaixaDoFinanceir
           pagamento_id: `pag_${String(numero).padStart(24, "0")}`,
           fatura_id: `fat_${String(numero).padStart(24, "0")}`,
           customer_code: "ITAU",
-          customer_name: "Itaú Unibanco",
+          customer_name: "DEMO-Banco Aurora",
           nf_numero: "815",
           etapa: "na_fila",
           motivo_da_parada: null,
@@ -106,7 +106,7 @@ function baixa(numero: number, extra: Record<string, unknown>): BaixaDoFinanceir
 }
 
 const BAIXA_PARADA = baixa(1, { etapa: "parada", motivo_da_parada: "titulo_liquidado", mensagem: "O título da OS já está recebido na Omie, sem o recebimento da Dute." });
-const BAIXA_NA_FILA = baixa(2, { customer_name: "Banco Safra", nf_numero: "816", valor_cents: 50_000, recebido_em: "2026-10-23" });
+const BAIXA_NA_FILA = baixa(2, { customer_name: "DEMO-Banco Horizonte", nf_numero: "816", valor_cents: 50_000, recebido_em: "2026-10-23" });
 
 const noop = () => undefined;
 
@@ -148,7 +148,7 @@ describe("Financeiro › Emissões", () => {
       "Emissões",
       "Precisam de você",
       "2",
-      "Itaú Unibanco",
+      "DEMO-Banco Aurora",
       "Demandas 10045 e 10046 · Armazenagem 09/2026",
       "Vence em 20/11/2026",
       "Código de serviço inválido. Revise o serviço na Omie.",
@@ -156,7 +156,7 @@ describe("Financeiro › Emissões", () => {
       "Rejeitada",
       "Tentar de novo",
       "Desistir",
-      "Banco Safra",
+      "DEMO-Banco Horizonte",
       "Demanda 10060",
       "Vence em 23/11/2026",
       "Cliente não achado na Omie",
@@ -170,12 +170,12 @@ describe("Financeiro › Emissões", () => {
       "R$ 3.000,00",
       "Na prefeitura",
       "Concluídas",
-      "XP · NFS-e 1234",
+      "DEMO-Banco Vale · NFS-e 1234",
       "Demanda 10080",
       "R$ 2.000,00",
       "Autorizada",
       "Abrir a NFS-e",
-      "Banco Inter",
+      "DEMO-Banco Campo",
       "Demanda 10090",
       "R$ 400,00",
       "Desistida",
@@ -185,8 +185,8 @@ describe("Financeiro › Emissões", () => {
       /^(Retomando…|Desistindo…|Dispensando…|Conferir)$/,
       /^(Emissões|Precisam de você|Em andamento|Concluídas)$/,
       /^\d+$/,
-      /^(Itaú Unibanco|Banco Safra|BTG Pactual|Banco Inter|C6 Bank)$/,
-      /^XP · NFS-e \d+$/,
+      /^(DEMO-Banco Aurora|DEMO-Banco Horizonte|BTG Pactual|DEMO-Banco Campo|DEMO-Banco Nuvem)$/,
+      /^DEMO-Banco Vale · NFS-e \d+$/,
       /^(Demandas? [\d, e]+|Armazenagem \d{2}\/\d{4})( · Armazenagem \d{2}\/\d{4})?$/,
       /^Vence em \d{2}\/\d{2}\/\d{4}$/,
       /^R\$ [\d.]+,\d{2}$/,
@@ -208,8 +208,8 @@ describe("Financeiro › Emissões", () => {
     expect(html).toMatch(/^<div class="v3 /);
     expect(html.match(PRINCIPAL) ?? []).toHaveLength(0);
     const precisam = secao(html, "Precisam de você");
-    expect(precisam).toContain('aria-label="Tentar de novo, Itaú Unibanco"');
-    expect(precisam).toContain('aria-label="Desistir, Banco Safra"');
+    expect(precisam).toContain('aria-label="Tentar de novo, DEMO-Banco Aurora"');
+    expect(precisam).toContain('aria-label="Desistir, DEMO-Banco Horizonte"');
     // As em andamento e as concluídas não têm ação: a rotina anda sozinha.
     expect(textosVisiveis(secao(html, "Em andamento"))).not.toContain("Tentar de novo");
     expect(textosVisiveis(secao(html, "Concluídas"))).not.toContain("Desistir");
@@ -236,8 +236,8 @@ describe("Financeiro › Emissões", () => {
     const html = render({ desistindo: PARADA.id });
     const precisam = secao(html, "Precisam de você");
     expect(textosVisiveis(precisam)).toEqual(expect.arrayContaining(["Confirmar desistência", "Voltar", "Tentar de novo", "Desistir"]));
-    expect(precisam).not.toContain('aria-label="Desistir, Banco Safra"');
-    expect(precisam).toContain('aria-label="Desistir, Itaú Unibanco"');
+    expect(precisam).not.toContain('aria-label="Desistir, DEMO-Banco Horizonte"');
+    expect(precisam).toContain('aria-label="Desistir, DEMO-Banco Aurora"');
     // A confirmação é a única ação vermelha da tela.
     expect(html.match(/border-destructive\/40/g) ?? []).toHaveLength(1);
     expect(html.match(PRINCIPAL) ?? []).toHaveLength(0);
@@ -249,8 +249,8 @@ describe("Financeiro › Emissões", () => {
 
   it("o aviso e a falha da ação; carregando, erro e vazio dizem o que é", () => {
     // Sem região viva solta: o aviso fica escrito, e quem fala é o Anunciador (parte 13g).
-    expect(render({ aviso: "Banco Safra: emissão retomada" })).toMatch(/<p class="[^"]*">Banco Safra: emissão retomada<\/p>/);
-    expect(render({ aviso: "Banco Safra: emissão retomada" })).not.toContain('role="status"');
+    expect(render({ aviso: "DEMO-Banco Horizonte: emissão retomada" })).toMatch(/<p class="[^"]*">DEMO-Banco Horizonte: emissão retomada<\/p>/);
+    expect(render({ aviso: "DEMO-Banco Horizonte: emissão retomada" })).not.toContain('role="status"');
     expect(render({ falha: "A emissão mudou. Abra de novo." })).toMatch(/<p role="alert"[^>]*>A emissão mudou\. Abra de novo\.<\/p>/);
     // Lendo, a caixa da região (o rótulo aos 300 ms), nunca o vazio.
     const lendo = render({ estado: "carregando", emissoes: [] });
@@ -266,7 +266,7 @@ describe("Financeiro › Emissões", () => {
     expect(textosVisiveis(secaoDasBaixas)).toEqual([
       "Baixas na Omie",
       "2",
-      "Itaú Unibanco · NF 815",
+      "DEMO-Banco Aurora · NF 815",
       "Recebido em 22/10/2026",
       "Título já recebido na Omie",
       "O título da OS já está recebido na Omie, sem o recebimento da Dute.",
@@ -274,7 +274,7 @@ describe("Financeiro › Emissões", () => {
       "Parada",
       "Tentar de novo",
       "Dispensar",
-      "Banco Safra · NF 816",
+      "DEMO-Banco Horizonte · NF 816",
       "Recebido em 23/10/2026",
       "R$ 500,00",
       "Na fila",
@@ -287,7 +287,7 @@ describe("Financeiro › Emissões", () => {
         /^(Retomando…|Desistindo…|Dispensando…|Conferir)$/,
         "Baixas na Omie",
         /^\d+$/,
-        /^(Itaú Unibanco|Banco Safra) · NF \d+$/,
+        /^(DEMO-Banco Aurora|DEMO-Banco Horizonte) · NF \d+$/,
         /^Recebido em \d{2}\/\d{2}\/\d{4}$/,
         /^R\$ [\d.]+,\d{2}$/,
         /^(Na fila|Lançada|Cancelando na Omie|Cancelada|Parada|Dispensada)$/,
@@ -297,8 +297,8 @@ describe("Financeiro › Emissões", () => {
         /^(Tentar de novo|Dispensar)$/,
       ]),
     ).toEqual([]);
-    expect(secaoDasBaixas).toContain('aria-label="Tentar de novo, Itaú Unibanco · NF 815"');
-    expect(secaoDasBaixas).toContain('aria-label="Dispensar, Itaú Unibanco · NF 815"');
+    expect(secaoDasBaixas).toContain('aria-label="Tentar de novo, DEMO-Banco Aurora · NF 815"');
+    expect(secaoDasBaixas).toContain('aria-label="Dispensar, DEMO-Banco Aurora · NF 815"');
     expect(html.match(PRINCIPAL) ?? []).toHaveLength(0);
     // Só as baixas, sem emissão: a tela não diz que está vazia.
     const soBaixas = textosVisiveis(render({ emissoes: [], baixas: [BAIXA_NA_FILA] }));
@@ -329,7 +329,7 @@ describe("Financeiro › Emissões", () => {
     expect(await violacoesDeAcessibilidade(render({ baixas: [BAIXA_PARADA, BAIXA_NA_FILA] }))).toEqual([]);
     expect(await violacoesDeAcessibilidade(render({ baixas: [BAIXA_PARADA], dispensando: BAIXA_PARADA.id }))).toEqual([]);
     expect(await violacoesDeAcessibilidade(render())).toEqual([]);
-    expect(await violacoesDeAcessibilidade(render({ desistindo: PARADA.id, aviso: "Itaú Unibanco: emissão retomada" }))).toEqual([]);
+    expect(await violacoesDeAcessibilidade(render({ desistindo: PARADA.id, aviso: "DEMO-Banco Aurora: emissão retomada" }))).toEqual([]);
     expect(await violacoesDeAcessibilidade(render({ emissoes: [], falha: "Não foi possível mudar a emissão." }))).toEqual([]);
   });
 });

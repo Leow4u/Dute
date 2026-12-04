@@ -25,8 +25,8 @@ import { semCamadasEscondidas } from "@/test/botoes";
  */
 
 const CONTATOS = [
-  contatoDoDocumento("ct_marina", { customer_code: "ITAU-UNIBANCO", nome: "Marina Teixeira", empresa: "Souza & Lopes" })!,
-  contatoDoDocumento("ct_paula", { customer_code: "ITAU-UNIBANCO", nome: "Paula Nogueira", empresa: "Hass & Megale" })!,
+  contatoDoDocumento("ct_marina", { customer_code: "DEMO-BANCO-AURORA", nome: "Marina Teixeira", empresa: "Souza & Lopes" })!,
+  contatoDoDocumento("ct_paula", { customer_code: "DEMO-BANCO-AURORA", nome: "Paula Nogueira", empresa: "Hass & Megale" })!,
 ];
 
 const AGORA = new Date("2026-10-21T15:00:00.000Z");
@@ -214,15 +214,15 @@ describe("os botões das ações", () => {
 
 describe("diálogo do Orçar execução da direta da Operação (parte 3.10d)", () => {
   const CONTRATOS = [
-    contratoDoDocumento("itau-2026", { customer_code: "ITAU-UNIBANCO", nome: "Contrato Itaú", vigente_de: "2025-07-01", vigente_ate: "2027-06-30" }) as ContratoResumo,
+    contratoDoDocumento("aurora-2026", { customer_code: "DEMO-BANCO-AURORA", nome: "Contrato DEMO-Banco Aurora", vigente_de: "2025-07-01", vigente_ate: "2027-06-30" }) as ContratoResumo,
   ];
   const inicial = () =>
-    formInicialDoDialogo("orcar_da_operacao", { agora: AGORA, contatoId: null, contatos: [], comprometida: false, contratoId: "itau-2026", contratos: CONTRATOS });
+    formInicialDoDialogo("orcar_da_operacao", { agora: AGORA, contatoId: null, contatos: [], comprometida: false, contratoId: "aurora-2026", contratos: CONTRATOS });
 
   it("o contrato do cliente, já com o vigente, e a tabela; sem legenda", async () => {
     const html = corpo("orcar_da_operacao", inicial(), { contratos: CONTRATOS });
-    expect(texts(html)).toEqual(["Contrato", "Sem contrato", "Contrato Itaú · 01/07/2025 a 30/06/2027", "Tabela", "Comercial", "Noturna"]);
-    expect(html).toMatch(/<option value="itau-2026" selected="">/);
+    expect(texts(html)).toEqual(["Contrato", "Sem contrato", "Contrato DEMO-Banco Aurora · 01/07/2025 a 30/06/2027", "Tabela", "Comercial", "Noturna"]);
+    expect(html).toMatch(/<option value="aurora-2026" selected="">/);
     expect(html).toMatch(/aria-pressed="true"[^>]*>Comercial</);
     expect(await violacoesDeAcessibilidade(html)).toEqual([]);
   });
@@ -231,7 +231,7 @@ describe("diálogo do Orçar execução da direta da Operação (parte 3.10d)", 
     const html = corpo("orcar_da_operacao", { ...inicial(), contratoId: "outro" }, { contratos: CONTRATOS, problemas: { contrato: "Escolha um contrato do cliente." } });
     expect(texts(html)).toContain("Escolha um contrato do cliente.");
     expect(html).toContain('aria-invalid="true"');
-    expect(valoresDoDialogo({ ...inicial(), variante: "Noturna" })).toMatchObject({ contratoId: "itau-2026", variante: "Noturna" });
+    expect(valoresDoDialogo({ ...inicial(), variante: "Noturna" })).toMatchObject({ contratoId: "aurora-2026", variante: "Noturna" });
   });
 
   it("o mesmo campo do Novo orçamento: ocupado desliga o contrato e a tabela", () => {

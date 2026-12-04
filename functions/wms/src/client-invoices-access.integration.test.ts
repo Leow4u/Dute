@@ -31,7 +31,7 @@ beforeEach(async () => {
 
 async function planilha(): Promise<unknown> {
   const callable = wms.exportBillingReport as unknown as Callable;
-  return await callable.run({ auth: { uid: "cli", token: { email: "cli@itau.com.br" } }, data: { from: "2026-08", to: "2026-10" }, rawRequest: {} } as never);
+  return await callable.run({ auth: { uid: "cli", token: { email: "cli@aurora.example" } }, data: { from: "2026-08", to: "2026-10" }, rawRequest: {} } as never);
 }
 
 describe("as faturas mensais pelo portal seguem o contrato", () => {

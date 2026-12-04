@@ -237,12 +237,12 @@ h1,h2,h3,p{margin:0}
 class Component extends DCLogic {
   constructor(...args) {
     super(...args);
-    this.state = { sel: 'itau', seg: 'todos', q: '' };
+    this.state = { sel: 'aurora', seg: 'todos', q: '' };
     this.C = [
       {
-        id: 'itau', ini: 'IT', nome: 'Itaú Unibanco', razao: 'Itaú Unibanco S.A.', cnpj: '00.000.001/0001-00', cidade: 'São Paulo/SP',
+        id: 'aurora', ini: 'IT', nome: 'DEMO-Banco Aurora', razao: 'DEMO-Banco Aurora S.A.', cnpj: '00.000.001/0001-00', cidade: 'São Paulo/SP',
         desde: 'Cliente desde 2019', prospect: false, armaz: false,
-        contratoLista: 'Contrato até 30/06/2027', contrato: 'Contrato até 30/06/2027 · LPU Itaú v2.0',
+        contratoLista: 'Contrato até 30/06/2027', contrato: 'Contrato até 30/06/2027 · LPU DEMO-Banco Aurora v2.0',
         dem: 128, aberto: 7, fat: 'R$ 1.312.480,00',
         locais: [
           { sigla: 'CEIC-OS', nome: 'CEIC – Torre Olavo Setubal', end: 'Pça. Alfredo Egydio de Souza Aranha, 100 · Jabaquara', dem: 41, un: '10071', ud: '19/10/2026' },
@@ -251,10 +251,10 @@ class Component extends DCLogic {
           { sigla: 'CAT', nome: 'CAT – Centro Administrativo Tatuapé', end: 'R. Santa Virgínia, 299 · Tatuapé', dem: 18, un: '10067', ud: '15/10/2026' },
           { sigla: 'CEA', nome: 'CEA (Aço)', end: 'Av. do Estado, 5.533 · Cambuci', dem: 14, un: '10064', ud: '14/10/2026' },
           { sigla: 'FL3400', nome: 'Faria Lima 3400', end: 'Av. Brig. Faria Lima, 3.400 · Itaim Bibi', dem: 19, un: '10045 – RV02', ud: '14/10/2026' },
-          { sigla: 'CLUBE', nome: 'Itaú Clube', end: 'R. Pres. Antônio Cândido, 70 · Alto da Lapa', dem: 5, un: 'nº legado 9898', ud: '22/09/2026' }
+          { sigla: 'CLUBE', nome: 'DEMO-Banco Aurora Clube', end: 'R. Pres. Antônio Cândido, 70 · Alto da Lapa', dem: 5, un: 'nº legado 9898', ud: '22/09/2026' }
         ],
         contatos: [
-          { emp: 'Itaú Unibanco', tipo: 'Cliente', pessoas: [
+          { emp: 'DEMO-Banco Aurora', tipo: 'Cliente', pessoas: [
             { nome: 'Renata Okubo', papel: 'Gestora do cliente', polos: 'CEIC-OS · CEIC-TC · CEIC-EV' },
             { nome: 'Marcos Teixeira', papel: 'Compras · pedido e aceite', polos: 'Todos os locais' }
           ] },
@@ -295,7 +295,7 @@ class Component extends DCLogic {
         ]
       },
       {
-        id: 'safra', ini: 'SF', nome: 'Banco Safra', razao: 'Banco Safra S.A.', cnpj: '00.000.003/0001-00', cidade: 'São Paulo/SP',
+        id: 'horizonte', ini: 'SF', nome: 'DEMO-Banco Horizonte', razao: 'DEMO-Banco Horizonte S.A.', cnpj: '00.000.003/0001-00', cidade: 'São Paulo/SP',
         desde: 'Cliente desde 2022', prospect: false, armaz: false,
         contratoLista: 'Medição mensal', contrato: 'Contrato · medição mensal · vigência a confirmar',
         dem: 46, aberto: 5, fat: 'R$ 392.640,00',
@@ -305,7 +305,7 @@ class Component extends DCLogic {
           { sigla: 'BER', nome: 'Centro Administrativo Berrini', end: 'Av. Eng. Luís Carlos Berrini, 1.376 · Brooklin', dem: 6, un: '10057', ud: '06/10/2026' }
         ],
         contatos: [
-          { emp: 'Banco Safra', tipo: 'Cliente', pessoas: [
+          { emp: 'DEMO-Banco Horizonte', tipo: 'Cliente', pessoas: [
             { nome: 'Eduardo Vasques', papel: 'Gestor do cliente', polos: 'PAU · AUG · BER' },
             { nome: 'Simone Carvalho', papel: 'Medição mensal', polos: 'PAU' }
           ] },
@@ -315,7 +315,7 @@ class Component extends DCLogic {
         ]
       },
       {
-        id: 'bradesco', ini: 'BR', nome: 'Bradesco', razao: 'Banco Bradesco S.A.', cnpj: '00.000.004/0001-00', cidade: 'Osasco/SP',
+        id: 'demo-litoral', ini: 'BR', nome: 'DEMO-Banco Litoral', razao: 'DEMO-Banco Litoral S.A.', cnpj: '00.000.004/0001-00', cidade: 'Osasco/SP',
         desde: 'Cliente desde 08/2026', prospect: false, armaz: false,
         contratoLista: 'Sem contrato', contrato: '',
         dem: 3, aberto: 1, fat: 'R$ 21.760,00',
@@ -323,7 +323,7 @@ class Component extends DCLogic {
           { sigla: 'CDD', nome: 'Cidade de Deus', end: 'Núcleo Cidade de Deus, s/nº · Vila Yara · Osasco/SP', dem: 3, un: '10061', ud: '10/10/2026' }
         ],
         contatos: [
-          { emp: 'Bradesco', tipo: 'Cliente', pessoas: [
+          { emp: 'DEMO-Banco Litoral', tipo: 'Cliente', pessoas: [
             { nome: 'Mônica Ferraz', papel: 'Gestora do cliente', polos: 'CDD' }
           ] },
           { emp: 'Hass & Megale', tipo: 'Gerenciadora', pessoas: [
@@ -395,7 +395,7 @@ class Component extends DCLogic {
   }
   renderVals() {
     const s = this.state || {};
-    const sel = s.sel || 'itau';
+    const sel = s.sel || 'aurora';
     const seg = s.seg || 'todos';
     const q = s.q || '';
     const norm = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');

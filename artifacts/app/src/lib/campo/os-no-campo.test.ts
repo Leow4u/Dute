@@ -36,7 +36,7 @@ function ficha(numero: string, extra: Record<string, unknown> = {}): FichaDaOs {
     edicao: 3,
     demanda: numero.slice(0, 5),
     customer_code: "ITAU",
-    cliente_nome: "Itaú Unibanco",
+    cliente_nome: "DEMO-Banco Aurora",
     servicos: ["transporte", "montagem"],
     janela: { data: HOJE, inicio: "07:30", fim: "18:00" },
     locais: {
@@ -97,7 +97,7 @@ describe("Minhas OS", () => {
       ["10216-01", "Hoje 16:00"],
     ]);
     expect(lista.agora[0]).toMatchObject({
-      cliente: "Itaú Unibanco",
+      cliente: "DEMO-Banco Aurora",
       servicos: "Transporte e montagem",
       local: "Faria Lima 3500 · 4º andar",
       destino: "Torre B · 12º andar",

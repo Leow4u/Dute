@@ -2,7 +2,7 @@
 
 Decisão de 19/10/2026, depois da fase 0 do mapa do armazém e antes da
 contagem de abertura da BTG. Um sistema, uma instância, um galpão: a Dutelog
-opera vários clientes (BTG, Itaú, os próprios insumos) na mesma plataforma, e
+opera vários clientes (BTG, DEMO-Banco Aurora, os próprios insumos) na mesma plataforma, e
 cada cliente vê só o que é dele. A personalização por cliente **não é
 configuração de tela**: é código no repositório, com teste. O cadastro só
 aponta.
@@ -376,7 +376,7 @@ cliente: a BTG e os cadastros de hoje não mudam. A lista dos estágios fica em
 - **Cadastro pelo WMS**: não grava `stage`, não altera nem arquiva prospect e não
   arquiva cadastro sem sigla (o arquivamento gravaria `client_profiles` e
   `client_access` com os módulos padrão). Na criação, o código é único sem
-  acento, sem maiúsculas e sem separador ("Itau" colide com "ITAÚ", e "BTG
+  acento, sem maiúsculas e sem separador ("DEMO-Banco Aurora" colide com "DEMOÁ", e "BTG
   Pactual" com o "BTG-PACTUAL" do Comercial) e, com um CNPJ válido em
   `document` (numérico ou alfanumérico, conferido pelos dígitos verificadores),
   a raiz (8 primeiros caracteres) também é única, contra todos os cadastros,

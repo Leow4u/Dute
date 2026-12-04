@@ -41,7 +41,7 @@ describe("a retenção do Agent Dute", () => {
   it("o evento leva só contagens: o texto da conversa ou o e-mail não passam", () => {
     const schema = CORE_EVENT_PAYLOADS["agente.retencao_aplicada"];
     assert.equal(schema.safeParse({ ...payload, titulo: "Quantas caixas?" }).success, false);
-    assert.equal(schema.safeParse({ ...payload, usuario: "ana@itau.com" }).success, false);
+    assert.equal(schema.safeParse({ ...payload, usuario: "ana@aurora.example" }).success, false);
     assert.equal(schema.safeParse({ ...payload, mensagens: -1 }).success, false);
     const semAsLimpas: Record<string, unknown> = { ...payload };
     delete semAsLimpas.conversas_limpas;

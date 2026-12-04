@@ -31,14 +31,14 @@ describe("estágio do cadastro", () => {
 });
 
 describe("código comparado sem acento, sem maiúsculas e sem separador", () => {
-  it("Itau e ITAÚ são o mesmo código", () => {
-    assert.equal(canonicalCustomerCode("Itau"), canonicalCustomerCode("ITAÚ"));
-    assert.equal(canonicalCustomerCode(" itaú  unibanco "), "ITAUUNIBANCO");
+  it("DEMO-Banco Aurora e DEMOÁ são o mesmo código", () => {
+    assert.equal(canonicalCustomerCode("DEMO-Aurora"), canonicalCustomerCode("DEMO-ÁURORA"));
+    assert.equal(canonicalCustomerCode(" demo-banco aurora "), "DEMOBANCOAURORA");
   });
 
   it("o código do WMS (com espaço) e o do Comercial (com hífen) são o mesmo", () => {
     assert.equal(canonicalCustomerCode("BTG Pactual"), canonicalCustomerCode("BTG-PACTUAL"));
-    assert.equal(canonicalCustomerCode("Itaú Unibanco"), canonicalCustomerCode("ITAU-UNIBANCO"));
+    assert.equal(canonicalCustomerCode("DEMO-Banco Aurora"), canonicalCustomerCode("DEMO-BANCO-AURORA"));
     assert.notEqual(canonicalCustomerCode("BTG Pactual"), canonicalCustomerCode("BTG"));
   });
 });
@@ -66,7 +66,7 @@ describe("raiz do CNPJ", () => {
     assert.equal(cnpjRoot("12.ABC.345/01DE-36"), null);
   });
 
-  it("preenchimento provisório não tem raiz; a raiz 00000000 (Banco do Brasil) tem", () => {
+  it("preenchimento provisório não tem raiz; a raiz 00000000 tem", () => {
     assert.equal(cnpjRoot("00.000.000/0000-00"), null);
     assert.equal(cnpjRoot("11.111.111/1111-11"), null);
     assert.equal(cnpjRoot("00.000.000/0001-91"), "00000000");
@@ -76,7 +76,7 @@ describe("raiz do CNPJ", () => {
 describe("unicidade na criação pelo WMS", () => {
   const rows: CustomerIdentityRow[] = [
     { id: "BTG_Pactual", data: { code: "BTG Pactual", name: "BTG Pactual", sku_prefix: "BTG", document: "33.333.333/0001-91" } },
-    { id: "ITA_", data: { code: "ITAÚ", customer_code: "ITAÚ", name: "Itaú Unibanco", sku_prefix: "ITAU" } },
+    { id: "aurora_", data: { code: "DEMO-ÁURORA", customer_code: "DEMO-ÁURORA", name: "DEMO-Banco Aurora", sku_prefix: "AURORA" } },
     { id: "Antigo", data: { code: "Antigo", name: "Cliente antigo", status: "archived", archived: true, document: "11.111.111/0001-91" } },
     { id: "ACME", data: { code: "ACME", customer_code: "ACME", name: "Acme Ltda", stage: "prospect", document: "22.222.222/0001-91" } },
     { id: "legado", data: { customer_code: "Legado", name: "Legado" } },
@@ -86,9 +86,9 @@ describe("unicidade na criação pelo WMS", () => {
   const conflict = (code: string, document?: string, documentId = code) =>
     customerIdentityConflict({ code, document, documentId }, rows);
 
-  it("criar Itau com ITAÚ já cadastrado é recusado", () => {
-    assert.match(conflict("Itau") ?? "", /O código Itau já é do cliente Itaú Unibanco \(cadastrado como ITAÚ\)/);
-    assert.match(conflict("itaú", undefined, "ita_") ?? "", /já é do cliente Itaú Unibanco/);
+  it("criar DEMO-AURORA com DEMO-ÁURORA já cadastrado é recusado", () => {
+    assert.match(conflict("DEMO-AURORA") ?? "", /O código DEMO-AURORA já é do cliente DEMO-Banco Aurora \(cadastrado como DEMO-ÁURORA\)/);
+    assert.match(conflict("demoáurora", undefined, "outro") ?? "", /já é do cliente DEMO-Banco Aurora/);
   });
 
   it("criar o código do Comercial de um cadastro do WMS é recusado: BTG-PACTUAL e BTG Pactual", () => {
@@ -119,9 +119,9 @@ describe("unicidade na criação pelo WMS", () => {
   });
 
   it("sem CNPJ, ou com CNPJ de outra raiz, só o código conta", () => {
-    assert.equal(conflict("Safra"), null);
-    assert.equal(conflict("Safra", ""), null);
-    assert.equal(conflict("Safra", "44.444.444/0001-91"), null);
+    assert.equal(conflict("DEMO-Banco Horizonte"), null);
+    assert.equal(conflict("DEMO-Banco Horizonte", ""), null);
+    assert.equal(conflict("DEMO-Banco Horizonte", "44.444.444/0001-91"), null);
   });
 
   it("o próprio documento não conflita consigo mesmo", () => {

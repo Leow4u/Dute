@@ -9,7 +9,7 @@ import { linhasIniciais } from "@/lib/eventos/retorno";
 import type { EdicaoView } from "@/lib/eventos/tipos";
 import { violacoesDeAcessibilidade } from "@/test/acessibilidade";
 import { acoesPrincipais } from "@/test/botoes";
-import { NECTON_ENVIADA, NECTON_FECHADA, NECTON_NO_EVENTO, NECTON_PARA_RETORNO, NECTON_RASCUNHO, NECTON_RETORNADA, PRECO, SO_COLETA_CONFIRMADA } from "@/test/eventos-ficha";
+import { DEMO_CERRADO_ENVIADA, DEMO_CERRADO_FECHADA, DEMO_CERRADO_NO_EVENTO, DEMO_CERRADO_PARA_RETORNO, DEMO_CERRADO_RASCUNHO, DEMO_CERRADO_RETORNADA, PRECO, SO_COLETA_CONFIRMADA } from "@/test/eventos-ficha";
 import { textosForaDaLista } from "@/test/textos";
 
 import { EventoView, type EstadoDaFicha } from "./evento-view";
@@ -42,7 +42,7 @@ type Props = Parameters<typeof EventoView>[0];
 
 function props(extra: Partial<Props> = {}): Props {
   return {
-    estado: pronta(NECTON_NO_EVENTO),
+    estado: pronta(DEMO_CERRADO_NO_EVENTO),
     leitura: { tentando: false, tentar: () => undefined, falta: null, lidaEm: null },
     papel: "admin",
     opera: true,
@@ -68,7 +68,7 @@ const PERMITIDOS: ReadonlyArray<string | RegExp> = [
   "Voltar a Eventos",
   // O número do passo na linha, como a prancha.
   /^\d{1,2}$/,
-  "B2B Conference Necton",
+  "B2B Conference DEMO-Banco Cerrado",
   "Encontro de clientes",
   "No evento",
   "Confirmado",
@@ -79,7 +79,7 @@ const PERMITIDOS: ReadonlyArray<string | RegExp> = [
   "BTG Pactual · edição 2027 · 28 e 29/01 · Hotel Unique · PED-0007 separado · lacre 88412",
   "BTG Pactual · edição 2027 · 28 e 29/01 · Hotel Unique",
   "BTG Pactual · edição 2027 · 28 e 29/01 · Hotel Unique · PED-0007",
-  "Itaú · edição 2027 · 28 e 29/01 · Casa Fasano",
+  "DEMO-Banco Aurora · edição 2027 · 28 e 29/01 · Casa Fasano",
   "Romaneio",
   "Adicionar fotos",
   "Registrar momento",
@@ -155,7 +155,7 @@ const PERMITIDOS: ReadonlyArray<string | RegExp> = [
   "Rua Vittorio Fasano, 88",
   "Marina",
   "(11) 98888-0000",
-  // O retorno ao estoque (parte 9): a ação da linha do momento e o bloco, com os dados da Necton que voltou.
+  // O retorno ao estoque (parte 9): a ação da linha do momento e o bloco, com os dados da DEMO-Banco Cerrado que voltou.
   "Registrar retorno",
   "Registrar o retorno ao estoque",
   /^previsto .+ · \d+ itens · [\d.]+ peças foram$/,
@@ -171,7 +171,7 @@ const PERMITIDOS: ReadonlyArray<string | RegExp> = [
   "Voltou",
   "Avariadas",
   "Observação",
-  ...linhasIniciais(NECTON_PARA_RETORNO).flatMap((linha) => [linha.nome, linha.client_item_code ?? ""]),
+  ...linhasIniciais(DEMO_CERRADO_PARA_RETORNO).flatMap((linha) => [linha.nome, linha.client_item_code ?? ""]),
   /^[\d.]+$/,
   "Produtos coletados no cliente",
   /^[\d.]+ distribuídos$/,
@@ -193,23 +193,23 @@ describe("o preço e o fechamento da ficha", () => {
     const html = tela({ preco: PRECO });
     expect(textosForaDaLista(html, [...PERMITIDOS, "BTG Pactual · edição 2027 · 28 e 29/01 · Hotel Unique · PED-0007 separado · lacre 88412 · R$ 9.800,00",
       "Pedido confirmado e preço fechado", "R$ 9.800,00 · proposta anexa", "Preço fechado", "Alterar", "R$ 9.800,00", "Cobre", "Frete, equipe e montagem",
-      "Proposta", "proposta-necton-2027.pdf", "Fechado por", "Guilherme · 05/12/2026"])).toEqual([]);
-    expect(html).toContain("proposta-necton-2027.pdf");
+      "Proposta", "proposta-demo-cerrado-2027.pdf", "Fechado por", "Guilherme · 05/12/2026"])).toEqual([]);
+    expect(html).toContain("proposta-demo-cerrado-2027.pdf");
     expect(html).toContain("Guilherme · 05/12/2026");
     expect(await violacoesDeAcessibilidade(html)).toEqual([]);
     expect(tela({ papel: "wms", preco: PRECO })).not.toMatch(/R\$|preço fechado|proposta|Fechado por|Alterar/i);
   });
 
   it("a edição fechada preserva o valor e a proposta; a pendência de leitura não afirma que falta o preço", () => {
-    const fechada = tela({ estado: pronta(NECTON_FECHADA), preco: PRECO });
-    expect(fechada).toContain("proposta-necton-2027.pdf");
+    const fechada = tela({ estado: pronta(DEMO_CERRADO_FECHADA), preco: PRECO });
+    expect(fechada).toContain("proposta-demo-cerrado-2027.pdf");
     expect(acoes(fechada)).not.toContain("Alterar");
-    const pendente = tela({ estado: pronta(NECTON_RETORNADA), precoPendente: { estado: "erro", tentando: false, tentar() {} } });
+    const pendente = tela({ estado: pronta(DEMO_CERRADO_RETORNADA), precoPendente: { estado: "erro", tentando: false, tentar() {} } });
     expect(pendente).toContain("Não foi possível carregar o preço.");
     expect(pendente).not.toContain("Sem preço fechado");
     expect(pendente).not.toContain("o preço fechado e as fotos");
     expect(acoes(pendente)).not.toContain("Fechar preço");
-    expect(acoes(tela({ estado: pronta(NECTON_RETORNADA), papel: "wms" }))).not.toContain("Fechar edição");
+    expect(acoes(tela({ estado: pronta(DEMO_CERRADO_RETORNADA), papel: "wms" }))).not.toContain("Fechar edição");
   });
 });
 
@@ -231,10 +231,10 @@ function rotulosDeRetirar(html: string): string[] {
   return rotulos;
 }
 
-/** A Necton no evento com três fotos: uma na Coleta no cliente e duas na Montagem. */
-const fotoEm = (id: string, momentoId: string) => ({ ...NECTON_NO_EVENTO.fotos[0]!, id, caminho: `eventos/BTG/${NECTON_NO_EVENTO.id}/fotos/${id}.jpg`, momento_id: momentoId });
+/** A DEMO-Banco Cerrado no evento com três fotos: uma na Coleta no cliente e duas na Montagem. */
+const fotoEm = (id: string, momentoId: string) => ({ ...DEMO_CERRADO_NO_EVENTO.fotos[0]!, id, caminho: `eventos/BTG/${DEMO_CERRADO_NO_EVENTO.id}/fotos/${id}.jpg`, momento_id: momentoId });
 const NO_EVENTO_COM_TRES_FOTOS: EdicaoView = {
-  ...NECTON_NO_EVENTO,
+  ...DEMO_CERRADO_NO_EVENTO,
   fotos: [fotoEm("ft_0000000000000001", "mo_00000001"), fotoEm("ft_0000000000000002", "mo_00000003"), fotoEm("ft_0000000000000003", "mo_00000003")],
 };
 
@@ -245,7 +245,7 @@ describe("a ficha da edição na Armazenagem", () => {
     const html = tela();
     expect(textosForaDaLista(html, PERMITIDOS)).toEqual([]);
     for (const texto of [
-      "B2B Conference Necton",
+      "B2B Conference DEMO-Banco Cerrado",
       "No evento",
       "BTG Pactual · edição 2027 · 28 e 29/01 · Hotel Unique · PED-0007 separado · lacre 88412",
       "Registrar momento",
@@ -289,7 +289,7 @@ describe("a ficha da edição na Armazenagem", () => {
   });
 
   it("confirmada sem pedido: o previsto sem hora diz só o dia; o Editar de Onde e do previsto para quem edita", async () => {
-    const html = tela({ estado: pronta(SO_COLETA_CONFIRMADA, "Itaú") });
+    const html = tela({ estado: pronta(SO_COLETA_CONFIRMADA, "DEMO-Banco Aurora") });
     expect(textosForaDaLista(html, PERMITIDOS)).toEqual([]);
     expect(html).toContain("previsto 28/01 até 19:00");
     expect(html).not.toContain("Pedido confirmado");
@@ -299,21 +299,21 @@ describe("a ficha da edição na Armazenagem", () => {
     expect(acoes(html)).toContain("Adicionar fotos");
     expect(await violacoesDeAcessibilidade(html)).toEqual([]);
     // O wms opera, mas não edita o previsto nem onde.
-    const wms = tela({ estado: pronta(SO_COLETA_CONFIRMADA, "Itaú"), papel: "wms" });
+    const wms = tela({ estado: pronta(SO_COLETA_CONFIRMADA, "DEMO-Banco Aurora"), papel: "wms" });
     expect(wms).not.toContain('aria-label="Editar onde"');
     expect(wms).not.toContain("Editar o previsto");
     expect(wms).toContain('aria-label="Registrar Coleta no cliente"');
   });
 
   it("em rascunho, só os dados e o Anexar", async () => {
-    const html = tela({ estado: pronta(NECTON_RASCUNHO) });
+    const html = tela({ estado: pronta(DEMO_CERRADO_RASCUNHO) });
     expect(textosForaDaLista(html, PERMITIDOS)).toEqual([]);
     expect(acoes(html)).toEqual(["Anexar"]);
     expect(await violacoesDeAcessibilidade(html)).toEqual([]);
   });
 
   it("enviada: Anexar e os Editar do previsto e de Onde; a primeira linha é o Pedido enviado, sem ação", async () => {
-    const html = tela({ estado: pronta(NECTON_ENVIADA) });
+    const html = tela({ estado: pronta(DEMO_CERRADO_ENVIADA) });
     expect(textosForaDaLista(html, PERMITIDOS)).toEqual([]);
     expect(html).toContain(">Pedido enviado<");
     expect(html).not.toContain("Pedido confirmado");
@@ -327,7 +327,7 @@ describe("a ficha da edição na Armazenagem", () => {
   });
 
   it("fechada, e para quem não opera: nenhuma ação além do Romaneio", async () => {
-    const fechada = tela({ estado: pronta(NECTON_FECHADA) });
+    const fechada = tela({ estado: pronta(DEMO_CERRADO_FECHADA) });
     expect(textosForaDaLista(fechada, PERMITIDOS)).toEqual([]);
     for (const texto of SEM_ACAO) expect(acoes(fechada), texto).not.toContain(texto);
     expect(acoes(fechada)).toContain("Romaneio");
@@ -339,7 +339,7 @@ describe("a ficha da edição na Armazenagem", () => {
   });
 
   it("confirmada com o pedido: Ver pedido leva à bancada e o Separar até se edita", () => {
-    const confirmada: EdicaoView = { ...NECTON_ENVIADA, status: "confirmado", separar_ate: "2027-01-26", confirmada_em: "2026-12-05T14:02:00.000Z", pedido: { ...NECTON_NO_EVENTO.pedido!, separado_em: null, lacre: null, volumes_total: null, entregue_em: null } };
+    const confirmada: EdicaoView = { ...DEMO_CERRADO_ENVIADA, status: "confirmado", separar_ate: "2027-01-26", confirmada_em: "2026-12-05T14:02:00.000Z", pedido: { ...DEMO_CERRADO_NO_EVENTO.pedido!, separado_em: null, lacre: null, volumes_total: null, entregue_em: null } };
     const html = tela({ estado: pronta(confirmada) });
     expect(html).toContain('href="/pedidos/separar?pedido=ord_creq_0000000000000007"');
     expect(html).not.toContain("/pedidos/romaneio");
@@ -368,7 +368,7 @@ describe("a ficha da edição na Armazenagem", () => {
       return conteudo;
     };
     const comHistorico = (historicoPendente?: NonNullable<Extract<EstadoDaFicha, { fase: "pronta" }>["historicoPendente"]>): EstadoDaFicha => ({
-      ...(pronta(NECTON_NO_EVENTO) as Extract<EstadoDaFicha, { fase: "pronta" }>),
+      ...(pronta(DEMO_CERRADO_NO_EVENTO) as Extract<EstadoDaFicha, { fase: "pronta" }>),
       historico: [],
       historicoPendente,
     });
@@ -425,7 +425,7 @@ describe("a ficha da edição na Armazenagem", () => {
   it("com retiraFoto, as miniaturas de Fotos têm o botão de retirar com o rótulo da foto, só ícone: os textos da tela não mudam", async () => {
     const html = tela({ retiraFoto: true });
     const rotulos = rotulosDeRetirar(html);
-    const nomes = NECTON_NO_EVENTO.fotos.map((foto) => `Retirar ${rotuloDaFoto(NECTON_NO_EVENTO, foto.id)}`);
+    const nomes = DEMO_CERRADO_NO_EVENTO.fotos.map((foto) => `Retirar ${rotuloDaFoto(DEMO_CERRADO_NO_EVENTO, foto.id)}`);
     expect(rotulos.length).toBeGreaterThan(0);
     expect(new Set(rotulos).size).toBe(rotulos.length);
     expect(rotulos.filter((rotulo) => !nomes.includes(rotulo))).toEqual([]);
@@ -464,23 +464,23 @@ describe("a ficha da edição na Armazenagem", () => {
 
   it("sem retiraFoto (o wms e o suporte) e na fechada, nenhum botão de retirar", () => {
     for (const papel of ["wms", "suporte"]) expect(rotulosDeRetirar(tela({ papel, retiraFoto: podeRetirarFoto(papel, "no_evento") }))).toEqual([]);
-    expect(rotulosDeRetirar(tela({ estado: pronta(NECTON_FECHADA), retiraFoto: podeRetirarFoto("admin", "fechado") }))).toEqual([]);
+    expect(rotulosDeRetirar(tela({ estado: pronta(DEMO_CERRADO_FECHADA), retiraFoto: podeRetirarFoto("admin", "fechado") }))).toEqual([]);
   });
 
   it("o retorno ao estoque: no evento, o bloco e o Registrar retorno da linha; confirmada, nenhum dos dois; fechada sem o retorno gravado, sem o bloco; retornada, o que voltou", async () => {
-    const noEvento = tela({ estado: pronta(NECTON_PARA_RETORNO), retorno: RETORNO });
+    const noEvento = tela({ estado: pronta(DEMO_CERRADO_PARA_RETORNO), retorno: RETORNO });
     expect(textosForaDaLista(noEvento, PERMITIDOS)).toEqual([]);
     expect(noEvento).toContain("Registrar o retorno ao estoque");
     expect(acoes(noEvento)).toContain("Registrar retorno");
     expect(await violacoesDeAcessibilidade(noEvento)).toEqual([]);
-    const confirmada: EdicaoView = { ...NECTON_PARA_RETORNO, status: "confirmado" };
+    const confirmada: EdicaoView = { ...DEMO_CERRADO_PARA_RETORNO, status: "confirmado" };
     const html = tela({ estado: pronta(confirmada), retorno: null });
     expect(html).not.toContain("Registrar o retorno ao estoque");
     expect(acoes(html)).not.toContain("Registrar retorno");
-    const fechada = tela({ estado: pronta(NECTON_FECHADA), retorno: { ...RETORNO, podeRegistrar: false } });
-    expect(NECTON_FECHADA.retorno).toBeNull();
+    const fechada = tela({ estado: pronta(DEMO_CERRADO_FECHADA), retorno: { ...RETORNO, podeRegistrar: false } });
+    expect(DEMO_CERRADO_FECHADA.retorno).toBeNull();
     expect(fechada).not.toContain("O que voltou ao estoque");
-    const retornada = tela({ estado: pronta(NECTON_RETORNADA), retorno: { ...RETORNO, podeRegistrar: false } });
+    const retornada = tela({ estado: pronta(DEMO_CERRADO_RETORNADA), retorno: { ...RETORNO, podeRegistrar: false } });
     expect(textosForaDaLista(retornada, PERMITIDOS)).toEqual([]);
     expect(retornada).toContain("O que voltou ao estoque");
     expect(retornada).not.toContain("Registrar o retorno ao estoque");

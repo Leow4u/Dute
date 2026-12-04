@@ -20,7 +20,7 @@ describe("ambiente da rota", () => {
     expect(ambienteDaRota("/comercial")).toBe("comercial");
     expect(ambienteDaRota("/comercial/clientes")).toBe("comercial");
     expect(ambienteDaRota("/comercial/orcamento/documento?numero=10045&rv=1")).toBe("comercial");
-    expect(layoutDaRota("/comercial/medicoes?contrato=safra&competencia=2026-09")).toBe("comercial");
+    expect(layoutDaRota("/comercial/medicoes?contrato=horizonte&competencia=2026-09")).toBe("comercial");
   });
 
   it("um caminho parecido não vira Comercial", () => {

@@ -56,13 +56,13 @@ beforeEach(async () => {
   await fetch(`http://${host}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, { method: "DELETE" });
   const batch = db.batch();
   const set = (path: string, data: Record<string, unknown>) => batch.set(db.doc(path), data);
-  // O SKU-1 do Itaú entrou na abertura em abril e saiu em julho; a guarda de ontem só mudou o lugar.
+  // O SKU-1 do DEMO-Banco Aurora entrou na abertura em abril e saiu em julho; a guarda de ontem só mudou o lugar.
   set(`${MOVEMENTS_COLLECTION}/mov_01`, movimento("ITAU", "SKU-1", "functions_opening_inventory", "ENTRADA", "2026-04-03T15:00:00.000Z", "2026-10-20T09:00:00.000Z"));
   set(`${MOVEMENTS_COLLECTION}/mov_02`, movimento("ITAU", "SKU-1", "wms_shipping", "SAIDA", "2026-07-12T15:00:00.000Z", "2026-10-20T09:01:00.000Z"));
   set(`${MOVEMENTS_COLLECTION}/mov_03`, movimento("ITAU", "SKU-1", "wms_putaway", "ENTRADA", "2026-10-19T15:00:00.000Z", "2026-10-20T09:02:00.000Z"));
   // A guarda sai da doca e não conta como saída da posição.
   set(`${MOVEMENTS_COLLECTION}/mov_03b`, movimento("ITAU", "SKU-1", "wms_putaway", "SAIDA", "2026-10-19T15:00:00.000Z", "2026-10-20T09:02:30.000Z", "DOCA"));
-  // O mesmo código no Safra é outro item.
+  // O mesmo código no DEMO-Banco Horizonte é outro item.
   set(`${MOVEMENTS_COLLECTION}/mov_04`, movimento("SAFRA", "SKU-1", "wms_receiving", "ENTRADA", "2026-10-10T15:00:00.000Z", "2026-10-20T09:03:00.000Z"));
   // A contagem cíclica do SKU-2 corrige o saldo e não conta no relógio.
   set(`${MOVEMENTS_COLLECTION}/mov_05`, movimento("ITAU", "SKU-2", "functions_cycle_count", "ENTRADA", "2026-10-18T15:00:00.000Z", "2026-10-20T09:04:00.000Z"));
@@ -117,7 +117,7 @@ describe("a rotina dos dias parado", () => {
     assert.deepEqual(gravados[ITAU_2]?.relogio, { primeira_entrada: null, ultima_entrada: null, ultima_saida: null });
     assert.equal(gravados[ITAU_2]?.saldo, 3);
 
-    // A etiqueta sai da regra do modelo, na hora: o SKU-1 do Itaú não se mexe desde julho.
+    // A etiqueta sai da regra do modelo, na hora: o SKU-1 do DEMO-Banco Aurora não se mexe desde julho.
     const regra = regraDoModelo("uniformes");
     assert.deepEqual(idadeDoItem(gravados[ITAU_1]?.relogio, gravados[ITAU_1]?.saldo, regra, "2026-10-20"), { dias_parado: 100, dias_sem_saida: 100, etiquetas: ["parado"] });
     assert.deepEqual(idadeDoItem(gravados[SAFRA_1]?.relogio, gravados[SAFRA_1]?.saldo, regra, "2026-10-20").etiquetas, []);

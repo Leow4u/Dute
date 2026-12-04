@@ -122,7 +122,7 @@ async function tabelasDoDia(leitor: LeitorDoAgente, dia: string): Promise<Regist
   return doDia.sort((a, b) => varianteDa(a).localeCompare(varianteDa(b)) || texto(a.contract_id).localeCompare(texto(b.contract_id)));
 }
 
-/** "Tabela Itaú 2026 · Noturna · contrato CT-7": o nome, a variante e o contrato, quando há. */
+/** "Tabela DEMO-Banco Aurora 2026 · Noturna · contrato CT-7": o nome, a variante e o contrato, quando há. */
 function rotuloDaTabela(tabela: RegistroLido): string {
   const contrato = texto(tabela.contract_id);
   return [texto(tabela.nome) || tabela.id, texto(tabela.variante), contrato ? `contrato ${contrato}` : ""].filter(Boolean).join(" · ");
