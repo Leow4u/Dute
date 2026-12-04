@@ -5,6 +5,7 @@ import {
 import { operacaoRh } from "./operacao-rh.mjs";
 
 export const DEMO_SEED = "DEMO-seed-homolog";
+const codigoIris = "DEMO-IRIS";
 const liraId = "col_de00000000000001";
 export const CAMINHO_LIRA = `collaborators/${liraId}`;
 const ordens = operacaoRh.filter(({ path }) =>
@@ -31,6 +32,18 @@ function edicaoSeguinte(snapshot) {
 }
 
 async function conferirUnicidade(tx, db, contas, campo) {
+  // O portal isola os dados pelo código do cliente. Outra ficha com o
+  // mesmo código tornaria o escopo da conta de demonstração ambíguo.
+  for (const chave of ["code", "customer_code"]) {
+    const clientes = await tx.get(
+      db.collection("customers").where(chave, "==", codigoIris).select(),
+    );
+    if (clientes.docs.some((doc) => doc.id !== codigoIris)) {
+      throw new ErroDePerfis(
+        "Outro cadastro utiliza o código do cliente DEMO-IRIS.",
+      );
+    }
+  }
   const emails = new Map(contas.map(({ email, uid }) => [email, uid]));
   const usuarios = await tx.get(
     db
@@ -59,15 +72,84 @@ async function conferirUnicidade(tx, db, contas, campo) {
   }
 }
 
+function acessoDoCliente(cliente, acesso) {
+  if (
+    !cliente.exists ||
+    cliente.get("demoSeed") !== DEMO_SEED ||
+    cliente.get("code") !== codigoIris ||
+    cliente.get("customer_code") !== codigoIris
+  ) {
+    throw new ErroDePerfis(
+      "O cadastro DEMO-IRIS precisa existir com o marcador e o código do seed.",
+    );
+  }
+  if (
+    acesso.exists &&
+    (acesso.get("demoSeed") !== DEMO_SEED ||
+      ["customer_id", "customer_code"].some(
+        (campo) =>
+          acesso.get(campo) != null && acesso.get(campo) !== codigoIris,
+      ))
+  ) {
+    throw new ErroDePerfis(
+      "A projeção de acesso existente não pertence ao cliente DEMO-IRIS do seed.",
+    );
+  }
+  const atuais = acesso.get("modules");
+  const doCadastro = cliente.get("modules");
+  const requeridos = [
+    ...new Set([
+      ...(Array.isArray(doCadastro) ? doCadastro : []),
+      "operacao",
+      "financeiro",
+    ]),
+  ];
+  if (
+    acesso.exists &&
+    acesso.get("customer_id") === codigoIris &&
+    acesso.get("customer_code") === codigoIris &&
+    acesso.get("portal_ativo") === true &&
+    Array.isArray(atuais) &&
+    requeridos.every((modulo) => atuais.includes(modulo))
+  ) {
+    return null;
+  }
+  return {
+    ref: acesso.ref,
+    criar: !acesso.exists,
+    dados: {
+      customer_id: codigoIris,
+      customer_code: codigoIris,
+      demoSeed: DEMO_SEED,
+      portal_ativo: true,
+      modules: [
+        ...new Set([...(Array.isArray(atuais) ? atuais : []), ...requeridos]),
+      ],
+    },
+  };
+}
+
 export async function prepararPerfis(db, contas, { aplicar }) {
+  const contaCliente = contas.find(({ role }) => role === "cliente");
+  if (contaCliente?.customer_code !== codigoIris)
+    throw new ErroDePerfis("O perfil de cliente deve pertencer a DEMO-IRIS.");
   const campo = contas.find(({ role }) => role === "campo");
   const refs = contas.map(({ uid }) => db.doc(`users/${uid}`));
+  const clienteRef = db.doc(`customers/${codigoIris}`);
+  const acessoRef = db.doc(`client_access/${codigoIris}`);
   const refLira = db.doc(CAMINHO_LIRA);
   const refsDasOs = ordens.map(({ path }) => db.doc(path));
 
   return db.runTransaction(async (tx) => {
-    const snapshots = await tx.getAll(...refs, refLira, ...refsDasOs);
-    const lira = snapshots[refs.length];
+    const snapshots = await tx.getAll(
+      ...refs,
+      clienteRef,
+      acessoRef,
+      refLira,
+      ...refsDasOs,
+    );
+    const [cliente, acesso, lira, ...osDoSeed] = snapshots.slice(refs.length);
+    const ajusteDeAcesso = acessoDoCliente(cliente, acesso);
     if (!lira.exists || lira.get("demoSeed") !== DEMO_SEED) {
       throw new ErroDePerfis(
         "O colaborador DEMO-Lira de Papel não foi encontrado com o marcador do seed.",
@@ -77,7 +159,7 @@ export async function prepararPerfis(db, contas, { aplicar }) {
     garantirVinculoLivre(lira.get("usuario_email"), campo.email);
     await conferirUnicidade(tx, db, contas, campo);
 
-    const gravacoes = [];
+    const gravacoes = ajusteDeAcesso ? [ajusteDeAcesso] : [];
     for (const [indice, conta] of contas.entries()) {
       const snapshot = snapshots[indice];
       if (snapshot.exists && snapshot.get("demoSeed") !== DEMO_SEED) {
@@ -118,7 +200,7 @@ export async function prepararPerfis(db, contas, { aplicar }) {
         },
       });
     }
-    for (const os of snapshots.slice(refs.length + 1)) {
+    for (const os of osDoSeed) {
       if (!os.exists || !STATUS_QUE_VAO_A_CAMPO.includes(os.get("status")))
         continue;
       const dados = os.data();

@@ -121,14 +121,17 @@ export async function verificarUsuarios(db, auth) {
   const { contasDemo } = await import("./usuarios.mjs");
   const { CAMINHO_LIRA, DEMO_SEED } = await import("./perfis.mjs");
   const campo = contasDemo.find((conta) => conta.role === "campo");
+  const cliente = contasDemo.find((conta) => conta.role === "cliente");
   const [identidades, documentos] = await Promise.all([
     auth.getUsers(contasDemo.map(({ uid }) => ({ uid }))),
     db.getAll(
       db.doc(CAMINHO_LIRA),
+      db.doc(`client_access/${cliente.customer_code}`),
       ...contasDemo.map(({ uid }) => db.doc(`users/${uid}`)),
     ),
   ]);
-  const [lira, ...perfis] = documentos;
+  const [lira, acesso, ...perfis] = documentos;
+  const modulos = acesso.get("modules");
   return [
     ...contasDemo.map((conta, index) => {
       const usuario = identidades.users.find(({ uid }) => uid === conta.uid);
@@ -146,6 +149,14 @@ export async function verificarUsuarios(db, auth) {
             (conta.customer_code ?? null),
       ];
     }),
+    [
+      "Portal DEMO-IRIS ativo com Operação e Financeiro",
+      acesso.get("demoSeed") === DEMO_SEED &&
+        acesso.get("portal_ativo") === true &&
+        Array.isArray(modulos) &&
+        modulos.includes("operacao") &&
+        modulos.includes("financeiro"),
+    ],
     [
       "Colaborador DEMO vinculado à conta de campo",
       lira.get("demoSeed") === DEMO_SEED &&

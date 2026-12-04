@@ -62,7 +62,13 @@ jobs:
       - name: Apagar dados DEMO
         if: inputs.acao == 'apagar'
         run: pnpm clean:homolog --confirmo-homolog --aplicar
-      - name: Provisionar as cinco contas DEMO
+      - name: Registrar pendências antes de provisionar as contas
+        if: inputs.acao == 'usuarios'
+        run: |
+          status=0
+          node tools/homolog-demo/verificar.mjs --projeto dute-homolog || status=$?
+          if [ "$status" -gt 1 ]; then exit "$status"; fi
+      - name: Provisionar contas DEMO sem senha
         if: inputs.acao == 'usuarios'
         run: node tools/homolog-demo/usuarios.mjs --confirmo-homolog --aplicar
       - name: Verificar o complemento da demo

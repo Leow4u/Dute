@@ -168,11 +168,19 @@ describe("conferência no Firestore emulado", () => {
     expect(divergente.stdout).toContain("FALTA Tabela de preços");
   });
 
-  it("confere as cinco identidades do Auth junto dos perfis e do vínculo no Firestore", async () => {
+  it("confere as seis contas DEMO, seus perfis, o portal de Íris e o vínculo de Campo", async () => {
     const { contasDemo } = await import("./usuarios.mjs");
     const { CAMINHO_LIRA, DEMO_SEED } = await import("./perfis.mjs");
     const campo = contasDemo.find(({ role }) => role === "campo");
     const cliente = contasDemo.find(({ role }) => role === "cliente");
+    const comercial = contasDemo.find(({ role }) => role === "comercial");
+    expect(contasDemo.map(({ role, email }) => [role, email]).sort()).toEqual(
+      papeis
+        .map((role) => [role, `leonardo+demo.${role}@dutelog.com.br`])
+        .sort(),
+    );
+    const caminhoAcesso = "client_access/DEMO-IRIS";
+    const rotuloPortal = "Portal DEMO-IRIS ativo com Operação e Financeiro";
     await preparar({
       ...Object.fromEntries(
         contasDemo.map((conta) => [
@@ -180,6 +188,11 @@ describe("conferência no Firestore emulado", () => {
           { ...conta, demoSeed: DEMO_SEED, access_disabled: false },
         ]),
       ),
+      [caminhoAcesso]: {
+        demoSeed: DEMO_SEED,
+        portal_ativo: true,
+        modules: ["operacao", "financeiro"],
+      },
       [CAMINHO_LIRA]: {
         demoSeed: DEMO_SEED,
         usuario_uid: campo.uid,
@@ -198,6 +211,19 @@ describe("conferência no Firestore emulado", () => {
     expect(auth.getUsers).toHaveBeenCalledWith(
       contasDemo.map(({ uid }) => ({ uid })),
     );
+    const acesso = db.doc(caminhoAcesso);
+    for (const modules of [["operacao"], ["financeiro"]]) {
+      await acesso.update({ modules });
+      expect(await verificarUsuarios(db, auth)).toContainEqual([
+        rotuloPortal,
+        false,
+      ]);
+    }
+    await acesso.update({
+      modules: ["operacao", "financeiro"],
+      portal_ativo: false,
+    });
+    await db.doc(`users/${comercial.uid}`).update({ role: "interno" });
     users.find(({ uid }) => uid === campo.uid).emailVerified = false;
     await db
       .doc(`users/${cliente.uid}`)
@@ -206,6 +232,8 @@ describe("conferência no Firestore emulado", () => {
     const falhas = (await verificarUsuarios(db, auth)).filter(([, ok]) => !ok);
     expect(falhas.map(([rotulo]) => rotulo)).toEqual(
       expect.arrayContaining([
+        rotuloPortal,
+        "Conta e perfil DEMO de comercial",
         "Conta e perfil DEMO de campo",
         "Conta e perfil DEMO de cliente",
         "Colaborador DEMO vinculado à conta de campo",

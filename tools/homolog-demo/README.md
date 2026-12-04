@@ -48,12 +48,12 @@ A carga e a limpeza conferem os caminhos do manifesto em uma única transação.
 
 ## Contas de demonstração
 
-A ação `usuarios` provisiona cinco contas verificadas no Firebase Auth. Os endereços usam `demo.<papel>@dutelog.com.br`, com os papéis `owner`, `interno`, `financeiro`, `campo` e `cliente`. O cliente acessa `DEMO-IRIS`. Campo entra como Lira de Papel e vê as OS DEMO em que está escalada.
+A ação `usuarios` cria seis contas de e-mail verificado, cada uma com um papel. Os endereços seguem o formato `leonardo+demo.<papel>@dutelog.com.br` para `owner`, `interno`, `financeiro`, `campo`, `cliente` e `comercial`. O diagnóstico geral exige o papel comercial. A conta de cliente acessa Operação e Financeiro pelo portal de `DEMO-IRIS`. A conta de Campo é vinculada a Lira de Papel e às OS DEMO em que ela está escalada.
 
-Na primeira execução, o runner gera as senhas e guarda o mapa JSON de e-mail para senha no segredo `DEMO_SENHAS` do Secret Manager de `dute-homolog`. A repetição recupera as mesmas credenciais e completa o que faltar no Auth e no Firestore. A limpeza de dados atua sobre o manifesto do Firestore. As contas de login, seus perfis e o segredo têm ciclo de vida separado.
+As contas começam sem senha. Para definir a primeira senha, Leo abre a tela de entrada da homologação, digita o alias completo no campo de e-mail, clica em **Esqueci minha senha** e segue as instruções recebidas por e-mail. Para entrar, usa o mesmo alias e a senha que escolheu. Repetir a carga preserva essa senha. A limpeza do manifesto tem escopo próprio; os perfis e as contas de login permanecem disponíveis.
 
 Ao final de `popular` e de `usuarios`, o workflow roda `node tools/homolog-demo/verificar.mjs --projeto dute-homolog --etapa <ação>` com a credencial federada e exige que as verificações da ação passem. Em seguida, executa o diagnóstico geral com `node tools/homolog-demo/verificar.mjs --projeto dute-homolog`. As linhas `FALTA` desse relatório identificam pré-requisitos gerais pendentes, inclusive os que dependem de outro ambiente de execução.
 
 ## Testes locais
 
-`pnpm test:seed-homolog` compila os domínios e testa as travas, o plano e os vínculos entre os módulos. Com Firebase CLI e Java 21 disponíveis, `pnpm test:homolog-demo:emulador` testa a carga, a limpeza e o provisionamento de contas no Firestore e no Auth locais, com um cofre em memória, no projeto isolado `demo-seed-homolog`.
+`pnpm test:seed-homolog` compila os domínios e testa as travas, o plano e os vínculos entre os módulos. Com Firebase CLI e Java 21 disponíveis, `pnpm test:homolog-demo:emulador` testa a carga, a limpeza e o provisionamento de contas no Firestore e no Auth locais, no projeto isolado `demo-seed-homolog`.
