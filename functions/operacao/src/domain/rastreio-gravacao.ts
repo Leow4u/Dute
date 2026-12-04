@@ -185,5 +185,18 @@ export async function sincronizarRastreio(db: Firestore, fonte: FonteDeRastreio,
     if (pagina.size < 40) break;
     cursor = pagina.docs.at(-1)!.id;
   }
+  // Uma OS encerrada ou excluída sai da consulta de ativas. Se o evento de limpeza
+  // se perder, a rodada seguinte ainda encontra a projeção. O cursor de documento
+  // desempata o mesmo instante e continua válido depois de apagar a projeção.
+  const antigas = db.collection("os_rastreio").where("atualizado_em", "<", agora.toISOString())
+    .orderBy("atualizado_em").select("atualizado_em").limit(40);
+  let pendentes = antigas;
+  while (true) {
+    const pagina = await pendentes.get();
+    const limpezas = await Promise.allSettled(pagina.docs.map((doc) => limparRastreioObsoleto(db, doc.id)));
+    falhas += limpezas.filter((item) => item.status === "rejected").length;
+    if (pagina.size < 40) break;
+    pendentes = antigas.startAfter(pagina.docs[pagina.size - 1]);
+  }
   if (falhas) throw new Error("Houve " + falhas + " falha(s) na atualização do rastreamento.");
 }

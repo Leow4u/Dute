@@ -144,3 +144,32 @@ it("mudar de trecho apaga somente a ETA anterior e um evento atrasado preserva a
   assert.equal((await publica.get()).get("previsao_chegada"), null);
   assert.deepEqual((await interna.get()).get("veiculos")[0].posicao, real.posicao);
 });
+
+it("a agenda reconcilia eventos de limpeza perdidos mesmo com falha do provedor e preserva o ponto da OS ativa", async () => {
+  await sincronizarRastreio(db, { fonte: "infleet", async consultar() { return real; } }, agora);
+  const [ativa, previsao] = await db.getAll(interna, publica);
+  const lote = db.batch();
+  // Mais de uma página com o mesmo horário, incluindo OS encerrada, sem veículo e excluídas.
+  for (let i = 0; i < 42; i++) {
+    const id = (22222 + i) + "-01";
+    lote.set(db.doc("os_rastreio/" + id), ativa.data()!);
+    lote.set(db.doc("client_os_previsao/" + id), previsao.data()!);
+    if (i === 0) lote.set(db.doc("service_orders/" + id), { ...os, status: "em_revisao" });
+    if (i === 1) lote.set(db.doc("service_orders/" + id), { ...os, veiculos: [] });
+  }
+  for (const lock of (await db.collection("os_rastreio_consultas").get()).docs) {
+    lote.update(lock.ref, { consultada_em: new Date(0) });
+  }
+  await lote.commit();
+
+  let consultas = 0;
+  const indisponivel: FonteDeRastreio = { fonte: "infleet", async consultar(alvo) {
+    consultas++;
+    assert.equal(alvo.numero, numero);
+    throw new Error("sem conexão");
+  } };
+  await assert.rejects(sincronizarRastreio(db, indisponivel, new Date(agora.getTime() + 300_000)), /falha/);
+  assert.equal(consultas, 1);
+  assert.deepEqual((await db.collection("os_rastreio").get()).docs.map((doc) => [doc.id, doc.data()]), [[numero, ativa.data()]]);
+  assert.deepEqual((await db.collection("client_os_previsao").get()).docs.map((doc) => [doc.id, doc.data()]), [[numero, previsao.data()]]);
+});
