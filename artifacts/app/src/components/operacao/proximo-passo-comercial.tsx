@@ -10,7 +10,7 @@ export function ProximoPassoComercial({ numero }: { numero: string }) {
         <h2 className="text-base font-semibold text-foreground">Próximo passo</h2>
         <span className="text-sm text-muted-foreground">Demanda {numero}</span>
       </div>
-      <Link href={hrefDoOrcamento(numero)} className="text-sm font-medium text-primary underline underline-offset-4">
+      <Link href={hrefDoOrcamento(numero)} className="text-sm font-medium text-primary-texto underline underline-offset-4">
         Comercial: registrar execução e validar para liberar o faturamento
       </Link>
     </section>
