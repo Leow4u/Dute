@@ -1,11 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { armazenagemEventos } from "./armazenagem-eventos.mjs";
-import { comercialFinanceiro } from "./comercial-financeiro.mjs";
-import { operacaoRh } from "./operacao-rh.mjs";
+import {
+  armazenagemNaFatura,
+  periodoLido,
+  problemaDoPeriodoNaFatura,
+} from "../../functions/financeiro/lib/domain/armazenagem.js";
+import {
+  demandaLida,
+  problemaParaFaturar,
+  valorDaRv,
+} from "../../functions/financeiro/lib/domain/fatura.js";
+import { entries as fixtures } from "./manifesto.mjs";
 
-const fixtures = [...operacaoRh, ...comercialFinanceiro, ...armazenagemEventos];
 const documents = new Map(fixtures.map(({ path, data }) => [path, data]));
 
 function collection(name) {
@@ -35,6 +42,9 @@ test("o manifesto tem caminhos únicos e só inclui coleções de dados da demon
     "demands",
     "quotes",
     "faturas",
+    "billing_periods",
+    "client_faturas",
+    "client_invoices",
     "service_orders",
     "vehicles",
     "collaborators",
@@ -66,7 +76,7 @@ test("as OS em etapas distintas usam a demanda, os veículos e a equipe de demon
     assert.ok(demand.os_numeros.includes(os.numero));
     assert.equal(os.customer_code, demand.customer_code);
     for (const { colaborador_id, nome } of os.equipe) {
-      assert.match(nome, /^DEMO/);
+      assert.match(nome, /^DEMO-/);
       assert.equal(document(`collaborators/${colaborador_id}`).nome, nome);
     }
     for (const { veiculo_id, placa } of os.veiculos) {
@@ -75,33 +85,81 @@ test("as OS em etapas distintas usam a demanda, os veículos e a equipe de demon
   }
 });
 
+test("cadastros, módulos e demandas do cliente atendem aos cenários da homologação", () => {
+  const cliente = "DEMO-IRIS";
+  const access = document(`client_access/${cliente}`);
+  for (const module of ["operacao", "financeiro"]) {
+    assert.ok(access.modules.includes(module));
+  }
+  const people = collection("collaborators");
+  assert.equal(people.length, 3);
+  for (const papel of ["motorista", "ajudante", "montador"]) {
+    assert.ok(
+      people.some(({ papeis }) => papeis.includes(papel)),
+      papel,
+    );
+  }
+  assert.ok(people.every(({ nome }) => nome.startsWith("DEMO-")));
+  const vehicles = collection("vehicles");
+  assert.equal(vehicles.length, 2);
+  assert.ok(vehicles.every(({ modelo }) => modelo.startsWith("DEMO-")));
+  const demands = collection("demands");
+  assert.equal(demands.length, 3);
+  assert.ok(demands.every(({ customer_code }) => customer_code === cliente));
+  assert.equal(new Set(demands.map(({ etapa }) => etapa)).size, 3);
+  assert.ok(demands.some(({ etapa }) => etapa === "para_planejar"));
+  const billable = demands.find(({ etapa }) => etapa === "a_faturar");
+  assert.ok(billable);
+  const model = demandaLida(billable.numero, billable);
+  assert.equal(problemaParaFaturar(model), null);
+  const revision = document(`quotes/${model.numero}/revisoes/${model.rv}`);
+  assert.ok(valorDaRv(model, revision) > 0);
+  assert.ok(
+    demands.some(({ os_numeros }) =>
+      os_numeros.some(
+        (numero) => document(`service_orders/${numero}`).status === "agendada",
+      ),
+    ),
+  );
+});
+
 test("os prospects e as oportunidades comerciais têm propostas e clientes fictícios", () => {
   assert.ok(collection("customers").some(({ stage }) => stage === "prospect"));
-  const proposals = collection("quotes").filter(
+  const proposals = collection("revisoes").filter(
     ({ tipo_rv }) => tipo_rv === "proposta",
   );
-  assert.ok(proposals.length);
+  assert.equal(proposals.length, 2);
   for (const proposal of proposals) {
+    assert.equal(proposal.resposta_cliente.tipo, "fechado");
     const demand = document(`demands/${proposal.numero}`);
     assert.equal(proposal.customer_code, demand.customer_code);
-    assert.match(document(`customers/${demand.customer_code}`).name, /^DEMO/);
-    assert.match(demand.titulo, /^DEMO/);
+    assert.match(document(`customers/${demand.customer_code}`).name, /^DEMO-/);
+    assert.match(demand.titulo, /^DEMO-/);
     assert.ok(proposal.total_cents > 0);
   }
 });
 
-test("os títulos DEMO correspondem às revisões faturadas das demandas", () => {
-  for (const title of collection("faturas")) {
+test("os títulos DEMO faturam apenas as competências emitidas do cliente", () => {
+  const titles = collection("faturas");
+  assert.equal(titles.length, 2);
+  for (const title of titles) {
     assert.equal(title.nf.serie, "DEMO");
-    assert.match(title.observacao, /^DEMO/);
-    assert.ok(title.demandas.length);
-    for (const line of title.demandas) {
-      const demand = document(`demands/${line.numero}`);
-      assert.equal(demand.faturamento.fatura_id, title.id);
-      assert.equal(title.customer_code, demand.customer_code);
-      const revision = document(`quotes/${line.numero}/revisoes/${line.rv}`);
-      assert.equal(revision.total_cents, line.valor_cents);
+    assert.match(title.observacao, /^DEMO-/);
+    assert.deepEqual(title.demandas, []);
+    assert.ok(title.armazenagem.length > 0);
+    let total = 0;
+    for (const line of title.armazenagem) {
+      const period = document(`billing_periods/${line.periodo_id}`);
+      const model = periodoLido(line.periodo_id, period);
+      assert.equal(model.customer_code, title.customer_code);
+      assert.deepEqual(armazenagemNaFatura(model), line);
+      assert.equal(
+        problemaDoPeriodoNaFatura(line.periodo_id, period, title.id, "emitido"),
+        null,
+      );
+      total += line.valor_cents;
     }
+    assert.equal(title.valor_cents, total);
   }
 });
 
@@ -111,7 +169,7 @@ test("os itens das edições em rascunho existem no estoque disponível do próp
     const event = document(`client_events/${edition.event_id}`);
     assert.equal(edition.status, "rascunho");
     assert.equal(event.customer_code, edition.customer_code);
-    assert.match(event.name, /^DEMO/);
+    assert.match(event.name, /^DEMO-/);
     assert.ok(edition.itens.length);
     for (const item of edition.itens) {
       const balance = balances.find(

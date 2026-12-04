@@ -8,10 +8,12 @@
     "typecheck:libs": "tsc --build",
     "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --if-present run typecheck",
     "test": "pnpm run test:seed-homolog && cross-env TZ=UTC pnpm -r --filter \"./artifacts/**\" --workspace-concurrency=2 --if-present run test",
-    "lint": "oxlint --deny-warnings tools/seed-homolog && prettier --check tools/seed-homolog .github/workflows/seed-homolog.yml",
-    "seed:homolog": "node tools/seed-homolog/cli.mjs seed",
-    "clean:homolog": "node tools/seed-homolog/cli.mjs clean",
-    "test:seed-homolog": "node --test \"tools/seed-homolog/*.test.mjs\""
+    "lint": "oxlint --deny-warnings tools/homolog-demo && prettier --check tools/homolog-demo .github/workflows/seed-homolog.yml",
+    "seed:homolog": "node tools/homolog-demo/semear.mjs",
+    "clean:homolog": "node tools/homolog-demo/semear.mjs --apagar",
+    "test:seed-homolog": "pnpm run build:homolog-demo && node --test tools/homolog-demo/seed.test.mjs tools/homolog-demo/fixtures.test.mjs",
+    "build:homolog-demo": "pnpm --filter @workspace/functions-operacao --filter @workspace/functions-comercial --filter @workspace/functions-financeiro --filter @workspace/functions-wms run build",
+    "test:homolog-demo:emulador": "pnpm run build:homolog-demo && firebase emulators:exec --config firebase.local.json --only firestore --project demo-seed-homolog \"node --test tools/homolog-demo/emulador.test.mjs\""
   },
   "private": true,
   "devDependencies": {

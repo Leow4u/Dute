@@ -7,8 +7,9 @@ on:
         description: Ação sobre os dados DEMO de homologação
         type: choice
         required: true
-        default: popular
+        default: simular
         options:
+          - simular
           - popular
           - apagar
 
@@ -26,7 +27,7 @@ jobs:
       contents: read
       id-token: write
     env:
-      GOOGLE_CLOUD_PROJECT: dute-homolog
+      GCLOUD_PROJECT: dute-homolog
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,8 +43,13 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:seed-homolog
 
+      - name: Simular carga DEMO
+        if: inputs.acao == 'simular'
+        run: pnpm seed:homolog --confirmo-homolog
+
       # Mesma identidade federada usada por banco-rh.yml na homologação.
       - uses: google-github-actions/auth@v2
+        if: inputs.acao == 'popular' || inputs.acao == 'apagar'
         with:
           project_id: dute-homolog
           workload_identity_provider: projects/368642218894/locations/global/workloadIdentityPools/github-pool/providers/github-provider
@@ -51,7 +57,7 @@ jobs:
 
       - name: Popular dados DEMO
         if: inputs.acao == 'popular'
-        run: pnpm seed:homolog
+        run: pnpm seed:homolog --confirmo-homolog --aplicar
       - name: Apagar dados DEMO
         if: inputs.acao == 'apagar'
-        run: pnpm clean:homolog
+        run: pnpm clean:homolog --confirmo-homolog --aplicar

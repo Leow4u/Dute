@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
-import { applyFixtures, assertHomolog } from "./runner.mjs";
+import { applyFixtures, assertHomolog, parseArgs } from "./runner.mjs";
 
 const project = "dute-homolog";
 const marker = "DEMO-seed-homolog";
@@ -40,20 +42,27 @@ function firestore(initialDocuments = []) {
   return { db, documents, writes };
 }
 
-test("exige um projeto explícito de homologação", () => {
+test("exige GCLOUD_PROJECT apontando explicitamente para a homologação", () => {
   for (const env of [
     {},
-    { GCLOUD_PROJECT: project },
-    { GOOGLE_CLOUD_PROJECT: "" },
-    { GOOGLE_CLOUD_PROJECT: "outro-projeto" },
+    { GOOGLE_CLOUD_PROJECT: project },
+    { GCLOUD_PROJECT: "" },
+    { GCLOUD_PROJECT: "outro-projeto" },
+    { GCLOUD_PROJECT: project, FIRESTORE_EMULATOR_HOST: "198.51.100.1:8188" },
     {
-      GOOGLE_CLOUD_PROJECT: project,
-      FIRESTORE_EMULATOR_HOST: "localhost:8080",
+      GCLOUD_PROJECT: project,
+      FIRESTORE_EMULATOR_HOST: "localhost.example:8188",
     },
   ]) {
     assert.throws(() => assertHomolog(env));
   }
-  assert.doesNotThrow(() => assertHomolog({ GOOGLE_CLOUD_PROJECT: project }));
+  assert.doesNotThrow(() => assertHomolog({ GCLOUD_PROJECT: project }));
+  assert.doesNotThrow(() =>
+    assertHomolog({
+      GCLOUD_PROJECT: project,
+      FIRESTORE_EMULATOR_HOST: "127.0.0.1:8188",
+    }),
+  );
 });
 
 test("recusa indicações conflitantes do projeto", () => {
@@ -61,16 +70,80 @@ test("recusa indicações conflitantes do projeto", () => {
     "PROJECT_ID",
     "FIREBASE_PROJECT_ID",
     "CLOUDSDK_PROJECT",
-    "GCLOUD_PROJECT",
+    "GOOGLE_CLOUD_PROJECT",
     "CLOUDSDK_CORE_PROJECT",
     "GCP_PROJECT",
   ]) {
     assert.throws(() =>
-      assertHomolog({ GOOGLE_CLOUD_PROJECT: project, [key]: "outro-projeto" }),
+      assertHomolog({ GCLOUD_PROJECT: project, [key]: "outro-projeto" }),
     );
     assert.doesNotThrow(() =>
-      assertHomolog({ GOOGLE_CLOUD_PROJECT: project, [key]: project }),
+      assertHomolog({ GCLOUD_PROJECT: project, [key]: project }),
     );
+  }
+});
+
+test("as duas operações simulam por padrão e exigem confirmação até para simular", () => {
+  for (const [action, flags] of [
+    ["seed", []],
+    ["clean", ["--apagar"]],
+  ]) {
+    for (const options of [[], ["--dry-run"], ["--aplicar"]]) {
+      assert.throws(() => parseArgs([...flags, ...options]));
+      assert.deepEqual(
+        parseArgs(["--confirmo-homolog", ...flags, ...options]),
+        {
+          action,
+          dryRun: !options.includes("--aplicar"),
+        },
+      );
+    }
+  }
+  for (const extra of [
+    ["--dry-run", "--aplicar"],
+    ["--desconhecido"],
+    ["--confirmo-homolog"],
+    ["outro"],
+  ]) {
+    assert.throws(() => parseArgs(["--confirmo-homolog", ...extra]));
+  }
+});
+
+test("a CLI lista o manifesto completo em dry-run sem abrir conexões de rede", async () => {
+  const { entries } = await import("./manifesto.mjs");
+  const script = fileURLToPath(new URL("./semear.mjs", import.meta.url));
+  // Uma tentativa de usar rede (inclusive via gRPC) falha imediatamente no subprocesso.
+  const noNetwork = `
+    import { Socket } from "node:net";
+    import { registerHooks } from "node:module";
+    registerHooks({
+      resolve(specifier, context, nextResolve) {
+        if (context.parentURL?.endsWith("/semear.mjs") && specifier.startsWith("firebase-admin/")) {
+          throw new Error("Inicialização do Admin SDK pela CLI no dry-run");
+        }
+        return nextResolve(specifier, context);
+      }
+    });
+    Socket.prototype.connect = () => { throw new Error("Rede indisponível no dry-run"); };
+    globalThis.fetch = () => { throw new Error("Rede indisponível no dry-run"); };
+  `;
+  for (const flags of [[], ["--apagar"]]) {
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "data:text/javascript," + encodeURIComponent(noNetwork),
+        script,
+        "--confirmo-homolog",
+        ...flags,
+      ],
+      { encoding: "utf8", env: { GCLOUD_PROJECT: project }, timeout: 20_000 },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    const lines = result.stdout.trim().split(/\r?\n/);
+    assert.match(lines[0], /dry-run/);
+    const paths = lines.slice(1).map((line) => line.split(/\s+/)[0]);
+    assert.deepEqual(paths.sort(), entries.map(({ path }) => path).sort());
   }
 });
 
