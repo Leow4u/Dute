@@ -6,10 +6,18 @@
     "preinstall": "node -e \"const ua=process.env.npm_config_user_agent||'';if(!ua.startsWith('pnpm/')){console.error('Use pnpm instead');process.exit(1)}\"",
     "build": "pnpm run typecheck && pnpm -r --if-present run build",
     "typecheck:libs": "tsc --build",
-    "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --if-present run typecheck"
+    "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --if-present run typecheck",
+    "test": "pnpm run test:seed-homolog && cross-env TZ=UTC pnpm -r --filter \"./artifacts/**\" --workspace-concurrency=2 --if-present run test",
+    "lint": "oxlint --deny-warnings tools/seed-homolog && prettier --check tools/seed-homolog .github/workflows/seed-homolog.yml",
+    "seed:homolog": "node tools/seed-homolog/cli.mjs seed",
+    "clean:homolog": "node tools/seed-homolog/cli.mjs clean",
+    "test:seed-homolog": "node --test \"tools/seed-homolog/*.test.mjs\""
   },
   "private": true,
   "devDependencies": {
+    "cross-env": "7.0.3",
+    "firebase-admin": "13.10.0",
+    "oxlint": "1.52.0",
     "prettier": "^3.9.4",
     "typescript": "~5.9.3"
   }
