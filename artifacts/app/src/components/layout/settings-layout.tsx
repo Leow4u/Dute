@@ -109,7 +109,7 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
     <div data-interface-interna={role && role !== "cliente" ? "equipe" : undefined} className={cn("flex h-[100dvh] min-h-0 w-full overflow-hidden bg-background font-sans text-foreground", conteudoV3 && "v3")}>
       <aside
         aria-label="Configuração"
-        className="v3 hidden min-h-0 w-62 shrink-0 flex-col bg-v3-header px-3.5 pb-4 pt-6 font-sans text-v3-header-foreground md:flex"
+        className="v3 hidden min-h-0 w-62 shrink-0 flex-col bg-v3-header px-3.5 pb-4 pt-6 font-sans text-v3-header-foreground max-md:hidden md:flex"
       >
         <Link href="/" className="mb-4 block self-start rounded-md px-3 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-v3-header-foreground/80">
           <img src={`${basePath}/dutelog-logo-light.png`} alt="Dutelog Soluções Logísticas" className="h-8 w-auto" />
@@ -155,7 +155,7 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
       </aside>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="v3 flex h-16 shrink-0 items-center justify-between gap-3 bg-v3-header px-2 font-sans text-v3-header-foreground md:hidden">
+        <header className="v3 sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-3 bg-v3-header px-2 font-sans text-v3-header-foreground md:hidden">
           {atRoot ? <BackLink href={returnPath} label="Voltar" /> : <BackLink href={SETTINGS_ROOT} label="Configuração" />}
           <div className="pr-2">
             <AccountMenu basePath={basePath} compact cabecalho variante="v3" signOut={signOut} user={user} />
@@ -169,7 +169,7 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
             Sem conexão. Alterações ficam bloqueadas até a internet voltar.
           </div>
         ) : null}
-        <main className={cn("min-h-0 flex-1 overflow-auto overscroll-contain", conteudoV3 ? "bg-background" : "bg-card")}>
+        <main className={cn("min-h-0 flex-1 overflow-auto overscroll-contain pb-[env(safe-area-inset-bottom)]", conteudoV3 ? "bg-background" : "bg-card")}>
           <div
             className={cn(
               "mx-auto w-full p-4",

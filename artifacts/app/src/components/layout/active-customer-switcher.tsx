@@ -10,6 +10,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useFaltaNaTela } from "@/components/ui/erro-na-leitura";
 import { Esqueleto } from "@/components/ui/esqueleto";
 import { Spinner } from "@/components/ui/spinner";
@@ -117,6 +118,70 @@ export function ActiveCustomerSwitcher({
     </DropdownMenuTrigger>
   );
 
+  const aoTocar = () => {
+    if (pronto) setAberto(true);
+    else if (falhou && !tentando) tentarDeNovo(tentar);
+  };
+  const lista = (
+    <>
+      {options.map((option) => {
+        const selected = option.code === active.code;
+        return (
+          <button
+            key={option.code}
+            type="button"
+            className="flex min-h-11 w-full items-start gap-2 rounded-md px-2 py-2 text-left"
+            onClick={() => {
+              setCode(option.code);
+              setAberto(false);
+            }}
+          >
+            <Check className={cn("mt-0.5 h-4 w-4 shrink-0", selected ? "opacity-100" : "opacity-0")} />
+            <span className="min-w-0 flex-1">
+              <span className="block break-words font-medium">{option.name}</span>
+              <span className="block break-words text-xs text-muted-foreground">
+                {option.profile.template.label}
+                {option.profile.template.status === "building" ? " · em construção" : ""}
+                {option.paused ? " · pausado" : ""}
+              </span>
+            </span>
+          </button>
+        );
+      })}
+    </>
+  );
+
+  if (!v3) {
+    return (
+      <>
+        <button
+          type="button"
+          className="flex h-11 w-full min-w-0 max-w-full touch-manipulation items-center gap-2 rounded-lg px-1.5 text-left text-sm font-bold text-v3-header-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-v3-header-foreground/80"
+          aria-label={rotulo}
+          aria-disabled={isLoading || tentando || undefined}
+          aria-busy={espera.visivel || undefined}
+          aria-expanded={pronto ? aberto : undefined}
+          aria-haspopup={pronto ? "dialog" : undefined}
+          data-cliente-ativo={isLoading ? "carregando" : falhou ? "falhou" : "pronto"}
+          onClick={aoTocar}
+        >
+          <Building2 className="size-4 shrink-0" aria-hidden="true" />
+          {nome}
+          {seta}
+        </button>
+        <Sheet open={pronto && aberto} onOpenChange={setAberto}>
+          <SheetContent side="bottom" className="v3 max-h-[85dvh] overflow-y-auto">
+            <SheetHeader className="text-left">
+              <SheetTitle>Cliente ativo</SheetTitle>
+              <SheetDescription className="sr-only">Clientes da operação</SheetDescription>
+            </SheetHeader>
+            <div className="mt-4 flex flex-col gap-1">{lista}</div>
+          </SheetContent>
+        </Sheet>
+      </>
+    );
+  }
+
   return (
     <DropdownMenu
       open={pronto && aberto}
@@ -125,9 +190,7 @@ export function ActiveCustomerSwitcher({
           setAberto(false);
           return;
         }
-        // Lendo, o menu não abre; sem a lista, o toque tenta de novo (acordando a conexão de quem lê).
-        if (pronto) setAberto(true);
-        else if (falhou && !tentando) tentarDeNovo(tentar);
+        aoTocar();
       }}
     >
       {trigger}

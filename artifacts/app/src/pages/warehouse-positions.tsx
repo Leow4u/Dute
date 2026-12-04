@@ -281,6 +281,7 @@ export default function WarehousePositionsPage() {
   const [zoneFilter, setZoneFilter] = useState(ALL);
   const [statusFilter, setStatusFilter] = useState(ALL);
   const [search, setSearch] = useState("");
+  const [filtrosAbertos, setFiltrosAbertos] = useState(false);
 
   const [editing, setEditing] = useState<WarehousePosition | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
@@ -499,7 +500,11 @@ export default function WarehousePositionsPage() {
       {!loading && !falhou && !empty ? (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
           <section className="overflow-hidden rounded-lg border border-border bg-card">
-            <div className="flex flex-col gap-3 border-b border-border/60 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-end">
+            <div className="border-b border-border/60 px-4 py-3">
+              <Button type="button" variant="outline" className="min-h-11 w-full justify-start md:hidden" aria-expanded={filtrosAbertos} onClick={() => setFiltrosAbertos((aberto) => !aberto)}>
+                Filtros
+              </Button>
+            <div className={cn("flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end", filtrosAbertos ? "mt-3" : "max-md:hidden md:mt-0")}>
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <Label htmlFor="positions-search">Buscar</Label>
                 <Input
@@ -558,7 +563,36 @@ export default function WarehousePositionsPage() {
                 </Select>
               </div>
             </div>
-            <div className="overflow-x-auto">
+            </div>
+            <ul className="flex flex-col gap-2 p-3 md:hidden">
+              {filtered.map((position) => (
+                <li key={position.code} className="flex flex-col gap-2 rounded-lg border border-border p-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <p className="break-words text-base font-semibold text-foreground">{position.code}</p>
+                    {statusBadge(position.status)}
+                  </div>
+                  <p className="break-words text-sm text-foreground">
+                    Rua {position.aisle} · Prat. {position.shelf} · {formatMeters(position.length_m)} × {formatMeters(position.depth_m)} × {formatMeters(position.height_m)}
+                  </p>
+                  <p className="break-words text-sm text-muted-foreground">
+                    {position.customer_code || "sem cliente"}
+                    {position.notes ? ` · ${position.notes}` : ""}
+                  </p>
+                  {canEdit ? (
+                    <div className="flex gap-2">
+                      <Button type="button" variant="outline" className="min-h-11 flex-1" aria-label={`Editar posição ${position.code}`} onClick={() => openEdit(position)}>
+                        Editar
+                      </Button>
+                      <Button type="button" variant="outline" className="min-h-11" aria-label={`Remover posição ${position.code}`} onClick={() => setRemoving(position)}>
+                        <Trash2 className="size-4" />
+                      </Button>
+                    </div>
+                  ) : null}
+                </li>
+              ))}
+              {filtered.length === 0 ? <li className="px-1 py-6 text-center text-sm text-muted-foreground">Nenhuma posição com esses filtros.</li> : null}
+            </ul>
+            <div className="hidden overflow-x-auto md:block">
               <Table className="min-w-[880px] whitespace-nowrap">
                 <TableHeader>
                   <TableRow>

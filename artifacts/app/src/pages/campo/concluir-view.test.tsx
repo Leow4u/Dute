@@ -210,6 +210,42 @@ describe("Concluir OS no celular", () => {
     // Confirma ali mesmo: a fila guarda antes de a pessoa sair da tela.
     expect(tela.textContent).toContain("OS 10211-01 concluída");
   });
+
+  it("sem foto do final, a pendência fica junto das fotos e Concluir com assinatura não envia", async () => {
+    const enviados: NovoRegistro[] = [];
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    raiz = createRoot(container);
+    act(() => {
+      raiz!.render(
+        <Router ssrPath="/campo/concluir">
+          <CampoConcluirView
+            estado="pronto"
+            numero="10211-01"
+            ficha={{ ...FICHA, fotos: [] }}
+            uid="uid-carlos"
+            pendentes={[]}
+            urls={{}}
+            erroDasFotos={null}
+            agora={() => AGORA}
+            onConcluir={(novo) => enviados.push(novo)}
+            onFotos={noop}
+          />
+        </Router>,
+      );
+    });
+    expect(container.textContent).toContain("1 foto do final");
+    const fotos = container.querySelector('[aria-label="Fotos do final · 0"]');
+    expect(fotos?.textContent).toContain("1 foto do final");
+    const concluir = botao(container, "Concluir com assinatura");
+    expect(concluir.getAttribute("aria-disabled")).toBe("true");
+    const barra = container.querySelector("[data-barra-da-conclusao]");
+    expect(barra?.className).toContain("fixed");
+    expect(barra?.contains(concluir)).toBe(true);
+    expect(barra?.textContent).not.toContain("1 foto do final");
+    await act(async () => concluir.click());
+    expect(enviados).toEqual([]);
+  });
 });
 
 describe("a OS no celular leva à conclusão", () => {

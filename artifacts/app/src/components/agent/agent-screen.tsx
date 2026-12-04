@@ -109,6 +109,12 @@ function focarOCampo() {
   document.querySelector<HTMLTextAreaElement>("[data-agent-input]")?.focus();
 }
 
+/** No celular a conversa abre sem foco no campo, e o título fica abaixo do cabeçalho. */
+function abreComFocoNoCampo(): boolean {
+  if (typeof window.matchMedia !== "function") return true;
+  return !window.matchMedia("(max-width: 767px)").matches;
+}
+
 const conversationsKey = ["agent-dute-conversations"] as const;
 
 /** Nota anexada no campo do chat: sobe assim que é escolhida. */
@@ -517,7 +523,7 @@ export function AgentScreen({ basePath, suggestions, intro, placeholder, actions
       </Sheet>
 
       <section className="relative flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border/60 px-4 md:px-7">
+        <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-3 border-b border-border/60 bg-card px-4 md:px-7">
           <button
             type="button"
             className="grid h-9 w-9 place-items-center rounded-lg text-muted-foreground hover:bg-muted max-md:h-11 max-md:w-11 md:hidden"
@@ -926,7 +932,7 @@ function Welcome({
   attach?: AttachControls;
 }) {
   return (
-    <div data-boas-vindas="" className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 pb-10 pt-6">
+    <div data-boas-vindas="" className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 pb-10 pt-6 max-md:justify-start">
       <AgentMark size="lg" />
       <h2 className="mt-4 text-center text-2xl font-semibold tracking-tight md:text-3xl">
         {name ? `Olá, ${name}. Como posso ajudar?` : "Como posso ajudar?"}
@@ -938,7 +944,7 @@ function Welcome({
           onChange={onDraft}
           onSend={onSend}
           disabled={disabled}
-          autoFocus
+          autoFocus={abreComFocoNoCampo()}
           placeholder={placeholder}
           attach={attach}
         />

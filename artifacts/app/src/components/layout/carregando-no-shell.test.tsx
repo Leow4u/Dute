@@ -137,6 +137,16 @@ describe("o seletor do cliente ativo enquanto a lista dos clientes lê", () => {
     expect(document.querySelector('[role="menu"]')).not.toBeNull();
   });
 
+  it("no cabeçalho do celular, o toque abre a lista e ela permanece aberta", async () => {
+    await montar("v3-cabecalho");
+    expect(gatilho().getAttribute("aria-haspopup")).toBe("dialog");
+    await act(async () => gatilho().click());
+    const dialogo = document.querySelector('[role="dialog"]');
+    expect(dialogo).not.toBeNull();
+    expect(dialogo?.textContent).toContain(estado.cliente.active.name);
+    expect(gatilho().getAttribute("aria-expanded")).toBe("true");
+  });
+
   it("só rótulos e passa no axe, lendo e com a falta", async () => {
     for (const extra of [{ isLoading: true }, { falhou: true, erro: new Error("Falhou.") }]) {
       estado.cliente = cliente(extra);

@@ -48,6 +48,8 @@ export type CartaoDoCampo = {
   demanda: string;
   /** "Carregamento desde 07:50", "Hoje 07:30", "qui 22/10". */
   quando: string;
+  /** O serviço da OS, ou "OS 10211-01" quando não há serviço. */
+  titulo: string;
   hora: string | null;
   local: string | null;
   destino: string | null;
@@ -65,23 +67,35 @@ function enderecoCurto(local: FichaDaOs["locais"]["origem"]): string | null {
   return [local.endereco ?? local.nome, local.complemento].filter(Boolean).join(" · ") || null;
 }
 
+/** A hora em que a OS foi concluída. A etapa Fim é o passo anterior e não entra aqui. */
+export function horaDaConclusao(ficha: Pick<FichaDaOs, "conclusao">): string | null {
+  const instante = ficha.conclusao?.instante;
+  return instante ? horaDe(instante) : null;
+}
+
 function cartao(ficha: FichaDaOs, hoje: string): CartaoDoCampo {
   const ultima = ficha.etapas.at(-1);
   const data = ficha.janela?.data ?? null;
-  const quando = ultima
-    ? `${ETAPA_ROTULO[ultima.etapa]} ${ultima.etapa === "fim" ? "às" : "desde"} ${horaDe(ultima.instante)}`
-    : data === hoje
-      ? ["Hoje", ficha.janela?.inicio].filter(Boolean).join(" ")
-      : data
-        ? diaCurto(data)
-        : "Sem data";
+  const concluida = ficha.status === "em_revisao" || ficha.status === "revisada";
+  const quando = concluida
+    ? data
+      ? diaCurto(data)
+      : "Feito"
+    : ultima
+      ? `${ETAPA_ROTULO[ultima.etapa]} ${ultima.etapa === "fim" ? "às" : "desde"} ${horaDe(ultima.instante)}`
+      : data === hoje
+        ? ["Hoje", ficha.janela?.inicio].filter(Boolean).join(" ")
+        : data
+          ? diaCurto(data)
+          : "Sem data";
   return {
     numero: ficha.numero,
     cliente: ficha.clienteNome ?? ficha.customerCode,
     servicos: servicosEmTexto(ficha.servicos),
+    titulo: servicosEmTexto(ficha.servicos) ?? `OS ${ficha.numero}`,
     demanda: ficha.demanda,
     quando,
-    hora: ficha.janela?.inicio ?? null,
+    hora: concluida ? horaDaConclusao(ficha) : (ficha.janela?.inicio ?? null),
     local: enderecoCurto(ficha.locais.origem) ?? enderecoCurto(ficha.locais.destino),
     destino: ficha.locais.origem && ficha.locais.destino ? enderecoCurto(ficha.locais.destino) : null,
     equipe: ficha.equipe.length,

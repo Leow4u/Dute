@@ -102,7 +102,7 @@ export function MobileTabBar({ activeModuleId, modules, variante = "padrao" }: M
             <SheetTitle>Mais</SheetTitle>
             <SheetDescription className="sr-only">Outras telas do sistema.</SheetDescription>
           </SheetHeader>
-          <ul className="py-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+          <ul className="pt-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
             {more.map(({ module, routes }) =>
               routes.map((route) => {
                 const Icon = route.icon;

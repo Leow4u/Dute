@@ -12,8 +12,10 @@ const ITENS = Array.from({ length: 12 }, (_, indice) => ({
   executado: "0",
 }));
 
+const concluida = window.location.hash.includes("campo-concluida");
+
 const FICHA = fichaDaLeitura("90001-01", {
-  status: "em_execucao",
+  status: concluida ? "em_revisao" : "em_execucao",
   edicao: 1,
   demanda: "90001",
   customer_code: "DEMO",
@@ -23,7 +25,18 @@ const FICHA = fichaDaLeitura("90001-01", {
   locais: { origem: { endereco: "Galpão demonstração" }, destino: { endereco: "Sala demonstração" } },
   equipe: [{ colaborador_id: "col_demo", nome: "Pessoa Demonstração", papel: "lider", vinculo: "proprio", no_app: true, usuario_uid: "demo-dutelog" }],
   itens: ITENS,
-  etapas: [{ etapa: "saida_patio", instante: "2026-12-04T11:00:00.000Z" }],
+  etapas: concluida
+    ? [
+        { etapa: "saida_patio", instante: "2026-12-04T11:00:00.000Z" },
+        { etapa: "fim", instante: "2026-12-04T15:00:00.000Z" },
+      ]
+    : [{ etapa: "saida_patio", instante: "2026-12-04T11:00:00.000Z" }],
+  ...(concluida
+    ? {
+        fotos: [{ id: "ft_aaaaaaaaaaaaaaaa", caminho: "os/90001-01/fotos/ft_aaaaaaaaaaaaaaaa.jpg", instante: "2026-12-04T18:00:00.000Z" }],
+        conclusao: { instante: "2026-12-04T18:40:00.000Z", aceite: "sem_aceite", responsavel: { nome: "Pessoa DEMO" } },
+      }
+    : {}),
 });
 
 export default function DemoCampo() {

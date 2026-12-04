@@ -8,6 +8,7 @@ import {
   equipeNoCampo,
   etapasNoCampo,
   feitoDepoisDoToque,
+  horaDaConclusao,
   inclusoesGuardadas,
   itensNoCampo,
   linkDeLigar,
@@ -106,6 +107,26 @@ describe("Minhas OS", () => {
     });
     expect(lista.depois.map((cartao) => [cartao.numero, cartao.quando, cartao.hora])).toEqual([["10214-01", "qui 22/10", "19:00"]]);
     expect(lista.feito.map((cartao) => cartao.numero)).toEqual(["10210-01"]);
+  });
+
+  it("a hora do feito é a da conclusão, e não a da etapa Fim", () => {
+    const feita = ficha("10210-01", {
+      status: "revisada",
+      etapas: [
+        { etapa: "fim", instante: "2026-10-20T15:00:00.000Z" },
+      ],
+      conclusao: {
+        instante: "2026-10-20T18:40:00.000Z",
+        aceite: "assinatura",
+        responsavel: { nome: "Pessoa TESTE" },
+      },
+    });
+    expect(horaDaConclusao(feita)).toBe("15:40");
+    expect(horaDaConclusao(ficha("10216-01"))).toBeNull();
+    const cartao = minhasOs([feita], HOJE).feito[0];
+    expect(cartao.hora).toBe("15:40");
+    expect(cartao.quando).not.toContain("Fim");
+    expect(cartao.titulo).toBe("Transporte e montagem");
   });
 });
 
