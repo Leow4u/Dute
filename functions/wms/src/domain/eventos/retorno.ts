@@ -22,6 +22,8 @@ import {
   type Row,
 } from "../operations.js";
 import { LOCAL_DO_CANCELADO } from "../order-cancel.js";
+import { eventPeriodsEnabled, eventToday } from "../event-periods.js";
+import { eventReservationRef, touchEventCalendar } from "../event-calendar.js";
 import { resolveGuardDestination } from "../warehouse-positions.js";
 
 import { LIMITES, naoVoltaram, podeTransitar, referenciaDaDevolucaoConfere } from "./dominio.js";
@@ -350,7 +352,7 @@ export function returnIdDoEvento(customerCode: string, editionId: string): strin
 export function devolucaoDasAvariadas(
   transaction: Transaction,
   db: Firestore,
-  dados: { customerCode: string; edicao: EdicaoView; linhas: readonly LinhaDoRetorno[]; chegouEm: string; observacao: string | null; operationId: string },
+  dados: { customerCode: string; edicao: EdicaoView; linhas: readonly LinhaDoRetorno[]; chegouEm: string; observacao: string | null; operationId: string; periodRequestId?: string },
   actor: OperationalActor,
 ): { return_id: string; event: OperationalEventSummary } | null {
   const avariadas = dados.linhas.filter((linha) => linha.avariadas > 0);
@@ -390,6 +392,7 @@ export function devolucaoDasAvariadas(
       line_number: lineNumber,
       ...item,
       condition: "damaged_return",
+      ...(dados.periodRequestId ? { event_period_request_id: dados.periodRequestId } : {}),
       notes: linha.observacao,
       status: "pending_disposition",
       disposition: "pending",
@@ -492,6 +495,27 @@ export async function receiveEventReturnTransaction(db: Firestore, input: Recebe
 
     // ------------------------------------------------ as escritas do estoque
     const chegouEm = vinculo?.recebidoEm ?? new Date(input.chegou_em).toISOString();
+    const periodRequestId = eventPeriodsEnabled() && pedidoLido?.get("event_period_dispatched") === true
+      ? edicao.pedido?.request_id ?? undefined
+      : undefined;
+    if (periodRequestId) {
+      const date = eventToday(new Date(chegouEm));
+      for (const linha of linhas) {
+        transaction.update(eventReservationRef(db, periodRequestId, linha.sku_code), {
+          status: "returned",
+          outstanding_qty: 0,
+          pending_putaway_qty: vinculo ? 0 : linha.voltou,
+          pending_disposition_qty: vinculo ? 0 : linha.avariadas,
+          written_off_qty: linha.nao_voltaram,
+          returns: linha.voltou ? [{ date, quantity: linha.voltou }] : [],
+          updated_at: FieldValue.serverTimestamp(),
+        });
+        touchEventCalendar(transaction, db, customerCode, linha.sku_code);
+      }
+      const status = { stock_reservation_status: "returned", updated_at: FieldValue.serverTimestamp() };
+      transaction.update(db.collection("customer_requests").doc(periodRequestId), status);
+      transaction.set(db.collection("client_request_status").doc(periodRequestId), status, { merge: true });
+    }
     const orderNumber = edicao.pedido?.order_number ?? null;
     const guardas: GuardaDoRetorno[] = [];
     leituras.forEach(({ linha, rows, alvo, reserva }, indice) => {
@@ -558,6 +582,7 @@ export async function receiveEventReturnTransaction(db: Firestore, input: Recebe
         id: putawayTaskId,
         customer_code: customerCode,
         event_edition_id: ref.id,
+        ...(periodRequestId ? { event_period_request_id: periodRequestId } : {}),
         order_id: orderId,
         order_number: orderNumber,
         sku_code: skuCode,
@@ -596,7 +621,7 @@ export async function receiveEventReturnTransaction(db: Firestore, input: Recebe
     const devolucao = vinculo ? null : devolucaoDasAvariadas(
       transaction,
       db,
-      { customerCode, edicao, linhas, chegouEm, observacao: input.observacao?.trim() || null, operationId },
+      { customerCode, edicao, linhas, chegouEm, observacao: input.observacao?.trim() || null, operationId, periodRequestId },
       actor,
     );
     const returnId = returnIdRecebido ?? devolucao?.return_id ?? null;

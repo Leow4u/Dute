@@ -4,6 +4,8 @@ import { FieldValue, type DocumentSnapshot, type Firestore, type Transaction } f
 import { HttpsError } from "firebase-functions/https";
 import { z } from "genkit";
 
+import { eventPeriodsEnabled } from "../event-periods.js";
+import { prepareLegacyEventConversion } from "../event-reservation-migration.js";
 import { pedidoJaCancelado } from "../order-cancel.js";
 import { readRows, type OperationalActor, type OperationalEventSummary, type Row } from "../operations.js";
 import { separarAtePadrao, volumesDaEdicao, type VolumeDaEdicao } from "./confirmacao.js";
@@ -318,6 +320,12 @@ export async function adoptOrderIntoEditionTransaction(db: Firestore, input: Ado
     const itens = itensAdotados(fatos, tamanhos);
     const copia = pedidoAdotado(fatos, status, agora, por);
     const separarAte = status === "confirmado" || status === "separado" ? separarAtePadrao(view) : null;
+    if (eventPeriodsEnabled() && (status === "enviado" || status === "confirmado")) {
+      const plan = await prepareLegacyEventConversion(transaction, db, {
+        ...view, pedido: copia, status, itens, separar_ate: separarAte,
+      }, data.return_buffer_days, "adocao");
+      if ("commit" in plan) plan.commit();
+    }
     const vinculo = { event_edition_id: edition_id, updated_at: FieldValue.serverTimestamp() };
     transaction.update(req.ref, vinculo);
     if (pedido) transaction.update(pedido.ref, vinculo);
