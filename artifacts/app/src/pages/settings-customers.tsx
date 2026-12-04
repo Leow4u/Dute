@@ -227,7 +227,7 @@ export default function SettingsCustomers() {
       if (problem) throw new Error(problem);
       await apiJson("/api/customers", {
         method: "POST",
-        body: JSON.stringify(customerPayload(form, "create", { modules: PLATAFORMA_LIBERADA })),
+        body: JSON.stringify(customerPayload(form, "create", { modules: PLATAFORMA_LIBERADA, siglaDigitada: prefixTouched })),
       });
       return form.code.trim();
     },
@@ -398,7 +398,7 @@ export default function SettingsCustomers() {
                 <FormField id="c-prefix" label="Sigla do SKU" hint={`SKU gerado: ${skuExample(form.sku_prefix)}`}>
                   <Input
                     id="c-prefix"
-                    required
+                    required={form.modules.includes("wms")}
                     value={form.sku_prefix}
                     maxLength={6}
                     className="font-mono uppercase"

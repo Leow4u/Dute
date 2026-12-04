@@ -148,7 +148,7 @@ export function emptyCustomerForm(): CustomerForm {
     primary_contact_name: "",
     primary_contact_email: "",
     notes: "",
-    modules: [...MODULOS_PADRAO_CLIENTE],
+    modules: [],
   };
 }
 
@@ -198,8 +198,12 @@ export function customerFormProblem(form: CustomerForm, mode: FormMode): string 
   if (mode === "create" && !form.code.trim()) {
     return "Informe o código operacional do cliente.";
   }
-  const prefix = skuPrefixProblem(form.sku_prefix);
-  if (prefix) return prefix;
+  const sigla = canonicalSkuPrefix(form.sku_prefix);
+  const siglaObrigatoria = form.modules.includes("wms") || (sigla !== "" && sigla !== suggestSkuPrefix(form.name));
+  if (siglaObrigatoria) {
+    const prefix = skuPrefixProblem(form.sku_prefix);
+    if (prefix) return prefix;
+  }
   if (!operationTemplate(form.operation_template)) return "Escolha o modelo de operação.";
   if (!form.modules.length) return "Marque ao menos um módulo contratado.";
   const email = form.primary_contact_email.trim();
@@ -213,14 +217,27 @@ export function customerFormProblem(form: CustomerForm, mode: FormMode): string 
  * Os módulos só vão onde a plataforma está liberada (lib/liberacao.ts); sem
  * o campo, a Function mantém os do cadastro.
  */
+/**
+ * A sigla vai no salvar quando o cliente tem Armazenagem, ou quando a pessoa
+ * a digitou. A sugestão que acompanha o nome, sem o módulo wms, não grava:
+ * sku_prefix ligaria a trava de identidade do Comercial.
+ */
+function gravaSigla(form: CustomerForm, siglaDigitada: boolean | undefined): boolean {
+  if (form.modules.includes("wms")) return true;
+  const sigla = canonicalSkuPrefix(form.sku_prefix);
+  if (siglaDigitada === true) return sigla !== "";
+  if (siglaDigitada === false) return false;
+  return sigla !== "" && sigla !== suggestSkuPrefix(form.name);
+}
+
 export function customerPayload(
   form: CustomerForm,
   mode: FormMode,
-  options: { modules?: boolean } = {},
+  options: { modules?: boolean; siglaDigitada?: boolean } = {},
 ): Record<string, unknown> {
   const payload: Record<string, unknown> = {
     name: form.name.trim(),
-    sku_prefix: canonicalSkuPrefix(form.sku_prefix),
+    ...(gravaSigla(form, options.siglaDigitada) ? { sku_prefix: canonicalSkuPrefix(form.sku_prefix) } : {}),
     operation_template: form.operation_template,
     portal_status: portalStatusFor(form.operation_template, form.portal_status),
     status: form.status,
