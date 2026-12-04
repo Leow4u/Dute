@@ -29,7 +29,7 @@ export type EscalaAberta = {
   ocupado?: boolean;
 };
 
-const campoClasse = "flex h-10 w-full rounded-md border border-input bg-card px-3 text-sm text-foreground";
+const campoClasse = "flex h-10 w-full rounded-md border border-input bg-card px-3 text-base text-foreground max-md:min-h-11 md:text-sm";
 
 function Campo({ id, rotulo, children }: { id: string; rotulo: string; children: ReactNode }) {
   return (

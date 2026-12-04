@@ -6,11 +6,13 @@ type Props = Omit<ComponentProps<"input">, "type" | "value" | "onChange" | "min"
   value: string;
   onChange: (valor: string) => void;
   min?: string;
+  /** "08/12" sem ano vira o ano corrente, ou o seguinte se o dia já passou. */
+  completarSemAno?: boolean;
   /** O formulário pode fornecer a mensagem do salvamento. null adia o erro até a validação dele. */
   erro?: string | null;
 };
 
-export function CampoData({ value, onChange, onBlur, min, erro: erroDoFormulario, ...props }: Props) {
+export function CampoData({ value, onChange, onBlur, min, completarSemAno = false, erro: erroDoFormulario, ...props }: Props) {
   const idDoErro = useId();
   const [visitado, setVisitado] = useState(false);
   const campo = useRef<HTMLInputElement>(null);
@@ -36,10 +38,15 @@ export function CampoData({ value, onChange, onBlur, min, erro: erroDoFormulario
         value={exibido}
         aria-invalid={erro ? true : props["aria-invalid"]}
         aria-describedby={[props["aria-describedby"], erro && idDoErro].filter(Boolean).join(" ") || undefined}
-        onBlur={(evento) => { setVisitado(true); onBlur?.(evento); }}
+        onBlur={(evento) => {
+          setVisitado(true);
+          const normalizado = lerDataDigitada(evento.currentTarget.value, { completarSemAno });
+          if (normalizado !== value) onChange(normalizado);
+          onBlur?.(evento);
+        }}
         onChange={({ currentTarget }) => {
           const texto = currentTarget.value;
-          const valor = lerDataDigitada(texto);
+          const valor = lerDataDigitada(texto, { completarSemAno });
           if (currentTarget.selectionStart !== null && currentTarget.selectionStart < texto.length) {
             const digitos = texto.slice(0, currentTarget.selectionStart).replace(/\D/g, "").length;
             cursor.current = digitos + Number(digitos > 2) + Number(digitos > 4);

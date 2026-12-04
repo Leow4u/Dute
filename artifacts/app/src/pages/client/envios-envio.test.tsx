@@ -135,7 +135,7 @@ beforeEach(async () => {
   await esperar(() => botao("Avisar um envio") !== null, "a lista de envios");
   await act(async () => botao("Avisar um envio")!.click());
   await esperar(() => botao("Enviar aviso") !== null, "o formulário do aviso");
-  expect(botao("Enviar aviso")?.getAttribute("aria-disabled")).toBe("true");
+  expect(botao("Enviar aviso")?.getAttribute("aria-disabled")).not.toBe("true");
   await digitar(document.querySelector<HTMLInputElement>('input[placeholder="Quem vai entregar"]'), "Malharia Sul");
   await digitar(document.querySelector<HTMLInputElement>('input[aria-label="Código do item"]'), "A.01.0805.002.PP");
   await digitar(document.querySelector<HTMLInputElement>('input[aria-label="Peças"]'), "50");

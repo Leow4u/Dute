@@ -15,7 +15,7 @@ const cores: Record<OrderStage, string> = {
 
 export function StatusDoPedido({ stage, overdue }: { stage: OrderStage; overdue: boolean }) {
   return (
-    <span className={cn("shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold", overdue ? cores.rejected : cores[stage])}>
+    <span className={cn("max-w-full shrink rounded-full px-2.5 py-1 text-xs font-semibold", overdue ? cores.rejected : cores[stage])}>
       {PORTAL_ORDER_LABEL[stage]}{overdue && " · Em atraso"}
     </span>
   );

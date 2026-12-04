@@ -306,7 +306,7 @@ export function HojeView({
         </div>
       </header>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex items-center gap-2 overflow-x-auto overscroll-contain pb-1">
         <Filtro
           rotulo="Tipo"
           todos="Todos os tipos"

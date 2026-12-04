@@ -3022,7 +3022,7 @@ const TEXTOS_DO_PEDIDO = [
   "Enviar pedido para a Dutelog",
 ];
 /** As camadas do envio que não estão à vista no repouso (o erro repete o rótulo). */
-const CAMADAS_DO_ENVIO = ["Enviando o pedido…", "Conferir"];
+const CAMADAS_DO_ENVIO = ["Enviando…", "Conferir"];
 
 describe("o pedido avulso e os links de edição no Estoque", PRAZO_DO_CASO, () => {
   it("fora da liberação, um link de edição mantém o pedido avulso e não lê a edição", async () => {
