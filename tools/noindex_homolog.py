@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Marca o artefato da homologação para não ser indexado.
+"""Marca um artefato já buildado para não ser indexado.
 
-Só a publicação da homologação chama este script. A produção fica com
-"index, follow", o robots.txt de Allow e o nginx sem X-Robots-Tag.
+Não é chamado por nenhum workflow. Quem for publicar a homologação roda
+este script à parte, e só nesse ambiente. Os arquivos de origem da
+produção ficam com "index, follow", o robots.txt de Allow e o nginx sem
+X-Robots-Tag.
 """
 
 from __future__ import annotations

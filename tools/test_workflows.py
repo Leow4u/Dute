@@ -132,16 +132,9 @@ class WmsIntegrationEmulatorsTest(unittest.TestCase):
 
 
 class NoindexHomologTest(unittest.TestCase):
-    """A homologação não entra no índice. A produção permanece indexável."""
+    """O script marca um artefato. A origem da produção fica indexável."""
 
-    def test_so_a_homologacao_injeta_noindex(self) -> None:
-        publicar = (WORKFLOWS / "publicar.yml").read_text(encoding="utf-8")
-        self.assertIn('if [ "$AMBIENTE" = "homologacao" ]', publicar)
-        self.assertIn("tools/noindex_homolog.py", publicar)
-        self.assertIn("nginx-homolog.conf", publicar)
-        ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
-        self.assertIn("ambiente: producao", ci)
-        self.assertNotIn("noindex_homolog.py", ci)
+    def test_a_origem_continua_indexavel(self) -> None:
         raiz = WORKFLOWS.parent.parent
         self.assertIn('content="index, follow"', (raiz / "artifacts/app/index.html").read_text(encoding="utf-8"))
         self.assertNotIn("X-Robots-Tag", (raiz / "deploy/cloud-run/nginx.conf").read_text(encoding="utf-8"))

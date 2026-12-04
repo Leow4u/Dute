@@ -64,6 +64,18 @@ export function lerDataDigitada(texto: string, opcoes?: { completarSemAno?: bool
   return [dia, mes, ano].filter(Boolean).join("/");
 }
 
+/**
+ * Quando o ano foi completado sozinho ("08/12" vira 08/12/2027), devolve essa
+ * data para mostrar ao lado do campo. Se a pessoa digitou o ano, devolve null.
+ */
+export function dataAoLadoQuandoAnoCompletado(texto: string, opcoes?: { agora?: Date }): string | null {
+  const { dia, mes, ano } = pedacos(texto);
+  if (!dia || !mes || ano) return null;
+  const valor = lerDataDigitada(texto, { completarSemAno: true, agora: opcoes?.agora });
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(valor)) return null;
+  return dataParaExibir(valor);
+}
+
 export function problemaDaData(valor: string, minimo?: string): string | undefined {
   if (valor && !diaIsoValido(valor)) return "Informe uma data válida no formato dd/mm/aaaa.";
   if (valor && minimo && valor < minimo) return "Escolha hoje ou uma data futura.";

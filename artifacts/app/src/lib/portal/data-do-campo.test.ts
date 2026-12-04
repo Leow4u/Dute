@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hojeNoPortal, problemaDaChegadaDoAviso } from "@workspace/dominio";
-import { dataParaExibir, lerDataDigitada, prazoDoPedidoEmIso, problemaDaData, problemaDoPrazoDoPedido } from "./data-do-campo";
+import { dataAoLadoQuandoAnoCompletado, dataParaExibir, lerDataDigitada, prazoDoPedidoEmIso, problemaDaData, problemaDoPrazoDoPedido } from "./data-do-campo";
 
 describe("data do portal", () => {
   it("aceita digitação e colagem com e sem barras, limitando o ano a quatro dígitos", () => {
@@ -29,6 +29,8 @@ describe("data do portal", () => {
     const depois = new Date("2026-12-20T15:00:00.000Z");
     expect(lerDataDigitada("08/12", { completarSemAno: true, agora: antes })).toBe("2026-12-08");
     expect(lerDataDigitada("08/12", { completarSemAno: true, agora: depois })).toBe("2027-12-08");
+    expect(dataAoLadoQuandoAnoCompletado("08/12", { agora: depois })).toBe("08/12/2027");
+    expect(dataAoLadoQuandoAnoCompletado("08/12/2027", { agora: depois })).toBeNull();
     expect(lerDataDigitada("08/12")).toBe("08/12");
   });
 

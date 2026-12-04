@@ -30,11 +30,18 @@ async function estoura(page) {
   });
 }
 
-async function entrar(page, trecho) {
-  await page.goto(process.argv[2] || "http://127.0.0.1:5198/", { waitUntil: "networkidle" });
-  const botao = page.getByRole("button", { name: new RegExp(trecho) });
-  await botao.click();
-  await page.waitForTimeout(800);
+async function entrar(page, base, trecho) {
+  await page.goto(base, { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: new RegExp(trecho) }).click();
+  await page.waitForURL((url) => url.hash.startsWith("#/"), { timeout: 15000 });
+  await page.locator("main").first().waitFor({ state: "visible", timeout: 15000 });
+}
+
+async function abrir(page, url) {
+  await page.goto(url, { waitUntil: "domcontentloaded" });
+  // A tela pronta tem main. A demonstração sem o módulo mostra o 404 (h1), e os dois
+  // bastam para medir o overflow sem espera fixa.
+  await page.locator("main, h1").first().waitFor({ state: "visible", timeout: 15000 });
 }
 
 async function main() {
@@ -48,11 +55,11 @@ async function main() {
     for (const largura of LARGURAS) {
       const context = await browser.newContext({ viewport: { width: largura, height: 800 }, serviceWorkers: "block" });
       const page = await context.newPage();
-      await entrar(page, "Portal do cliente");
+      await entrar(page, base, "Portal do cliente");
       for (const rota of PORTAL) {
-        await page.goto(base.replace(/\/$/, "") + "/" + rota.replace(/^\//, ""), { waitUntil: "domcontentloaded" });
-        if (!page.url().includes("#")) await page.evaluate((hash) => { window.location.hash = hash; }, rota);
-        await page.waitForTimeout(500);
+        const destino = new URL(base);
+        destino.hash = rota;
+        await abrir(page, destino.href);
         const resultado = await estoura(page);
         if (resultado.pagina || resultado.itens.length) falhas.push(`${largura} ${rota} ${JSON.stringify(resultado)}`);
       }
@@ -64,8 +71,11 @@ async function main() {
 
     const campo = await browser.newContext({ viewport: { width: 390, height: 700 }, serviceWorkers: "block" });
     const pagina = await campo.newPage();
-    await pagina.goto(base.replace(/\/$/, "") + "/#/demo/campo", { waitUntil: "domcontentloaded" });
-    await pagina.waitForTimeout(600);
+    const campoUrl = new URL(base);
+    campoUrl.hash = "#/demo/campo";
+    await pagina.goto(campoUrl.href, { waitUntil: "domcontentloaded" });
+    await pagina.locator("[data-interface-interna='campo']").waitFor({ timeout: 15000 });
+    await pagina.locator("[data-barra-da-os]").waitFor({ timeout: 15000 });
     const rolagem = await pagina.evaluate(() => {
       const raiz = document.querySelector("[data-interface-interna='campo']");
       const botao = document.querySelector("[data-barra-da-os] a, [data-barra-da-os] button");
@@ -85,10 +95,11 @@ async function main() {
 
     const equipe = await browser.newContext({ viewport: { width: 360, height: 800 }, serviceWorkers: "block" });
     const operacao = await equipe.newPage();
-    await entrar(operacao, "Operação Dutelog");
+    await entrar(operacao, base, "Operação Dutelog");
     for (const rota of COORDENACAO) {
-      await operacao.evaluate((hash) => { window.location.hash = hash; }, rota);
-      await operacao.waitForTimeout(700);
+      const destino = new URL(base);
+      destino.hash = rota;
+      await abrir(operacao, destino.href);
       const resultado = await estoura(operacao);
       if (resultado.pagina || resultado.itens.length) falhas.push(`360 ${rota} ${JSON.stringify(resultado)}`);
     }

@@ -8,17 +8,17 @@ import { CampoData } from "./campo-data";
 let raiz: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-function Harness({ completarSemAno = false }: { completarSemAno?: boolean }) {
+function Harness({ completarSemAno = false, agora }: { completarSemAno?: boolean; agora?: Date }) {
   const [valor, setValor] = useState("");
-  return <CampoData aria-label="Data" value={valor} completarSemAno={completarSemAno} onChange={setValor} />;
+  return <CampoData aria-label="Data" value={valor} completarSemAno={completarSemAno} agora={agora} onChange={setValor} />;
 }
 
-function montar(completarSemAno = false) {
+function montar(completarSemAno = false, agora?: Date) {
   container = document.createElement("div");
   document.body.appendChild(container);
   raiz = createRoot(container);
   act(() => {
-    raiz!.render(<Harness completarSemAno={completarSemAno} />);
+    raiz!.render(<Harness completarSemAno={completarSemAno} agora={agora} />);
   });
   return container.querySelector("input")!;
 }
@@ -63,5 +63,13 @@ describe("CampoData", () => {
     digitar(campo, "08/12");
     act(() => container!.querySelector("input")!.dispatchEvent(new Event("blur", { bubbles: true })));
     expect(container!.querySelector("input")!.value).toMatch(/^08\/12\/\d{4}$/);
+  });
+
+  it("mostra 08/12/2027 ao lado do campo quando o ano é completado sozinho", () => {
+    const campo = montar(true, new Date("2026-12-20T15:00:00.000Z"));
+    digitar(campo, "08/12");
+    expect(container!.querySelector("[data-ano-completado]")?.textContent).toBe("08/12/2027");
+    digitar(container!.querySelector("input")!, "08/12/2026");
+    expect(container!.querySelector("[data-ano-completado]")).toBeNull();
   });
 });
