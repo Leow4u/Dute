@@ -1,0 +1,42 @@
+import { describe, expect, it } from "vitest";
+import { hojeNoPortal, problemaDaChegadaDoAviso } from "@workspace/dominio";
+import { dataParaExibir, lerDataDigitada, prazoDoPedidoEmIso, problemaDaData, problemaDoPrazoDoPedido } from "./data-do-campo";
+
+describe("data do portal", () => {
+  it("aceita digitação e colagem com e sem barras, limitando o ano a quatro dígitos", () => {
+    for (const entrada of ["29022028", "29/02/2028", "29/02/20289", "2028-02-29"]) {
+      const valor = lerDataDigitada(entrada);
+      expect(valor).toBe("2028-02-29");
+      expect(dataParaExibir(valor)).toBe("29/02/2028");
+    }
+  });
+
+  it("mantém dias incompletos e impossíveis editáveis, sem os normalizar para outro mês", () => {
+    for (const entrada of ["31/04/2028", "29/02/2027", "31/12/2"]) {
+      const valor = lerDataDigitada(entrada);
+      expect(dataParaExibir(valor)).toBe(entrada);
+      expect(problemaDaData(valor)).toBeTruthy();
+    }
+    expect(problemaDaData("")).toBeUndefined();
+    expect(lerDataDigitada("2027-02-29")).toBe("29/02/2027");
+  });
+
+  it("o prazo de um carrinho já guardado e o digitado agora valem na hora de São Paulo", () => {
+    const limite = new Date("2028-03-02T13:00:00Z");
+    expect(prazoDoPedidoEmIso("2028-03-02T10:00")).toBe(limite.toISOString());
+    expect(problemaDoPrazoDoPedido("2028-03-02T10:00", limite)).toBeNull();
+    expect(problemaDoPrazoDoPedido("2028-03-02T09:59", limite)).toContain("já passou");
+    for (const incompleto of ["02/03/2T10:00", "2028-03-02T", "2028-02-30T10:00"]) {
+      expect(prazoDoPedidoEmIso(incompleto)).toBeUndefined();
+      expect(problemaDoPrazoDoPedido(incompleto, limite)).toContain("válidos");
+    }
+  });
+
+  it("a chegada de hoje continua válida até a meia-noite de São Paulo", () => {
+    const hoje = hojeNoPortal(new Date("2028-04-02T01:30:00.000Z"));
+    expect(hoje).toBe("2028-04-01");
+    expect(problemaDaChegadaDoAviso("2028-04-01T03:00:00.000Z", hoje)).toBeUndefined();
+    expect(problemaDaChegadaDoAviso("2028-04-01T02:59:59.999Z", hoje)).toBeTruthy();
+    expect(problemaDaChegadaDoAviso("2028-04-31T12:00:00-03:00", hoje)).toBeTruthy();
+  });
+});

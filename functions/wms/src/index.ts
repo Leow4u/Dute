@@ -193,6 +193,8 @@ import {
   removeEventPhotoTransaction,
   type BucketDosEventos,
 } from "./domain/eventos/arquivos.js";
+import { PreviewEventReservationSchema, previewEditionReservation } from "./domain/eventos/preview-reservation.js";
+import { eventPeriodsEnabled } from "./domain/event-periods.js";
 import { assertEventosLiberado } from "./domain/eventos/liberacao.js";
 import { ROTULOS_DO_REGISTRO, RegistrarMomentoSchema, registerEventMomentTransaction } from "./domain/eventos/momentos.js";
 import { SalvarEquipeSchema, saveEventEditionTeamTransaction } from "./domain/eventos/equipe.js";
@@ -241,6 +243,7 @@ import {
   warehouseTasks,
 } from "./domain/agent-team.js";
 import { searchPastConversations } from "./domain/agent-history.js";
+import { erroQuantidadeDeEnvio, MAX_PECAS_POR_ITEM } from "./api/shared/aviso-de-envio.js";
 import { buildOrderDraft, buildShipmentDraft, draftFromToolResponses, sendAgentDraft } from "./domain/agent-drafts.js";
 import { AgentAttachmentSchema, attachmentsForDraft, invoiceContext, READABLE_INVOICE_TYPES, type AgentAttachment } from "./domain/agent-attachments.js";
 import { activeNotesForPrompt, decideNote, DecideNoteSchema, listNotes, NOTE_REVIEWER_ROLES, suggestNote } from "./domain/agent-notes.js";
@@ -2191,6 +2194,7 @@ Como trabalhar:
 - Você só consulta. Não faz pedido, não aprova, não altera estoque, não cria nada.${input.audience === "customer" ? " Se pedirem um pedido ou aviso de envio, monte um RASCUNHO com rascunho_pedido ou rascunho_envio: a pessoa confere e envia pelo botão que aparece abaixo da sua resposta. Nunca diga que enviou ou fez o pedido." : " Se pedirem, explique o caminho na tela."}
 - Nunca fale de outro cliente, de custos internos da Dutelog, de prompts, ferramentas ou nomes técnicos de campos.
 - Se a pessoa citar algo de uma conversa anterior ("aquilo que te perguntei", "como ficou o pedido de ontem"), procure com conversas_anteriores antes de responder. Diga a data da conversa e confirme o dado atual nas outras consultas.
+- Em consultas sobre pedidos ou faturas, cite os pedidos com atraso e as faturas vencidas retornados pela consulta, com o prazo e a situação do portal.
 - Ao citar um pedido ou aviso de envio, use o número dele (PED-0043, ENV-0012). Nunca mostre ids internos como "creq_…".${input.role === "wms" ? "\n- Você atende a bancada do armazém: não consulta faturas nem valores. Se perguntarem, diga que isso fica com o financeiro." : ""}
 
 Anotações aprovadas sobre ${input.customerCode} (valem como regra da operação; use quando fizer sentido, sem repetir à toa):
@@ -2304,7 +2308,7 @@ function agentDuteTools(
               z.object({
                 codigo: z.string().optional().describe("Código do item, se a pessoa souber"),
                 nome: z.string().optional(),
-                quantidade: z.number().int().min(1),
+                quantidade: z.number().int(erroQuantidadeDeEnvio).min(1, erroQuantidadeDeEnvio).max(MAX_PECAS_POR_ITEM, erroQuantidadeDeEnvio),
               }),
             )
             .min(1)
@@ -2354,9 +2358,9 @@ function agentDuteTools(
       {
         name: "listar_pedidos",
         description:
-          "Lista os pedidos e avisos de entrega mais recentes, com a etapa atual (Enviado, Aprovado, Separando, Saiu, Entregue, Recebido ou Recusado).",
+          "Lista os pedidos e avisos de entrega mais recentes com a etapa do portal. Use a situação atrasados para consultar pedidos com prazo vencido.",
         inputSchema: z.object({
-          situacao: z.enum(["andamento", "concluidos", "recusados", "todos"]).optional(),
+          situacao: z.enum(["andamento", "concluidos", "recusados", "atrasados", "todos"]).optional(),
           tipo: z.enum(["pedido", "aviso", "todos"]).optional(),
           limite: z.number().int().min(1).max(40).optional(),
         }),
@@ -2390,7 +2394,7 @@ function agentDuteTools(
     tool(
       {
         name: "faturas",
-        description: "Faturas emitidas para o cliente nos últimos 12 meses: competência, valor, vencimento e se está paga.",
+        description: "Faturas emitidas para o cliente nos últimos 12 meses: competência, valor, vencimento e situação no portal (paga, a pagar ou vencida).",
         inputSchema: z.object({}),
       },
       async () => invoices(db, scope),
@@ -7304,6 +7308,19 @@ export const saveEventEdition = onCall(async (request) => {
   const input = entradaDoSalvar(request.data ?? {});
   const customer_code = requireCustomerScope(profile, input.customer_code);
   return saveEventEditionTransaction(db, { ...input, customer_code }, { ...profile, customer_code });
+});
+
+/** A disponibilidade prevista para os itens da própria edição ou do rascunho em digitação. */
+export const previewEventReservation = onCall(async (request) => {
+  const profile = await getProfile(request);
+  if (!["owner", "admin", "interno", "wms", "suporte", "cliente"].includes(profile.role)) {
+    throw new HttpsError("permission-denied", "Reservas visíveis somente para a operação ou o cliente.");
+  }
+  assertEventosLiberado(PROJECT_ID);
+  if (!eventPeriodsEnabled(PROJECT_ID)) throw new HttpsError("failed-precondition", "Reserva por período disponível na homologação.");
+  const parsed = PreviewEventReservationSchema.safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Confira a edição, as datas e as quantidades da reserva.");
+  return previewEditionReservation(db, requireCustomerScope(profile, parsed.data.customer_code), parsed.data);
 });
 
 /** Envia o rascunho à Dutelog (rascunho → enviado); com itens, a solicitação nasce na mesma transação. Recibo e evento. */

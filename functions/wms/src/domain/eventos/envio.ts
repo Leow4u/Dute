@@ -26,8 +26,8 @@ import {
  * do envio, pelo deps.criarSolicitacao de sendEventEditionTransaction. A
  * chave evento:<id> dá à solicitação um id determinístico (creq_ e o digest
  * do cliente e da chave, em operations.ts): repetir o envio devolve a mesma,
- * sem segunda reserva. O saldo é o da conta de sempre, e a falta recusa o
- * envio inteiro, com a frase de createCustomerRequestTransaction. O código e
+ * sem duplicar o pedido. Na homologação, a confirmação consulta a janela
+ * da edição e compromete o SKU. O fluxo legado reserva no envio. O código e
  * o nome de cada item são os do estoque de agora (client_inventory): o item
  * cujo código mudou depois que entrou no evento recusa o envio. O
  * cancelamento (cancelarEdicaoComSolicitacao, a porta de cancelEventEdition)
@@ -88,7 +88,7 @@ export function solicitacaoDaEdicao(
  * depois que entrou no evento (o código corrigido pela Dutelog, ou o SKU que
  * virou outro produto depois de uma zeragem) recusa, sem gravar nada: a
  * reserva seria de outra peça, ou com o código errado. O SKU sem projeção
- * segue, e a conta do saldo recusa o que não tem saldo. A solicitação leva o
+ * segue para a validação de disponibilidade. A solicitação leva o
  * código e o nome do estoque.
  */
 export function criarSolicitacaoDaEdicao(

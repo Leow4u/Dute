@@ -43,7 +43,8 @@ describe("estoque do portal", () => {
 
   it("resumo do topo e contagens, sem arquivados", () => {
     const overview = stockOverview(products);
-    expect(overview).toEqual({ items: 5, pieces: 724, receiving: 0, withStock: 4, low: 1, zero: 1, archived: 1 });
+    expect(overview).toEqual({ items: 5, pieces: 724, available: 721, receiving: 0, withStock: 4, low: 1, zero: 1, archived: 1 });
+    expect(overviewLine(overview, true)).toBe("721 peças disponíveis em 4 itens · 1 abaixo do mínimo · 1 sem saldo");
     expect(overviewLine(overview)).toBe("724 peças em 5 itens · 1 abaixo do mínimo · 1 sem saldo");
     expect(overviewLine(stockOverview([products[2]!]))).toBe("435 peças em 1 item");
   });

@@ -27,6 +27,7 @@ export const COLECOES_DO_CLIENTE = [
   // Armazenagem
   "client_inventory",
   "client_request_status",
+  "client_order_tracking",
   "customer_requests",
   "movements",
   "client_documents",

@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { erroQuantidadeDeEnvio, MAX_PECAS_POR_ITEM, quantidadeDeEnvioValida } from "../api/shared/aviso-de-envio.js";
 import type { EscopoDoAgente } from "./agente-escopo.js";
 import { ferramenta, normalizado, numero, texto, type FerramentaDoAgente } from "./agente-ferramentas.js";
 import type { LeitorDoAgente, RegistroLido } from "./agente-leitor.js";
@@ -269,6 +270,9 @@ export async function rascunhoDoPedido(leitor: LeitorDoAgente, entrada: EntradaD
 export type EntradaDoEnvio = { fornecedor?: string; nota_fiscal?: string; chegada?: string; observacoes?: string; itens: Array<{ codigo?: string; nome?: string; quantidade: number }> };
 
 export async function rascunhoDoEnvio(leitor: LeitorDoAgente, entrada: EntradaDoEnvio) {
+  if (entrada.itens.some((item) => !quantidadeDeEnvioValida(item.quantidade))) {
+    throw new Error(erroQuantidadeDeEnvio);
+  }
   const itens = await estoqueDoRascunho(leitor);
   const porCodigo = new Map<string, RegistroLido>();
   for (const item of itens) {
@@ -278,8 +282,6 @@ export async function rascunhoDoEnvio(leitor: LeitorDoAgente, entrada: EntradaDo
     }
   }
   const linhas = entrada.itens.slice(0, LINHAS_DO_RASCUNHO).flatMap((pedido) => {
-    const quantidade = Math.floor(numero(pedido.quantidade));
-    if (quantidade <= 0) return [];
     const codigo = texto(pedido.codigo);
     const conhecido = codigo ? porCodigo.get(normalizado(codigo)) : undefined;
     const nome = texto(pedido.nome) || (conhecido ? texto(conhecido.product_name) : "");
@@ -289,7 +291,7 @@ export async function rascunhoDoEnvio(leitor: LeitorDoAgente, entrada: EntradaDo
         sku_code: conhecido ? texto(conhecido.sku_code) || undefined : undefined,
         codigo: conhecido ? codigoDe(conhecido) : codigo || undefined,
         nome: nome.slice(0, 200) || undefined,
-        quantidade,
+        quantidade: pedido.quantidade,
         situacao: conhecido ? ("no_estoque" as const) : codigo ? ("novo" as const) : ("codigo_a_definir" as const),
       },
     ];
@@ -400,7 +402,11 @@ export const FERRAMENTAS_COMUNS: readonly FerramentaDoAgente[] = [
       nota_fiscal: z.string().max(60).optional(),
       chegada: z.string().max(10).optional().describe("AAAA-MM-DD"),
       observacoes: z.string().max(1000).optional(),
-      itens: z.array(z.object({ codigo: z.string().max(80).optional(), nome: z.string().max(200).optional(), quantidade: z.number() })).min(1).max(40),
+      itens: z.array(z.object({
+        codigo: z.string().max(80).optional(),
+        nome: z.string().max(200).optional(),
+        quantidade: z.number().int(erroQuantidadeDeEnvio).min(1, erroQuantidadeDeEnvio).max(MAX_PECAS_POR_ITEM, erroQuantidadeDeEnvio),
+      })).min(1).max(40),
     }),
     para: doClienteComArmazenagem,
     executar: ({ leitor }, entrada) => rascunhoDoEnvio(leitor, entrada),

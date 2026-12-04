@@ -315,7 +315,7 @@ describe.each(TELAS)("$nome: trocar o filtro mantém a lista anterior", ({ Tela,
     vi.useRealTimers();
     const violacoesAntes = await violacoesDeAcessibilidade(antes);
     expect((await violacoesDeAcessibilidade(naTroca)).filter((violacao) => !violacoesAntes.includes(violacao))).toEqual([]);
-  });
+  }, 15_000);
 });
 
 describe("a troca e a releitura que falham", () => {

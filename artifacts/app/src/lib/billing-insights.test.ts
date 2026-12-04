@@ -45,7 +45,7 @@ describe("faturas fechadas", () => {
   it("só emitidas e pagas, da mais recente para a mais antiga, com os serviços", () => {
     const closed = closedInvoices(raw);
     expect(closed.map((item) => item.competencia)).toEqual(["2026-09", "2026-08", "2026-07"]);
-    expect(closed[0]).toMatchObject({ total: 23900, status: "emitida" });
+    expect(closed[0]).toMatchObject({ total: 23900, status: "a_pagar" });
     expect(closed[1]?.status).toBe("paga");
     expect(closed[0]?.services.map((service) => service.label)).toEqual(["Armazenamento", "Expedição"]);
   });

@@ -11,6 +11,7 @@
  * Configurações › Clientes e a tela de entrada por módulo (/).
  */
 
+import { EMULADORES_LIGADOS } from "./emuladores";
 import { SOMENTE_ARMAZENAGEM } from "./somente-armazenagem";
 
 export const AMBIENTES_LIBERADOS: readonly string[] = ["dute-homolog", "dute-prod"];
@@ -183,7 +184,7 @@ export const RECEBIMENTO_POR_CAIXA_LIBERADO = recebimentoPorCaixaLiberado(import
 export const EVENTOS_AMBIENTES_LIBERADOS: readonly string[] = ["dute-homolog", "dute-prod"];
 
 export function eventosLiberado(projectId: string | null | undefined): boolean {
-  return EVENTOS_AMBIENTES_LIBERADOS.includes(String(projectId ?? "").trim());
+  return EVENTOS_AMBIENTES_LIBERADOS.includes(String(projectId ?? "").trim()) || (EMULADORES_LIGADOS && projectId === "demo-dute-homolog");
 }
 
 /** Liberação das edições no portal e na Armazenagem para este build. */

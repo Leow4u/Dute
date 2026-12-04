@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { isPortalOrder, portalOrderStatus, portalTrackingRequestId, PORTAL_ORDER_LABEL } from "../api/shared/status-do-portal.js";
 import type { EscopoDoAgente } from "./agente-escopo.js";
 import { bate, diasDesde, ferramenta, instante, normalizado, numero, texto, type FerramentaDoAgente } from "./agente-ferramentas.js";
 import { LIMITE_DA_CONSULTA, type LeitorDoAgente, type RegistroLido } from "./agente-leitor.js";
@@ -89,60 +90,61 @@ export async function buscarItens(leitor: LeitorDoAgente, busca: string, limite 
 
 // --- Pedidos --------------------------------------------------------------------------------
 
-export const ETAPAS_DO_PEDIDO = ["Enviado", "Aprovado", "Separando", "Saiu", "Entregue"] as const;
-const SEPARANDO = new Set(["separating", "separated", "checking", "ready_to_dispatch", "picking", "packing"]);
-
-/** A mesma leitura de etapa do Início do portal (artifacts/app/src/lib/client-home.ts). */
-export function etapaDoPedido(pedido: Record<string, unknown>): string {
+function etapaDaSolicitacao(pedido: RegistroLido): string {
   const status = normalizado(pedido.status);
   const operacional = normalizado(pedido.operational_status);
-  if (["cancelled", "canceled", "cancelado"].includes(status)) return "Cancelado";
+  if (["cancelled", "canceled", "cancelado"].includes(status) || operacional === "cancelled") return "Cancelado";
   if (["rejected", "rejeitado", "rejeitada"].includes(status)) return "Recusado";
-  if (operacional === "delivered" || status === "closed" || status === "delivered") return "Entregue";
-  if (operacional === "received") return "Recebido";
-  if (operacional === "dispatched") return "Saiu";
-  if (SEPARANDO.has(operacional)) return "Separando";
-  if (status === "approved" || status === "aprovado" || operacional === "picking_planned") return "Aprovado";
+  if (operacional === "received" || status === "closed") return "Recebido";
+  if (status === "approved" || status === "aprovado" || operacional === "checking") return "Aprovado";
   return "Enviado";
 }
 
 export function tipoDoPedido(pedido: Record<string, unknown>): string {
   const tipo = normalizado(pedido.type);
   if (tipo.includes("receb") || tipo.includes("inbound")) return "aviso de entrega";
-  if (tipo.includes("retirada") || tipo.includes("saida") || tipo.includes("outbound") || tipo.includes("pedido")) return "pedido";
+  if (isPortalOrder(pedido)) return "pedido";
   return "solicitação";
 }
 
-function pedidoLido(pedido: RegistroLido) {
-  const etapa = etapaDoPedido(pedido);
+function pedidoLido(pedido: RegistroLido, acompanhamento: RegistroLido | undefined, agora: Date) {
+  const situacao = isPortalOrder(pedido) ? portalOrderStatus(pedido, acompanhamento, agora) : undefined;
+  const etapa = situacao?.label ?? etapaDaSolicitacao(pedido);
   return {
     id: pedido.id,
     // O número que a pessoa vê no portal (PED-0043, ENV-0012).
-    numero: texto(pedido.request_number) || undefined,
+    numero: texto(pedido.request_number) || texto(acompanhamento?.order_number) || undefined,
     titulo: texto(pedido.title) || tipoDoPedido(pedido),
     tipo: tipoDoPedido(pedido),
     etapa,
+    em_atraso: situacao?.overdue,
     motivo_recusa: etapa === "Recusado" ? texto(pedido.decision_reason) || undefined : undefined,
     criado_em: instante(pedido.created_at),
     atualizado_em: instante(pedido.updated_at),
     itens: numero(pedido.item_count) || undefined,
     pecas: numero(pedido.quantity_total) || undefined,
     destino: texto(pedido.destination) || undefined,
-    previsto_para: instante(pedido.due_at),
+    previsto_para: texto(pedido.due_at ?? acompanhamento?.due_at) || instante(pedido.due_at ?? acompanhamento?.due_at),
     fornecedor: texto(pedido.supplier) || undefined,
     nota_fiscal: texto(pedido.invoice_number) || undefined,
   };
 }
 
 async function pedidosRecentes(leitor: LeitorDoAgente) {
-  return leitor.doCliente("client_request_status", { ordem: [["updated_at", "desc"]], limite: 60 });
+  return leitor.doCliente("client_request_status", { ordem: [["updated_at", "desc"]], limite: 500 });
 }
 
-export type SituacaoDoPedido = "andamento" | "concluidos" | "recusados" | "todos";
+export type SituacaoDoPedido = "atrasados" | "andamento" | "concluidos" | "recusados" | "todos";
 
-export async function listarPedidos(leitor: LeitorDoAgente, entrada: { situacao?: SituacaoDoPedido; tipo?: "pedido" | "aviso" | "todos"; limite?: number }) {
+export async function listarPedidos(leitor: LeitorDoAgente, entrada: { situacao?: SituacaoDoPedido; tipo?: "pedido" | "aviso" | "todos"; limite?: number }, agora: Date) {
   const limite = Math.min(Math.max(entrada.limite ?? 15, 1), 40);
-  const pedidos = (await pedidosRecentes(leitor)).map(pedidoLido).filter((pedido) => {
+  const [recentes, acompanhamentos] = await Promise.all([
+    pedidosRecentes(leitor),
+    leitor.doCliente("client_order_tracking", { ordem: [["updated_at", "desc"]], limite: 500 }),
+  ]);
+  const porPedido = new Map(acompanhamentos.map((item) => [portalTrackingRequestId(item), item]));
+  const pedidos = recentes.map((pedido) => pedidoLido(pedido, porPedido.get(pedido.id), agora)).filter((pedido) => {
+    if (entrada.situacao === "atrasados" && !pedido.em_atraso) return false;
     if (entrada.tipo === "pedido" && pedido.tipo !== "pedido") return false;
     if (entrada.tipo === "aviso" && pedido.tipo !== "aviso de entrega") return false;
     const feito = pedido.etapa === "Entregue" || pedido.etapa === "Recebido";
@@ -151,10 +153,22 @@ export async function listarPedidos(leitor: LeitorDoAgente, entrada: { situacao?
     if (entrada.situacao === "recusados") return pedido.etapa === "Recusado";
     return true;
   });
-  return { total: pedidos.length, pedidos: pedidos.slice(0, limite), etapas: ETAPAS_DO_PEDIDO };
+  return {
+    total: pedidos.length,
+    atrasados: pedidos.filter((pedido) => pedido.em_atraso).length,
+    pedidos: pedidos.slice(0, limite),
+    etapas: [PORTAL_ORDER_LABEL.placed, PORTAL_ORDER_LABEL.confirmed, PORTAL_ORDER_LABEL.picking, PORTAL_ORDER_LABEL.dispatched, PORTAL_ORDER_LABEL.delivered],
+  };
 }
 
-export async function verPedido(leitor: LeitorDoAgente, referencia: string) {
+async function acompanhamentoDoPedido(leitor: LeitorDoAgente, pedido: RegistroLido) {
+  const peloId = await leitor.documento("client_order_tracking", texto(pedido.order_id) || `ord_${pedido.id}`);
+  if (peloId && portalTrackingRequestId(peloId) === pedido.id) return peloId;
+  const [publicado] = await leitor.doCliente("client_order_tracking", { onde: [["customer_request_id", "==", pedido.id]], limite: 1 });
+  return publicado;
+}
+
+export async function verPedido(leitor: LeitorDoAgente, referencia: string, agora: Date) {
   const procurado = texto(referencia);
   let pedido = procurado ? await leitor.documento("client_request_status", procurado) : null;
   if (!pedido) {
@@ -165,11 +179,14 @@ export async function verPedido(leitor: LeitorDoAgente, referencia: string) {
       ) ?? null;
   }
   if (!pedido) return { encontrado: false };
-  const origem = await leitor.documento("customer_requests", pedido.id);
+  const [origem, acompanhamento] = await Promise.all([
+    leitor.documento("customer_requests", pedido.id),
+    isPortalOrder(pedido) ? acompanhamentoDoPedido(leitor, pedido) : undefined,
+  ]);
   const itens = Array.isArray(origem?.items) ? (origem.items as Array<Record<string, unknown>>) : [];
   return {
     encontrado: true,
-    pedido: pedidoLido(pedido),
+    pedido: pedidoLido(pedido, acompanhamento, agora),
     itens: itens.slice(0, 60).map((item) => ({
       codigo: texto(item.client_item_code) || texto(item.sku_code) || texto(item.sku),
       nome: texto(item.product_name) || texto(item.name) || texto(item.description),
@@ -517,15 +534,15 @@ export const FERRAMENTAS_DA_ARMAZENAGEM: readonly FerramentaDoAgente[] = [
   }),
   ferramenta({
     nome: "listar_pedidos",
-    descricao: "Lista os pedidos e avisos de entrega mais recentes, com a etapa atual (Enviado, Aprovado, Separando, Saiu, Entregue, Recebido ou Recusado).",
+    descricao: "Lista os pedidos e avisos de entrega mais recentes, com a etapa publicada no portal, o prazo e os pedidos em atraso.",
     modulo: "wms",
     entrada: z.object({
-      situacao: z.enum(["andamento", "concluidos", "recusados", "todos"]).optional(),
+      situacao: z.enum(["andamento", "concluidos", "recusados", "atrasados", "todos"]).optional(),
       tipo: z.enum(["pedido", "aviso", "todos"]).optional(),
       limite: z.number().int().min(1).max(40).optional(),
     }),
     para: todos,
-    executar: ({ leitor }, entrada) => listarPedidos(leitor, entrada),
+    executar: ({ leitor, agora }, entrada) => listarPedidos(leitor, entrada, agora),
   }),
   ferramenta({
     nome: "ver_pedido",
@@ -533,7 +550,7 @@ export const FERRAMENTAS_DA_ARMAZENAGEM: readonly FerramentaDoAgente[] = [
     modulo: "wms",
     entrada: z.object({ referencia: z.string().max(200).describe("Número do pedido (ex.: 'PED-0043'), id ou palavras do título, ex.: 'Faria Lima'") }),
     para: todos,
-    executar: ({ leitor }, { referencia }) => verPedido(leitor, referencia),
+    executar: ({ leitor, agora }, { referencia }) => verPedido(leitor, referencia, agora),
   }),
   ferramenta({
     nome: "movimentacoes",

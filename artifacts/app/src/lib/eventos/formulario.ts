@@ -1,6 +1,7 @@
 import { LIMITES, formatarReais, problemaDoCronograma } from "@workspace/dominio";
 
 import { cronogramaDasLinhas, formatarDia, linhasDoFormulario, periodoDaEdicao, type LinhaDoCronograma } from "./cronograma";
+import { RESERVA_POR_PERIODO } from "./reserva";
 import { faltasDeSaldo, itemDeEntrada, resumoDosItens, textoDasFaltas, type ItemDeEntrada, type ItemLido, type ProdutoDoEstoque } from "./itens";
 import type { EventoView, PrecoDaEdicao } from "./leitura";
 import type { ConteudoDaEdicao, CriarEdicao, EdicaoView, MomentoView } from "./tipos";
@@ -36,7 +37,7 @@ export type GravadoDaEdicao = {
   itens: ItemDeEntrada[];
 };
 
-export type CampoDoFormulario = "nome" | "onde.local" | "cronograma" | "itens" | "coleta" | "observacoes";
+export type CampoDoFormulario = `data.${number}` | "rascunho" | "nome" | "onde.local" | "cronograma" | "itens" | "coleta" | "observacoes";
 
 /** O salvamento automático espera um segundo sem mudança. */
 export const ATRASO_DO_AUTOSAVE_MS = 1000;
@@ -197,7 +198,7 @@ export function problemasDoFormulario(form: FormularioDaEdicao, produtos: readon
   if (!comItensDoEstoque && !comColeta && !problemas.coleta) problemas.itens = "Escolha ao menos um item ou informe a coleta no cliente";
   const cronograma = problemaDoCronograma(cronogramaDasLinhas(form.cronograma), { comItensDoEstoque, comColeta });
   if (cronograma) problemas.cronograma = cronograma;
-  if (comItensDoEstoque) {
+  if (comItensDoEstoque && !RESERVA_POR_PERIODO) {
     const falta = textoDasFaltas(faltasDeSaldo(form.itens, produtos));
     if (falta) problemas.itens = falta;
   }

@@ -756,3 +756,15 @@ describe("Pedidos › Separar, dividir em volumes", () => {
     expect(await violacoesDeAcessibilidade(bancada(SEPARADA_EM_DOIS, DA_TAREFA_EM_DOIS, { operador: false }))).toEqual([]);
   });
 });
+
+it("a tarefa agendada abre a separação nos endereços atuais", () => {
+  const inicioAgendado = { pendente: false, iniciar: noop, erro: "Retorno do evento de teste em atraso." };
+  const painel = render("pronto", { itens: [], comecou: false, inicioAgendado });
+  expect(botao(painel, "Iniciar separação")).toBeTruthy();
+  expect(painel).toContain(inicioAgendado.erro);
+  const comAviso = { ...inicioAgendado, aviso: "Outro evento ainda aguarda a devolução.", erro: undefined };
+  expect(render("pronto", { itens: [], comecou: false, inicioAgendado: comAviso })).toContain(comAviso.aviso);
+  expect(painel).not.toContain("Imprimir lista");
+  expect(painel).not.toContain("Concluir separação");
+  expect(render("pronto", { itens: [], comecou: false, operador: false, inicioAgendado })).not.toContain("Iniciar separação");
+});

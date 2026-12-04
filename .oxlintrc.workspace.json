@@ -6,6 +6,10 @@
     "no-constant-binary-expression": "error",
     "no-dupe-else-if": "error",
     "no-dupe-keys": "error",
+    "no-duplicate-case": "error",
+    "no-debugger": "error",
+    "no-func-assign": "error",
+    "no-const-assign": "error",
     "no-fallthrough": "error",
     "no-loss-of-precision": "error",
     "no-unreachable": "error",
@@ -16,8 +20,11 @@
   "overrides": [
     {
       "files": ["artifacts/*/src/**/*.{ts,tsx}"],
-      "excludeFiles": ["**/*.test.{ts,tsx}"],
       "rules": { "react/rules-of-hooks": "error" }
+    },
+    {
+      "files": ["**/*.test.{ts,tsx}"],
+      "rules": { "react/rules-of-hooks": "off" }
     }
   ],
   "ignorePatterns": ["**/dist/**", "functions/*/lib/**", "functions/*/src/api/shared/**"]

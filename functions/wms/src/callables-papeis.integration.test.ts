@@ -173,6 +173,10 @@ const MATRIZ: Record<string, Linha> = {
   getOpeningInventorySession: { passam: ARMAZEM, recusa: SO_ARMAZEM },
   getSystemDashboard: { passam: OWNER, recusa: SO_PAINEL },
   // O cliente lê só as do próprio estoque, sem prateleira (parte 5 do FIFO por data).
+  previewEventReservation: {
+    passam: ["owner", "admin", "interno", "wms", "suporte", "cliente"],
+    recusa: "Reservas visíveis somente para a operação ou o cliente.",
+  },
   getStockDates: {
     passam: ["owner", "admin", "interno", "wms", "suporte", "cliente"],
     recusa: "Datas do estoque visíveis somente para a operação ou o cliente.",

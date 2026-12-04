@@ -468,7 +468,7 @@ function LayoutDoPortal({ children }: { children: ReactNode }) {
             className={cn(
               "mx-auto h-full",
               clientSurface
-                ? "max-w-none p-0"
+                ? "max-w-7xl p-0"
                 : "max-w-[1600px] p-5 md:p-8 lg:p-10",
             )}
           >

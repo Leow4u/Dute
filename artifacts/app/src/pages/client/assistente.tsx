@@ -1,3 +1,4 @@
+import { PORTAL_ORDER_LABEL } from "@workspace/dominio";
 import { useMemo } from "react";
 
 import { AgentScreen } from "@/components/agent/agent-screen";
@@ -5,10 +6,12 @@ import { AGENT_PATH, daySuggestions, type Suggestion } from "@/lib/agent-chat";
 import { clienteDoNucleo } from "@/lib/agente/cliente";
 import { ProvedorDoAgente } from "@/lib/agente/contexto";
 import { abreAgenteDoNucleo } from "@/lib/agente/navegacao";
+import { useAgoraDoPortal } from "@/lib/portal/use-agora";
 import { useAppUser } from "@/lib/auth";
-import { homeOrders, invoiceLines, orderTitle, ORDER_STEPS } from "@/lib/client-home";
+import { invoiceLines } from "@/lib/client-home";
+import { splitOrders } from "@/lib/orders";
 
-import { ClientDataBoundary, getInventoryItems, getInvoices, getRequests, toNumber, type ClientOverview } from "./shared";
+import { ClientDataBoundary, getInventoryItems, getInvoiceHistory, getOrders, getRequests, toNumber, type ClientOverview } from "./shared";
 
 /**
  * Agent Dute no portal: a tela única do agente, com sugestões do dia da conta.
@@ -17,20 +20,21 @@ import { ClientDataBoundary, getInventoryItems, getInvoices, getRequests, toNumb
  */
 
 function suggestionsFor(overview: ClientOverview, now: Date): Suggestion[] {
-  const requests = getRequests(overview) as Record<string, unknown>[];
-  const active = homeOrders(requests).find(({ progress }) => !progress.rejected && progress.step < 4);
+  const requests = (overview.request_history ?? getRequests(overview)) as Record<string, unknown>[];
+  const tracking = (overview.order_tracking ?? getOrders(overview)) as Record<string, unknown>[];
+  const active = splitOrders(requests, tracking, now).active.find((order) => order.stage !== "sending");
   const belowMinimum = (getInventoryItems(overview) as Record<string, unknown>[]).filter((item) => {
     const minimum = item.estoque_minimo;
     if (typeof minimum !== "number" || !Number.isFinite(minimum)) return false;
     const available = toNumber(item.qty_available ?? item.available ?? item.qty_on_hand);
     return available > 0 && available <= minimum;
   }).length;
-  const lastIssued = invoiceLines(getInvoices(overview) as Record<string, unknown>[], now).find(
+  const lastIssued = invoiceLines(getInvoiceHistory(overview), now).find(
     (line) => line.amount !== undefined,
   );
   return daySuggestions(
     {
-      activeOrder: active ? { title: orderTitle(active.request), stage: ORDER_STEPS[active.progress.step] } : null,
+      activeOrder: active ? { title: active.number, stage: PORTAL_ORDER_LABEL[active.stage], overdue: active.overdue } : null,
       belowMinimum,
       lastInvoice: lastIssued ? { label: lastIssued.label, detail: lastIssued.detail } : null,
     },
@@ -43,7 +47,8 @@ export function ClienteAssistente() {
 }
 
 function ClientAgent({ overview }: { overview: ClientOverview }) {
-  const suggestions = useMemo(() => suggestionsFor(overview, new Date()), [overview]);
+  const now = useAgoraDoPortal();
+  const suggestions = useMemo(() => suggestionsFor(overview, now), [overview, now]);
   const { user } = useAppUser();
   const customerCode = user?.publicMetadata.customer_code?.trim() ?? "";
   const nucleo = useMemo(() => (customerCode && abreAgenteDoNucleo(user?.publicMetadata.role) ? clienteDoNucleo("wms", customerCode) : null), [customerCode, user?.publicMetadata.role]);

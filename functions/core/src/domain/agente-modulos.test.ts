@@ -253,10 +253,34 @@ describe("o Financeiro, com valor", () => {
   it("as faturas do cliente: as da armazenagem e as dos serviços", async () => {
     const lista = await rodar("faturas", escopo("cliente"));
     assert.deepEqual(lista.armazenagem.map((linha: Record<string, unknown>) => [linha.competencia, linha.situacao, linha.total]), [
-      ["2026-09", "Emitida", "R$ 3.000,00"],
+      ["2026-09", "A pagar", "R$ 3.000,00"],
       ["2026-08", "Paga", "R$ 2.800,00"],
     ]);
-    assert.deepEqual(lista.servicos.map((linha: Record<string, unknown>) => [linha.nf, linha.situacao, linha.saldo, linha.vencimento]), [["1234 série 1", "Enviada", "R$ 10.000,00", "2026-10-10"]]);
+    assert.deepEqual(lista.servicos.map((linha: Record<string, unknown>) => [linha.nf, linha.situacao, linha.situacao_cobranca, linha.saldo, linha.vencimento]), [["1234 série 1", "Enviada", "Vencida", "R$ 10.000,00", "2026-10-10"]]);
+  });
+
+  it("considera o dia da consulta, pagamentos e prévias como o portal", async () => {
+    const cliente = "TESTE";
+    const dados = {
+      client_invoices: porId(
+        { id: "1", customer_code: cliente, competencia: "2026-10", status: "aberto" },
+        { id: "2", customer_code: cliente, competencia: "2026-09", status: "emitido", vencimento: "2026-10-22" },
+        { id: "3", customer_code: cliente, competencia: "2026-08", status: "emitido", payment_status: "paid", due_at: "2026-10-20" },
+      ),
+      client_faturas: porId(
+        { id: "1", customer_code: cliente, nf: { numero: "1" }, status: "emitida", valor_cents: 1000, vencimento: "2026-10-23" },
+        { id: "2", customer_code: cliente, nf: { numero: "2" }, status: "enviada", valor_cents: 1000, recebido_cents: 1000, vencimento: "2026-10-20" },
+      ),
+    };
+    const lista = await rodarCom(dados, "faturas", escopo("cliente", cliente));
+    assert.deepEqual(lista.armazenagem.map((linha: Record<string, unknown>) => [linha.competencia, linha.situacao]), [
+      ["2026-09", "Vencida"], ["2026-08", "Paga"],
+    ]);
+    assert.deepEqual(lista.servicos.map((linha: Record<string, unknown>) => [linha.situacao, linha.situacao_cobranca]), [
+      ["Emitida", "A vencer"], ["Enviada", "Paga"],
+    ]);
+    const aberto = await rodarCom(dados, "a_receber", escopo("financeiro", cliente));
+    assert.deepEqual(aberto.armazenagem_em_aberto.map((linha: Record<string, unknown>) => linha.competencia), ["2026-09"]);
   });
 
   it("o a receber da equipe: o saldo, o vencido e os dias em atraso", async () => {

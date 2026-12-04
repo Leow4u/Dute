@@ -43,7 +43,7 @@ let registrados: RegistroNaFila[] = [];
 let raiz: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-function NoCelular() {
+function NoCelular({ ficha = FICHA }: { ficha?: FichaDaOs }) {
   const [pendentes, setPendentes] = useState<RegistroNaFila[]>([]);
   registrados = pendentes;
   return (
@@ -51,7 +51,7 @@ function NoCelular() {
       <CampoOsView
         estado="pronto"
         numero="10211-01"
-        ficha={FICHA}
+        ficha={ficha}
         uid="uid-carlos"
         pendentes={pendentes}
         urls={{}}
@@ -65,11 +65,11 @@ function NoCelular() {
   );
 }
 
-async function abrir() {
+async function abrir(ficha = FICHA) {
   container = document.createElement("div");
   document.body.appendChild(container);
   raiz = createRoot(container);
-  await act(async () => raiz!.render(<NoCelular />));
+  await act(async () => raiz!.render(<NoCelular ficha={ficha} />));
 }
 
 function botao(texto: string | RegExp): HTMLButtonElement {
@@ -112,6 +112,17 @@ describe("o toque duplo no celular", () => {
     await tocar(botao("Saída de Diego Alves"));
     expect(registrados.map((registro) => [registro.dados.colaborador_id, registro.dados.tipo])).toEqual([[DIEGO, "entrada"]]);
   });
+});
+
+it("bloqueia a foto e o envio da ocorrência aberta quando a OS é cancelada", async () => {
+  const ficha = fichaDaLeitura("90001-01", { status: "agendada", edicao: 1, demanda: "90001", customer_code: "TESTE" })!;
+  await abrir(ficha);
+  await tocar(botao("Registrar ocorrência"));
+  const dialogo = document.querySelector('[role="dialog"]')!;
+  expect(dialogo.querySelector<HTMLInputElement>('input[type="file"]')?.disabled).toBe(false);
+  await act(async () => raiz!.render(<NoCelular ficha={{ ...ficha, status: "cancelada" }} />));
+  expect(dialogo.querySelector<HTMLInputElement>('input[type="file"]')?.disabled).toBe(true);
+  expect(dialogo.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
 });
 
 describe("A OS no campo sem conexão (carregamento v2, parte 13j)", () => {

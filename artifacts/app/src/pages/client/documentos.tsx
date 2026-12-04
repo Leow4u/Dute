@@ -36,7 +36,7 @@ export function ClienteDocumentos() {
   const [search, setSearch] = useState("");
   const [kind, setKind] = useState<PortalDocumentKind | "all">("all");
   return (
-    <ClientDataBoundary titulo="Documentos" largura="max-w-6xl">
+    <ClientDataBoundary titulo="Documentos">
       {(overview) => {
         const rows = portalDocuments(
           overview.document_history ?? [],
@@ -48,7 +48,7 @@ export function ClienteDocumentos() {
         const chips = PORTAL_DOCUMENT_KINDS.filter((item) => counts.get(item.kind));
         return (
           <main className="h-full min-h-0 w-full overflow-y-auto px-4 py-5 sm:px-6 lg:px-8">
-            <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 pb-8">
+            <div className="mx-auto flex w-full flex-col gap-4 pb-8">
               <PageHeader
                 title="Documentos"
                 description="Contratos, comprovantes, notas fiscais e faturas da sua conta."

@@ -3011,7 +3011,7 @@ const TEXTOS_DO_PEDIDO = [
   "1 item · 2 peças",
   "Tela cheia",
   TOALHA.product_name,
-  `${TOALHA.client_item_code} · 670 disponíveis`,
+  `${TOALHA.client_item_code} · 2 no carrinho · 672 disponíveis`,
   "Nome do pedido (opcional)",
   "Entregar em",
   "*",

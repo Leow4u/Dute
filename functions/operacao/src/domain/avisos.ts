@@ -167,6 +167,8 @@ export type Aviso = {
   customer_code: string;
   titulo: string;
   texto: string;
+  /** Descrição do estoque para o sino. O e-mail usa as referências do cliente em texto. */
+  texto_portal?: string;
   /** A tela do portal que o aviso abre. */
   link: string;
   /** A entidade do aviso: a OS, a NF ou a solicitação. */
@@ -257,11 +259,14 @@ export function avisoDoEvento(evento: EventoLido, documento: Record<string, unkn
       if (!itens.length) return null;
       const dias = Number(registro(documento.regra).parado_dias) || 90;
       const codigos = itens.map((item) => texto(item.client_item_code) || texto(item.sku_code));
+      const nomes = itens.map(nomeDoItem).filter(Boolean);
+      const periodo = `Sem movimento há ${dias} dias ou mais`;
       return {
         modelo,
         customer_code: customerCode,
         titulo: itens.length === 1 ? "1 item parado no estoque" : `${itens.length} itens parados no estoque`,
-        texto: [`Sem movimento há ${dias} dias ou mais`, codigosEmTexto(codigos)].join(" · "),
+        texto: [periodo, listaEmTexto(codigos)].join(" · "),
+        texto_portal: [periodo, listaEmTexto(nomes)].filter(Boolean).join(" · "),
         link: "/portal/estoque",
         entidade: id,
       };
@@ -279,11 +284,17 @@ export function avisoDoEvento(evento: EventoLido, documento: Record<string, unkn
       // O evento descreve o que entrou; reservas ou saídas posteriores podem mudar o saldo.
       const quantidade = (valor: number) => valor.toLocaleString("pt-BR", { maximumSignificantDigits: 15 });
       const resumo = itens.map((item) => `${texto(item.client_item_code) || texto(item.sku_code)} (${quantidade(item.quantity as number)} un.)`);
+      const nomes = itens.flatMap((item) => {
+        const nome = nomeDoItem(item);
+        return nome ? [`${nome} (${quantidade(item.quantity as number)} un.)`] : [];
+      });
+      const recebidas = total === 1 ? "1 unidade recebida e guardada" : `${quantidade(total)} unidades recebidas e guardadas`;
       return {
         modelo,
         customer_code: customerCode,
         titulo: "Produtos disponíveis em estoque",
-        texto: `${quantidade(total)} un. recebidas e guardadas · ${codigosEmTexto(resumo)}. Consulte o saldo atual no estoque.`,
+        texto: `${quantidade(total)} un. recebidas e guardadas · ${listaEmTexto(resumo)}. Consulte o saldo atual no estoque.`,
+        texto_portal: [recebidas, listaEmTexto(nomes)].filter(Boolean).join(" · "),
         link: "/portal/estoque",
         entidade: id,
       };
@@ -291,10 +302,17 @@ export function avisoDoEvento(evento: EventoLido, documento: Record<string, unkn
   }
 }
 
+function nomeDoItem(item: Record<string, unknown>): string {
+  const nome = texto(item.product_name);
+  if (!nome || nome === texto(item.sku_code) || nome === texto(item.client_item_code)) return "";
+  return [nome, texto(item.size)].filter(Boolean).join(" ");
+}
+
 /** "POLO-M", "POLO-M e JAQ-G", "POLO-M, JAQ-G, CAL-42 e mais 2". */
-function codigosEmTexto(codigos: readonly string[]): string {
-  if (codigos.length > 3) return `${codigos.slice(0, 3).join(", ")} e mais ${codigos.length - 3}`;
-  return codigos.length === 1 ? (codigos[0] ?? "") : `${codigos.slice(0, -1).join(", ")} e ${codigos.at(-1)}`;
+function listaEmTexto(itens: readonly string[]): string {
+  if (itens.length > 3) return `${itens.slice(0, 3).join(", ")} e mais ${itens.length - 3}`;
+  if (itens.length < 2) return itens[0] ?? "";
+  return `${itens.slice(0, -1).join(", ")} e ${itens.at(-1)}`;
 }
 
 /** O módulo está no contrato do cliente? `modulos` é o que vale de `client_access.modules`. */
