@@ -96,6 +96,8 @@ describe("cadastro lido do Firestore", () => {
     const selo = (data: Record<string, unknown>) => cadastroDoDocumento("x", { name: "X", ...data })?.moduloArmazenagem;
     expect(selo({ code: "ALFA", sku_prefix: "ALFA", modules: ["operacao"] })).toBe(false);
     expect(selo({ code: "ALFA", modules: ["wms", "financeiro"] })).toBe(true);
+    expect(selo({ code: "ALFA", modules: ["WMS"] })).toBe(true);
+    expect(selo({ code: "ALFA", modules: [" wms "] })).toBe(true);
     expect(selo({ code: "ALFA", sku_prefix: "ALFA" })).toBe(false);
     expect(selo({ customer_code: LEGACY_CUSTOMER_CODE })).toBe(true);
     expect(selo({ customer_code: LEGACY_CUSTOMER_CODE, modules: ["operacao"] })).toBe(false);

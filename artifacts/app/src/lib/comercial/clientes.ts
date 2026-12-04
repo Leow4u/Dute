@@ -119,7 +119,10 @@ function temArmazenagem(data: Registro): boolean {
  * ela continua só na trava de identidade (temArmazenagem).
  */
 export function temModuloArmazenagem(data: Registro): boolean {
-  if (Array.isArray(data.modules)) return data.modules.includes("wms");
+  if (Array.isArray(data.modules)) {
+    const modulos = data.modules.map((modulo) => (typeof modulo === "string" ? modulo.trim().toLowerCase() : ""));
+    return modulos.includes("wms");
+  }
   const legado = canonico(LEGACY_CUSTOMER_CODE);
   return [data.code, data.customer_code].some((code) => canonico(code) === legado);
 }
