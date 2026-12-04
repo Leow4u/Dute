@@ -702,7 +702,7 @@ describe("leitura estreita do Receber", () => {
     const corpo = await resposta.json();
     expect(corpo.queues.receiving).toBeDefined();
     expect(corpo.queues.putaway).toBeDefined();
-    expect(lidas).toEqual(expect.arrayContaining(["inbound_receipts", "putaway_tasks"]));
+    expect(lidas).toEqual(expect.arrayContaining(["inbound_receipts", "putaway_tasks", "ai_agent_inbox", "quality_exceptions"]));
     for (const colecao of ["pick_tasks", "pack_tasks", "shipments", "skus", "stock_balances", "pick_lines", "order_items", "stock_reservations"]) {
       expect(lidas, colecao).not.toContain(colecao);
     }

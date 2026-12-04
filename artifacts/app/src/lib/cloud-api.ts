@@ -1705,7 +1705,8 @@ async function getWarehouseOps(escopo: "completo" | "receber" = "completo") {
     receber ? nada() : readLimited(collectionNames.pickTasks, OPS_TASK_READ_CAP, "updated_at", "desc"),
     receber ? nada() : readLimited(collectionNames.packTasks, OPS_TASK_READ_CAP, "updated_at", "desc"),
     receber ? nada() : readLimited(collectionNames.shipments, OPS_TASK_READ_CAP, "updated_at", "desc"),
-    receber ? nada() : readLimited(collectionNames.agentInbox, 100, "created_at", "desc"),
+    // A ficha da chegada mostra o aviso desta caixa (alerts da resposta).
+    readLimited(collectionNames.agentInbox, 100, "created_at", "desc"),
   ])) as AnyRecord[][];
 
   const locations: AnyRecord[] = savedLocations.length
@@ -2797,9 +2798,9 @@ async function route(
   if (pathname === "/api/warehouse/ops" && method === "GET") {
     return json(await getWarehouseOps());
   }
-  // A primeira pintura do Receber: chegadas, guardas e a divergência delas.
-  // Os avisos continuam em /api/customer-requests. Pedidos e o Início seguem
-  // na leitura completa.
+  // A primeira pintura do Receber: chegadas, guardas, a divergência e o
+  // aviso da caixa do agente. Os avisos de envio continuam em
+  // /api/customer-requests. Pedidos e o Início seguem na leitura completa.
   if (pathname === "/api/warehouse/receber" && method === "GET") {
     return json(await getWarehouseOps("receber"));
   }
