@@ -9,6 +9,12 @@ import { SERVICO_ROTULO, milesimos } from "./hoje";
  * feito, as fotos, a equipe, os veículos e o histórico). Sem valor.
  */
 
+export const MOTIVO_FOTO_BLOQUEADA = "A OS precisa estar agendada ou em execução para receber foto";
+
+export function aceitaFoto(status: StatusDaOs): boolean {
+  return status === "agendada" || status === "em_execucao";
+}
+
 /** A ordem das etapas, igual a functions/operacao/src/domain/execucao.ts (o teste trava). */
 export const ETAPAS_DA_OS = ["saida_patio", "chegada_origem", "carregamento", "saida_origem", "chegada_destino", "montagem", "fim"] as const;
 export type EtapaDaOs = (typeof ETAPAS_DA_OS)[number];

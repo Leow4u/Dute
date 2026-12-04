@@ -1,3 +1,4 @@
+import { JSDOM } from "jsdom";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Router } from "wouter";
@@ -179,11 +180,32 @@ describe("OS em execução no celular", () => {
   it("concluída não recebe registro; carregando e não encontrada", () => {
     const textos = textosDaTela(renderOs({ ficha: { ...FICHA, status: "em_revisao" } }));
     expect(textos).toContain("OS concluída");
-    expect(textos).not.toContain("Tirar foto");
+    expect(textos).not.toContain("Registrar ocorrência");
     // Lendo: nada escrito antes de 300 ms; a região da espera (a caixa e o gerúndio) guarda o lugar (parte 13g).
     expect(textosDaTela(renderOs({ estado: "carregando", ficha: null }))).not.toContain("Carregando");
     expect(renderOs({ estado: "carregando", ficha: null })).toContain("data-carregando-na-regiao");
     expect(textosDaTela(renderOs({ estado: "nao_encontrada", ficha: null }))).toContain("OS 10211-01 não encontrada");
+  });
+
+  it.each([
+    ["agendada", false], ["em_execucao", false],
+    ["aberta", true], ["em_revisao", true], ["revisada", true], ["cancelada", true],
+  ] as const)("Tirar foto na OS %s: bloqueado = %s", (status, bloqueado) => {
+    const ficha = fichaDaLeitura("90001-01", { status, edicao: 1, demanda: "90001", customer_code: "TESTE" });
+    const tela = JSDOM.fragment(renderOs({ ficha }));
+    const camera = tela.querySelector<HTMLInputElement>('input[type="file"]');
+    expect(camera?.labels?.[0]?.textContent).toBe("Tirar foto");
+    expect(camera?.disabled).toBe(bloqueado);
+    const motivo = tela.getElementById(camera?.getAttribute("aria-describedby") ?? "");
+    expect(motivo?.textContent).toBe(bloqueado ? "A OS precisa estar agendada ou em execução para receber foto" : undefined);
+  });
+
+  it("oculta a câmera quando a conclusão da OS está guardada no celular", () => {
+    const ficha = fichaDaLeitura("90001-01", { status: "em_execucao", edicao: 1, demanda: "90001", customer_code: "TESTE" });
+    const conclusao = registroNovo({ callable: "completeServiceOrder", dados: { numero: "90001-01" }, rotulo: "Concluir OS" }, "teste", AGORA);
+    const textos = textosDaTela(renderOs({ ficha, pendentes: [conclusao] }));
+    expect(textos).toContain("OS concluída · guardada");
+    expect(textos).not.toContain("Tirar foto");
   });
 
   it("sem legenda: só rótulos, dados e ações", () => {
