@@ -10,6 +10,7 @@ import {
   selo,
   seloNeutro,
 } from "@/components/operacao/partes";
+import { ProximoPassoComercial } from "@/components/operacao/proximo-passo-comercial";
 import { Button } from "@/components/ui/button";
 import { formatarData } from "@/lib/operacao/cadastro";
 import {
@@ -486,6 +487,7 @@ export function DemandaView({
           <span>{ENTRADA_ROTULO[entradaNaTela(demanda)]}</span>
         </p>
       </header>
+      {demanda.proximoPassoComercial ? <ProximoPassoComercial numero={demanda.numero} /> : null}
       {erro ? (
         <p role="alert" className="text-sm text-destructive">
           {erro}

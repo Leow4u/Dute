@@ -45,6 +45,7 @@ export const ETAPA_NA_OPERACAO_ROTULO: Record<EtapaNaOperacao, string> = {
 
 /** A demanda com o que a ficha mostra além do Hoje. */
 export type DemandaDaOperacao = DemandaDoHoje & {
+  proximoPassoComercial?: boolean;
   recebidaEm: string | null;
   canal: string | null;
   /** Quem pediu, na direta (nome e telefone digitados na Operação). */
@@ -55,6 +56,13 @@ export type DemandaDaOperacao = DemandaDoHoje & {
 
 function texto(valor: unknown): string {
   return typeof valor === "string" ? valor.trim() : "";
+}
+
+export function mostraProximoPassoComercial(dados: Record<string, unknown>): boolean {
+  if (dados.etapa !== "para_planejar" || !dados.operacao || typeof dados.operacao !== "object") return false;
+  const { os_revisadas, os_em_aberto } = dados.operacao as Record<string, unknown>;
+  return Array.isArray(os_revisadas) && os_revisadas.some((os) => texto(os)) &&
+    Array.isArray(os_em_aberto) && os_em_aberto.length === 0;
 }
 
 function localDaLeitura(valor: unknown): DemandaDaOperacao["origem"] {
@@ -71,6 +79,7 @@ export function demandaDaOperacao(id: string, data: Record<string, unknown>): De
   const pedido = data.pedido_por && typeof data.pedido_por === "object" ? (data.pedido_por as Record<string, unknown>) : null;
   return {
     ...base,
+    proximoPassoComercial: mostraProximoPassoComercial(data),
     recebidaEm: texto(data.recebida_em) || null,
     canal: texto(data.canal) || null,
     pedidoPor: pedido && texto(pedido.nome) ? { nome: texto(pedido.nome), telefone: texto(pedido.telefone) || null } : null,

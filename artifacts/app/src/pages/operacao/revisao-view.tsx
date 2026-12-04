@@ -3,6 +3,7 @@ import { Link } from "wouter";
 import { AlertTriangle, Check, ImageIcon, Printer } from "lucide-react";
 
 import { COR_DO_STATUS, ROTULO_DO_STATUS, selo } from "@/components/operacao/partes";
+import { ProximoPassoComercial } from "@/components/operacao/proximo-passo-comercial";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -380,6 +381,7 @@ function OsDaVez({
 
 export function RevisaoView({
   estado,
+  demandaParaOComercial,
   cartoes,
   selecionada,
   os,
@@ -392,6 +394,7 @@ export function RevisaoView({
   leitura = SEM_NOVA_TENTATIVA,
 }: {
   estado: EstadoDaRevisao;
+  demandaParaOComercial?: string | null;
   cartoes: readonly CartaoParaRevisar[];
   selecionada: string | null;
   os: OsDaRevisao | null;
@@ -407,6 +410,7 @@ export function RevisaoView({
   return (
     <section className="flex flex-col gap-6">
       <h1 className="text-3xl font-bold tracking-tight text-foreground">Revisão</h1>
+      {estado === "pronto" && demandaParaOComercial ? <ProximoPassoComercial numero={demandaParaOComercial} /> : null}
       {estado === "carregando" ? <CarregandoNaRegiao rotulo="Carregando as OS para revisar…" continuaARota onTentar={leitura.tentar} /> : null}
       {estado === "erro" ? <FalhaAoVivo leitura={leitura} mensagem="Não foi possível carregar as OS para revisar." /> : null}
       {estado === "pronto" ? <FaixaAoVivo leitura={leitura} /> : null}

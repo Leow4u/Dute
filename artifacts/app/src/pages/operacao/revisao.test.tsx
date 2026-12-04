@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const estado = vi.hoisted(() => ({
   emRevisao: [] as Array<{ id: string; dados: Record<string, unknown> }>,
+  demanda: null as Record<string, unknown> | null,
   chamadas: [] as Array<{ nome: string; dados: Record<string, unknown> }>,
 }));
 
@@ -33,7 +34,10 @@ vi.mock("@/lib/operacao/leitura", () => ({
     itens: chave === "service_orders:em_revisao" ? estado.emRevisao.map((os) => mapear(os.id, os.dados)).filter(Boolean) : [],
     erro: false,
   }),
-  useDocumento: () => ({ item: null, erro: false }),
+  useDocumento: (chave: string | null, _referencia: unknown, mapear: (id: string, dados: Record<string, unknown>) => unknown) => ({
+    item: chave === "demands/90001" && estado.demanda ? mapear("90001", estado.demanda) : null,
+    erro: false,
+  }),
 }));
 
 vi.mock("@/lib/operacao/use-urls-das-fotos", () => ({ useUrlsDasFotos: () => ({}) }));
@@ -75,6 +79,7 @@ function osNaTela(): string {
 beforeEach(() => {
   window.history.replaceState({}, "", "/operacao/revisao");
   estado.chamadas = [];
+  estado.demanda = null;
   estado.emRevisao = [emRevisao("10045-02", "2026-10-24T20:00:00.000Z")];
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -82,6 +87,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   act(() => raiz?.unmount());
   container?.remove();
   raiz = null;
@@ -111,5 +117,40 @@ describe("a OS da vez na Revisão", () => {
     estado.emRevisao = estado.emRevisao.filter((os) => os.id !== "10045-02");
     await mostrar();
     expect(osNaTela()).toBe("OS 10045-01");
+  });
+
+  it.each([
+    { caso: "revisão local com outra OS na fila", local: true },
+    { caso: "revisão em outra sessão que esvazia a fila", local: false },
+  ])("mostra o próximo passo até o Comercial avançar a etapa: $caso", async ({ local }) => {
+    vi.stubEnv("VITE_FIREBASE_PROJECT_ID", "dute-homolog");
+    const dadosOs = { demanda: "90001", customer_code: "CLIENTE_TESTE", status: "em_revisao", edicao: 1 };
+    estado.emRevisao = [{ id: "90001-02", dados: dadosOs }];
+    estado.demanda = {
+      customer_code: "CLIENTE_TESTE", etapa: "para_planejar",
+      operacao: { os_revisadas: ["90001-01"], os_em_aberto: ["90001-02"] },
+    };
+    const link = () => container!.querySelector('a[href="/comercial/orcamento?numero=90001"]');
+    await mostrar();
+    if (local) {
+      const concluir = [...container!.querySelectorAll("button")].find((botao) => rotuloDoBotao(botao) === "Concluir revisão")!;
+      await act(async () => concluir.click());
+    }
+    estado.emRevisao = local ? [{ id: "90002-01", dados: { ...dadosOs, demanda: "90002" } }] : [];
+    await mostrar();
+    expect(container!.textContent).not.toContain("Próximo passo");
+    expect(link()).toBeNull();
+
+    estado.demanda.operacao = { os_revisadas: ["90001-01", "90001-02"], os_em_aberto: [] };
+    await mostrar();
+    expect(osNaTela()).toBe(local ? "OS 90002-01" : "");
+    expect(container!.textContent).toContain("Próximo passo");
+    expect(link()?.textContent).toBe("Comercial: registrar execução e validar para liberar o faturamento");
+
+    estado.demanda.etapa = "execucao_a_orcar";
+    await mostrar();
+    expect(container!.textContent).not.toContain("Próximo passo");
+    expect(link()).toBeNull();
+    expect(estado.chamadas.map((chamada) => chamada.nome)).toEqual(local ? ["reviewServiceOrder"] : []);
   });
 });
