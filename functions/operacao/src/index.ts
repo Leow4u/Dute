@@ -4,6 +4,7 @@ import { getStorage } from "firebase-admin/storage";
 import { getAuth } from "firebase-admin/auth";
 import { HttpsError, onCall, onRequest } from "firebase-functions/https";
 import { setGlobalOptions } from "firebase-functions/v2";
+import { onDocumentWritten } from "firebase-functions/v2/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 
 import { REMETENTE_DOS_AVISOS, emailParaQualquerContato, enderecoDoApp, segredosDoResend } from "./domain/avisos.js";
@@ -27,6 +28,9 @@ import { declineServiceRequestFor, requestServiceFor } from "./domain/solicitaca
 import { getRoomBoardFor } from "./domain/tv-leitura.js";
 import { sendSurveyToCommercialFor } from "./domain/vistoria-gravacao.js";
 import { PROJECT_ID } from "./project.js";
+import { segredosDaInfleet } from "./infleet-deploy.js";
+import { limparRastreioObsoleto, mudouVinculoDoRastreio, sincronizarRastreio } from "./domain/rastreio-gravacao.js";
+import { provedorDaHomologacao } from "./domain/rastreio.js";
 import { createApiHandler } from "./api/handler.js";
 import { apiBrowserOrigins } from "./api/browser.js";
 
@@ -214,6 +218,20 @@ export const runDailyAlerts = onSchedule({ schedule: "every day 06:00", timeZone
   if (!operacaoLiberada(PROJECT_ID)) return;
   const resultado = await runDailyAlertsFor(db);
   console.info("runDailyAlerts", resultado);
+});
+
+/** Somente veículos vinculados a OS em andamento, em uma execução por vez. */
+export const syncInfleetTracking = onSchedule({ schedule: "every 5 minutes", timeZone: "America/Sao_Paulo", timeoutSeconds: 540, maxInstances: 1, concurrency: 1, omit: PROJECT_ID !== "dute-homolog", secrets: segredosDaInfleet(PROJECT_ID) }, async () => {
+  if (PROJECT_ID !== "dute-homolog" || !operacaoLiberada(PROJECT_ID)) return;
+  await sincronizarRastreio(db, provedorDaHomologacao(PROJECT_ID, process.env));
+});
+
+export const clearStaleServiceTracking = onDocumentWritten({ document: "service_orders/{numero}", retry: true, omit: PROJECT_ID !== "dute-homolog" }, async (event) => {
+  if (PROJECT_ID !== "dute-homolog" || !operacaoLiberada(PROJECT_ID)) return;
+  const numero = event.params.numero;
+  if (mudouVinculoDoRastreio(numero, event.data?.before.data(), event.data?.after.data())) {
+    await limparRastreioObsoleto(db, numero);
+  }
 });
 
 /**

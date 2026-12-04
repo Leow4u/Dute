@@ -64,12 +64,17 @@ describe("callables da Operação", () => {
     }
   });
 
-  it("as functions agendadas são a rotina diária (parte 3.13a), a da retenção (LGPD, decisão 8) e a dos avisos (parte 4.6a), e conferem a liberação antes de tudo", () => {
+  it("as quatro rotinas agendadas conferem a liberação e só o rastreamento de homologação pode receber o token Infleet", () => {
     const agendadas = [...index.matchAll(/^export const (\w+) = onSchedule\(/gm)].map((match) => match[1]);
-    assert.deepEqual(agendadas, ["runDailyAlerts", "runOperacaoRetention", "runNotifications"]);
+    assert.deepEqual(agendadas, ["runDailyAlerts", "syncInfleetTracking", "runOperacaoRetention", "runNotifications"]);
     // A retenção apaga o que passou do prazo: confere a liberação própria dela, não a da Operação.
     const liberacao: Record<string, string> = { runDailyAlerts: "operacaoLiberada", runOperacaoRetention: "retencaoLiberada", runNotifications: "operacaoLiberada" };
     for (const nome of agendadas) {
+      if (nome === "syncInfleetTracking") {
+        assert.match(index, /syncInfleetTracking = onSchedule\(\{ schedule: "every 5 minutes", timeZone: "America\/Sao_Paulo", [^}]*maxInstances: 1, concurrency: 1, omit: PROJECT_ID !== "dute-homolog", secrets: segredosDaInfleet\(PROJECT_ID\) \}, async \(\) => \{\s*if \(PROJECT_ID !== "dute-homolog" \|\| !operacaoLiberada\(PROJECT_ID\)\) return;/);
+        assert.equal(index.match(/secrets: segredosDaInfleet\(/g)?.length, 1);
+        continue;
+      }
       assert.match(index, new RegExp(`export const ${nome} = onSchedule\\(\\{[^}]*timeZone: "America\\/Sao_Paulo"[^}]*\\}, async \\(\\) => \\{\\s*if \\(!${liberacao[nome]}\\(PROJECT_ID\\)\\) return;`), nome);
     }
   });
