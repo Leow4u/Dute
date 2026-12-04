@@ -195,8 +195,9 @@ export function ErroNaLeitura({
       data-falha-na-leitura=""
       className={cn(
         "flex flex-col gap-3 rounded-lg border border-border bg-card p-4 sm:flex-row sm:items-center sm:gap-4 sm:px-5",
+        reconectando && "flex-row flex-wrap items-center gap-2 px-3 py-1 sm:gap-2 sm:px-3",
         className,
-        reconectando && "m-0 flex-row flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3 py-1 sm:flex-row sm:items-center sm:gap-2 sm:px-3",
+        reconectando && "m-0 rounded-lg border border-border bg-card",
       )}
     >
       <span
