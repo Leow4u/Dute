@@ -24,7 +24,7 @@ function invokerPattern(): RegExp {
   return new RegExp(literals[0]);
 }
 
-const ENTRADA = /^export const \w+ = onCall(?:<[^>]*>)?\(async \(request\) => \{\s*const caller = await requireOperacaoCaller\(db, request, PROJECT_ID(?:, \{ (?:campo|painel|portal|sino|wms): true \})?\);/;
+const ENTRADA = /^export const \w+ = onCall(?:<[^>]*>)?\(async \(request\) => \{\s*const db = await bancoDaOperacao\(\);\s*const caller = await requireOperacaoCaller\(db, request, PROJECT_ID(?:, \{ (?:campo|painel|portal|sino|wms): true \})?\);/;
 /** As callables da execução também atendem o campo escalado (parte 3.8a); o cadastro e o planejamento, não. */
 const DO_CAMPO = ["registerStep", "registerOccurrence", "registerItem", "attachPhoto", "registerPresence", "completeServiceOrder", "sendSurveyToCommercial"];
 /** O painel (parte 3.12) só chama a leitura da TV. */

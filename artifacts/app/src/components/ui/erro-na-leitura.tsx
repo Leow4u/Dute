@@ -5,6 +5,7 @@ import { ArcosDoWifi } from "@/components/ui/arcos-do-wifi";
 import { Button } from "@/components/ui/button";
 import { FalhaNaSecao } from "@/components/ui/falha-na-secao";
 import { Spinner } from "@/components/ui/spinner";
+import { usePilhaDeReconexao } from "@/components/ui/use-pilha-de-reconexao";
 import { useConexao, useTentarDeNovo } from "@/lib/carregando/estado-da-conexao";
 import { marcarPedidoDaPessoa } from "@/lib/carregando/pedido-da-pessoa";
 import { CARREGANDO } from "@/lib/carregando/tempo";
@@ -184,6 +185,7 @@ export function ErroNaLeitura({
   const Icone = falta === "sem-conexao" ? WifiOff : AlertCircle;
   const raiz = useRef<HTMLDivElement>(null);
   useFocoAoSair(raiz, focoAoSair);
+  usePilhaDeReconexao(raiz, reconectando);
   return (
     <div
       ref={raiz}
@@ -194,13 +196,14 @@ export function ErroNaLeitura({
       className={cn(
         "flex flex-col gap-3 rounded-lg border border-border bg-card p-4 sm:flex-row sm:items-center sm:gap-4 sm:px-5",
         className,
+        reconectando && "m-0 flex-row flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3 py-1 sm:flex-row sm:items-center sm:gap-2 sm:px-3",
       )}
     >
       <span
         className={cn(
           "flex size-11 shrink-0 items-center justify-center rounded-lg",
           reconectando
-            ? "bg-muted text-foreground"
+            ? "size-5 text-foreground"
             : falta === "sem-conexao"
               ? "bg-warning-soft text-carregando-aviso"
               : "bg-destructive-soft text-destructive",
@@ -302,6 +305,7 @@ export function FaixaSemConexao({
   const { mostrando, tentar } = useNovaTentativa(tentando, onTentar);
   const raiz = useRef<HTMLDivElement>(null);
   useFocoAoSair(raiz, focoAoSair);
+  usePilhaDeReconexao(raiz, naTela === "reconectando");
   const semConexao = naTela === "sem-conexao";
   const hora = horaDaLeitura(lidaEm);
   return (
@@ -315,6 +319,7 @@ export function FaixaSemConexao({
           ? "border-warning-soft-border bg-warning-soft font-bold text-carregando-aviso"
           : "border-border bg-card text-foreground",
         className,
+        !semConexao && "m-0",
       )}
     >
       {semConexao ? <WifiOff className="size-4 shrink-0" aria-hidden="true" /> : <ArcosDoWifi />}

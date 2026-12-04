@@ -1,4 +1,17 @@
-import { QueryClient } from '@tanstack/react-query';
+import { focusManager, QueryClient } from '@tanstack/react-query';
+
+// O React Query 5 observa a visibilidade da aba. O foco também volta ao
+// alternar entre janelas visíveis. Cada consulta decide se precisa reler.
+focusManager.setEventListener((notificar) => {
+  if (typeof window === 'undefined') return;
+  const mudou = () => notificar();
+  window.addEventListener('focus', mudou);
+  document.addEventListener('visibilitychange', mudou);
+  return () => {
+    window.removeEventListener('focus', mudou);
+    document.removeEventListener('visibilitychange', mudou);
+  };
+});
 
 export const queryClient = new QueryClient({
   defaultOptions: {

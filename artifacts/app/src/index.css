@@ -1330,6 +1330,39 @@
     white-space: nowrap;
   }
 
+  /* A faixa e o bloco flutuam acima da navegação. Cada leitura mantém a
+     própria tentativa. A linha sob o título já tem seus 24 px reservados. */
+  [data-falta="reconectando"],
+  .linha-de-estado > [data-reconectando] {
+    z-index: 10;
+    max-inline-size: min(100%, calc(100vw - 2rem));
+    box-shadow: var(--shadow-md);
+  }
+
+  [data-falta="reconectando"] {
+    position: fixed;
+    inset-inline-end: max(1rem, env(safe-area-inset-right));
+    inset-block-end: calc(1rem + env(safe-area-inset-bottom) + var(--avisos-abaixo, 0px));
+    margin: 0;
+    inline-size: max-content;
+  }
+
+  @media (width < 48rem) {
+    [data-falta="reconectando"] {
+      inset-block-end: calc(var(--altura-da-barra-de-baixo) + 0.75rem + env(safe-area-inset-bottom) + var(--avisos-abaixo, 0px));
+    }
+  }
+
+  .linha-de-estado > [data-reconectando] {
+    position: absolute;
+    inset-inline-start: 0;
+    inline-size: max-content;
+    padding: 0.375rem 0.75rem;
+    border: 1px solid hsl(var(--border));
+    border-radius: 0.5rem;
+    background-color: hsl(var(--card));
+  }
+
   /* O texto da primeira leitura, ao lado da caixa: ocupa o resto da linha e quebra dentro dela. */
   .linha-de-estado [data-textos] {
     display: grid;
