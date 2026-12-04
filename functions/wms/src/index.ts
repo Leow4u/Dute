@@ -82,6 +82,7 @@ import {
   assertCustomerIdentityAvailable,
   assertSkuPrefixAvailable,
   buildCustomerPayload,
+  canonicalSkuPrefix,
   clientAccessProjection,
   clientProfileProjection,
   contractedModulesFrom,
@@ -5090,18 +5091,27 @@ export const mutateManagedEntity = onCall(async (request) => {
       await assertClientRoleCustomer(transaction, db, before);
     }
     // Sigla do SKU única entre clientes ativos: leitura antes das escritas.
-    if (input.resource === "customers" && input.action !== "archive") {
-      await assertSkuPrefixAvailable(
-        transaction,
-        db,
-        String((payload as Record<string, unknown>).sku_prefix ?? ""),
-        documentId,
-      );
+    // Sigla vazia (cliente sem wms) não consulta: não há o que ser único.
+    const siglaInformada = (payload as Record<string, unknown>).sku_prefix;
+    const siglaCanonica = canonicalSkuPrefix(typeof siglaInformada === "string" ? siglaInformada : "");
+    if (input.resource === "customers" && input.action !== "archive" && siglaCanonica) {
+      await assertSkuPrefixAvailable(transaction, db, siglaCanonica, documentId);
     }
+    const modulos = (payload as Record<string, unknown>).modules;
+    const limparSigla =
+      input.resource === "customers" &&
+      input.action === "update" &&
+      Array.isArray(modulos) &&
+      !modulos.includes("wms") &&
+      Object.prototype.hasOwnProperty.call(input.data, "sku_prefix") &&
+      !siglaCanonica;
+    const gravacao = limparSigla
+      ? { ...(payload as Record<string, unknown>), sku_prefix: FieldValue.delete() }
+      : payload;
     if (input.action === "create") {
-      transaction.create(targetRef, payload);
+      transaction.create(targetRef, gravacao);
     } else {
-      transaction.set(targetRef, payload, { merge: true });
+      transaction.set(targetRef, gravacao, { merge: true });
     }
     if (reinvited) {
       transaction.update(reinvited.ref, { pending_invite_id: documentId, updated_at: FieldValue.serverTimestamp() });

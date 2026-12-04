@@ -272,7 +272,7 @@ export function buildCustomerPayload(mutation: CustomerMutation): Record<string,
   const skuPrefix = skuPrefixForSave(data.sku_prefix !== undefined ? data.sku_prefix : before.sku_prefix, modules);
   const portalStatus = resolvePortalStatus(data.portal_status ?? before.portal_status, operationTemplate);
 
-  return {
+  const payload: Record<string, unknown> = {
     ...data,
     id: documentId,
     code,
@@ -281,7 +281,6 @@ export function buildCustomerPayload(mutation: CustomerMutation): Record<string,
     status: resolveCustomerStatus(data.status ?? before.status),
     portal_status: portalStatus,
     operation_template: operationTemplate,
-    sku_prefix: skuPrefix,
     // Depois do `...data`: o navegador não grava a lista crua. Alteração
     // que não manda o campo mantém o que estava.
     modules,
@@ -293,6 +292,10 @@ export function buildCustomerPayload(mutation: CustomerMutation): Record<string,
       : { updated_by: actorUid }),
     updated_at: FieldValue.serverTimestamp(),
   };
+  // Sigla vazia não entra no documento: dois clientes sem wms colidiriam em "".
+  if (skuPrefix) payload.sku_prefix = skuPrefix;
+  else delete payload.sku_prefix;
+  return payload;
 }
 
 /** Campos do cadastro que o portal pode ver. Nada de contrato nem observação. */
@@ -412,6 +415,7 @@ export async function assertSkuPrefixAvailable(
   prefix: string,
   documentId: string,
 ): Promise<void> {
+  if (!canonicalSkuPrefix(prefix)) return;
   const snapshot = await transaction.get(
     db.collection(CUSTOMERS_COLLECTION).where("sku_prefix", "==", prefix),
   );
