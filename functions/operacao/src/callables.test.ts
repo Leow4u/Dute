@@ -64,7 +64,7 @@ describe("callables da Operação", () => {
     }
   });
 
-  it("as quatro rotinas agendadas conferem a liberação e só o rastreamento de homologação pode receber o token Infleet", () => {
+  it("as quatro rotinas agendadas conferem a liberação e a homologação usa o rastreio simulado", () => {
     const agendadas = [...index.matchAll(/^export const (\w+) = onSchedule\(/gm)].map((match) => match[1]);
     assert.deepEqual(agendadas, ["runDailyAlerts", "syncInfleetTracking", "runOperacaoRetention", "runNotifications"]);
     // A retenção apaga o que passou do prazo: confere a liberação própria dela, não a da Operação.
@@ -72,7 +72,7 @@ describe("callables da Operação", () => {
     for (const nome of agendadas) {
       if (nome === "syncInfleetTracking") {
         assert.match(index, /syncInfleetTracking = onSchedule\(\{ schedule: "every 5 minutes", timeZone: "America\/Sao_Paulo", [^}]*maxInstances: 1, concurrency: 1, omit: PROJECT_ID !== "dute-homolog", secrets: segredosDaInfleet\(PROJECT_ID\) \}, async \(\) => \{\s*if \(PROJECT_ID !== "dute-homolog" \|\| !operacaoLiberada\(PROJECT_ID\)\) return;/);
-        assert.equal(index.match(/secrets: segredosDaInfleet\(/g)?.length, 1);
+        assert.match(index, /await sincronizarRastreio\(await bancoDaOperacao\(\), rastreioSimulado\)/);
         continue;
       }
       assert.match(index, new RegExp(`export const ${nome} = onSchedule\\(\\{[^}]*timeZone: "America\\/Sao_Paulo"[^}]*\\}, async \\(\\) => \\{\\s*if \\(!${liberacao[nome]}\\(PROJECT_ID\\)\\) return;`), nome);
@@ -81,12 +81,21 @@ describe("callables da Operação", () => {
 
   it("a declaração das Functions carrega os módulos do rastreio somente ao executar o gatilho ou a rotina", () => {
     assert.doesNotMatch(index, /^import .*["']\.\/domain\/rastreio(?:-gravacao)?\.js["']/m);
-    assert.match(index, /clearStaleServiceTracking = onDocumentWritten\(\{[^}]*\{numero\}[^}]*omit: PROJECT_ID !== "dute-homolog" \}, async \(event\) => \{\s*if \(PROJECT_ID !== "dute-homolog" \|\| !operacaoLiberada\(PROJECT_ID\)\) return;/);
   });
 
-  it("o manifesto publica a limpeza de rastreio sem exigir confirmação de retries do Firebase", async () => {
-    const { clearStaleServiceTracking } = await import("./index.js");
-    assert.equal(clearStaleServiceTracking.__endpoint.eventTrigger?.retry, false);
+  it("em homologação, o manifesto omite só a limpeza por Eventarc e a agenda dispensa segredos", async () => {
+    const projetoAnterior = process.env.GCLOUD_PROJECT;
+    process.env.GCLOUD_PROJECT = "dute-homolog";
+    try {
+      const funcoes = await import("./index.js");
+      const omitidas = Object.entries(funcoes).filter(([, fn]) => fn.__endpoint.omit);
+      assert.deepEqual(omitidas.map(([nome]) => nome), ["clearStaleServiceTracking"]);
+      assert.ok(funcoes.syncInfleetTracking.__endpoint.scheduleTrigger);
+      assert.deepEqual(funcoes.syncInfleetTracking.__endpoint.secretEnvironmentVariables, []);
+    } finally {
+      if (projetoAnterior === undefined) delete process.env.GCLOUD_PROJECT;
+      else process.env.GCLOUD_PROJECT = projetoAnterior;
+    }
   });
 
   it("a rotina da retenção roda uma instância de cada vez, com os avisos e as fotos da OS, uma parte sem segurar a outra", () => {
