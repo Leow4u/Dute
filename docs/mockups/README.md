@@ -836,7 +836,8 @@ estão em homologação. A parte 12 retirou os modelos antigos ali pelo PR 663.
 A parte 13 acrescenta “Adotar pedido” à agenda, o vínculo com Devoluções na
 ficha e “Pedido adotado” no histórico do portal. O registro operacional está
 no [roteiro da Necton](../plataforma/eventos-necton-2027.md).
-A produção segue na versão legada e aguarda a janela única com aprovação.
+As edições entraram em produção em 03/12/2026, na publicação única do
+commit `05b8adf9`. [Registro da publicação](../deploy-functions-manual.md#publicação-dos-eventos-em-03122026)
 As telas do
 portal seguem o visual do WMS, como o Estoque do portal; as da Armazenagem, o
 shell v3. As premissas e as três perguntas para decidir (o preço e quem vê

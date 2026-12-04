@@ -532,11 +532,9 @@ de cliente de Uniformes, confira lista, rascunho e “Escolher no Estoque”. Co
 a coordenação, abra a agenda `/eventos`. Confira também as 15 callables da
 edição listadas em [CLAUDE.md](../CLAUDE.md) e a revisão que recebe o tráfego.
 
-**Janela futura de produção.** O legado continua implantado no `dute-prod`.
-É necessário o OK expresso do Leonardo para liberar Eventos no app e nas
-Functions e realizar a publicação única. Planeje o intervalo com a BTG, pois
-a tela dos modelos fica indisponível entre a retirada das functions e a troca do
-frontend. Na janela aprovada:
+**Roteiro da janela em produção.** Combine o intervalo com a BTG e registre
+o OK do Leonardo. A tela dos modelos depende das funções antigas até a troca
+do frontend.
 
 1. Confira no Firestore a quantidade de modelos ativos e os dados necessários
    para a BTG recriar os eventos pertinentes. Reserve a Necton de 2027 para a
@@ -554,8 +552,26 @@ frontend. Na janela aprovada:
    os assets servidos e a entrada do portal. Com as contas corretas, valide
    Eventos, agenda, Pedidos, Estoque e Faturamento.
 4. Só depois das conferências, registre o projeto, commit, revisão, horário,
-   contagem de modelos e resultado da janela. O histórico de produção e a
-   adoção do pedido da Necton são etapas posteriores.
+   contagem de modelos e resultado da janela.
+
+### Publicação dos Eventos em 03/12/2026
+
+Leonardo aprovou a janela da BTG e a inclusão da etiqueta térmica DUTELOG
+de 100 × 150 mm na mesma publicação. O CI da `main` e a homologação passaram
+no commit `05b8adf9718b264d29a925f6647761b438893c4a`. A homologação serviu
+a revisão `dute-app-00434-5cf`. [PR 665](https://github.com/Leow4u/Dute/pull/665) · [Homologação](https://github.com/Leow4u/Dute/actions/runs/47202982403)
+
+| Conferência no `dute-prod` | Resultado |
+| --- | --- |
+| Antes do corte | Firestore `(default)` com recuperação pontual habilitada e backup diário pronto. Zero modelos ativos em `client_event_templates`. A revisão `dute-app-00056-rtt` atendia 100% do tráfego. |
+| Corte | Instante anterior à remoção em 03/12/2026 às 21:20:11 UTC. As três funções dos modelos foram removidas de `southamerica-east1` e sua ausência foi confirmada antes do disparo manual. |
+| Funções e dados | As 15 callables de Eventos ficaram ativas. As verificações de invocação, autenticação da API REST e regras de Firestore e Storage passaram. Os quatro índices de `client_event_editions` e o de `client_events` ficaram `READY`. |
+| Frontend | Publicação concluída às 21:52:40 UTC (18:52 de Brasília). A revisão `dute-app-00057-t9z` recebeu 100% do tráfego. O digest corresponde ao commit, o login abriu no Chromium e o domínio público serviu a agenda e o portal. |
+
+No emulador, um cliente BTG/Uniformes autenticado abriu Eventos, Novo evento,
+Estoque, Pedidos e Faturas. A conferência com o login de cliente em produção
+ficou com Leonardo. O vínculo da Necton aguarda a identificação do pedido
+de 24/11 e da devolução já recebida. [Publicação em produção](https://github.com/Leow4u/Dute/actions/runs/47205623554) · [Roteiro da Necton](plataforma/eventos-necton-2027.md)
 
 ### Pré-requisito: criar a identidade do job (manual, uma vez)
 
