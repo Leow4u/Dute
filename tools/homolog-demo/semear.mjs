@@ -4,6 +4,8 @@ async function main() {
   assertHomolog(process.env);
   const { action, dryRun } = parseArgs(process.argv.slice(2));
   const { entries } = await import("./manifesto.mjs");
+  const { caminhosDaTabelaIris, garantirTabelaDoContratoIris } =
+    await import("./tabela-iris.mjs");
 
   if (dryRun) {
     const operacao =
@@ -31,7 +33,12 @@ async function main() {
   const { Firestore } = await import("firebase-admin/firestore");
   const db = new Firestore({ projectId: PROJECT });
   try {
-    const changed = await applyFixtures(db, entries, action);
+    const alvo =
+      action === "seed"
+        ? entries.filter((entry) => !caminhosDaTabelaIris.has(entry.path))
+        : entries;
+    let changed = await applyFixtures(db, alvo, action);
+    if (action === "seed") changed += await garantirTabelaDoContratoIris(db);
     const verb = action === "seed" ? "criados ou atualizados" : "apagados";
     console.log(
       `${PROJECT}: ${changed} documentos DEMO ${verb} (${entries.length} no manifesto).`,
