@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { FileBarChart2, Sparkles } from "lucide-react";
+import { PORTAL_INVOICE_LABEL } from "@workspace/dominio";
 import { Link } from "wouter";
 
 import { NfsDosServicos } from "@/components/portal/nfs-dos-servicos";
@@ -18,6 +19,7 @@ import {
   shiftCompetencia,
   type ClosedInvoice,
 } from "@/lib/billing-insights";
+import { useAgoraDoPortal } from "@/lib/portal/use-agora";
 import { useAppUser } from "@/lib/auth";
 import { hojeIso } from "@/lib/operacao/fila";
 import { useOperationProfile } from "@/lib/operation-profile";
@@ -43,6 +45,7 @@ function shortDate(iso: string) {
 }
 
 export function ClienteFaturas() {
+  const now = useAgoraDoPortal();
   const [span, setSpan] = useState(6);
   const { user } = useAppUser();
   const { profile } = useOperationProfile();
@@ -53,18 +56,18 @@ export function ClienteFaturas() {
   // As NFs que ainda não chegaram (carregamento v2, parte 13f): nunca "Nenhuma fatura fechada" antes de lê-las.
   const lendoNfs = comFaturas && Boolean(codigo) && nfs === null && !leituraDasNfs.erro;
   const nfsLidas = !comFaturas || !codigo || nfs !== null;
-  const hoje = hojeIso(new Date());
+  const hoje = hojeIso(now);
   return (
-    <ClientDataBoundary titulo="Faturas" largura="max-w-6xl">
+    <ClientDataBoundary titulo="Faturas">
       {(overview) => {
-        const invoices = closedInvoices(getInvoiceHistory(overview));
+        const invoices = closedInvoices(getInvoiceHistory(overview), now);
         const deliveries = deliveriesByMonth((overview.order_tracking ?? getOrders(overview)) as Record<string, unknown>[]);
         const insights = billingInsights(invoices, deliveries, span);
         const latest = insights.latest;
         const reportFrom = latest ? shiftCompetencia(latest.competencia, -2) : "";
         return (
           <main className="h-full min-h-0 w-full overflow-y-auto px-4 py-5 sm:px-6 lg:px-8">
-            <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 pb-8">
+            <div className="mx-auto flex w-full flex-col gap-4 pb-8">
               <PageHeader
                 title="Faturas"
                 description="Quanto a operação na Dutelog custa, mês a mês, e o que compõe cada fatura."
@@ -110,7 +113,7 @@ export function ClienteFaturas() {
               ) : (
                 <>
                   <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    <Tile label={`${monthLabel(latest.competencia, true)} · ${latest.status === "paga" ? "paga" : "emitida"}`} value={formatMoney(latest.total)}>
+                    <Tile label={`${monthLabel(latest.competencia, true)} · ${PORTAL_INVOICE_LABEL[latest.status]}`} value={formatMoney(latest.total)}>
                       {insights.change !== null ? (
                         <>
                           <span className={cn("font-semibold", insights.change > 0 ? "text-warning-soft-foreground" : "text-success-soft-foreground")}>
@@ -187,13 +190,14 @@ export function ClienteFaturas() {
                               <td className="py-2.5 pr-2 text-muted-foreground">{shortDate(invoice.issuedAt) || "—"}</td>
                               <td className="py-2.5 pr-2 text-right tabular-nums">{formatMoney(invoice.total)}</td>
                               <td className="py-2.5 pl-4 pr-2">
-                                {invoice.status === "paga" ? (
-                                  <span className="rounded-full bg-success-soft px-2.5 py-0.5 text-xs font-semibold text-success-soft-foreground">
-                                    Paga{invoice.paidAt ? ` em ${shortDate(invoice.paidAt)}` : ""}
-                                  </span>
-                                ) : (
-                                  <span className="rounded-full bg-warning-soft px-2.5 py-0.5 text-xs font-semibold text-warning-soft-foreground">A pagar</span>
-                                )}
+                                <span className={cn(
+                                  "rounded-full px-2.5 py-0.5 text-xs font-semibold",
+                                  invoice.status === "paga" && "bg-success-soft text-success-soft-foreground",
+                                  invoice.status === "vencida" && "bg-destructive-soft text-destructive-soft-foreground",
+                                  invoice.status === "a_pagar" && "bg-warning-soft text-warning-soft-foreground",
+                                )}>
+                                  {PORTAL_INVOICE_LABEL[invoice.status]}{invoice.status === "paga" && invoice.paidAt ? ` em ${shortDate(invoice.paidAt)}` : ""}
+                                </span>
                               </td>
                               <td className="py-2.5 text-right">
                                 <Link href={`/portal/faturas/fatura?competencia=${invoice.competencia}`} className="text-sm font-medium text-primary-texto hover:underline">

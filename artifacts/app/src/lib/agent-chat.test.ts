@@ -158,6 +158,15 @@ describe("sugestões do dia", () => {
     expect(suggestions[1].hint).toBe("4 itens hoje");
   });
 
+  it("a sugestão cita o atraso do pedido e a etapa que o portal mostra", () => {
+    const [suggestion] = daySuggestions({
+      activeOrder: { title: "PED-0001", stage: "Em separação", overdue: true },
+      belowMinimum: 0,
+    }, new Date("2026-10-01T15:00:00Z"));
+    expect(suggestion.prompt).toContain("PED-0001 está em atraso");
+    expect(suggestion.hint).toBe("em separação");
+  });
+
   it("sem dados do dia, completa com perguntas gerais", () => {
     const suggestions = daySuggestions({ belowMinimum: 0 }, new Date("2026-10-01T15:00:00Z"));
     expect(suggestions).toHaveLength(4);

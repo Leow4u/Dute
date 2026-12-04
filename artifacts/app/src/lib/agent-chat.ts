@@ -312,7 +312,7 @@ const monthName = new Intl.DateTimeFormat("pt-BR", { month: "long", timeZone: "A
  */
 export function daySuggestions(
   input: {
-    activeOrder?: { title: string; stage: string } | null;
+    activeOrder?: { title: string; stage: string; overdue?: boolean } | null;
     belowMinimum: number;
     lastInvoice?: { label: string; detail: string } | null;
   },
@@ -322,7 +322,11 @@ export function daySuggestions(
   const previousMonth = monthName.format(new Date(now.getTime() - (now.getUTCDate() + 1) * DAY));
   const list: Suggestion[] = [];
   if (input.activeOrder) {
-    list.push({ prompt: `Onde está o pedido ${input.activeOrder.title}?`, hint: input.activeOrder.stage.toLowerCase() });
+    const { title, stage, overdue } = input.activeOrder;
+    list.push({
+      prompt: overdue ? `O pedido ${title} está em atraso. Qual é a situação?` : `Onde está o pedido ${title}?`,
+      hint: stage.toLowerCase(),
+    });
   }
   if (input.belowMinimum > 0) {
     list.push({
