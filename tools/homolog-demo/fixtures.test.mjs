@@ -96,6 +96,22 @@ test("DEMO-IRIS tem um contrato e a tabela aponta para ele", () => {
   assert.equal(tabelas.length, 1);
   assert.equal(tabelas[0].contract_id, contrato.id);
   assert.equal(tabelas[0].customer_code, "DEMO-IRIS");
+  assert.deepEqual(contrato.renovacao, {
+    tipo: "automatica",
+    aviso_dias: 60,
+    oposicao_ate_dias: 30,
+  });
+  assert.deepEqual(contrato.reajuste, {
+    tipo: "indice",
+    indice: "IPCA",
+    data_base: "12-01",
+  });
+  assert.deepEqual(contrato.pagamento, {
+    tipo: "dias_apos_nf",
+    faixas: [],
+    dias: 30,
+    texto: null,
+  });
 });
 
 test("cadastros, módulos e demandas do cliente atendem aos cenários da homologação", () => {
