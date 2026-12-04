@@ -19,6 +19,7 @@ export const CHAVE_DAS_EMISSOES = ["financeiro", "emissoes"] as const;
 
 export type LeituraDasEmissoes = {
   emissoes: EmissaoDoFinanceiro[] | undefined;
+  omieSimulada?: boolean;
   carregando: boolean;
   falhas: string[];
   /** A nova tentativa (parte 13g): relê, e a falha fica na tela até a resposta. */
@@ -30,9 +31,10 @@ export function useEmissoesDoFinanceiro(role: ProfileRole | null | undefined, li
   const leitura = useQuery({
     queryKey: CHAVE_DAS_EMISSOES,
     queryFn: async () => {
-      const lidas = emissoesLidas(await chamarFinanceiro("listNfEmissions", {}));
+      const resposta = await chamarFinanceiro("listNfEmissions", {});
+      const lidas = emissoesLidas(resposta);
       if (!lidas) throw new Error("Emissões ilegíveis.");
-      return lidas;
+      return { emissoes: lidas, omieSimulada: resposta.omieSimulada === true };
     },
     enabled: abre,
     staleTime: 30_000,
@@ -47,7 +49,8 @@ export function useEmissoesDoFinanceiro(role: ProfileRole | null | undefined, li
   const pedida = useTentativaPedida(comFalha);
   if (!abre) return { emissoes: [], carregando: false, falhas: [], releitura: SEM_NOVA_TENTATIVA };
   return {
-    emissoes: comFalha.data,
+    emissoes: comFalha.data?.emissoes,
+    omieSimulada: comFalha.isSuccess && comFalha.data.omieSimulada,
     carregando: comFalha.isPending && !comFalha.isError,
     falhas: comFalha.isError ? ["emissões"] : [],
     releitura: {

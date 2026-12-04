@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 /**
  * O cliente da API da Omie (parte 7.4a; desenho em
  * docs/plataforma/fase-7-financeiro-unificado.md, "A NFS-e pela Omie").
@@ -82,12 +84,13 @@ export function classificarResposta(status: number, corpo: unknown): FalhaDaOmie
 }
 
 /** O corpo da chamada. As chaves só existem aqui e nunca vão para log nem evento. */
-export function corpoDaChamada(chaves: ChavesDaOmie, call: string, param: Record<string, unknown>): string {
-  return JSON.stringify({ call, app_key: chaves.app_key, app_secret: chaves.app_secret, param: [param] });
+export function corpoDaChamada(chaves: ChavesDaOmie | null, call: string, param: Record<string, unknown>): string {
+  return JSON.stringify({ call, app_key: chaves?.app_key, app_secret: chaves?.app_secret, param: [param] });
 }
 
 /** Tira as chaves de um texto antes de guardar a mensagem. */
-export function semChaves(texto: string, chaves: ChavesDaOmie): string {
+export function semChaves(texto: string, chaves: ChavesDaOmie | null): string {
+  if (!chaves) return texto;
   let limpo = texto;
   for (const segredo of [chaves.app_key, chaves.app_secret]) if (segredo) limpo = limpo.split(segredo).join("***");
   return limpo;
@@ -95,7 +98,7 @@ export function semChaves(texto: string, chaves: ChavesDaOmie): string {
 
 export async function chamarOmie(
   transporte: TransporteDaOmie,
-  chaves: ChavesDaOmie,
+  chaves: ChavesDaOmie | null,
   servico: ServicoDaOmie,
   call: string,
   param: Record<string, unknown>,
@@ -132,5 +135,81 @@ export function transportePeloFetch(buscar: typeof fetch = fetch): TransporteDaO
       lido = { faultstring: texto.slice(0, 500) };
     }
     return { status: resposta.status, corpo: lido };
+  };
+}
+
+export function omieSimulada(projectId: string | null | undefined, modo: string | undefined): boolean {
+  return projectId === "dute-homolog" && modo === "simulado";
+}
+
+export type ConexaoDaOmie = { transporte: TransporteDaOmie; chaves: ChavesDaOmie | null };
+
+/** A simulação dispensa credenciais. No transporte HTTP, uma chave ausente para a rotina. */
+export function conexaoDaOmie(projectId: string, env: NodeJS.ProcessEnv): ConexaoDaOmie | null {
+  if (omieSimulada(projectId, env.OMIE_MODO)) return { transporte: transporteSimulado(), chaves: null };
+  const app_key = env.OMIE_APP_KEY?.trim();
+  const app_secret = env.OMIE_APP_SECRET?.trim();
+  return app_key && app_secret ? { transporte: transportePeloFetch(), chaves: { app_key, app_secret } } : null;
+}
+
+/** Seis bytes cabem em um inteiro seguro e nos 15 dígitos da NFS-e. */
+function codigoSimulado(chave: string): number {
+  return createHash("sha256").update(chave).digest().readUIntBE(0, 6) + 1;
+}
+
+/** Cada passada pode rodar em outra instância. Os códigos dependem apenas do pedido. */
+export function transporteSimulado(): TransporteDaOmie {
+  const sucesso = (corpo: Record<string, unknown>) => ({ status: 200, corpo });
+  return async (_url, corpo) => {
+    const { call, param: [pedido] } = JSON.parse(corpo) as { call: string; param: Record<string, unknown>[] };
+    switch (call) {
+      case "ListarClientes": {
+        const { cnpj_cpf } = pedido.clientesFiltro as { cnpj_cpf: string };
+        return sucesso({ clientes_cadastro: [{ cnpj_cpf, codigo_cliente_omie: codigoSimulado(cnpj_cpf), inativo: "N" }] });
+      }
+      case "IncluirOS": {
+        const { cCodIntOS } = pedido.Cabecalho as { cCodIntOS: string };
+        const nCodOS = codigoSimulado(cCodIntOS);
+        return sucesso({ cCodIntOS, nCodOS, cNumOS: String(nCodOS), cCodStatus: "0" });
+      }
+      case "StatusOS": {
+        const nCodOS = codigoSimulado(pedido.cCodIntOS as string);
+        // A primeira consulta confere o ambiente. A de acompanhamento pede as mensagens da RPS.
+        const acompanhar = pedido.lMsg === true;
+        return sucesso({
+          cCodIntOS: pedido.cCodIntOS,
+          nCodOS,
+          cNumOS: String(nCodOS),
+          cAmbiente: "H",
+          cFaturada: acompanhar ? "S" : "N",
+          ListaRpsNfse: acompanhar ? [{ cStatusRps: "004", nNfse: String(nCodOS), cCodVerif: `SIM${nCodOS}` }] : [],
+        });
+      }
+      case "FaturarOS":
+      case "ReenviarOS":
+      case "CancelarOS":
+        return sucesso({ cCodIntOS: pedido.cCodIntOS, nCodOS: pedido.nCodOS, cCodStatus: "0" });
+      case "PesquisarLancamentos":
+        return sucesso({
+          titulosEncontrados: [{
+            cabecTitulo: { nCodOS: pedido.nCodOS, nCodTitulo: codigoSimulado(String(pedido.nCodOS)), nCodCC: 1 },
+            resumo: { cLiquidado: "N" },
+            lancamentos: [],
+          }],
+        });
+      case "LancarRecebimento":
+        return sucesso({
+          codigo_lancamento: pedido.codigo_lancamento,
+          codigo_baixa_integracao: pedido.codigo_baixa_integracao,
+          codigo_baixa: codigoSimulado(pedido.codigo_baixa_integracao as string),
+          valor_baixado: pedido.valor,
+          liquidado: "N",
+          codigo_status: "0",
+        });
+      case "CancelarRecebimento":
+        return sucesso({ codigo_status: "0" });
+      default:
+        return { status: 500, corpo: { faultstring: "Método não disponível na Omie simulada." } };
+    }
   };
 }

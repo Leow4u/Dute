@@ -33,7 +33,7 @@ import { gravarEmissao, lerReservas, soltarReservas } from "./emissao-gravacao.j
 import { createFinanceiroEvent } from "./events.js";
 import { FATURAS_COLLECTION, faturaIdDaNfse } from "./fatura.js";
 import { gravarFatura, lerParaFaturar } from "./fatura-gravacao.js";
-import { ErroDaOmie, chamarOmie, type ChavesDaOmie, type TransporteDaOmie } from "./omie.js";
+import { ErroDaOmie, chamarOmie, type ConexaoDaOmie } from "./omie.js";
 import type { FinanceiroActor } from "./operations.js";
 
 /**
@@ -88,8 +88,7 @@ export type ResumoDaRotina = {
 
 export type OpcoesDaRotina = {
   projectId: string;
-  chaves: ChavesDaOmie | null;
-  transporte: TransporteDaOmie;
+  conexao: ConexaoDaOmie | null;
   agora?: () => Date;
   limite?: number;
   /** Até quando começar chamada nova; as emissões e as baixas dividem a passada (PRAZO_DA_PASSADA_MS). */
@@ -110,9 +109,9 @@ export async function runOmieSyncFor(db: Firestore, opcoes: OpcoesDaRotina): Pro
   const ambiente = AMBIENTE_DA_OMIE[opcoes.projectId];
   const configuracao = CONFIGURACAO_DA_OMIE[opcoes.projectId];
   if (!ambiente || !configuracao) return resumoVazio(false, false);
-  const chaves = opcoes.chaves?.app_key && opcoes.chaves.app_secret ? opcoes.chaves : null;
+  const { conexao } = opcoes;
   const agora = opcoes.agora ?? (() => new Date());
-  const resumo = resumoVazio(true, chaves === null);
+  const resumo = resumoVazio(true, conexao === null);
 
   const snapshot = await db.collection(EMISSOES_COLLECTION).where("etapa", "in", [...ETAPAS_DA_ROTINA]).get();
   const inicio = agora();
@@ -129,7 +128,7 @@ export async function runOmieSyncFor(db: Firestore, opcoes: OpcoesDaRotina): Pro
     .sort((a, b) => a.proxima_em.localeCompare(b.proxima_em) || a.id.localeCompare(b.id))
     .slice(0, opcoes.limite ?? EMISSOES_POR_PASSADA);
 
-  if (!chaves) {
+  if (!conexao) {
     for (const emissao of prontas) {
       const instante = agora();
       const gravado = await gravarPasso(db, emissao, paradaSemChaves(emissao, instante), instante);
@@ -151,7 +150,7 @@ export async function runOmieSyncFor(db: Firestore, opcoes: OpcoesDaRotina): Pro
     let avanco: Avanco;
     let pelaChave = false;
     try {
-      const corpo = await chamarOmie(opcoes.transporte, chaves, pedido.servico, pedido.call, pedido.param);
+      const corpo = await chamarOmie(conexao.transporte, conexao.chaves, pedido.servico, pedido.call, pedido.param);
       avanco = comResposta(emissao, passo, corpo, { agora: instante, ambiente });
     } catch (error) {
       if (!(error instanceof ErroDaOmie)) throw error;
@@ -202,9 +201,9 @@ export async function runOmieBaixasFor(db: Firestore, opcoes: OpcoesDaRotina): P
   if (!omieLiberada(opcoes.projectId)) return resumoDasBaixasVazio(false, false);
   const configuracao = CONFIGURACAO_DA_OMIE[opcoes.projectId];
   if (!configuracao) return resumoDasBaixasVazio(false, false);
-  const chaves = opcoes.chaves?.app_key && opcoes.chaves.app_secret ? opcoes.chaves : null;
+  const { conexao } = opcoes;
   const agora = opcoes.agora ?? (() => new Date());
-  const resumo = resumoDasBaixasVazio(true, chaves === null);
+  const resumo = resumoDasBaixasVazio(true, conexao === null);
 
   const snapshot = await db.collection(BAIXAS_COLLECTION).where("etapa", "in", [...ETAPAS_DA_ROTINA_DA_BAIXA]).get();
   const inicio = agora();
@@ -231,12 +230,12 @@ export async function runOmieBaixasFor(db: Firestore, opcoes: OpcoesDaRotina): P
     if (!passo) continue;
     let nova: Baixa;
     let pelaChave = false;
-    if (!chaves) {
+    if (!conexao) {
       nova = baixaSemChaves(baixa, instante);
     } else {
       const pedido = pedidoDaBaixa(passo, baixa);
       try {
-        const corpo = await chamarOmie(opcoes.transporte, chaves, pedido.servico, pedido.call, pedido.param);
+        const corpo = await chamarOmie(conexao.transporte, conexao.chaves, pedido.servico, pedido.call, pedido.param);
         nova = comRespostaDaBaixa(baixa, passo, corpo, instante, configuracao);
       } catch (error) {
         if (!(error instanceof ErroDaOmie)) throw error;
