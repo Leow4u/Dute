@@ -29,16 +29,34 @@ export function itemDaTabelaVazio(chave: string): ItemDaTabelaForm {
   return { chave, codigo: "", descricao: "", unidade: "", preco: "", categoria: "", item: "", servico: "" };
 }
 
-function semAcento(valor: string): string {
-  return valor.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+/** A mesma palavra de `itemOrcavel` em functions/comercial/src/domain/catalogo.ts. */
+const PALAVRA_DE_ARMAZENAGEM = /\barmazena(?:gem|mento)\b/;
+
+function textoDaChave(valor: string): string {
+  return String(valor ?? "")
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
-/** Aviso, sem impedir o salvamento: o catálogo marca o item como não orçável. */
+/**
+ * Aviso, sem impedir o salvamento. Conta a palavra só na categoria, no item
+ * e no serviço, como o servidor. Campo vazio usa o padrão da callable:
+ * "Serviços", "<descrição até 157> (<código>)" e "Prestação de Serviço".
+ */
 export function avisoDeItemNaoOrcavel(
-  item: Pick<ItemDaTabelaForm, "categoria" | "item" | "descricao" | "servico">,
+  item: Pick<ItemDaTabelaForm, "categoria" | "item" | "descricao" | "codigo" | "servico">,
 ): string | null {
-  const nomes = [item.item, item.descricao, item.categoria, item.servico];
-  return nomes.some((nome) => semAcento(nome ?? "").includes("armazenagem"))
+  const descricao = (item.descricao ?? "").trim();
+  const codigo = (item.codigo ?? "").trim();
+  const nomes = [
+    (item.categoria ?? "").trim() || "Serviços",
+    (item.item ?? "").trim() || `${descricao.slice(0, 157)} (${codigo})`,
+    (item.servico ?? "").trim() || "Prestação de Serviço",
+  ];
+  return nomes.some((nome) => PALAVRA_DE_ARMAZENAGEM.test(textoDaChave(nome)))
     ? "Item não orçável: o nome contém armazenagem."
     : null;
 }

@@ -51,9 +51,13 @@ describe("tabela de preço do contrato", () => {
     expect(payloadDaTabela("ct", comOpcionais, "chave").itens).toEqual([
       { codigo: "3.05", descricao: "Transporte de cadeira", unidade: "UN", preco: "1234.5678", categoria: "Serviços", item: "Cadeira", servico: "Transporte" },
     ]);
-    expect(avisoDeItemNaoOrcavel(preenchido().itens[0])).toBeNull();
-    expect(avisoDeItemNaoOrcavel({ ...preenchido().itens[0], descricao: "Armazenagem mensal" })).toBe("Item não orçável: o nome contém armazenagem.");
-    expect(avisoDeItemNaoOrcavel({ ...preenchido().itens[0], item: "ARMAZENAGEM" })).toBe("Item não orçável: o nome contém armazenagem.");
+    const aviso = "Item não orçável: o nome contém armazenagem.";
+    const item = preenchido().itens[0];
+    expect(avisoDeItemNaoOrcavel(item)).toBeNull();
+    expect(avisoDeItemNaoOrcavel({ ...item, item: "armazenamento" })).toBe(aviso);
+    expect(avisoDeItemNaoOrcavel({ ...item, item: "Cadeira", descricao: "Armazenagem" })).toBeNull();
+    expect(avisoDeItemNaoOrcavel({ ...item, item: "", descricao: "Armazenagem" })).toBe(aviso);
+    expect(avisoDeItemNaoOrcavel({ ...item, item: "ARMAZENAGEM" })).toBe(aviso);
     expect(problemasDaTabela(preenchido({ itens: [{ ...preenchido().itens[0], descricao: "Armazenagem" }] }))).toEqual([]);
     expect(problemasDaTabela(preenchido({ itens: [{ ...preenchido().itens[0], categoria: "x".repeat(81) }] }))).toContain("Item 1: a categoria aceita até 80 caracteres.");
   });
