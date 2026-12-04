@@ -353,6 +353,7 @@ async function abrir(
         itens,
         locais: locaisDaDemanda(ordem.contatos),
         janela: ordem.janela ?? null,
+        agendar: acao.action === "plan" ? acao.agendar : undefined,
         equipe,
         equipe_uids,
         veiculos: veiculosDaOs(ordem.veiculos ?? [], frota, ordem.janela?.data ?? null),
@@ -379,7 +380,8 @@ async function abrir(
 /**
  * Abre a vistoria da demanda (parte 3.11a): o número vem do mesmo contador
  * das OS, o local da origem da demanda (com o contato no local, se pedido),
- * e, com a janela, a OS já nasce agendada com a equipe e os veículos.
+ * Com agendar true, a OS já nasce agendada. No rascunho, a janela fica gravada
+ * e o status continua aberta.
  */
 async function abrirVistoria(
   transaction: Transaction,
@@ -424,6 +426,7 @@ async function abrirVistoria(
       acao.contatos ? { origem: acao.contatos.origem } : undefined,
     ),
     janela: acao.janela ?? null,
+    agendar: acao.agendar,
     equipe,
     equipe_uids,
     veiculos: veiculosDaOs(acao.veiculos ?? [], frota, acao.janela?.data ?? null),
