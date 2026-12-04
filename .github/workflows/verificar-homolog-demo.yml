@@ -26,6 +26,7 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: pnpm install --frozen-lockfile
+      - run: pnpm test:seed-homolog
       - name: Testar o verificador no Firestore emulado
         env:
           FIRESTORE_EMULATOR_HOST: 127.0.0.1:8188
@@ -38,4 +39,15 @@ jobs:
           pid=$!
           trap 'kill "$pid"' EXIT
           curl -fsS --retry 30 --retry-all-errors --retry-delay 1 "http://$FIRESTORE_EMULATOR_HOST/" -o /dev/null
-          pnpm --filter @workspace/app exec vitest run --root ../../tools/homolog-demo
+          pnpm --filter @workspace/app exec vitest run --root ../../tools/homolog-demo verificar.test.mjs
+      - name: Testar as fixtures no Firestore emulado
+        env:
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8189
+          GCLOUD_PROJECT: demo-seed-homolog
+          METADATA_SERVER_DETECTION: none
+        run: |
+          java -jar "$RUNNER_TEMP/firestore.jar" --host 127.0.0.1 --port 8189 --rules firestore.rules --project_id demo-seed-homolog &
+          pid=$!
+          trap 'kill "$pid"' EXIT
+          curl -fsS --retry 30 --retry-all-errors --retry-delay 1 "http://$FIRESTORE_EMULATOR_HOST/" -o /dev/null
+          node --test tools/homolog-demo/emulador.test.mjs
