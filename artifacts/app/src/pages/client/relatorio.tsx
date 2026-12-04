@@ -1,3 +1,4 @@
+import { PORTAL_INVOICE_LABEL } from "@workspace/dominio";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { ArrowLeft, Download, Printer } from "lucide-react";
@@ -68,7 +69,7 @@ export function ClienteRelatorio() {
   });
 
   return (
-    <ClientDataBoundary largura="max-w-[860px]">
+    <ClientDataBoundary>
       {(overview) => {
         const invoices = closedInvoices((overview.invoice_history ?? getInvoices(overview)) as Record<string, unknown>[]);
         const deliveries = deliveriesByMonth((overview.order_tracking ?? getOrders(overview)) as Record<string, unknown>[]);
@@ -81,7 +82,7 @@ export function ClienteRelatorio() {
         const generatedBy = user?.fullName?.split(/\s+/)[0] || user?.primaryEmailAddress?.emailAddress || "";
         return (
           <main className="h-full min-h-0 w-full overflow-y-auto px-4 py-5 sm:px-6 lg:px-8">
-            <div className="mx-auto flex w-full max-w-[860px] flex-col gap-4 pb-8">
+            <div className="mx-auto flex w-full flex-col gap-4 pb-8">
               <div className="no-print flex flex-wrap items-end justify-between gap-3">
                 <div className="flex flex-col gap-2">
                   <Link href="/portal/faturas" className="inline-flex items-center gap-1 text-sm font-medium text-primary-texto hover:underline">
@@ -217,7 +218,7 @@ export function ClienteRelatorio() {
                         <tr key={invoice.competencia} className="border-b border-slate-100">
                           <td className="py-1.5 pr-2">{monthLabel(invoice.competencia, true)}</td>
                           <td className="py-1.5 pr-2">{dateText(invoice.issuedAt)}</td>
-                          <td className="py-1.5 pr-2">{invoice.status === "paga" ? `Paga${invoice.paidAt ? ` em ${dateText(invoice.paidAt)}` : ""}` : "A pagar"}</td>
+                          <td className="py-1.5 pr-2">{invoice.status === "paga" ? `Paga${invoice.paidAt ? ` em ${dateText(invoice.paidAt)}` : ""}` : PORTAL_INVOICE_LABEL[invoice.status]}</td>
                           <td className="py-1.5 text-right tabular-nums">{formatMoney(invoice.total)}</td>
                         </tr>
                       ))}

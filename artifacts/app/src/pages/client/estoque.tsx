@@ -1,9 +1,11 @@
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
+import { prazoDoPedidoEmIso, problemaDoPrazoDoPedido } from "@/lib/portal/data-do-campo";
+import { CampoData } from "@/components/portal/campo-data";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useSearch } from "wouter";
-import { LIMITES, ordemDoTamanho, tamanhoDoCodigo } from "@workspace/dominio";
+import { hojeNoPortal, LIMITES, ordemDoTamanho, tamanhoDoCodigo } from "@workspace/dominio";
 import {
   AlertTriangle,
   ArrowDownWideNarrow,
@@ -61,10 +63,12 @@ import { useAppUser } from "@/lib/auth";
 import {
   browserCartStorage,
   cartStorageKey,
+  consumirEnvioGuardado,
   envioDoPedido,
   isStoredCartSaved,
   patchStoredCart,
   readStoredCart,
+  subscribeCartWrites,
   watchStoredCart,
   type EnvioDoPedido,
   type StoredCart,
@@ -92,6 +96,7 @@ import { cn } from "@/lib/utils";
 import { displayName, groupFamilies, variantLabel, type Family } from "@/lib/stock-variants";
 import type { ErroDaCallable } from "@/lib/wms/erro-da-callable";
 
+import { atualizarHistorico, confirmarEnvio, pedidoEmEnvio } from "./cache-do-pedido";
 import { DatasDeEntrada, buscarDatasDeEntrada, type DataDeEntrada, type LeituraDasDatas } from "./datas-de-entrada";
 import { FaixaDoEvento, PainelDoEvento, useFecharTravado, useGravacaoDosItens } from "./estoque-evento";
 import { ItensDoEventoDialogo } from "./evento-itens-dialogo";
@@ -291,6 +296,7 @@ export function ClienteEstoque() {
   const [cartExpanded, setCartExpanded] = useState(false);
   // Sem storage, o envio em andamento vale enquanto a tela estiver aberta.
   const envioDaVisita = useRef<EnvioDoPedido | null>(null);
+  const linhasEmEnvio = useRef<CartLine[]>([]);
   // O aviso de reposição de cada produto que ainda não deu certo: a nova
   // tentativa repete a chave, e o servidor não abre um segundo aviso.
   const reposicoesNaVisita = useRef(new Map<string, EnvioDoPedido>());
@@ -320,31 +326,47 @@ export function ClienteEstoque() {
   const wantsDraft = new URLSearchParams(search).get("rascunho") === "1";
 
   // Antes do modo, que espera o envio a caminho (abaixo).
+  const chaveDoEnvio = ["envio-do-carrinho", cartKey];
+  const envioAtivo = useIsMutating({ mutationKey: chaveDoEnvio }) > 0;
+  const chaveDaTela = useRef(cartKey);
+  chaveDaTela.current = cartKey;
+  const estavaEnviando = useRef(false);
+  useEffect(() => {
+    // Se a pessoa saiu e voltou durante o POST, a instância anterior pode ter esvaziado o pedido.
+    if (estavaEnviando.current && !envioAtivo && cartKey) {
+      setCart(readStoredCart(browserCartStorage(), cartKey).cart);
+      setCartSeed((atual) => atual + 1);
+    }
+    estavaEnviando.current = envioAtivo;
+  }, [envioAtivo, cartKey]);
   const requestMutation = useMutation({
-    mutationFn: createClientRequest,
-    onSuccess: () => {
-      toast({
-        title: "Pedido enviado para a Dutelog",
-        description:
-          "Acompanhe a separação e a entrega em Pedidos.",
-      });
-      envioDaVisita.current = null;
-      setCart({});
-      setCartOpen(false);
-      if (cartKey) {
-        patchStoredCart(browserCartStorage(), cartKey, {
-          cart: {},
-          orderName: "",
-          destination: "",
-          dueAt: "",
-          notes: "",
-        });
-      }
-      setCartSeed((current) => current + 1);
-      void invalidateClientData(queryClient);
-      navigate("/portal/pedidos");
+    mutationKey: chaveDoEnvio,
+    mutationFn: ({ pedido }: { pedido: CreateClientRequestPayload; enviado: StoredCart }) => createClientRequest(pedido),
+    onMutate: async ({ pedido }) => {
+      const cliente = overviewQuery.data?.customer?.code;
+      const provisoria = pedidoEmEnvio(pedido);
+      await queryClient.cancelQueries({ queryKey: clientOverviewQueryKey });
+      atualizarHistorico(queryClient, cliente, (pedidos) => [provisoria, ...pedidos.filter((p) => p.id !== provisoria.id)]);
+      return { provisoria, cliente };
     },
-    onError: (error) => {
+    onSuccess: (resposta, { enviado }, contexto) => {
+      if (contexto) atualizarHistorico(queryClient, contexto.cliente, (pedidos) => confirmarEnvio(pedidos, contexto.provisoria, resposta));
+      void invalidateClientData(queryClient);
+      const restante = consumirEnvioGuardado(browserCartStorage(), cartKey, enviado);
+      if (!montado.current || chaveDaTela.current !== cartKey) return;
+      toast({ title: "Pedido enviado para a Dutelog", description: "Acompanhe a separação e a entrega em Pedidos." });
+      envioDaVisita.current = null;
+      // Outra aba pode ter começado outro pedido enquanto este aguardava resposta.
+      setCart(restante.cart);
+      setCartSeed((atual) => atual + 1);
+      if (!Object.keys(restante.cart).length && !restante.orderName && !restante.destination && !restante.dueAt && !restante.notes) {
+        setCartOpen(false);
+        navigate("/portal/pedidos");
+      }
+    },
+    onError: (error, _payload, contexto) => {
+      if (contexto) atualizarHistorico(queryClient, contexto.cliente, (pedidos) => pedidos.filter((p) => p.id !== contexto.provisoria.id));
+      void queryClient.invalidateQueries({ queryKey: clientOverviewQueryKey });
       toast({
         title: "Não foi possível enviar o pedido",
         description:
@@ -637,7 +659,7 @@ export function ClienteEstoque() {
 
   return (
     <AcoesDosProdutos.Provider value={acoesDosProdutos}>
-    <ClientDataBoundary titulo="Estoque" largura="max-w-[1720px]">
+    <ClientDataBoundary titulo="Estoque">
       {(overview) => {
         const rawItems = getInventoryItems(overview);
         const products = groupInventoryProducts(rawItems);
@@ -655,7 +677,7 @@ export function ClienteEstoque() {
         const modoDoEvento: ModoEvento | undefined = edicaoAberta
           ? { idDaEdicao: edicaoAberta.id, noEvento }
           : undefined;
-        const cartLines = getCartLines(cartDaTela, productByKey);
+        const cartLines = requestMutation.isPending && cartOpen ? linhasEmEnvio.current : getCartLines(cartDaTela, productByKey);
         const draftLoader = wantsDraft ? (
           <DraftLoader products={products} onLoad={applyDraft} />
         ) : null;
@@ -1018,6 +1040,7 @@ export function ClienteEstoque() {
         }
 
         function submitCart(fields: Pick<StoredCart, "orderName" | "destination" | "dueAt" | "notes">) {
+          if (queryClient.isMutating({ mutationKey: chaveDoEnvio })) return;
           if (overview.inventory?.outbound_blocked === true) {
             toast({
               title: "Inventário inicial em andamento",
@@ -1037,7 +1060,7 @@ export function ClienteEstoque() {
 
           const prazo = problemaDoPrazoDoPedido(fields.dueAt, new Date());
           if (prazo) {
-            toast({ title: "Prazo no passado", description: prazo, variant: "destructive" });
+            toast({ title: "Confira o prazo do pedido", description: prazo, variant: "destructive" });
             return;
           }
 
@@ -1083,7 +1106,7 @@ export function ClienteEstoque() {
               .filter(Boolean)
               .join(" | "),
             destination: fields.destination.trim(),
-            due_at: fields.dueAt ? new Date(fields.dueAt).toISOString() : undefined,
+            due_at: prazoDoPedidoEmIso(fields.dueAt),
             items: requestItems,
           };
           // A nova tentativa do mesmo pedido, depois da resposta perdida ou de
@@ -1096,7 +1119,14 @@ export function ClienteEstoque() {
           );
           envioDaVisita.current = envio;
           if (cartKey) patchStoredCart(browserCartStorage(), cartKey, { envio });
-          requestMutation.mutate({ ...pedido, idempotency_key: envio.chave });
+          linhasEmEnvio.current = cartLines;
+          requestMutation.mutate({
+            pedido: { ...pedido, idempotency_key: envio.chave },
+            enviado: {
+              ...fields, envio, mensagemDoAgente,
+              cart: Object.fromEntries(cartLines.map(({ product, quantity }) => [product.key, quantity])),
+            },
+          });
         }
 
         // A coluna "Itens do evento" fica ao lado do catálogo no xl só na Grade: a tabela da Lista precisa da largura
@@ -1251,7 +1281,7 @@ export function ClienteEstoque() {
             )}
             aria-expanded={cartOpen}
             aria-label={`Abrir pedido de abastecimento com ${formatNumber(cartQuantity)} ${cartQuantity === 1 ? "peça" : "peças"}`}
-            title={cartQuantity > 0 ? `${formatNumber(cartQuantity)} ${cartQuantity === 1 ? "peça" : "peças"} no pedido` : "Pedido vazio"}
+            title={cartQuantity > 0 ? `${formatNumber(cartQuantity)} ${cartQuantity === 1 ? "peça" : "peças"} no carrinho` : "Pedido vazio"}
             onClick={() => {
               setCartOpen((current) => !current);
               closeDetails();
@@ -1301,9 +1331,8 @@ export function ClienteEstoque() {
           <ClientModuleShell
             overview={overview}
             title="Estoque"
-            description={products.length ? overviewLine(summary) : undefined}
+            description={products.length ? overviewLine(summary, !modoEvento) : undefined}
             icon={Box}
-            className="max-w-[1720px]"
             headerAction={
               botoesDoEvento ? (
                 // O modo que fecha com o foco num dos "Itens do evento" o leva ao "Ver pedido" que entra no lugar deles.
@@ -1387,7 +1416,7 @@ export function ClienteEstoque() {
                 title="Seu pedido"
                 onClose={() => setCartOpen(false)}
                 wide={cartExpanded}
-                ocupado={requestMutation.isPending}
+                ocupado={envioAtivo}
                 // O pedido enviado esvazia o pedido, e o "Pedido ·" do celular sai da tela: o foco vai ao título.
                 focoAoFechar={() => document.querySelector<HTMLElement>("main h1")}
               >
@@ -1397,7 +1426,8 @@ export function ClienteEstoque() {
                   expanded={cartExpanded}
                   onToggleExpanded={() => setCartExpanded((current) => !current)}
                   lines={cartLines}
-                  isSubmitting={requestMutation.isPending}
+                  isSubmitting={envioAtivo}
+                  submitError={requestMutation.error?.message}
                   outboundBlocked={overview.inventory?.outbound_blocked === true}
                   // Com os Eventos liberados, o pedido não vira evento: a edição se monta no Estoque, pelo ?evento=.
                   onClose={() => setCartOpen(false)}
@@ -2178,14 +2208,14 @@ export function StockList({
                       </span>
                     ) : cart[product.key] ? (
                       <span className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-xs text-primary-texto">
-                        {formatNumber(cart[product.key])} no pedido
+                        {formatNumber(cart[product.key])} no carrinho
                       </span>
                     ) : null}
                   </div>
                 </TableCell>
                 <TableCell className="text-right">
                   <p className="font-semibold text-foreground">
-                    {formatNumber(liveAvailable)}
+                    {formatNumber(product.available)}
                   </p>
 
                 </TableCell>
@@ -2565,7 +2595,6 @@ export function FamilyCard({
         {showVariants ? (
           <VariantButtons
             variants={family.variants}
-            cart={cart}
             selectedKey={product.key}
             onSelect={(variant) => setSelectedKey(variant.key)}
           />
@@ -2574,8 +2603,8 @@ export function FamilyCard({
         <p className="text-xs text-muted-foreground">
           {product.available > 0 ? (
             <>
-              <span className="text-base font-semibold text-foreground">{formatNumber(liveAvailable)}</span>
-              {` ${textoDoDisponivelNoCartao(liveAvailable, showVariants)}${evento && RESERVA_POR_PERIODO ? " hoje" : ""}${quantosNoEvento(noEventoDoTamanho)}`}
+              <span className="text-base font-semibold text-foreground">{formatNumber(product.available)}</span>
+              {` ${textoDoDisponivelNoCartao(product.available, showVariants)}${evento && RESERVA_POR_PERIODO ? " hoje" : ""}${quantosNoEvento(noEventoDoTamanho)}`}
             </>
           ) : (
             `Sem saldo no momento${quantosNoEvento(noEventoDoTamanho)}`
@@ -2659,14 +2688,12 @@ export function FamilyCard({
  */
 function VariantButtons({
   variants,
-  cart,
   selectedKey,
   onSelect,
   labelledBy,
   large = false,
 }: {
   variants: Family<StockProduct>["variants"];
-  cart: Record<string, number>;
   selectedKey: string;
   onSelect: (product: StockProduct) => void;
   /** O id do rótulo à vista; sem ele, o grupo se chama "Tamanho" só para o leitor de tela. */
@@ -2680,7 +2707,7 @@ function VariantButtons({
       className="flex flex-wrap gap-1.5"
     >
       {variants.map((entry) => {
-        const available = liveAvailableForProduct(entry.item, cart);
+        const available = entry.item.available;
         const active = entry.item.key === selectedKey;
         const semPeca = entry.item.available <= 0 && entry.item.receiving <= 0;
         return (
@@ -2723,20 +2750,7 @@ const CART_SEARCH_FROM = 8;
  */
 export const MAX_ITENS_DO_PEDIDO = 100;
 
-/** O agora no formato do campo datetime-local (hora local, sem segundos): o menor prazo que o campo oferece. */
-function inicioDoPrazo(agora: Date): string {
-  const local = new Date(agora.getTime() - agora.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 16);
-}
-
-/** O aviso do carrinho quando o prazo ("Para quando", hora local) já passou; sem prazo, nada. */
-export function problemaDoPrazoDoPedido(dueAt: string, agora: Date): string | null {
-  if (!dueAt) return null;
-  const prazo = new Date(dueAt).getTime();
-  return Number.isFinite(prazo) && prazo < agora.getTime()
-    ? "O prazo já passou. Escolha quando o pedido precisa chegar, de agora em diante."
-    : null;
-}
+export { problemaDoPrazoDoPedido };
 
 /** O aviso do carrinho quando o pedido passa do limite, antes de enviar; ou null. */
 export function problemaDoTamanhoDoPedido(itens: number): string | null {
@@ -2755,6 +2769,7 @@ export function CartPanel({
   seed,
   lines,
   isSubmitting,
+  submitError,
   outboundBlocked = false,
   expanded,
   onToggleExpanded,
@@ -2769,6 +2784,7 @@ export function CartPanel({
   seed: number;
   lines: CartLine[];
   isSubmitting: boolean;
+  submitError?: string;
   outboundBlocked?: boolean;
   expanded: boolean;
   onToggleExpanded: () => void;
@@ -2784,7 +2800,13 @@ export function CartPanel({
   const [dueAt, setDueAt] = useState("");
   const [notes, setNotes] = useState("");
   const [hydratedKey, setHydratedKey] = useState("");
-  const [savedKey, setSavedKey] = useState("");
+  const tituloDoPedido = useRef<HTMLHeadingElement>(null);
+  const anunciar = useAnuncio();
+  const savedOnDevice = useSyncExternalStore(
+    subscribeCartWrites,
+    () => isStoredCartSaved(browserCartStorage(), cartKey),
+    () => false,
+  );
   const [query, setQuery] = useState("");
   useEffect(() => {
     if (!cartKey) return;
@@ -2799,7 +2821,6 @@ export function CartPanel({
     if (!cartKey || hydratedKey !== cartKey) return;
     const storage = browserCartStorage();
     patchStoredCart(storage, cartKey, { orderName, destination, dueAt, notes });
-    setSavedKey(isStoredCartSaved(storage, cartKey) ? cartKey : "");
   }, [hydratedKey, cartKey, orderName, destination, dueAt, notes]);
   const totalQuantity = lines.reduce((sum, line) => sum + line.quantity, 0);
   const needle = normalizeSlug(query);
@@ -2843,23 +2864,26 @@ export function CartPanel({
                 <span className="block truncate text-sm font-medium">
                   {title}
                 </span>
-                <span className="block truncate text-xs text-muted-foreground">
-                  {line.product.clientCode} · {formatNumber(liveAvailableForLine(line.product, line))} disponíveis
+                <span className="block break-words text-xs text-muted-foreground">
+                  {line.product.clientCode} · {formatNumber(line.quantity)} no carrinho · {formatNumber(line.product.available)} {line.product.available === 1 ? "disponível" : "disponíveis"}
                 </span>
               </span>
-              <QuantityStepper
-                compact
-                label={title}
-                value={line.quantity}
-                max={line.product.available}
-                onChange={(quantity) => onQuantityChange(line.product, quantity)}
-                onIncrement={() => onIncrement(line.product)}
-                onDecrement={() => onDecrement(line.product)}
-              />
+              <div inert={isSubmitting} aria-disabled={isSubmitting || undefined} className="min-w-0">
+                <QuantityStepper
+                  compact
+                  label={title}
+                  value={line.quantity}
+                  max={line.product.available}
+                  onChange={(quantity) => onQuantityChange(line.product, quantity)}
+                  onIncrement={() => onIncrement(line.product)}
+                  onDecrement={() => onDecrement(line.product)}
+                />
+              </div>
               <button
                 type="button"
                 className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-destructive"
-                onClick={() => onRemove(line.product)}
+                aria-disabled={isSubmitting || undefined}
+                onClick={() => { if (!isSubmitting) onRemove(line.product); }}
                 aria-label={`Remover ${title}`}
               >
                 <X className="h-4 w-4" aria-hidden="true" />
@@ -2886,6 +2910,7 @@ export function CartPanel({
         <Label htmlFor="cart-name">Nome do pedido (opcional)</Label>
         <Input
           id="cart-name"
+          readOnly={isSubmitting}
           value={orderName}
           onChange={(event) => setOrderName(event.target.value)}
           placeholder="Ex.: Abastecimento loja Faria Lima"
@@ -2898,6 +2923,7 @@ export function CartPanel({
         </Label>
         <Input
           id="cart-destination"
+          readOnly={isSubmitting}
           value={destination}
           onChange={(event) => setDestination(event.target.value)}
           placeholder="Agência, prédio ou centro de custo"
@@ -2906,18 +2932,29 @@ export function CartPanel({
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="cart-due-at">Para quando</Label>
-        <Input
-          id="cart-due-at"
-          type="datetime-local"
-          min={inicioDoPrazo(new Date())}
-          value={dueAt}
-          onChange={(event) => setDueAt(event.target.value)}
-        />
+        <div inert={isSubmitting} aria-disabled={isSubmitting || undefined} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+          <div className="space-y-1">
+            <CampoData
+              id="cart-due-at"
+              min={hojeNoPortal()}
+              value={dueAt.split("T")[0] ?? ""}
+              onChange={(dia) => setDueAt(dia ? `${dia}T${dueAt.split("T")[1] ?? ""}` : "")}
+            />
+          </div>
+          <Input
+            type="time"
+            aria-label="Horário de entrega"
+            disabled={!dueAt}
+            value={dueAt.split("T")[1] ?? ""}
+            onChange={(evento) => setDueAt(`${dueAt.split("T")[0]}T${evento.target.value}`)}
+          />
+        </div>
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="cart-notes">Observações</Label>
         <Textarea
           id="cart-notes"
+          readOnly={isSubmitting}
           value={notes}
           onChange={(event) => setNotes(event.target.value)}
           placeholder="Contato, janela de entrega ou restrições"
@@ -2938,6 +2975,11 @@ export function CartPanel({
           </p>
         </div>
       ) : null}
+      {submitError ? (
+        <p role="alert" className="rounded-lg bg-destructive-soft px-3 py-2 text-sm text-destructive-soft-foreground">
+          {submitError}
+        </p>
+      ) : null}
       <BotaoDeAcao
         className="w-full cursor-pointer"
         estado={isSubmitting ? "andamento" : "repouso"}
@@ -2954,9 +2996,27 @@ export function CartPanel({
     <div className="flex h-full flex-col overflow-hidden rounded-lg bg-card">
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-4 py-3">
         <div>
-          <h2 className="font-semibold">Seu pedido</h2>
-          {cartKey && savedKey === cartKey ? (
-            <p className="text-xs font-semibold text-success-soft-foreground">Salvo neste aparelho</p>
+          <h2 ref={tituloDoPedido} tabIndex={-1} className="font-semibold">Seu pedido</h2>
+          {cartKey && hydratedKey === cartKey && !isSubmitting && !submitError ? (
+            savedOnDevice ? (
+              <p className="text-xs font-semibold text-success-soft-foreground">Salvo neste aparelho</p>
+            ) : (
+              <div className="text-sm text-warning-soft-foreground">
+                <p role="alert">Não foi possível salvar neste aparelho. Seu pedido está disponível nesta visita.</p>
+                <Button type="button" size="sm" variant="outline" onClick={() => {
+                  const storage = browserCartStorage();
+                  patchStoredCart(storage, cartKey, {});
+                  if (isStoredCartSaved(storage, cartKey)) {
+                    tituloDoPedido.current?.focus();
+                    anunciar("Salvo neste aparelho");
+                  } else {
+                    anunciar("Não foi possível salvar neste aparelho");
+                  }
+                }}>
+                  Tentar salvar de novo
+                </Button>
+              </div>
+            )
           ) : null}
           <p className="text-xs text-muted-foreground">
             {formatNumber(lines.length)} {lines.length === 1 ? "item" : "itens"} · {formatNumber(totalQuantity)} peças
@@ -3105,7 +3165,7 @@ export function ProductDetailPanel({
   const noEventoDoTamanho = evento?.noEvento[product.sku] ?? 0;
   const liveAvailable = liveAvailableForProduct(product, cart);
   const status = productStatus(product, liveAvailable);
-  const showPhysicalTotal = product.total > liveAvailable;
+  const showPhysicalTotal = product.total > product.available;
   // Montando o evento, o zerado que está no evento muda no evento, sem a reposição nem o arquivar no rodapé: o aviso
   // de sem saldo, que manda usar os dois, não aparece. O de "em recebimento" fica.
   const avisoDoProduto = avisoDoDetalhe(product, liveAvailable);
@@ -3161,7 +3221,6 @@ export function ProductDetailPanel({
             </p>
             <VariantButtons
               variants={variants}
-              cart={cart}
               selectedKey={product.key}
               onSelect={(variant) => onSelectVariant?.(variant)}
               labelledBy={tamanhoId}
@@ -3172,11 +3231,11 @@ export function ProductDetailPanel({
 
         <div className="grid grid-cols-2 gap-3">
           <StockFact
-            label={evento && RESERVA_POR_PERIODO ? "Disponível hoje" : "Disponível para pedido"}
-            value={formatNumber(liveAvailable)}
+            label={evento ? (RESERVA_POR_PERIODO ? "Disponível hoje" : "Disponível para pedido") : "Disponível em estoque"}
+            value={formatNumber(product.available)}
           />
           <StockFact
-            label={evento ? "No evento" : "No pedido"}
+            label={evento ? "No evento" : "No carrinho"}
             value={formatNumber(evento ? noEventoDoTamanho : (cart[product.key] ?? 0))}
           />
           {product.receiving > 0 ? (
@@ -3624,7 +3683,7 @@ function StockBadge({
     return (
       <span className={cn("inline-flex items-center gap-1 rounded-md bg-primary font-semibold text-white shadow-sm", size)}>
         <ShoppingCart className="h-3.5 w-3.5" />
-        {formatNumber(inCart)} no pedido
+        {formatNumber(inCart)} no carrinho
       </span>
     );
   }
@@ -3995,10 +4054,6 @@ function liveAvailableForProduct(
   return Math.max(0, product.available - (cart[product.key] ?? 0));
 }
 
-function liveAvailableForLine(product: StockProduct, line: CartLine) {
-  return Math.max(0, product.available - line.quantity);
-}
-
 /**
  * O número do contador. No pedido, até o disponível, e 0 no zerado. No evento, o rascunho, senão o que está no
  * evento, senão 1, sempre de 1 a LIMITES.quantidade: o saldo não corta (a falta aparece no painel e no envio) e o
@@ -4091,7 +4146,7 @@ function avisoDoDetalhe(product: StockProduct, liveAvailable: number): AvisoDoDe
     return {
       tom: "noPedido",
       icone: ShoppingCart,
-      texto: "Todo o saldo disponível já está no seu pedido. Ao enviar, a Dutelog separa, confere e entrega.",
+      texto: "Todo o saldo disponível já está no carrinho. Ao enviar, a Dutelog separa, confere e entrega.",
     };
   }
 

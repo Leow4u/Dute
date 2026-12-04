@@ -79,8 +79,8 @@ describe("rascunho do Agent Dute", () => {
     );
     expect(cart).toEqual({ "S1::A.01.P": 10 });
     expect(missing).toEqual(["A.01.GG"]);
-    expect(dueAtFromDraft("2026-10-04")).toBe("2026-10-04T12:00");
-    expect(dueAtFromDraft("sexta")).toBe("");
+    expect(dueAtFromDraft("2026-10-04")).toBe("2026-10-04T18:00");
+    expect(dueAtFromDraft("04/10/20")).toBe("04/10/20T18:00");
     expect(dueAtFromDraft("2026-10-04", "11:00")).toBe("2026-10-04T11:00");
   });
 });
@@ -102,11 +102,11 @@ describe("pedido enviado pelo cartão", () => {
 
   it("diz o que falta antes de enviar", () => {
     const form = orderFormFromDraft(draft);
-    const today = "2026-10-02";
+    const today = new Date("2026-10-02T15:00:00Z");
     expect(orderFormProblem(form, today)).toBeNull();
     expect(orderFormProblem({ ...form, destino: " " }, today)).toBe("Diga onde entregar.");
     expect(orderFormProblem({ ...form, linhas: [] }, today)).toBe("Coloque ao menos um item.");
-    expect(orderFormProblem({ ...form, dia: "2026-10-01" }, today)).toBe("A data já passou.");
+    expect(orderFormProblem({ ...form, dia: "2026-10-01" }, today)).toContain("O prazo já passou");
     expect(orderFormProblem(withLiveAvailability(form, new Map([["S2", 5]])), today)).toBe("A.01.GG: só 5 disponíveis.");
   });
 

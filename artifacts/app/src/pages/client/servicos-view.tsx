@@ -1,3 +1,4 @@
+import { CampoData } from "@/components/portal/campo-data";
 import { useEffect, type FormEvent, type ReactNode } from "react";
 import { formatarReais } from "@workspace/dominio";
 import { Check, FileText, Paperclip, Plus, Search, X } from "lucide-react";
@@ -314,7 +315,7 @@ function Formulario({ pedido, acoes }: { pedido: PedidoNaTela; acoes: ServicosVi
       <div className="flex flex-col gap-2">
         <div className="grid grid-cols-2 gap-3">
           <Campo id="solicitar-data" rotulo="Data">
-            <Input id="solicitar-data" type="date" min={pedido.hoje} value={form.data} onChange={(evento) => set("data", evento.target.value)} {...invalido("quando", "solicitar-quando")} />
+            <CampoData id="solicitar-data" min={pedido.hoje} value={form.data} onChange={(data) => set("data", data)} {...invalido("quando", "solicitar-quando")} />
           </Campo>
           <Campo id="solicitar-horario" rotulo="Horário">
             <Input id="solicitar-horario" type="time" value={form.horario} onChange={(evento) => set("horario", evento.target.value)} {...invalido("quando", "solicitar-quando")} />
@@ -401,7 +402,7 @@ export function ServicosView({ estado, leitura, falhas = [], os, numeros, aPagar
   else if (!lista.length) conteudo = <p className="px-5 py-7 text-center text-sm font-bold text-muted-foreground">Nenhuma OS encontrada</p>;
   else conteudo = lista.map((item, indice) => <Linha key={item.numero} os={item} cobranca={cobrancas.get(item.demanda) ?? null} aberta={aberta?.numero === item.numero} primeira={indice === 0} onAbrir={acoes.abrir} />);
   return (
-    <div className="v3 mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-5 text-foreground sm:px-6 lg:px-8">
+    <div className="v3 mx-auto flex w-full flex-col gap-5 px-4 py-5 text-foreground sm:px-6 lg:px-8">
       <header className="flex flex-wrap items-center gap-4">
         <h1 className="mr-2 text-3xl font-extrabold tracking-tight">Minhas OS</h1>
         <label className="relative block w-full min-w-0 md:ml-auto md:w-72">

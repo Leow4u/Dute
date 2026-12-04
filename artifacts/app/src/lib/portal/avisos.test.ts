@@ -30,10 +30,14 @@ describe("o aviso do portal", () => {
       titulo: "Produtos disponíveis em estoque",
       texto: "30 un. recebidas e guardadas · POLO-P: 30 un.",
       link: "/portal/estoque",
-    })).toMatchObject({ modelo: "estoque_disponivel", link: "/portal/estoque" });
+    })).toMatchObject({ titulo: "Produtos disponíveis em estoque", texto: "30 un. recebidas e guardadas", link: "/portal/estoque" });
+    expect(avisoDoPortal("ntf_chegada", {
+      modelo: "estoque_disponivel", titulo: "Produtos disponíveis em estoque",
+      texto_portal: "30 unidades recebidas e guardadas · Camiseta P (30 un.)",
+    })?.texto).toBe("30 unidades recebidas e guardadas · Camiseta P (30 un.)");
   });
 
-  it("lê o aviso gravado pela rotina; sem título ou com modelo desconhecido, fica de fora", () => {
+  it("lê o aviso gravado pela rotina e ignora modelos desconhecidos", () => {
     expect(
       avisoDoPortal("ntf_1", { modelo: "os_agendada", titulo: "OS 10050-01 agendada", texto: "Transporte · 29/10/2026 08:00–12:00", link: "/portal/servicos?os=10050-01", created_at: timestamp("2026-10-28T17:00:00.000Z") }),
     ).toEqual({
@@ -44,8 +48,18 @@ describe("o aviso do portal", () => {
       link: "/portal/servicos?os=10050-01",
       criadoEm: new Date("2026-10-28T17:00:00.000Z"),
     });
-    expect(avisoDoPortal("ntf_2", { modelo: "os_agendada", titulo: "" })).toBeNull();
     expect(avisoDoPortal("ntf_3", { modelo: "x", titulo: "OS" })).toBeNull();
+  });
+
+  it("usa o rótulo do modelo quando o aviso só tem códigos e preserva detalhes legíveis", () => {
+    for (const titulo of ["", "estoque_disponivel", "inventory.arrival_stored", "ntf_exemplo"]) {
+      expect(avisoDoPortal("ntf_exemplo", {
+        modelo: "estoque_disponivel", titulo, evento_id: "evento123", texto: "evento123",
+      })).toMatchObject({ titulo: "Produtos disponíveis em estoque", texto: "" });
+    }
+    expect(avisoDoPortal("ntf_exemplo", {
+      modelo: "os_iniciada", titulo: "os.started", texto: "Transporte desde 09:00",
+    })).toMatchObject({ titulo: "OS em execução", texto: "Transporte desde 09:00" });
   });
 
   it("o link nunca sai do portal", () => {

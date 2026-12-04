@@ -17,6 +17,7 @@ import { consultaDoRascunho, RESERVA_POR_PERIODO } from "@/lib/eventos/reserva";
 import { Link, Redirect, useLocation, useSearch } from "wouter";
 
 import { BotaoDeAcao } from "@/components/ui/botao-de-acao";
+import { CampoData } from "@/components/portal/campo-data";
 import { Button } from "@/components/ui/button";
 import { CarregandoNaRegiao } from "@/components/ui/carregando-na-regiao";
 import { ErroNaLeitura, FalhaAoVivo, type LeituraAoVivoNaTela } from "@/components/ui/erro-na-leitura";
@@ -28,7 +29,7 @@ import { useAppUser } from "@/lib/auth";
 import { useAnuncio } from "@/lib/carregando/anunciador";
 import { horaDaLeitura } from "@/lib/conexao";
 import { documentosDoCliente, linhaDoDocumento, problemaDoAnexo } from "@/lib/eventos/anexos";
-import { adicionarOutro, comIdsGravados, dataDoCampo, lerDataDigitada, linhasDoFormulario, type LinhaDoCronograma } from "@/lib/eventos/cronograma";
+import { adicionarOutro, comIdsGravados, linhasDoFormulario, type LinhaDoCronograma } from "@/lib/eventos/cronograma";
 import { enviarAnexoDoEvento } from "@/lib/eventos/enviar-anexo";
 import {
   ATRASO_DO_AUTOSAVE_MS,
@@ -223,10 +224,8 @@ function LinhaDoMomento({ linha, indice, problema, onMudar }: { linha: LinhaDoCr
         <span className="col-span-2 text-sm font-semibold @min-[31rem]:col-span-1">{ROTULO_DO_MOMENTO[linha.tipo]}</span>
       )}
       <div>
-        <Input id={idData} lang="pt-BR" inputMode="numeric" placeholder="dd/mm/aaaa" maxLength={10}
-          aria-label={campos.data} value={dataDoCampo(linha.data)}
-          onChange={(e) => onMudar({ ...linha, data: lerDataDigitada(e.target.value) })} {...invalido(problema, idData)} />
-        <ProblemaDaSecao id={`${idData}-problema`} texto={problema} />
+        <CampoData id={idData} lang="pt-BR" aria-label={campos.data} value={linha.data}
+          onChange={(data) => onMudar({ ...linha, data })} erro={problema ?? null} />
       </div>
       <Input type="time" aria-label={campos.hora} value={linha.hora} onChange={mudar("hora")} />
       {campos.ate ? (

@@ -4,6 +4,9 @@
  * client_invoices), que o backend atualiza a cada etapa da operação.
  */
 
+import { diaIsoValido, PORTAL_INVOICE_LABEL, portalInvoiceStatus, portalOrderStatus, type PortalInvoiceStatus } from "@workspace/dominio";
+import { isCompetencia } from "./billing-insights";
+
 type AnyRecord = Record<string, unknown>;
 
 export const ORDER_STEPS = ["Enviado", "Aprovado", "Separando", "Saiu", "Entregue"] as const;
@@ -50,6 +53,14 @@ export function parseDate(value: unknown): Date | undefined {
   return undefined;
 }
 
+/** Um aviso antigo pode guardar só o dia de chegada, sem um instante. */
+export function dataDaChegada(value: unknown): Date | undefined {
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return diaIsoValido(value) ? new Date(value + "T12:00:00-03:00") : undefined;
+  }
+  return parseDate(value);
+}
+
 export function requestKind(request: AnyRecord): RequestKind {
   const type = slug(request.type);
   if (type.includes("receb") || type.includes("inbound")) return "aviso";
@@ -59,25 +70,10 @@ export function requestKind(request: AnyRecord): RequestKind {
   return "outro";
 }
 
-const SEPARATING = new Set(["separating", "separated", "checking", "ready_to_dispatch", "picking", "packing"]);
-
-/** Onde o pedido está, pelo status e pelo andamento que o backend publica. */
 export function orderProgress(request: AnyRecord): OrderProgress {
-  const status = slug(request.status);
-  const operational = slug(request.operational_status);
-  const reason = text(request.decision_reason);
-  if (["rejected", "rejeitado", "rejeitada", "cancelled", "canceled", "cancelado"].includes(status)) {
-    return { step: 0, rejected: true, reason };
-  }
-  if (operational === "delivered" || status === "closed" || status === "delivered") {
-    return { step: 4, rejected: false, reason };
-  }
-  if (operational === "dispatched") return { step: 3, rejected: false, reason };
-  if (SEPARATING.has(operational)) return { step: 2, rejected: false, reason };
-  if (status === "approved" || status === "aprovado" || operational === "picking_planned") {
-    return { step: 1, rejected: false, reason };
-  }
-  return { step: 0, rejected: false, reason };
+  const { stage } = portalOrderStatus(request);
+  const step = { sending: 0, placed: 0, confirmed: 1, picking: 2, dispatched: 3, delivered: 4, rejected: 0, cancelled: 0 }[stage];
+  return { step, rejected: stage === "rejected" || stage === "cancelled", reason: text(request.decision_reason) };
 }
 
 const shortDate = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" });
@@ -142,7 +138,7 @@ export function noticeView(request: AnyRecord): NoticeView {
       tone: "done",
     };
   }
-  const due = parseDate(request.due_at);
+  const due = dataDaChegada(request.due_at);
   const confirmed = status === "approved" || status === "aprovado";
   return {
     title,
@@ -197,43 +193,40 @@ function previousCompetencia(competencia: string) {
   return month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, "0")}`;
 }
 
-export type InvoiceLine = { competencia: string; label: string; detail: string; amount?: number; state: "running" | "closing" | "issued" | "paid" };
+export type InvoiceLine = { competencia: string; label: string; detail: string; amount?: number; state: "running" | "closing" | PortalInvoiceStatus };
 
 /**
  * Mês corrente (em andamento), mês anterior (emitido, pago ou ainda em
  * fechamento) e a fatura anterior a ele, se houver.
  */
 export function invoiceLines(invoices: AnyRecord[], now: Date, options: { includeCurrent?: boolean } = {}): InvoiceLine[] {
-  const byMonth = new Map(invoices.map((invoice) => [text(invoice.competencia), invoice]));
+  const byMonth = new Map<string, { invoice: AnyRecord; status: PortalInvoiceStatus }>();
+  for (const invoice of invoices) {
+    const competencia = text(invoice.competencia) || text(invoice.id);
+    const status = portalInvoiceStatus(invoice, now);
+    if (status && isCompetencia(competencia)) byMonth.set(competencia, { invoice, status });
+  }
   const current = competenciaOf(now);
   const previous = previousCompetencia(current);
-  const line = (competencia: string, fallback: InvoiceLine["state"]): InvoiceLine => {
-    const invoice = byMonth.get(competencia);
-    const paid = invoice && (slug(invoice.status) === "pago" || slug(invoice.payment_status) === "paid");
-    const state: InvoiceLine["state"] = invoice ? (paid ? "paid" : "issued") : fallback;
-    const detail =
-      state === "running"
-        ? "mês em andamento"
-        : state === "closing"
-          ? "em fechamento pela Dutelog"
-          : state === "paid"
-            ? "paga"
-            : "emitida";
+  const line = (competencia: string, fallback: "running" | "closing"): InvoiceLine => {
+    const entry = byMonth.get(competencia);
+    const state = entry?.status ?? fallback;
+    const detail = state === "running" ? "mês em andamento" : state === "closing" ? "em fechamento pela Dutelog" : PORTAL_INVOICE_LABEL[state];
     return {
       competencia,
       label: competenciaLabel(competencia),
       detail,
-      amount: invoice ? num(invoice.total) : undefined,
+      amount: entry ? num(entry.invoice.total) : undefined,
       state,
     };
   };
   // O Início trabalha só com mês fechado (ou em fechamento), como Faturas.
-  const lines = options.includeCurrent === false ? [line(previous, "closing")] : [line(current, "running"), line(previous, "closing")];
-  const older = invoices
-    .map((invoice) => text(invoice.competencia))
+  const lines = options.includeCurrent !== false || byMonth.has(current) ? [line(current, "running")] : [];
+  lines.push(line(previous, "closing"));
+  const older = [...byMonth.keys()]
     .filter((competencia) => competencia && competencia < previous)
     .sort()
     .reverse()[0];
-  if (older) lines.push(line(older, "issued"));
+  if (older) lines.push(line(older, "closing"));
   return lines;
 }

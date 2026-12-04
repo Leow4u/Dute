@@ -1,0 +1,63 @@
+name: seed-homolog
+
+on:
+  workflow_dispatch:
+    inputs:
+      acao:
+        description: Ação sobre os dados DEMO de homologação
+        type: choice
+        required: true
+        default: simular
+        options:
+          - simular
+          - popular
+          - apagar
+
+concurrency:
+  group: seed-homolog
+  cancel-in-progress: false
+
+jobs:
+  seed:
+    name: ${{ inputs.acao }} dados DEMO no dute-homolog
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      GCLOUD_PROJECT: dute-homolog
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:seed-homolog
+
+      - name: Simular carga DEMO
+        if: inputs.acao == 'simular'
+        run: pnpm seed:homolog --confirmo-homolog
+
+      # Mesma identidade federada usada por banco-rh.yml na homologação.
+      - uses: google-github-actions/auth@v2
+        if: inputs.acao == 'popular' || inputs.acao == 'apagar'
+        with:
+          project_id: dute-homolog
+          workload_identity_provider: projects/368642218894/locations/global/workloadIdentityPools/github-pool/providers/github-provider
+          service_account: github-actions-functions@dute-homolog.iam.gserviceaccount.com
+
+      - name: Popular dados DEMO
+        if: inputs.acao == 'popular'
+        run: pnpm seed:homolog --confirmo-homolog --aplicar
+      - name: Apagar dados DEMO
+        if: inputs.acao == 'apagar'
+        run: pnpm clean:homolog --confirmo-homolog --aplicar

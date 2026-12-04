@@ -118,8 +118,21 @@ describe("os cartões não gravam", () => {
       ["só 25 disponíveis; o rascunho leva 25", "não encontrei no estoque", "sem saldo disponível"],
     );
     assert.deepEqual([pedido.destino, pedido.prazo, pedido.hora, pedido.falta_destino], ["Faria Lima", "2026-10-30", "09:00", false]);
-    const envio = await rascunhoDoEnvio(leitor, { fornecedor: "Fornecedor A", itens: [{ codigo: "POLO-M", quantidade: 10 }, { codigo: "NOVO-1", nome: "Jaqueta", quantidade: 5 }, { nome: "Sem código", quantidade: 2 }, { codigo: "X", quantidade: 0 }] });
+    const envio = await rascunhoDoEnvio(leitor, { fornecedor: "Fornecedor A", itens: [{ codigo: "POLO-M", quantidade: 10 }, { codigo: "NOVO-1", nome: "Jaqueta", quantidade: 5 }, { nome: "Sem código", quantidade: 2 }] });
     assert.deepEqual(envio.linhas.map((linha) => [linha.codigo, linha.situacao]), [["POLO-M", "no_estoque"], ["NOVO-1", "novo"], [undefined, "codigo_a_definir"]]);
+  });
+
+  it("recusa a quantidade inválida sem descartar a linha nem arredondar o aviso", async () => {
+    const { db } = bancoFalso({});
+    const leitor = leitorDoAgente(db, escopo("cliente"));
+    const ferramenta = FERRAMENTAS_DO_AGENTE.find((item) => item.nome === "rascunho_envio")!;
+    for (const quantidade of [-5, 0, 2.5, 1_000_001]) {
+      const entrada = { itens: [{ nome: "Item A", quantidade: 1 }, { nome: "Item B", quantidade }] };
+      assert.equal(ferramenta.entrada.safeParse(entrada).success, false);
+      await assert.rejects(rascunhoDoEnvio(leitor, entrada), /inteiro entre 1 e 1.000.000/);
+    }
+    const envio = await rascunhoDoEnvio(leitor, { itens: [{ nome: "Item A", quantidade: 1_000_000 }] });
+    assert.equal(envio.linhas[0]?.quantidade, 1_000_000);
   });
 
   it("os rascunhos são só do cliente com armazenagem; a equipe não monta pedido", () => {

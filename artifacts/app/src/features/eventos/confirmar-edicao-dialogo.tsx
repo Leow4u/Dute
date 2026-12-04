@@ -2,11 +2,11 @@ import { dataValida } from "@workspace/dominio";
 import { useId, useState } from "react";
 
 import { BotaoDeAcao, type EstadoDaAcao } from "@/components/ui/botao-de-acao";
+import { CampoData } from "@/components/portal/campo-data";
 import { Dialog, DialogCancelar, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { LinhaDaAgenda } from "@/lib/eventos/agenda";
-import { dataDoCampo, lerDataDigitada } from "@/lib/eventos/cronograma";
 import { precoDosCampos, rotuloDoConfirmar, type ValorDoPreco } from "@/lib/eventos/proposta";
 
 import { AvisoDaReserva } from "./aviso-da-reserva";
@@ -81,11 +81,9 @@ export function ConfirmarEdicaoDialogo({
         </DialogHeader>
         <div className="flex flex-col gap-2">
           <Label htmlFor={idDoCampo}>Separar até</Label>
-          <Input id={idDoCampo} type="text" lang="pt-BR" inputMode="numeric" placeholder="dd/mm/aaaa"
-            value={dataDoCampo(separarAte)} readOnly={estado === "andamento"}
-            aria-invalid={mostrarErroData || undefined} aria-describedby={mostrarErroData ? `${idDoCampo}-erro` : undefined}
-            onChange={(evento) => onSepararAte(lerDataDigitada(evento.target.value))} className="sm:w-56" />
-          {mostrarErroData ? <p id={`${idDoCampo}-erro`} role="alert" className="text-sm text-destructive">Informe uma data válida no formato dd/mm/aaaa.</p> : null}
+          <CampoData id={idDoCampo} lang="pt-BR" value={separarAte} readOnly={estado === "andamento"}
+            erro={mostrarErroData ? "Informe uma data válida no formato dd/mm/aaaa." : null}
+            onChange={onSepararAte} className="sm:w-56" />
         </div>
         {folga !== undefined ? (
           <>

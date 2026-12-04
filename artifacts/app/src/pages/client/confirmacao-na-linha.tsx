@@ -92,6 +92,7 @@ export function ConfirmacaoNaLinha({
         estado={ocupada ? "andamento" : "repouso"}
         rotulo={confirmar}
         andamento={andamento}
+        focoAoSair={lugarDepois}
         onClick={onConfirmar}
       />
       <DialogCancelar ref={manterRef} size="sm" variant="ghost" className="max-md:min-h-12" ocupado={ocupada} onClick={onManter}>

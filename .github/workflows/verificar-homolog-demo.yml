@@ -1,0 +1,41 @@
+name: Verificador da demonstração em homologação
+
+on:
+  pull_request:
+    paths:
+      - "tools/homolog-demo/**"
+      - ".github/workflows/verificar-homolog-demo.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  verificar:
+    runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-24.04' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: pnpm install --frozen-lockfile
+      - name: Testar o verificador no Firestore emulado
+        env:
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8188
+        run: |
+          jar="$RUNNER_TEMP/firestore.jar"
+          curl -fsSL --retry 3 https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v1.22.0.jar -o "$jar"
+          echo "9b6498b7f62714d67f48f59b3818883cd682dbcd46b9f59511de81c97bb5166c  $jar" | sha256sum --check
+          java -jar "$jar" --host 127.0.0.1 --port 8188 --rules firestore.rules \
+            --project_id dute-homolog --single_project_mode --single_project_mode_error &
+          pid=$!
+          trap 'kill "$pid"' EXIT
+          curl -fsS --retry 30 --retry-all-errors --retry-delay 1 "http://$FIRESTORE_EMULATOR_HOST/" -o /dev/null
+          pnpm --filter @workspace/app exec vitest run --root ../../tools/homolog-demo

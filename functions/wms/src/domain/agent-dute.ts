@@ -1,6 +1,7 @@
 import type { AgentAttachment } from "./agent-attachments.js";
 import type { Firestore, QuerySnapshot } from "firebase-admin/firestore";
 
+import { isPortalOrder, PORTAL_INVOICE_LABEL, PORTAL_ORDER_LABEL, portalInvoiceStatus, portalOrderStatus, portalTrackingRequestId } from "../api/shared/status-do-portal.js";
 import { isPublishedToCustomer, loadKnowledgeContext, type KnowledgeAudience } from "./agent-knowledge.js";
 import { sentidoDoMovimento } from "./sentido-do-movimento.js";
 
@@ -10,7 +11,7 @@ import { sentidoDoMovimento } from "./sentido-do-movimento.js";
  * Cada função recebe o escopo (customer_code e público) do servidor — o
  * modelo só escolhe o que perguntar, nunca de qual cliente. As leituras usam
  * as mesmas projeções que o portal mostra (client_inventory,
- * client_request_status, client_invoices, client_documents), para o agente
+ * client_request_status, client_order_tracking, client_invoices, client_documents), para o agente
  * não contradizer a tela. Nenhuma função escreve: a IA recomenda, não executa.
  */
 
@@ -129,6 +130,11 @@ export function isoOf(value: unknown): string | undefined {
   return undefined;
 }
 
+/** O prazo sem hora é um dia civil da operação e chega ao modelo sem conversão UTC. */
+function portalDeadline(value: unknown) {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : isoOf(value);
+}
+
 function rows(snapshot: QuerySnapshot): Row[] {
   return snapshot.docs.map((doc) => ({ ...(doc.data() as Record<string, unknown>), id: doc.id }));
 }
@@ -209,11 +215,10 @@ export async function searchItems(db: Firestore, scope: AgentScope, query: strin
 
 // ---------------------------------------------------------------- pedidos
 
-export const ORDER_STEPS = ["Enviado", "Aprovado", "Separando", "Saiu", "Entregue"] as const;
 const SEPARATING = new Set(["separating", "separated", "checking", "ready_to_dispatch", "picking", "packing"]);
 
-/** Mesma leitura de etapa que o Início do portal (lib/client-home.ts). */
-export function requestStage(request: Record<string, unknown>) {
+/** Avisos de entrega e solicitações sem pedido seguem sua própria sequência. */
+export function nonOrderRequestStage(request: Record<string, unknown>) {
   const status = normalize(request.status);
   const operational = normalize(request.operational_status);
   if (["cancelled", "canceled", "cancelado"].includes(status)) return "Cancelado";
@@ -229,45 +234,61 @@ export function requestStage(request: Record<string, unknown>) {
 export function requestKind(request: Record<string, unknown>) {
   const type = normalize(request.type);
   if (type.includes("receb") || type.includes("inbound")) return "aviso de entrega";
-  if (type.includes("retirada") || type.includes("saida") || type.includes("outbound") || type.includes("pedido")) {
+  if (isPortalOrder(request)) {
     return "pedido";
   }
   return "solicitação";
 }
 
-function requestView(request: Row) {
-  const stage = requestStage(request);
+function requestView(request: Row, tracking: Row | undefined, now: Date) {
+  const kind = requestKind(request);
+  const order = kind === "pedido" ? portalOrderStatus(request, tracking, now) : undefined;
+  const stage = order?.label ?? nonOrderRequestStage(request);
   return {
     id: request.id,
     // O número que a pessoa vê no portal (PED-0043, ENV-0012). Use este ao falar do pedido.
-    numero: text(request.request_number) || undefined,
+    numero: text(request.request_number) || text(tracking?.order_number) || undefined,
     titulo: text(request.title) || requestKind(request),
-    tipo: requestKind(request),
+    tipo: kind,
     etapa: stage,
+    em_atraso: order?.overdue ?? false,
     motivo_recusa: stage === "Recusado" ? text(request.decision_reason) || undefined : undefined,
     criado_em: isoOf(request.created_at),
     atualizado_em: isoOf(request.updated_at),
     itens: num(request.item_count) || undefined,
     pecas: num(request.quantity_total) || undefined,
     destino: text(request.destination) || undefined,
-    previsto_para: isoOf(request.due_at),
+    previsto_para: portalDeadline(request.due_at ?? tracking?.due_at),
     fornecedor: text(request.supplier) || undefined,
     nota_fiscal: text(request.invoice_number) || undefined,
   };
 }
 
-async function recentRequests(db: Firestore, scope: AgentScope, limit = 60) {
+/** Mesma janela das projeções de pedidos usadas pelo portal (PORTAL_READ_CAP). */
+const PORTAL_ORDER_READ_CAP = 500;
+
+async function recentRequests(db: Firestore, scope: AgentScope) {
   return rows(
     await db
       .collection("client_request_status")
       .where("customer_code", "==", scope.customerCode)
       .orderBy("updated_at", "desc")
-      .limit(limit)
+      .limit(PORTAL_ORDER_READ_CAP)
       .get(),
   );
 }
 
-export type OrderFilter = "andamento" | "concluidos" | "recusados" | "todos";
+async function trackingByRequest(db: Firestore, scope: AgentScope) {
+  const snapshot = await db.collection("client_order_tracking")
+    .where("customer_code", "==", scope.customerCode)
+    .orderBy("updated_at", "desc")
+    .limit(PORTAL_ORDER_READ_CAP)
+    .select("customer_request_id", "status", "due_at", "order_number")
+    .get();
+  return new Map(rows(snapshot).map((row) => [portalTrackingRequestId(row), row]));
+}
+
+export type OrderFilter = "andamento" | "concluidos" | "recusados" | "atrasados" | "todos";
 
 export async function listOrders(
   db: Firestore,
@@ -275,17 +296,39 @@ export async function listOrders(
   input: { situacao?: OrderFilter; tipo?: "pedido" | "aviso" | "todos"; limite?: number } = {},
 ) {
   const limit = Math.min(Math.max(input.limite ?? 15, 1), 40);
-  const views = (await recentRequests(db, scope)).map(requestView);
+  const [requests, trackings] = await Promise.all([recentRequests(db, scope), trackingByRequest(db, scope)]);
+  const now = new Date();
+  const views = requests.map((request) => requestView(request, trackings.get(request.id), now));
   const filtered = views.filter((view) => {
     if (input.tipo === "pedido" && view.tipo !== "pedido") return false;
     if (input.tipo === "aviso" && view.tipo !== "aviso de entrega") return false;
     const done = view.etapa === "Entregue" || view.etapa === "Recebido";
     if (input.situacao === "andamento") return !done && view.etapa !== "Recusado" && view.etapa !== "Cancelado";
+    if (input.situacao === "atrasados") return view.em_atraso;
     if (input.situacao === "concluidos") return done;
     if (input.situacao === "recusados") return view.etapa === "Recusado";
     return true;
   });
-  return { total: filtered.length, pedidos: filtered.slice(0, limit), etapas: ORDER_STEPS };
+  return {
+    total: filtered.length,
+    atrasados: filtered.filter((view) => view.em_atraso).length,
+    pedidos: filtered.slice(0, limit),
+    etapas: Object.values(PORTAL_ORDER_LABEL),
+  };
+}
+
+async function trackingForRequest(db: Firestore, scope: AgentScope, request: Row) {
+  const collection = db.collection("client_order_tracking");
+  const knownId = text(request.order_id);
+  const id = knownId && !knownId.includes("/") ? knownId : `ord_${request.id}`;
+  const snapshot = await collection.doc(id).get();
+  if (snapshot.exists && snapshot.get("customer_code") === scope.customerCode) {
+    const row: Row = { ...snapshot.data(), id: snapshot.id };
+    if (portalTrackingRequestId(row) === request.id) return row;
+  }
+  const linked = await collection.where("customer_code", "==", scope.customerCode)
+    .where("customer_request_id", "==", request.id).limit(1).get();
+  return rows(linked)[0];
 }
 
 export async function orderDetails(db: Firestore, scope: AgentScope, reference: string) {
@@ -308,12 +351,15 @@ export async function orderDetails(db: Firestore, scope: AgentScope, reference: 
   }
   if (!request) return { encontrado: false };
 
-  const source = await db.collection("customer_requests").doc(request.id).get();
+  const [source, tracking] = await Promise.all([
+    db.collection("customer_requests").doc(request.id).get(),
+    isPortalOrder(request) ? trackingForRequest(db, scope, request) : undefined,
+  ]);
   const sourceData = source.exists && source.data()?.customer_code === scope.customerCode ? source.data() ?? {} : {};
   const items = Array.isArray(sourceData.items) ? (sourceData.items as Array<Record<string, unknown>>) : [];
   return {
     encontrado: true,
-    pedido: requestView(request),
+    pedido: requestView(request, tracking, new Date()),
     itens: items.slice(0, 60).map((item) => ({
       codigo: text(item.client_item_code) || text(item.sku_code) || text(item.sku),
       nome: text(item.product_name) || text(item.name) || text(item.description),
@@ -421,15 +467,20 @@ export async function invoices(db: Firestore, scope: AgentScope) {
       .limit(12)
       .get(),
   );
+  const now = new Date();
   return {
-    faturas: list.map((invoice) => ({
-      competencia: text(invoice.competencia),
-      situacao: normalize(invoice.status) === "pago" || normalize(invoice.payment_status) === "paid" ? "paga" : "emitida",
-      total: num(invoice.total),
-      vencimento: isoOf(invoice.due_at ?? invoice.vencimento),
-      emitida_em: isoOf(invoice.emitido_em),
-      paga_em: isoOf(invoice.pago_em),
-    })),
+    faturas: list.flatMap((invoice) => {
+      const status = portalInvoiceStatus(invoice, now);
+      if (!status) return [];
+      return [{
+        competencia: text(invoice.competencia),
+        situacao: PORTAL_INVOICE_LABEL[status],
+        total: num(invoice.total),
+        vencimento: portalDeadline(invoice.due_at ?? invoice.vencimento),
+        emitida_em: isoOf(invoice.emitido_em),
+        paga_em: isoOf(invoice.pago_em),
+      }];
+    }),
     observacao: "Mês sem fatura ainda está em andamento ou em fechamento pela Dutelog.",
   };
 }

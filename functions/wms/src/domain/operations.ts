@@ -12,6 +12,7 @@ import { assertEventAvailable, editionEventPeriod, eventReservationRef, expediti
 import { descricaoDaEdicao } from "./eventos/edicao.js";
 import { prepareLegacyEventConversion } from "./event-reservation-migration.js";
 import { abreAvisoNaCaixaAntiga } from "./caixa-do-agente.js";
+import { erroQuantidadeDeEnvio, hojeNoPortal, problemaDaChegadaDoAviso, quantidadeDeEnvioValida } from "../api/shared/aviso-de-envio.js";
 import { receivedSummary } from "./client-shipments.js";
 import { lineArrivalStored, type StoredArrivalPayload } from "./arrival-stored.js";
 import { conferirSeparacao, type LinhaSeparada } from "./short-pick.js";
@@ -4632,6 +4633,14 @@ export async function createCustomerRequestInTransaction(
     inputHash,
   );
   if (previous) return previous;
+
+  if (kind.inbound && actor.role === "cliente") {
+    if (input.items.some((item) => !quantidadeDeEnvioValida(item.quantity))) {
+      throw new HttpsError("invalid-argument", erroQuantidadeDeEnvio);
+    }
+    const erroChegada = problemaDaChegadaDoAviso(input.due_at, hojeNoPortal());
+    if (erroChegada) throw new HttpsError("invalid-argument", erroChegada);
+  }
 
   const numberPrefix = requestNumberPrefix(input.type);
   const requestNumber = await reserveRequestNumber(transaction, db, input.customer_code, numberPrefix);
