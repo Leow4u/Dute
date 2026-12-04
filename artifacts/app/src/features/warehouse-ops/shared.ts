@@ -1,7 +1,8 @@
 /** Shared catalog/photo helpers for warehouse-ops features. */
 
 import { getDownloadURL, ref } from "firebase/storage";
-import { compactarFoto, enviarComProgresso } from "@/lib/envio-de-fotos";
+import { enviarComProgresso } from "@/lib/envio-de-fotos";
+import { prepararFotoInterna } from "@/lib/foto-interna";
 import { firebaseStorage } from "@/lib/firebase";
 import {
   type AnyRecord,
@@ -79,9 +80,9 @@ export async function uploadProductPhoto(
   if (!original.size) {
     throw new Error("Arquivo de foto vazio.");
   }
-  const file = await compactarFoto(original);
+  const file = await prepararFotoInterna(original);
 
-  const contentType = file.type || "image/jpeg";
+  const contentType = file.type;
   if (!contentType.startsWith("image/")) {
     throw new Error("Somente imagens podem ser anexadas ao produto.");
   }

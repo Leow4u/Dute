@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { formatarDataInterna } from "./data-interna";
 import { buildDocumentRows, documentsListUrl, matchesDocumentFilters, type DocumentRow } from "./document-rows";
 
 describe("a lista de documentos por papel", () => {
@@ -64,6 +65,20 @@ describe("lista de documentos", () => {
       "Comprovante P-0128",
       "Contrato BTG 2026",
       "Antigo",
+    ]);
+  });
+
+  it("ordena o documento de dia civil entre o fim do dia anterior e o primeiro anexo do dia", () => {
+    const linhas = buildDocumentRows([
+      { id: "anterior", created_at: "2026-10-05T02:59:00Z" },
+      { id: "dia", updated_at: "2026-10-05" },
+    ], [
+      { id: "chegada", created_at: "2026-10-05T03:01:00Z", attachments: [{ file_name: "anexo.pdf" }] },
+    ]);
+    expect(linhas.map((linha) => [linha.key, formatarDataInterna(linha.date)])).toEqual([
+      ["req:chegada:0", "05/10/2026"],
+      ["doc:dia", "05/10/2026"],
+      ["doc:anterior", "04/10/2026"],
     ]);
   });
 

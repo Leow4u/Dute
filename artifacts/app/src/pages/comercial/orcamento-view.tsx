@@ -789,7 +789,7 @@ export function ListaDaBusca({
       id="itens-da-tabela"
       role="listbox"
       aria-label="Itens da tabela"
-      className="absolute left-0 right-0 top-11 z-20 max-h-80 overflow-y-auto rounded-md border border-border bg-popover py-1 shadow-md"
+      className="absolute inset-x-0 top-full z-20 mt-1 max-h-80 overflow-y-auto rounded-md border border-border bg-popover py-1 shadow-md"
     >
       {itens.length === 0 ? (
         <li role="option" aria-selected={false} aria-disabled="true" className="px-3 py-2 text-sm font-bold text-muted-foreground">

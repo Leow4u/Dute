@@ -29,7 +29,8 @@ import { leituraPendente } from "@/lib/carregando/leitura-pendente";
 import { avisoDoErroDaEscrita, useTentativaDaEscrita } from "@/lib/carregando/tentativa-da-escrita";
 import { desfechoDoErro } from "@/lib/carregando/use-acao-na-linha";
 import { useEnvioDeFotos } from "@/lib/carregando/use-envio-de-fotos";
-import { compactarFoto, enviarComProgresso } from "@/lib/envio-de-fotos";
+import { prepararFotoInterna } from "@/lib/foto-interna";
+import { enviarComProgresso } from "@/lib/envio-de-fotos";
 import { tipoDoArquivo } from "@/lib/eventos/anexos";
 import { caminhoDoArquivoDaEdicao, nomeDoArquivo, problemaDoArquivoDaEdicao } from "@/lib/eventos/arquivos";
 import {
@@ -230,14 +231,14 @@ export default function PaginaEvento() {
       const guardado = arquivos.current.get(arquivo);
       if (!guardado?.momento_id) throw new Error("Escolha o momento das fotos.");
       if (!guardado.subiu) {
-        const pronta = await compactarFoto(arquivo);
+        const pronta = await prepararFotoInterna(arquivo);
         if (!guardado.nome) {
           const nome = nomeDoArquivo("ft", pronta.type);
           if (!nome) throw new Error("Use foto JPG, PNG ou WebP.");
           guardado.nome = nome;
         }
         const problema = problemaDoArquivoDaEdicao(pronta, "foto");
-        if (problema) throw new Error(problema);
+        if (problema) throw Object.assign(new Error(problema), { code: "invalid-argument" });
         await enviarComProgresso(ref(firebaseStorage, caminhoDoArquivoDaEdicao("foto", atual.customer_code, atual.id, guardado.nome)), pronta, { contentType: pronta.type }, aoProgredir, sinal).catch(
           (falha: unknown) => {
             if (!jaSubiu(falha)) throw falha;
@@ -270,7 +271,9 @@ export default function PaginaEvento() {
         arquivos.current.set(arquivo, guardado);
       }
       if (!guardado.subiu) {
-        const pronto = await compactarFoto(arquivo, { manterTipo: true });
+        const pronto = await prepararFotoInterna(arquivo, { manterTipo: true });
+        const problemaFinal = problemaDoArquivoDaEdicao({ type: tipo, size: pronto.size }, "documento");
+        if (problemaFinal) throw Object.assign(new Error(problemaFinal), { code: "invalid-argument" });
         await enviarComProgresso(ref(firebaseStorage, caminhoDoArquivoDaEdicao("documento", atual.customer_code, atual.id, guardado.nome)), pronto, { contentType: tipo }).catch((falha: unknown) => {
           if (!jaSubiu(falha)) throw falha;
         });

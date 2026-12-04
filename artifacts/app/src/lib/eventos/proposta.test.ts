@@ -6,7 +6,8 @@ const envio = vi.hoisted(() => ({
 }));
 vi.mock("../firebase", () => ({ firebaseStorage: {} }));
 vi.mock("firebase/storage", () => ({ ref: (_storage: unknown, caminho: string) => ({ caminho }) }));
-vi.mock("../envio-de-fotos", () => ({ compactarFoto: envio.compactar, enviarComProgresso: envio.enviar }));
+vi.mock("@/lib/foto-interna", () => ({ prepararFotoInterna: envio.compactar }));
+vi.mock("../envio-de-fotos", () => ({ enviarComProgresso: envio.enviar }));
 
 import {
   PRECO_VAZIO,
@@ -90,6 +91,13 @@ describe("a proposta", () => {
     expect(metadados).toEqual({ contentType: "application/pdf" });
     expect(progresso).toEqual([1]);
     expect(envio.compactar).toHaveBeenCalledWith(pdf, { manterTipo: true });
+  });
+
+  it("recusa antes do Storage se a proposta saneada ultrapassar 10 MiB", async () => {
+    const pequena = arquivo("teste.png", "image/png");
+    envio.compactar.mockResolvedValueOnce(arquivo("teste.png", "image/png", 10 * 1024 * 1024 + 1));
+    await expect(subirProposta(pequena, ALVO, "dc_0000000000000001.png")).rejects.toMatchObject({ code: "invalid-argument", message: "A proposta passa de 10 MB." });
+    expect(envio.enviar).not.toHaveBeenCalled();
   });
 
   it("na nova tentativa, o arquivo que já subiu (storage/unauthorized: a regra não regrava) conta como subido; a outra falha sobe", async () => {

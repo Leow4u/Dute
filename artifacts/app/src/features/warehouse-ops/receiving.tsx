@@ -1349,7 +1349,7 @@ export function UnplannedReceiptDialog({
                     {onOpenReceipt ? <Button type="button" variant="outline" size="sm" onClick={() => { onOpenReceipt(task); onOpenChange(false); }}>Abrir recebimento</Button> : null}
                   </div>
                 ))}
-                <Button type="button" variant="outline" onClick={() => setConfirmedDuplicate(duplicateSignature)} disabled={duplicateConfirmed}>
+                <Button feedbackDeAcao type="button" variant="outline" onClick={() => setConfirmedDuplicate(duplicateSignature)} disabled={duplicateConfirmed}>
                   {duplicateConfirmed ? "Outra entrega confirmada" : "Registrar outra entrega"}
                 </Button>
               </AlertDescription>

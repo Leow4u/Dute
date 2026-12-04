@@ -1,6 +1,7 @@
 /** Pure warehouse-ops domain model (types + helpers, no React UI). */
 
 import { nomeComTamanho } from "@workspace/dominio";
+import { formatarDataInterna } from "../data-interna";
 import { erroDaResposta } from "../erro-da-resposta";
 import type { CaixaDaChegada, FaltaMarcada, LinhaDaCaixa } from "../wms/caixas-do-recebimento";
 import {
@@ -561,10 +562,6 @@ export const QUEUE_OPERATOR_COPY: Record<
 };
 
 export const numberFormatter = new Intl.NumberFormat("pt-BR");
-export const dateFormatter = new Intl.DateTimeFormat("pt-BR", {
-  dateStyle: "short",
-  timeStyle: "short",
-});
 
 export async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init);
@@ -626,10 +623,7 @@ export function formatDeltaUnits(value?: number) {
 }
 
 export function formatDate(value?: string | null, fallback = "Sem prazo") {
-  if (!value) return fallback;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return fallback;
-  return dateFormatter.format(date);
+  return formatarDataInterna(value, "data-hora") ?? fallback;
 }
 
 export function formatSla(minutes?: number | null) {

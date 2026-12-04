@@ -187,6 +187,35 @@ function chegarEm(estado: EstadoDaAcao, extra: Partial<BotaoDeAcaoProps> = {}) {
 
 const ESTADOS: EstadoDaAcao[] = ["repouso", "andamento", "sucesso", "erro", "sem-resposta"];
 
+describe("retorno visual do acionamento interno", () => {
+  it("responde ao toque e ao teclado só na equipe, com a ação disponível e movimento permitido", () => {
+    montar("repouso");
+    const animar = vi.fn(() => ({ playState: "finished" }));
+    Object.defineProperty(botao(), "animate", { value: animar });
+    let permiteMovimento = true;
+    vi.stubGlobal("matchMedia", (consulta: string) => ({
+      matches: consulta === "(prefers-reduced-motion: no-preference)" && permiteMovimento,
+    }));
+    const tocar = () => botao().dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
+    const ativarSemPonteiro = () => botao().click();
+
+    tocar();
+    expect(animar).not.toHaveBeenCalled();
+    container!.setAttribute("data-interface-interna", "equipe");
+    tocar();
+    ativarSemPonteiro();
+    expect(animar).toHaveBeenCalledTimes(2);
+    expect(animar).toHaveBeenCalledWith({ filter: ["none", "brightness(0.92)", "none"] }, expect.objectContaining({ duration: 160 }));
+
+    permiteMovimento = false;
+    ativarSemPonteiro();
+    permiteMovimento = true;
+    montar("andamento");
+    tocar();
+    expect(animar).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("só o rótulo atual na árvore", () => {
   it.each(ESTADOS)("%s: o nome é o rótulo do estado, e as outras camadas ficam escondidas", (estado) => {
     chegarEm(estado);

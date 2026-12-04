@@ -105,9 +105,8 @@ function CostSettingsDialog({ settings, onClose }: { settings: SystemDashboard["
             <input id="cost-output" inputMode="decimal" value={output} onChange={(event) => setOutput(event.target.value)} className={field} placeholder="ex.: 14,00" />
           </label>
           <label className="flex flex-col gap-1.5 text-sm font-semibold sm:col-span-2" htmlFor="cost-budget">
-            Orçamento mensal (R$, opcional)
+            Limite de alerta do orçamento mensal (R$, opcional)
             <input id="cost-budget" inputMode="decimal" value={budget} onChange={(event) => setBudget(event.target.value)} className={field} placeholder="ex.: 100" />
-            <span className="text-xs font-normal text-muted-foreground">Quando a projeção do mês passar desse valor, o painel mostra um aviso no topo.</span>
           </label>
         </div>
         <DialogFooter className="gap-2">

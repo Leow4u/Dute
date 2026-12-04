@@ -229,6 +229,7 @@ describe("tela de triagem", () => {
     expect(formatRequestAge("2026-09-30T11:55:00.000Z", now)).toBe("há 5 min");
     expect(formatRequestAge("2026-09-30T10:00:00.000Z", now)).toBe("há 2 h");
     expect(formatRequestAge("2026-09-29T11:00:00.000Z", now)).toBe("ontem");
+    expect(formatRequestAge("2026-09-12T02:59:00Z", now)).toBe("11/09/2026");
     expect(formatRequestAge(undefined, now)).toBeUndefined();
   });
 

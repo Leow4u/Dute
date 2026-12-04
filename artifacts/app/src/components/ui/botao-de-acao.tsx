@@ -399,6 +399,7 @@ const BotaoDeAcao = React.forwardRef<HTMLButtonElement, BotaoDeAcaoProps>(functi
   return (
     <Button
       {...props}
+      feedbackDeAcao
       ref={juntarRef}
       type={type}
       variant={variant}

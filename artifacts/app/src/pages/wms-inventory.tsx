@@ -33,7 +33,6 @@ export default function WmsInventoryPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title={`Contagem · ${active.name}`}
-        description="Abertura do estoque e contagens cíclicas por endereço, do cliente ativo no menu"
         actions={
           <>
             {/* A recontagem caixa a caixa: a rodada por prateleira e a bancada (contagem por caixa, seção 6, item 4). */}

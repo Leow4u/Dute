@@ -51,7 +51,6 @@ const TEXTOS = [
 /** O painel lido e vazio, com as camadas dos botões de ação (a trava contra legenda). */
 const TEXTOS_LIDO = [
   "Painel do Agent Dute",
-  "O que o agente observou e sugere; nada aqui executa sozinho.",
   "Monitorando",
   "Atualizar",
   "Atualizando…",

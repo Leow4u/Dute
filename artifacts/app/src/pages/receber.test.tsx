@@ -243,7 +243,7 @@ describe("a chegada recebida (a ficha depois da entrada)", () => {
 describe("histórico de cancelamento", () => {
   it("mostra motivo, observação, original, ator e data sem ação operacional; textos e axe", async () => {
     const html = renderToStaticMarkup(<CancelledReceiptHistory task={{ id: "receiving:avulsa", status: "cancelled", cancellation_reason: "duplicate", cancellation_note: "Entrada repetida", cancelled_at: "2026-11-04T12:00:00Z", cancelled_by: { uid: "operador", role: "wms", name: "Guilherme" }, duplicate_of_receipt_id: "original", duplicate_of_receipt_number: "AVL-123" }} />);
-    expect(textosDaTela(html)).toEqual(["Recebimento cancelado", "Duplicado", "Entrada repetida", "Cancelado em 04/11/2026, 12:00", "Por Guilherme", "Original: AVL-123"]);
+    expect(textosDaTela(html)).toEqual(["Recebimento cancelado", "Duplicado", "Entrada repetida", "Cancelado em 04/11/2026, 09:00", "Por Guilherme", "Original: AVL-123"]);
     expect(await violacoesDeAcessibilidade(html)).toEqual([]);
   });
 });

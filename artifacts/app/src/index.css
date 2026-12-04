@@ -814,6 +814,122 @@
   }
 }
 
+/* O shell identifica a área interna. O escopo no body inclui também os
+   controles que o Radix monta fora do shell (menus, seletores e diálogos). */
+@property --minimo-do-controle {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@layer base {
+  @media screen {
+    body:has([data-interface-interna]) {
+      --alvo-de-toque: 44px;
+
+      & :where(
+        button, a[href], summary, select, textarea,
+        input:not([type="hidden"], [type="checkbox"], [type="radio"]),
+        label:has(input:is([type="file"], [type="checkbox"], [type="radio"])),
+        label[for]:has(+ input[type="file"]), input[type="file"] + label[for],
+        input:is([type="checkbox"], [type="radio"]):not(label input),
+        [role="button"], [role="link"], [role="tab"], [role="option"],
+        [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]
+      ):not(.sr-only, [aria-hidden="true"]) {
+        --minimo-do-controle: var(--alvo-de-toque);
+        min-height: var(--minimo-do-controle);
+        min-width: var(--minimo-do-controle);
+      }
+
+      /* Um link em linha e o rótulo clicável também precisam de uma caixa.
+         As classes de layout do componente continuam tendo precedência. */
+      & :where(a[href], label:has(input:is([type="checkbox"], [type="radio"], [type="file"])),
+               label[for]:has(+ input[type="file"]), input[type="file"] + label[for]) {
+        display: inline-flex;
+        align-items: center;
+      }
+    }
+
+    body:has([data-interface-interna="campo"]) { --alvo-de-toque: 56px; }
+
+    @media (width < 48rem), (height < 31.25rem), (pointer: coarse) {
+      body:has([data-interface-interna]) { --alvo-de-toque: 56px; }
+    }
+  }
+}
+
+/* Respeita os mínimos maiores já definidos por cada tela e por breakpoint,
+   inclusive em controles que usam min-w-0 ou min-h-9 para encolher. */
+@utility min-h-* {
+  body:has([data-interface-interna]) & {
+    min-height: max(--spacing(--value(number)), var(--minimo-do-controle));
+    min-height: max(--value([length]), var(--minimo-do-controle));
+  }
+}
+
+@utility min-w-* {
+  body:has([data-interface-interna]) & {
+    min-width: max(--spacing(--value(number)), var(--minimo-do-controle));
+    min-width: max(--value([length]), var(--minimo-do-controle));
+  }
+}
+
+@media screen {
+  body:has([data-interface-interna]) {
+    /* O grupo cresce com os botões; nenhum alvo invade a linha vizinha. */
+    & :is([data-segmentado], [data-slot="input-group"]) { height: auto; }
+
+    /* As ações sobrepostas reservam a própria largura, inclusive no celular. */
+    & :has(> [toast-close]) {
+      min-height: calc(var(--alvo-de-toque) + 0.5rem);
+      padding-inline-end: calc(var(--alvo-de-toque) + 0.25rem);
+    }
+    & [role="dialog"]:has(> [data-fechar-painel]) > :is(header, div) > h2 {
+      padding-inline-end: calc(var(--alvo-de-toque) - 0.5rem);
+    }
+
+    /* A área de toque cresce no fluxo. A marca do controle e o trilho do
+       interruptor mantêm o tamanho que lhes dá reconhecimento visual. */
+    & [data-alvo-compacto] {
+      display: grid;
+      place-items: center;
+      background: transparent;
+      border-color: transparent;
+      --tw-shadow: 0 0 #0000;
+    }
+
+    & [data-alvo-compacto]::before, & [data-alvo-compacto] > span {
+      grid-area: 1 / 1;
+    }
+
+    & [data-alvo-compacto]::before {
+      content: "";
+      width: 1rem;
+      height: 1rem;
+      border: 1px solid var(--color-primary);
+      border-radius: var(--radius-sm);
+    }
+
+    & [data-alvo-compacto="checkbox"][data-state="checked"]::before {
+      border-color: var(--color-primary-fundo);
+      background: var(--color-primary);
+    }
+
+    & [data-alvo-compacto="radio"]::before { border-radius: 50%; }
+    & [data-alvo-compacto="switch"]::before {
+      width: 2.25rem;
+      height: 1.25rem;
+      border: 0;
+      border-radius: 9999px;
+      background: var(--color-input);
+    }
+
+    & [data-alvo-compacto="switch"][data-state="checked"]::before { background: var(--color-primary); }
+    & [data-alvo-compacto="switch"] > span { translate: -0.5rem 0; }
+    & [data-alvo-compacto="switch"][data-state="checked"] > span { translate: 0.5rem 0; }
+  }
+}
+
 /* Barra inferior do celular: respeita a área do indicador de início (iOS). */
 .safe-bottom {
   padding-bottom: env(safe-area-inset-bottom);
@@ -1927,6 +2043,12 @@
     animation: carregando-afunda var(--carregando-t-toque) var(--ease-carregando-entrada) both;
   }
 
+  /* Na equipe, o Button responde ao acionamento com brilho. Manter a caixa
+     parada preserva o alvo inclusive enquanto a gravação entra em andamento. */
+  body:has([data-interface-interna]) .botao-acao:is([data-afundado], [data-de][data-camada="andamento"], :active:not([aria-disabled="true"])) {
+    animation: none;
+  }
+
   /* O travado com o foco do teclado (revisão da parte 13i): o 0,45 do botão
      inteiro apagava também o anel do foco, a 2,12:1 no claro e 1,81:1 no
      escuro. Com o foco, o botão volta a 1 (focus-visible:opacity-100, no
@@ -1956,6 +2078,13 @@
     .botao-acao:active:not([aria-disabled="true"]) {
       animation: none;
     }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body:has([data-interface-interna]) [data-feedback-de-acao] {
+    --carregando-t-toque: 0ms;
+    transition-duration: 0s;
   }
 }
 

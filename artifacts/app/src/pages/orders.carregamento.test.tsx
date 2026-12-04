@@ -143,7 +143,7 @@ describe("Pedidos legado, antes de ler", () => {
     const html = container.innerHTML;
     expect(
       textosForaDaLista(semAnunciador(), [
-        "Estoque", "Pedidos", "Carregando pedidos…", "Pedidos / linhas", "Itens solicitados", "Em aberto", "Concluídos",
+        "Pedidos", "Carregando pedidos…", "Pedidos / linhas", "Itens solicitados", "Em aberto", "Concluídos",
         "Todos", "Pendente", "Separação", "Entregue", "Cancelado", "Nº Pedido", "Data", "Cliente / Canal", "Produto",
         "Progresso", "Status", "Atualizar Status", "Buscar por número do pedido", "Mostrar", "Filtros", "Anterior", "Próximo",
       ]),
@@ -151,6 +151,7 @@ describe("Pedidos legado, antes de ler", () => {
     await pausa(2_000);
     await esperar(() => naTela().includes("#1000"), "a lista");
     expect(numeroDo("Pedidos / linhas")).toBe("1");
+    expect(naTela()).toContain("12/11/2026");
     vi.useRealTimers();
     expect(await violacoesDeAcessibilidade(html)).toEqual([]);
     vi.useFakeTimers();

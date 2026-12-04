@@ -1,3 +1,4 @@
+import { formatarDataInterna } from "@/lib/data-interna";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -27,6 +28,7 @@ import { FantasmasDaLista, LeituraDaListaDoAgente } from "@/components/agent/lei
 import { Esqueleto } from "@/components/ui/esqueleto";
 import { lerDocsDoServidor } from "@/lib/cloud-api";
 import { useAppUser } from "@/lib/auth";
+import { prepararFotoInterna } from "@/lib/foto-interna";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { AvisoDeEspera } from "@/components/ui/aviso-de-espera";
@@ -158,13 +160,7 @@ function toMillis(value: unknown) {
 function formatDate(value: unknown) {
   const millis = toMillis(value);
   if (!millis) return "Sem data";
-  return new Intl.DateTimeFormat("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(millis));
+  return formatarDataInterna(typeof value === "string" ? value : new Date(millis), "data-hora") ?? "Sem data";
 }
 
 function formatBytes(bytes?: number) {
@@ -515,15 +511,17 @@ export default function AgentKnowledge() {
     setFimDoEnvio(null);
     setEtapaDoEnvio(1);
 
-    const buffer = await file.arrayBuffer();
+    const pronto = await prepararFotoInterna(file, { documento: true });
+    if (pronto.size > maxUploadBytes) throw new Error("Arquivo acima do limite atual de 8 MB.");
+    const buffer = await pronto.arrayBuffer();
     const hash = await sha256Hex(buffer);
-    const baseId = safeDocId(`${titleFromFile(file)}_${hash.slice(0, 16)}`);
+    const baseId = safeDocId(`${titleFromFile(pronto)}_${hash.slice(0, 16)}`);
     const knowledgeId = baseId || `knowledge_${Date.now()}`;
-    const title = form.title.trim() || titleFromFile(file);
+    const title = form.title.trim() || titleFromFile(pronto);
     const base64 = arrayBufferToBase64(buffer);
     const fileChunks = fileBase64Chunks(base64);
     const nowIso = new Date().toISOString();
-    const readableText = isTextLike(file) ? await file.text() : "";
+    const readableText = isTextLike(pronto) ? await pronto.text() : "";
     const chunks = readableText ? textChunks(readableText) : [];
     const extractionStatus = readableText
       ? "processed"
@@ -536,7 +534,7 @@ export default function AgentKnowledge() {
         id: knowledgeId,
         title,
         customer_code: form.customer_code.trim() || activeCustomerCode,
-        file_name: file.name,
+        file_name: pronto.name,
         extraction_status: extractionStatus,
       },
       eventoSaiu: false,
@@ -550,7 +548,7 @@ export default function AgentKnowledge() {
         title,
         document_type: form.document_type,
         customer_code: form.customer_code.trim() || activeCustomerCode,
-        source_file_name: file.name,
+        source_file_name: pronto.name,
         summary:
           form.notes.trim() ||
           (readableText
@@ -564,8 +562,8 @@ export default function AgentKnowledge() {
         file_available: true,
         file_storage_mode: "firestore_chunks",
         download_file_id: knowledgeId,
-        content_type: file.type || "application/octet-stream",
-        size_bytes: file.size,
+        content_type: pronto.type || "application/octet-stream",
+        size_bytes: pronto.size,
         ingested_at: nowIso,
         created_at: serverTimestamp(),
         updated_at: serverTimestamp(),
@@ -578,9 +576,9 @@ export default function AgentKnowledge() {
       {
         id: knowledgeId,
         knowledge_id: knowledgeId,
-        file_name: file.name,
-        content_type: file.type || "application/octet-stream",
-        size_bytes: file.size,
+        file_name: pronto.name,
+        content_type: pronto.type || "application/octet-stream",
+        size_bytes: pronto.size,
         sha256: hash,
         chunk_count: fileChunks.length,
         storage_mode: "firestore_chunks",
@@ -628,7 +626,7 @@ export default function AgentKnowledge() {
               knowledge_id: knowledgeId,
               chunk_index: index,
               text: chunk,
-              source_file_name: file.name,
+              source_file_name: pronto.name,
               title,
               customer_code: form.customer_code.trim() || activeCustomerCode,
               document_type: form.document_type,
@@ -705,7 +703,6 @@ export default function AgentKnowledge() {
     <div className="space-y-7">
       <PageHeader
         title="Conhecimento"
-        description="O que o Agent Dute sabe da operação: anotações, playbooks e documentos aprovados"
         actions={
           <BotaoDeAcao
             variant="outline"

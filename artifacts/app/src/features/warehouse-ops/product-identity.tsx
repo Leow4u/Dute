@@ -86,7 +86,7 @@ export function NewProductNotice({
             <p className="mt-1 text-xs text-muted-foreground">{note}</p>
           </div>
         </div>
-        <Button type="button" size="sm" variant="outline" className="shrink-0" disabled={disabled} onClick={onToggle}>
+        <Button feedbackDeAcao={!confirmed} type="button" size="sm" variant="outline" className="shrink-0" disabled={disabled} onClick={onToggle}>
           {confirmed ? "Rever identificação" : "Cadastrar como novo"}
         </Button>
       </div>
