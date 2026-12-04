@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useLocation, useSearch } from "wouter";
 
 import { useAppUser } from "@/lib/auth";
-import { OPERACAO_LIBERADO } from "@/lib/liberacao";
+import { OPERACAO_LIBERADO, OS_AO_VIVO_LIBERADA } from "@/lib/liberacao";
 import { novaChave } from "@/lib/operacao/api";
 import { osDaBusca } from "@/lib/operacao/navegacao";
 import { hojeIso } from "@/lib/operacao/fila";
@@ -11,7 +11,7 @@ import { leiturasDoPortal } from "@/lib/operations";
 import { enviarSolicitacao } from "@/lib/portal/enviar-solicitacao";
 import { aPagar, cobrancaPorDemanda, numerosDasOs, ordenarOs, osDoPortal } from "@/lib/portal/servicos";
 import { escolherAnexos, formularioInicial, pedidoDaSolicitacao, problemasDaSolicitacao, solicitacoesEmAberto, type FormularioDaSolicitacao } from "@/lib/portal/solicitacao";
-import { useNfsDoCliente, useOsDoCliente, useSolicitacoesDoCliente } from "@/lib/portal/use-servicos";
+import { useNfsDoCliente, useOsDoCliente, usePrevisaoDaOs, useSolicitacoesDoCliente } from "@/lib/portal/use-servicos";
 
 import { ServicosView } from "./servicos-view";
 
@@ -54,6 +54,9 @@ export function ClienteServicos() {
   const leituraDasNfs = useNfsDoCliente(codigo, Boolean(leituras?.faturas));
   const leituraDasSolicitacoes = useSolicitacoesDoCliente(codigo, Boolean(leituras?.servicos));
   const pedida = osDaBusca(useSearch());
+  const aberta = leituraDasOs.os?.find((item) => item.numero === pedida);
+  const numeroEmExecucao = OS_AO_VIVO_LIBERADA && leituras?.servicos && aberta?.status === "em_execucao" ? aberta.numero : null;
+  const leituraDaPrevisao = usePrevisaoDaOs(codigo ?? null, numeroEmExecucao);
   const podeSolicitar = OPERACAO_LIBERADO && Boolean(leituras?.servicos) && Boolean(codigo);
   const [pedido, setPedido] = useState<EstadoDoPedido>(() => pedidoNovo(hoje));
   const mudar = (mudanca: Partial<EstadoDoPedido>) => setPedido((atual) => ({ ...atual, ...mudanca }));
@@ -76,7 +79,9 @@ export function ClienteServicos() {
     }
   }
 
-  const os = ordenarOs((leituraDasOs.os ?? []).map((ficha) => osDoPortal(ficha, hoje)));
+  const os = ordenarOs((leituraDasOs.os ?? []).map((ficha) =>
+    osDoPortal(ficha, hoje, OS_AO_VIVO_LIBERADA ? { previsao: ficha.numero === numeroEmExecucao ? leituraDaPrevisao.item ?? null : null } : undefined),
+  ));
   const demandasComOs = new Set((leituraDasOs.os ?? []).map((ficha) => ficha.demanda));
   const nfs = leituraDasNfs.nfs ?? [];
   const estado = leituraDasOs.erro ? "erro" : leituras && leituraDasOs.os ? "pronto" : "carregando";

@@ -60,6 +60,7 @@ export type OsDoPortal = {
   /** "João Pereira · DEF-4G56". */
   motorista: string | null;
   andamento: MarcoNoPortal[];
+  previsaoChegada?: string | null;
   /** "Recebido por Ana Souza · 22/10/2026 11:40". */
   recebimento: string | null;
   /** A OS concluída tem o comprovante (parte 4.3d), com a assinatura e as fotos do final. */
@@ -77,19 +78,45 @@ function instanteEmTexto(instante: string): string {
 }
 
 /** O andamento como o cliente acompanha: pedido, agendada, em execução (a última etapa) e concluída. */
-function andamentoDaOs(ficha: FichaDaOs, situacao: SituacaoNoPortal, hoje: string): MarcoNoPortal[] {
-  const etapas = [...ficha.etapas].sort((a, b) => a.instante.localeCompare(b.instante));
+function andamentoDaOs(ficha: FichaDaOs, situacao: SituacaoNoPortal, janela: string | null, etapas: FichaDaOs["etapas"], aoVivo: boolean): MarcoNoPortal[] {
+  const saida = etapas.find((etapa) => etapa.etapa === "saida_patio");
   const ultima = etapas.at(-1) ?? null;
   const concluida = situacao === "concluida";
   return [
     { titulo: "Pedido recebido", detalhe: null, feito: true },
-    { titulo: "Agendada", detalhe: janelaEmTexto(ficha.janela, hoje), feito: Boolean(ficha.janela) && situacao !== "para_agendar" },
+    { titulo: "Agendada", detalhe: janela, feito: Boolean(ficha.janela) && situacao !== "para_agendar" },
+    ...(aoVivo ? [{ titulo: "A caminho", detalhe: saida ? horaDe(saida.instante) : null, feito: Boolean(saida) }] : []),
     { titulo: "Em execução", detalhe: ultima ? `${ETAPA_ROTULO[ultima.etapa]} · ${horaDe(ultima.instante)}` : null, feito: Boolean(ultima) || concluida },
     { titulo: "Concluída", detalhe: ficha.conclusao ? instanteEmTexto(ficha.conclusao.instante) : null, feito: concluida },
   ];
 }
 
-export function osDoPortal(ficha: FichaDaOs, hoje: string): OsDoPortal {
+/** O documento de previsão fornece exclusivamente um instante com fuso. */
+function horaPrevistaNoPortal(valor: unknown): string | null {
+  if (typeof valor !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(valor)) return null;
+  return Number.isFinite(Date.parse(valor)) ? instanteEmTexto(valor) : null;
+}
+
+function previsaoDeChegada(
+  situacao: SituacaoNoPortal,
+  janela: string | null,
+  etapas: FichaDaOs["etapas"],
+  prevista: string | null,
+): string | null {
+  if (situacao === "agendada") return janela ?? "A confirmar";
+  if (situacao !== "em_execucao") return null;
+  const ultima = etapas.at(-1);
+  const horaPrevista = horaPrevistaNoPortal(prevista);
+  if (ultima?.etapa === "saida_origem") return horaPrevista ?? "A caminho do destino";
+  const chegada = etapas.findLast((registro) => registro.etapa === "chegada_destino" || registro.etapa === "chegada_origem");
+  if (chegada) return `${ETAPA_ROTULO[chegada.etapa]} · ${horaDe(chegada.instante)}`;
+  if (ultima?.etapa === "saida_patio") return horaPrevista ?? (janela ? `A caminho · ${janela}` : "A caminho");
+  return janela ?? "A confirmar";
+}
+
+export function osDoPortal(ficha: FichaDaOs, hoje: string, aoVivo?: { previsao: string | null }): OsDoPortal {
+  const etapas = [...ficha.etapas].sort((a, b) => Date.parse(a.instante) - Date.parse(b.instante));
+  const janela = janelaEmTexto(ficha.janela, hoje);
   const situacao = situacaoNoPortal(ficha);
   const motorista = ficha.equipe.find((pessoa) => pessoa.papel === "motorista") ?? null;
   const placa = ficha.veiculos[0]?.placa ?? null;
@@ -100,12 +127,13 @@ export function osDoPortal(ficha: FichaDaOs, hoje: string): OsDoPortal {
     vistoria: ficha.tipo === "vistoria",
     situacao,
     servicos: ficha.tipo === "vistoria" ? "Vistoria" : (servicosEmTexto(ficha.servicos) ?? "Serviço"),
-    janela: janelaEmTexto(ficha.janela, hoje),
+    janela,
     dia: ficha.janela?.data ?? null,
     origem: endereco(ficha.locais.origem),
     destino: endereco(ficha.locais.destino),
     motorista: [motorista?.nome ?? null, placa].filter(Boolean).join(" · ") || null,
-    andamento: situacao === "cancelada" ? [] : andamentoDaOs(ficha, situacao, hoje),
+    andamento: situacao === "cancelada" ? [] : andamentoDaOs(ficha, situacao, janela, etapas, Boolean(aoVivo)),
+    ...(aoVivo && { previsaoChegada: previsaoDeChegada(situacao, janela, etapas, aoVivo.previsao) }),
     recebimento:
       conclusao && conclusao.aceite === "assinatura" && conclusao.responsavel.nome
         ? `Recebido por ${conclusao.responsavel.nome} · ${instanteEmTexto(conclusao.instante)}`

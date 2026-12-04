@@ -16,12 +16,17 @@ const espia = vi.hoisted(() => ({
 
 const COMPACTADA = vi.hoisted(() => new File(["jpeg-de-2000-px"], "compactada.jpg", { type: "image/jpeg" }));
 
+let preparada = COMPACTADA;
+
+async function simularPreparo(arquivo: File, opcoes: { manterTipo?: boolean } = {}) {
+  espia.compactadas.push({ nome: arquivo.name, manterTipo: Boolean(opcoes.manterTipo) });
+  return preparada;
+}
+
+vi.mock("@/lib/foto-interna", () => ({ prepararFotoInterna: simularPreparo }));
 vi.mock("@/lib/envio-de-fotos", async (original) => ({
   ...(await original<typeof import("@/lib/envio-de-fotos")>()),
-  compactarFoto: async (arquivo: File, opcoes: { manterTipo?: boolean } = {}) => {
-    espia.compactadas.push({ nome: arquivo.name, manterTipo: Boolean(opcoes.manterTipo) });
-    return COMPACTADA;
-  },
+  compactarFoto: simularPreparo,
   enviarComProgresso: async (alvo: { caminho: string }, dados: Blob) => {
     espia.enviados.push({ caminho: alvo.caminho, dados });
   },
@@ -40,13 +45,14 @@ vi.mock("@/lib/operacao/api", async (original) => ({
 }));
 
 import { uploadProductPhoto } from "@/features/warehouse-ops/shared";
-import { enviarFoto } from "@/lib/operacao/enviar-foto";
+import { enviarAssinatura, enviarFoto } from "@/lib/operacao/enviar-foto";
 import { enviarSolicitacao } from "@/lib/portal/enviar-solicitacao";
 import { formularioInicial } from "@/lib/portal/solicitacao";
 
 const ESCOLHIDA = new File([new Uint8Array(2_900_000)], "IMG_0001.jpg", { type: "image/jpeg" });
 
 beforeEach(() => {
+  preparada = COMPACTADA;
   espia.compactadas.length = 0;
   espia.enviados.length = 0;
   espia.chamadas.length = 0;
@@ -74,6 +80,22 @@ describe("a foto que sobe é a compactada", () => {
     expect(espia.compactadas).toEqual([{ nome: "IMG_0001.jpg", manterTipo: true }]);
     expect(espia.enviados).toEqual([{ caminho: "os/10211-01/fotos/ft_0000000000000001.jpg", dados: COMPACTADA }]);
     expect(espia.chamadas).toEqual(["attachPhoto"]);
+  });
+
+  it("envia a via assinada recebida como Blob depois do preparo, com o mesmo destino", async () => {
+    const nome = "as_0000000000000001.jpg";
+    await enviarAssinatura("OS-TESTE", { arquivo: new Blob(["via"]), contentType: "image/jpeg", nome });
+    expect(espia.compactadas).toEqual([{ nome, manterTipo: true }]);
+    expect(espia.enviados).toEqual([{ caminho: `os/OS-TESTE/assinatura/${nome}`, dados: COMPACTADA }]);
+  });
+
+  it("barra a foto e a assinatura da OS que atingem 8 MiB após a recodificação", async () => {
+    preparada = new File([new Uint8Array(8 * 1024 * 1024)], "sanitizada.png", { type: "image/png" });
+    const motivo = { code: "invalid-argument", message: "A foto passa de 8 MB." };
+    await expect(enviarFoto("OS-TESTE", { arquivo: ESCOLHIDA, nome: "foto.png", instante: "2026-01-01T12:00:00Z" }, { chave: "foto-teste" })).rejects.toMatchObject(motivo);
+    await expect(enviarAssinatura("OS-TESTE", { arquivo: ESCOLHIDA, nome: "assinatura.png", contentType: "image/png" })).rejects.toMatchObject(motivo);
+    expect(espia.enviados).toEqual([]);
+    expect(espia.chamadas).toEqual([]);
   });
 
   it("no anexo do portal (Solicitar OS): o anexo compactado sobe, mantendo o tipo, antes da solicitação", async () => {

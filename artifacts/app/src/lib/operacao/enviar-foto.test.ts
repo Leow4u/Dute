@@ -9,7 +9,8 @@ vi.mock("firebase/firestore", () => ({
   doc: (_db: unknown, colecao: string, numero: string) => `${colecao}/${numero}`,
   getDocFromServer: lerOs,
 }));
-vi.mock("../envio-de-fotos", () => ({ compactarFoto: async (arquivo: File) => arquivo, enviarComProgresso: enviar }));
+vi.mock("../foto-interna", () => ({ prepararFotoInterna: async (arquivo: File) => arquivo }));
+vi.mock("../envio-de-fotos", () => ({ enviarComProgresso: enviar }));
 vi.mock("./api", () => ({ chamarOperacao: anexar }));
 
 const numero = "90001-01";

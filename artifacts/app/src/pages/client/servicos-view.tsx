@@ -12,7 +12,7 @@ import { BlocoSemConexao, ErroNaLeitura, FaixaAoVivo, FalhaAoVivo, useTentandoNo
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { useAnuncio } from "@/lib/carregando/anunciador";
+import { useAnunciarAoMudar, useAnuncio } from "@/lib/carregando/anunciador";
 import type { SituacaoDaCobranca } from "@/lib/financeiro/faturas";
 import { hrefDoComprovante } from "@/lib/portal/comprovante";
 import { SITUACAO_NO_PORTAL_ROTULO, type CobrancaDaOs, type NumerosDoPortal, type OsDoPortal, type SituacaoNoPortal } from "@/lib/portal/servicos";
@@ -198,6 +198,7 @@ function Andamento({ os }: { os: OsDoPortal }) {
 }
 
 function Painel({ os, cobranca, onFechar }: { os: OsDoPortal; cobranca: CobrancaDaOs | null; onFechar: () => void }) {
+  useAnunciarAoMudar(os.previsaoChegada ? `Previsão de chegada: ${os.previsaoChegada}` : null);
   return (
     <section aria-label={`OS ${os.numero}`} className="flex min-w-0 flex-col gap-4 rounded-lg border border-border bg-card p-5 xl:w-96 xl:shrink-0">
       <div className="flex items-start gap-2.5">
@@ -212,6 +213,7 @@ function Painel({ os, cobranca, onFechar }: { os: OsDoPortal; cobranca: Cobranca
       <Pill className={cn("self-start", TOM_DA_SITUACAO[os.situacao])}>{SITUACAO_NO_PORTAL_ROTULO[os.situacao]}</Pill>
       {os.andamento.length ? <Andamento os={os} /> : null}
       <dl className="flex flex-col gap-3">
+        {os.previsaoChegada ? <Par rotulo="Previsão de chegada" valor={os.previsaoChegada} /> : null}
         {os.janela ? <Par rotulo="Data" valor={os.janela} /> : null}
         {os.origem ? <Par rotulo="Origem" valor={os.origem} /> : null}
         {os.destino ? <Par rotulo="Destino" valor={os.destino} /> : null}

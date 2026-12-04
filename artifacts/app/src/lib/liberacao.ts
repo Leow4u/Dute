@@ -66,6 +66,9 @@ export function operacaoLiberada(projectId: string | null | undefined): boolean 
 /** Valor deste build, para as telas da Operação. */
 export const OPERACAO_LIBERADO = !SOMENTE_ARMAZENAGEM && operacaoLiberada(import.meta.env.VITE_FIREBASE_PROJECT_ID);
 
+/** Linha do tempo da OS e rastreamento interno em homologação. */
+export const OS_AO_VIVO_LIBERADA = !SOMENTE_ARMAZENAGEM && import.meta.env.VITE_FIREBASE_PROJECT_ID === "dute-homolog";
+
 /**
  * Liberação própria do Financeiro (docs/plataforma/fase-4-financeiro.md). As
  * callables de functions/financeiro recusam fora de

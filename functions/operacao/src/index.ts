@@ -1,6 +1,7 @@
 import { initializeApp } from "firebase-admin/app";
 import { HttpsError, onCall, onRequest } from "firebase-functions/https";
 import { setGlobalOptions } from "firebase-functions/v2";
+import { onDocumentWritten } from "firebase-functions/v2/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 
 import { REMETENTE_DOS_AVISOS, emailParaQualquerContato, enderecoDoApp, segredosDoResend } from "./domain/avisos.js";
@@ -9,6 +10,7 @@ import { assertLiberado, operacaoLiberada, retencaoLiberada } from "./domain/lib
 import { requireOperacaoCaller } from "./domain/profile.js";
 import type { ApagarArquivo } from "./domain/retencao-das-fotos-gravacao.js";
 import { PROJECT_ID } from "./project.js";
+import { segredosDaInfleet } from "./infleet-deploy.js";
 import { createApiGateway } from "./api/gateway.js";
 import { apiBrowserOrigins } from "./api/browser.js";
 
@@ -241,6 +243,23 @@ export const runDailyAlerts = onSchedule({ schedule: "every day 06:00", timeZone
   const { runDailyAlertsFor } = await import("./domain/rotina-gravacao.js");
   const resultado = await runDailyAlertsFor(await bancoDaOperacao());
   console.info("runDailyAlerts", resultado);
+});
+
+/** Somente veículos vinculados a OS em andamento, em uma execução por vez. */
+export const syncInfleetTracking = onSchedule({ schedule: "every 5 minutes", timeZone: "America/Sao_Paulo", timeoutSeconds: 540, maxInstances: 1, concurrency: 1, omit: PROJECT_ID !== "dute-homolog", secrets: segredosDaInfleet(PROJECT_ID) }, async () => {
+  if (PROJECT_ID !== "dute-homolog" || !operacaoLiberada(PROJECT_ID)) return;
+  const { sincronizarRastreio } = await import("./domain/rastreio-gravacao.js");
+  const { provedorDaHomologacao } = await import("./domain/rastreio.js");
+  await sincronizarRastreio(await bancoDaOperacao(), provedorDaHomologacao(PROJECT_ID, process.env));
+});
+
+export const clearStaleServiceTracking = onDocumentWritten({ document: "service_orders/{numero}", retry: true, omit: PROJECT_ID !== "dute-homolog" }, async (event) => {
+  if (PROJECT_ID !== "dute-homolog" || !operacaoLiberada(PROJECT_ID)) return;
+  const { limparRastreioObsoleto, mudouVinculoDoRastreio } = await import("./domain/rastreio-gravacao.js");
+  const numero = event.params.numero;
+  if (mudouVinculoDoRastreio(numero, event.data?.before.data(), event.data?.after.data())) {
+    await limparRastreioObsoleto(await bancoDaOperacao(), numero);
+  }
 });
 
 /**
