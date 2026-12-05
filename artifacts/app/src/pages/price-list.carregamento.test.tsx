@@ -213,7 +213,8 @@ const TEXTOS_LIDOS = [
   "Serviços e valores", "Novo item", /^Atualizado às \d{2}:\d{2}$/, "Serviço", "Grupo", "Unidade", "Valor unit.", "Quantidade", "Posição palete",
   "Etiquetagem", "Armazenamento", "Serviços de Valor Agregado", "posição", "peça", /^R\$/, "Manual", "Cobrança", "Taxa ad valorem (%)",
   "Aplicada sobre o valor total do estoque.", "Nome do cliente", "E-mail para envio da fatura", "Salvar cobrança", "Salvando…", "Cobrança salva",
-  "Cobrança não salva", "Conferir",
+  "Cobrança não salva", "Conferir", "Fontes de apuração", "Marque as fontes deste cliente e escolha a origem da quantidade em cada serviço.",
+  "% do estoque", "Entradas (peças)", "Inventário (peças)", "Abastecimento SP (pedidos)", "Abastecimento RJ (pedidos)",
 ];
 
 describe("a Tabela de preços depois da revisão (parte 13d)", () => {
@@ -309,4 +310,16 @@ describe("a Tabela de preços depois da revisão (parte 13d)", () => {
     expect(texto()).toContain("Etiquetagem");
     expect(container.querySelector("tbody[data-chegada]")).not.toBeNull();
   });
+});
+
+it("habilita uma fonte na cobrança atual sem copiar os preços de outro cliente", async () => {
+  await montar();
+  await passar(300);
+  const check = [...container.querySelectorAll("label")].find(el => el.textContent?.includes("Inventário (peças)"))?.querySelector("input");
+  expect(check?.checked).toBe(false);
+  await act(async () => { check?.click(); });
+  expect(container.querySelector("#billing-start")).toBeTruthy();
+  await act(async () => { botao("Salvar cobrança")?.click(); });
+  await passar(1_500);
+  expect(estado.configSalva?.operational_policy).toEqual({sources:["inventario_pecas"], vigente_de:null, vigente_ate:null, max_supply_weight_kg:null});
 });

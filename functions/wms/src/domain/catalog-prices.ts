@@ -143,6 +143,10 @@ function unitOf(price: PriceRow | undefined): number | null {
  * valorem, e o ponto flutuante perdia o centavo.
  */
 export function merchandiseValue(inventory: InventoryRow[], prices: PriceRow[]): number {
+  return merchandiseValuation(inventory, prices).total;
+}
+
+export function merchandiseValuation(inventory: InventoryRow[], prices: PriceRow[]) {
   const itemKey = (row: { stock_id?: unknown }, code: string) => JSON.stringify([row.stock_id ?? "store", code]);
   const bySku = new Map<string, PriceRow>();
   const byItem = new Map<string, PriceRow>();
@@ -151,6 +155,12 @@ export function merchandiseValue(inventory: InventoryRow[], prices: PriceRow[]):
     if (typeof price.item_code === "string" && price.item_code) byItem.set(itemKey(price, price.item_code), price);
   }
   const covered = new Set<string>();
+  const samples: Array<{ id: string; stock_id: string; quantity: number | null }> = [];
+  const sample = (sku: string, row: {stock_id?: unknown}, value: number | null) => {
+    if (sku && samples.length < 20) samples.push({id:sku,stock_id:String(row.stock_id??"store"),quantity:value});
+  };
+  const positiveSkus = new Set(inventory.filter(row => Number(row.qty_on_hand)>0).map(row => row.sku_code));
+  let known = 0, missing = 0;
   const terms: Array<number | [number, number]> = [];
   for (const price of prices) {
     const total = Number(price.total_cost);
@@ -158,6 +168,9 @@ export function merchandiseValue(inventory: InventoryRow[], prices: PriceRow[]):
     if (sku && unitOf(price) === null && Number.isFinite(total)) {
       terms.push(total);
       covered.add(sku);
+      sample(sku, price, total > 0 || !positiveSkus.has(sku) ? total : null);
+      if (price.total_cost != null && total > 0) known++;
+      else if (positiveSkus.has(sku)) missing++;
     }
   }
   for (const row of inventory) {
@@ -167,13 +180,18 @@ export function merchandiseValue(inventory: InventoryRow[], prices: PriceRow[]):
     const unit = unitOf((sku && bySku.get(sku)) || (item && byItem.get(itemKey(row, item))) || undefined);
     const qty = Number(row.qty_on_hand ?? 0);
     if (unit !== null && Number.isFinite(qty)) {
+      if (row.qty_on_hand == null) missing++; else known++;
       terms.push([qty, unit]);
+      sample(sku || item, row, row.qty_on_hand == null ? null : exactSum([[qty, unit]]));
       continue;
     }
     const legacy = Number(row.total_cost ?? 0);
     if (Number.isFinite(legacy)) terms.push(legacy);
+    sample(sku || item, row, legacy > 0 || row.qty_on_hand != null && qty === 0 ? legacy : null);
+    if (Number.isFinite(legacy) && legacy > 0 || row.qty_on_hand != null && qty === 0) known++;
+    else missing++;
   }
-  return exactSum(terms);
+  return { total: exactSum(terms), known, missing, samples };
 }
 
 /**

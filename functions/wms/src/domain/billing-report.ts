@@ -1,5 +1,6 @@
 import { HttpsError } from "firebase-functions/https";
 
+import { portalInvoiceStatus } from "../api/shared/status-do-portal.js";
 import { competenciaOfInstant } from "../billing.js";
 
 /**
@@ -97,8 +98,8 @@ function invoiceGroups(invoice: AnyRecord): AnyRecord[] {
 /** Só faturas fechadas; serviço = grupo da fatura, linhas com quantidade. */
 export function reportInvoice(invoice: AnyRecord): ReportInvoice | null {
   const competencia = text(invoice.competencia) || text(invoice.id);
-  const status = text(invoice.status).toLowerCase();
-  if (!COMPETENCIA.test(competencia) || !["emitido", "pago"].includes(status)) return null;
+  const status = portalInvoiceStatus(invoice);
+  if (!COMPETENCIA.test(competencia) || !status) return null;
   const services = new Map<string, number>();
   const lines: ReportLine[] = [];
   for (const group of invoiceGroups(invoice)) {
@@ -123,7 +124,7 @@ export function reportInvoice(invoice: AnyRecord): ReportInvoice | null {
   return {
     competencia,
     total: num(invoice.total) || sum,
-    status: status === "pago" ? "Paga" : "Emitida",
+    status: status === "paga" ? "Paga" : "Emitida",
     issuedAt: text(invoice.emitido_em) || text(invoice.issued_at),
     paidAt: text(invoice.pago_em),
     services,

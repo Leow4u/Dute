@@ -123,6 +123,29 @@ describe("dados da demonstração", () => {
     expect(resolveGuardDestination(blocked[0].code, positions, CUSTOMER)).toEqual({ problem: "Esta posição está bloqueada." });
   });
 
+  it("congela a revisão emitida, recusa versão vencida e conserva a nota apenas no fechamento", () => {
+    const month = "2025-11";
+    const path = `/api/billing/periods/${month}`;
+    const initial = call(path);
+    const edits = initial.review_items.map((item: { price_list_id: string; override_qty: number | null }) => ({
+      price_list_id: item.price_list_id,
+      override_qty: item.price_list_id === "pl_3" ? 12 : item.override_qty,
+      internal_note: item.price_list_id === "pl_3" ? "Motivo interno de teste" : null,
+    }));
+    const saved = call(path + "/manual", "PUT", { expected_review_version: initial.review_version, review_items: edits });
+    const reviewed = call(path);
+    expect(reviewed.review_version).toBe(saved.review_version);
+    expect(reviewed.total).not.toBe(initial.total);
+    expect(() => call(path + "/emit", "POST", { expected_review_version: initial.review_version })).toThrow(/competência mudou/);
+    expect(clientOverview().invoices.some((invoice) => invoice.competencia === month)).toBe(false);
+    call(path + "/emit", "POST", { expected_review_version: saved.review_version });
+    expect(call(path)).toMatchObject({ status: "emitido", total: reviewed.total, grupos: reviewed.grupos, review_version: saved.review_version });
+    expect(() => call(path + "/manual", "PUT", { expected_review_version: saved.review_version, review_items: [] })).toThrow();
+    const published = clientOverview().invoices.find((invoice) => invoice.competencia === month);
+    expect(published?.total).toBe(reviewed.total);
+    expect(JSON.stringify(published)).not.toMatch(/Motivo interno|review_items|internal_note|evidence|references/);
+  });
+
   it("restaurar volta ao roteiro original", () => {
     call("/api/client/requests", "POST", { type: "retirada", items: [] });
     call("/api/demo/kits/kit_1", "DELETE");

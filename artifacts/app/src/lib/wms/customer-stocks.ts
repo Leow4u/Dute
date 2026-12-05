@@ -53,7 +53,7 @@ export function useStockSkus(enabled = true) {
   });
 }
 
-export type LocalDepotConfig = { enabled: boolean; operator_ids: string[]; connection_manager_ids?: string[]; stock_id: string };
+export type LocalDepotConfig = { destination_state?: string | null; enabled: boolean; operator_ids: string[]; connection_manager_ids?: string[]; stock_id: string };
 
 export function getLocalDepotConfig(customerCode: string, stockId: string) {
   return callStock<LocalDepotConfig>("getLocalDepotConfig", { customer_code: customerCode, stock_id: stockId });

@@ -187,6 +187,8 @@ export type OperationalRequestItem = {
 
 export type CreateOperationalRequestInput = {
   stock_id?: string;
+  order_purpose?: "store_replenishment";
+  destination_state?: string;
   type: string;
   priority: string;
   title?: string;
@@ -4712,6 +4714,9 @@ export async function createCustomerRequestInTransaction(
   localReplenishment = false,
 ) {
   const kind = requestType(pedido.type);
+  if (pedido.order_purpose && (!kind.outbound || pedido.event_edition_id)) {
+    throw new HttpsError("invalid-argument", "O abastecimento exige um pedido de saída do estoque.");
+  }
   // O pedido de saída não leva custo: o preço do SKU é a base do ad valorem
   // do faturamento, e quem pede, o cliente inclusive, não o muda. O custo
   // entra pelo recebimento, pela contagem e pelo movimento manual.
@@ -4912,6 +4917,8 @@ export async function createCustomerRequestInTransaction(
       id: requestId,
       request_number: requestNumber.number,
       local_replenishment: localReplenishment || undefined,
+      order_purpose: localReplenishment ? "store_replenishment" : input.order_purpose,
+      destination_state: input.destination_state,
       customer_code: input.customer_code,
       ...stockFields,
       type: input.type,
@@ -4946,6 +4953,8 @@ export async function createCustomerRequestInTransaction(
       id: requestId,
       request_number: requestNumber.number,
       local_replenishment: localReplenishment || undefined,
+      order_purpose: localReplenishment ? "store_replenishment" : input.order_purpose,
+      destination_state: input.destination_state,
       customer_code: input.customer_code,
       ...stockFields,
       type: input.type,
@@ -6522,8 +6531,12 @@ export async function decideCustomerRequestTransaction(
         item_count: items.length,
         customer_request_id: requestId,
         ...(eventEditionId ? { event_edition_id: eventEditionId } : {}),
+        ...(request.order_purpose === "store_replenishment" || request.local_replenishment === true
+          ? { order_purpose: "store_replenishment" }
+          : {}),
         ...scheduledEvent,
         destination: request.destination ?? null,
+        ...(request.destination_state ? { destination_state: request.destination_state } : {}),
         source: "customer_request",
         created_at: FieldValue.serverTimestamp(),
         updated_at: FieldValue.serverTimestamp(),

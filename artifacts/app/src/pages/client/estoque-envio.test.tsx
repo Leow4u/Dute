@@ -245,6 +245,7 @@ describe("o pedido do portal enviado de novo", () => {
     const segundo = await enviar();
 
     expect(primeiro.stock_id).toBe("store");
+    expect(primeiro.order_purpose).toBe("store_replenishment");
     expect(typeof primeiro.idempotency_key).toBe("string");
     expect(String(primeiro.idempotency_key).length).toBeGreaterThan(0);
     expect(segundo.idempotency_key).toBe(primeiro.idempotency_key);

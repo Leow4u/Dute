@@ -1,3 +1,4 @@
+import { isPublishedPortalInvoice } from "@workspace/dominio";
 import type { ReactNode } from "react";
 import { useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { SearchX, type LucideIcon } from "lucide-react";
@@ -524,6 +525,7 @@ export type ClientRequestAttachment = {
 
 export type CreateClientRequestPayload = {
   stock_id?: string;
+  order_purpose?: "store_replenishment";
   type: "retirada" | "recebimento" | "ajuste" | "suporte";
   priority?: string;
   title?: string;
@@ -1105,7 +1107,7 @@ export function getInvoices(overview: ClientOverview) {
         ...asList(invoicesPayload?.items),
       ];
 
-  return uniqueBy(invoices, (invoice, index) =>
+  return uniqueBy(invoices.filter(isPublishedPortalInvoice), (invoice, index) =>
     firstText(
       invoice.id,
       invoice.competencia,
@@ -1121,7 +1123,7 @@ export function getInvoices(overview: ClientOverview) {
  * endereço olham tudo.
  */
 export function getInvoiceHistory(overview: ClientOverview): Record<string, unknown>[] {
-  return (overview.invoice_history ?? getInvoices(overview)) as Record<string, unknown>[];
+  return (overview.invoice_history ?? getInvoices(overview)).filter(isPublishedPortalInvoice);
 }
 
 /** A fatura da competência, no histórico inteiro. */

@@ -383,6 +383,7 @@ describe("Depósito local por estoque do cliente", () => {
   });
 
   it("materializa uma única solicitação WMS com reserva real e bloqueia repetição da sugestão aberta", async () => {
+    await saveLocalDepotConfig(db, admin, "ACME", "store", true, [client.uid], undefined, undefined, "RJ");
     await setLocalPolicy(db, admin, scope, {
       sku_code: sku,
       minimum_stock: 6,
@@ -407,6 +408,9 @@ describe("Depósito local por estoque do cliente", () => {
       ),
       true,
     );
+    const pedido = await db.collection("customer_requests").doc(accepted.id).get();
+    assert.equal(pedido.get("order_purpose"), "store_replenishment");
+    assert.equal(pedido.get("destination_state"), "RJ");
     assert.equal((await db.collection("customer_requests").get()).size, 1);
     assert.equal(
       (await db.doc("stock_balances/bal").get()).get("qty_reserved"),

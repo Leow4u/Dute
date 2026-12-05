@@ -1,8 +1,8 @@
 import { stockIdOf } from "./customer-stocks.js";
 import type { AgentAttachment } from "./agent-attachments.js";
-import type { Firestore, Query, QueryDocumentSnapshot, QuerySnapshot } from "firebase-admin/firestore";
+import { Filter, type Firestore, type Query, type QueryDocumentSnapshot, type QuerySnapshot } from "firebase-admin/firestore";
 
-import { isPortalOrder, PORTAL_INVOICE_LABEL, PORTAL_ORDER_LABEL, portalInvoiceStatus, portalOrderStatus, portalTrackingRequestId } from "../api/shared/status-do-portal.js";
+import { isPortalOrder, PORTAL_INVOICE_LABEL, PORTAL_ORDER_LABEL, PUBLISHED_INVOICE_STATUSES, portalInvoiceStatus, portalOrderStatus, portalTrackingRequestId } from "../api/shared/status-do-portal.js";
 import { isPublishedToCustomer, loadKnowledgeContext, type KnowledgeAudience } from "./agent-knowledge.js";
 import { sentidoDoMovimento } from "./sentido-do-movimento.js";
 
@@ -481,6 +481,10 @@ export async function invoices(db: Firestore, scope: AgentScope) {
     await db
       .collection("client_invoices")
       .where("customer_code", "==", scope.customerCode)
+      .where(Filter.or(
+        Filter.where("status", "in", [...PUBLISHED_INVOICE_STATUSES]),
+        Filter.and(Filter.where("status", "==", "historico"), Filter.where("payment_status", "==", "paid")),
+      ))
       .orderBy("competencia", "desc")
       .limit(12)
       .get(),

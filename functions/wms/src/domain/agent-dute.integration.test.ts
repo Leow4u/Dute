@@ -326,12 +326,14 @@ describe("faturas e documentos", () => {
     const collection = db.collection("client_invoices");
     await Promise.all([
       collection.doc("vencida-teste").set({ customer_code: cliente.customerCode, competencia: "2000-02", status: "emitida", due_at: "2000-03-10" }),
-      collection.doc("rascunho-teste").set({ customer_code: cliente.customerCode, competencia: "2000-03", status: "rascunho" }),
+      collection.doc("rascunho-teste").set({ customer_code: cliente.customerCode, competencia: "2000-03", status: "aberto", payment_status: "paid", published_at: "2000-04-01" }),
+      collection.doc("historico-pago-teste").set({ customer_code: cliente.customerCode, competencia: "2000-04", status: "historico", payment_status: "paid" }),
     ]);
     const result = await invoices(db, cliente);
     const overdue = result.faturas.find((invoice) => invoice.competencia === "2000-02");
     assert.deepEqual([overdue?.situacao, overdue?.vencimento], ["Vencida", "2000-03-10"]);
     assert.equal(result.faturas.some((invoice) => invoice.competencia === "2000-03"), false);
+    assert.equal(result.faturas.find((invoice) => invoice.competencia === "2000-04")?.situacao, "Paga");
   });
 
   it("cliente não vê documento oculto; equipe interna vê", async () => {

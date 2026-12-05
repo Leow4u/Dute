@@ -39,9 +39,9 @@ const estado = vi.hoisted(() => ({
 vi.mock("@/lib/auth", () => ({ useAppUser: () => ({ user: { uid: "u-1", publicMetadata: { role: "admin" } }, isLoaded: true }) }));
 vi.mock("@/lib/active-customer-context", () => ({
   useActiveCustomer: () => ({
-    code: "BTG",
+    code: "DEMO",
     isLoading: estado.carregandoCliente,
-    codeProvavel: estado.codeProvavel ?? "BTG",
+    codeProvavel: estado.codeProvavel ?? "DEMO",
     tentar: estado.recarregar ?? (() => Promise.resolve()),
   }),
 }));
@@ -62,6 +62,11 @@ function periodo(competencia: string) {
     custo_estoque: 0,
     ad_valorem_rate: 0,
     total: 5_400 + qtde * 85,
+    review_version: `rev-${competencia}-${qtde}`,
+    review_items: [
+      {price_list_id:1,suggested_qty:120,override_qty:null,internal_note:null,pending_reason:null},
+      {price_list_id:3,suggested_qty:0,override_qty:qtde,internal_note:null,pending_reason:null},
+    ],
     emitido_em: status === "aberto" ? null : `${competencia}-28T12:00:00Z`,
     pago_em: status === "pago" ? `${competencia}-30T12:00:00Z` : null,
     grupos: [
@@ -85,8 +90,8 @@ async function servir(entrada: RequestInfo | URL, init?: RequestInit) {
     if (pago) estado.status[pago[1]] = "pago";
     const manual = url.pathname.match(/\/periods\/(\d{4}-\d{2})\/manual$/);
     if (manual) {
-      const corpo = JSON.parse(String(init?.body ?? "{}")) as { items?: Array<{ qtde: number }> };
-      estado.qtd[manual[1]] = corpo.items?.[0]?.qtde ?? 0;
+      const corpo = JSON.parse(String(init?.body ?? "{}")) as { review_items: Array<{ price_list_id: number; override_qty: number | null }> };
+      estado.qtd[manual[1]] = corpo.review_items.find((linha) => linha.price_list_id === 3)?.override_qty ?? 0;
     }
     return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
   }
@@ -224,7 +229,7 @@ describe("o Fechamento do mês antes de ler", () => {
     expect(ocupada?.getAttribute("aria-describedby")).toBe(linha()?.id);
     expect(
       textosForaDaLista(semAnunciador(), [
-        "Outubro de 2026", "Novembro de 2026", "Outro mês", "Carregando outubro de 2026…", "Cobrado automaticamente", "Serviços do mês",
+        "Outubro de 2026", "Novembro de 2026", "Competência", "Carregando outubro de 2026…", "Cobrado automaticamente", "Serviços do mês",
       ]),
     ).toEqual([]);
     paraOAxe.push(semAnunciador());
@@ -269,12 +274,7 @@ describe("as ações do Fechamento", () => {
     window.history.replaceState(null, "", "/faturamento?competencia=2026-11");
     await montar(Billing);
     await esperar(() => texto().includes("Etiquetagem"), "o mês");
-    const campo = container.querySelector<HTMLInputElement>('input[aria-label="Quantidade de Etiquetagem"]')!;
-    await act(async () => {
-      const definir = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-      definir.call(campo, "7");
-      campo.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    await digitarQuantidade("7");
     const salvar = botao("Salvar quantidades");
     await tocar(salvar, "Salvar quantidades");
     await passar(10);
@@ -321,6 +321,22 @@ describe("a fatura", () => {
     await axeDoQueVimos();
   });
 
+  it("abre o documento da revisão escolhida e recusa a prévia que já mudou", async () => {
+    window.history.replaceState(null, "", "/faturamento/fatura?competencia=2026-11&customer_code=DEMO&review_version=anterior");
+    await montar(BillingInvoice);
+    await esperar(() => texto().includes("Os valores desta competência mudaram."), "a revisão salva mudou");
+    expect(botao("Imprimir / Salvar PDF")).toBeUndefined();
+    expect(estado.chamadas).toContain("GET /api/billing/periods/2026-11");
+  });
+
+  it("bloqueia a prévia de outro cliente antes de ler a competência", async () => {
+    window.history.replaceState(null, "", "/faturamento/fatura?competencia=2026-11&customer_code=Outra");
+    await montar(BillingInvoice);
+    expect(texto()).toContain("Esta prévia pertence a outro cliente");
+    expect(estado.chamadas).toEqual([]);
+    expect(botao("Imprimir / Salvar PDF")).toBeUndefined();
+  });
+
   it("a leitura que falha diz que não conseguiu, com \"Tentar de novo\", que relê", async () => {
     window.history.replaceState(null, "", "/faturamento/fatura?competencia=2026-10");
     estado.falhas = new Set(["/api/billing/periods/2026-10"]);
@@ -338,7 +354,11 @@ describe("a fatura", () => {
 
 /** Os textos do mês aberto com alterações e de cada estado das ações (a trava contra legenda, também nos estados da ação). */
 const TEXTOS_DO_MES = [
-  "Outubro de 2026", "Novembro de 2026", "Setembro de 2026", "Agosto de 2026", "Outro mês", /^Atualizado às \d{2}:\d{2}$/, "Cobrado automaticamente",
+  "Ações do fechamento", "Restaurar lançamento", "Tarifa", "Lançar", "Subtotal", "DEMO", "Total publicado", "Total previsto salvo", "Somente exceções", "Apuração automática", "Lançamento manual", "Ver origem",
+  "Apuração automática da competência.", "Quantidade lançada pela equipe de faturamento.", "Quantidade apurada", "Quantidade", "Ajustar", "Lançada", "Motivo interno", /^\d+ peça$/,
+  "Salve as alterações para atualizar a prévia.", "Validar e publicar", /^(\d+ )?pendências?$/, /^(\d+ )?ajustes?$/, /peça × R\$/, /^2 peça$/, /^120 posição$/,
+
+  "Outubro de 2026", "Novembro de 2026", "Setembro de 2026", "Agosto de 2026", "Competência", /^Atualizado às \d{2}:\d{2}$/, "Cobrado automaticamente",
   "Posição palete", /^120 posição × R\$/, /^R\$/, "Serviços do mês", "quantidade lançada por você", "quantidades congeladas",
   "Serviço", "Qtde", "Valor unit.", "Total", "Observação", "Etiquetagem", "peça", /total previsto$/, /· total$/, "Em aberto", "Emitida", "Paga",
   /^Pago|^Emitid/, "Inclui alterações ainda não salvas.", "Mesmo cálculo que será congelado na emissão.", "Valores congelados na emissão.",
@@ -349,6 +369,9 @@ const TEXTOS_DO_MES = [
 ];
 
 async function digitarQuantidade(valor: string) {
+  if (!container.querySelector('input[aria-label="Quantidade de Etiquetagem"]')) {
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Lançar Etiquetagem"]')!.click());
+  }
   const campo = container.querySelector<HTMLInputElement>('input[aria-label="Quantidade de Etiquetagem"]')!;
   await act(async () => {
     const definir = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
@@ -380,7 +403,7 @@ describe("o Fechamento depois da revisão (parte 13d)", () => {
   });
 
   it("o esqueleto do mês, com o cliente ativo lendo, tem as linhas lembradas do cliente que a tela vai operar", async () => {
-    window.localStorage.setItem("dute:contagem-lembrada:fechamento:BTG", JSON.stringify({ automaticos: 1, servicos: 1 }));
+    window.localStorage.setItem("dute:contagem-lembrada:fechamento:DEMO", JSON.stringify({ automaticos: 1, servicos: 1 }));
     window.localStorage.setItem("dute:contagem-lembrada:fechamento:ACME", JSON.stringify({ automaticos: 4, servicos: 1 }));
     estado.carregandoCliente = true;
     estado.codeProvavel = "ACME";
@@ -420,7 +443,7 @@ describe("o Fechamento depois da revisão (parte 13d)", () => {
     act(() => raiz?.unmount());
     raiz = null;
     cliente.clear();
-    window.localStorage.setItem("dute:contagem-lembrada:fechamento-meses:BTG", JSON.stringify({ meses: 3 }));
+    window.localStorage.setItem("dute:contagem-lembrada:fechamento-meses:DEMO", JSON.stringify({ meses: 3 }));
     await montar(Billing);
     expect(faixa().querySelectorAll("[data-fantasmas]")).toHaveLength(1);
   });

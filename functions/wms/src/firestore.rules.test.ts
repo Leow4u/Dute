@@ -11,6 +11,9 @@ import {
   type RulesTestEnvironment,
 } from "@firebase/rules-unit-testing";
 import {
+  and,
+  or,
+  orderBy,
   collection,
   deleteDoc,
   doc,
@@ -275,6 +278,7 @@ async function seed() {
     }
     // Projeções do portal ligadas a cada módulo contratado.
     await setDoc(doc(database, "client_invoices", "invoice-a"), {
+      status: "emitido",
       customer_code: CUSTOMER_A,
       competencia: "2026-09",
       total: 100,
@@ -319,6 +323,35 @@ beforeEach(async () => {
 
 after(async () => {
   await testEnvironment.cleanup();
+});
+
+describe("faturas publicadas do portal", () => {
+  it("a consulta do portal lê emitidas e históricas pagas, e exclui rascunho e histórico sem confirmação", async () => {
+    await testEnvironment.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      for (const [id, status, payment_status, customer_code] of [
+        ["historica-paga", "historico", "paid", CUSTOMER_A],
+        ["historica-duvidosa", "historico", "unverified_history", CUSTOMER_A],
+        ["rascunho-pago", "aberto", "paid", CUSTOMER_A],
+        ["outro-cliente", "emitido", "issued", CUSTOMER_B],
+      ]) {
+        await setDoc(doc(db, "client_invoices", id), { status, payment_status, customer_code, competencia: "2026-10" });
+      }
+    });
+    const cliente = signedAs("client-a");
+    for (const id of ["rascunho-pago", "historica-duvidosa", "outro-cliente"]) {
+      await assertFails(getDoc(doc(cliente, "client_invoices", id)));
+    }
+    const base = collection(cliente, "client_invoices");
+    await assertFails(getDocs(query(base, where("customer_code", "==", CUSTOMER_A))));
+    const snap = await assertSucceeds(getDocs(query(base, and(
+      where("customer_code", "==", CUSTOMER_A),
+      or(where("status", "in", ["emitido", "emitida", "issued", "pago", "paga", "paid"]),
+        and(where("status", "==", "historico"), where("payment_status", "==", "paid"))),
+    ), orderBy("competencia", "desc"))));
+    assert.deepEqual(snap.docs.map((doc) => doc.id).sort(), ["historica-paga", "invoice-a"]);
+    await assertSucceeds(getDoc(doc(signedAs("finance-a"), "client_invoices", "historica-duvidosa")));
+  });
 });
 
 describe("ledger e mutações críticas", () => {

@@ -193,7 +193,7 @@ const MATRIZ: Record<string, Linha> = {
   decideOperationalNotification: { passam: INTERNOS, recusa: SO_OPERACAO },
   // As rotinas são de cada pessoa: a recusa é por dono, não por papel.
   deleteAgentRoutine: { passam: TODOS, entrada: { id: "rotina-que-nao-existe" } },
-  emitBillingInvoice: { passam: FATURA, recusa: SO_FATURA },
+  emitBillingInvoice: { passam: ACESSO, recusa: "Somente a administração pode validar e publicar o fechamento." },
   // O cliente baixa as próprias faturas; da equipe, quem lê o faturamento
   // (o suporte também, pergunta 43 do plano de implantação).
   exportBillingReport: {

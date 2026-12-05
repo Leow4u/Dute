@@ -97,6 +97,16 @@ describe("a fatura de uma competência", () => {
     expect(getInvoiceHistory(overview)).toHaveLength(8);
   });
 
+  it("um endereço de competência não encontra rascunho importado nem histórico sem publicação", () => {
+    const overview = { invoice_history: [
+      { competencia: "2026-10", status: "aberto", payment_status: "paid", published_at: "2026-11-01" },
+      { competencia: "2026-09", status: "historico", payment_status: "unverified_history" },
+      { competencia: "2026-08", status: "historico", payment_status: "paid" },
+    ] } as ClientOverview;
+    expect(getInvoiceHistory(overview).map((row) => row.competencia)).toEqual(["2026-08"]);
+    expect(findInvoice(overview, "2026-10")).toBeUndefined();
+  });
+
   it("sem o histórico, procura nas recentes", () => {
     const antigo = { invoices: competencias.slice(0, 6).map(fatura) } as ClientOverview;
     expect(findInvoice(antigo, "2026-05")?.competencia).toBe("2026-05");

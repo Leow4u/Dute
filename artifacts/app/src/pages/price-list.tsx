@@ -1,3 +1,7 @@
+import { FalhaDoClienteAtivo } from "@/components/layout/falha-do-cliente-ativo";
+import { CarregandoNaRegiao } from "@/components/ui/carregando-na-regiao";
+import { CABECALHO_DO_CLIENTE } from "@/lib/active-customer";
+import { useActiveCustomer } from "@/lib/active-customer-context";
 import { useId, useState, type CSSProperties } from "react";
 import {
   useListPriceList,
@@ -9,6 +13,7 @@ import {
   getGetBillingConfigQueryKey,
   useUpdateBillingConfig,
   type PriceListItem,
+  type BillingOperationalPolicy,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { BotaoDeAcao } from "@/components/ui/botao-de-acao";
@@ -40,7 +45,7 @@ import { useEspera } from "@/lib/carregando/use-espera";
 import { useLeituraComFalha } from "@/lib/carregando/use-leitura-com-falha";
 import { cn } from "@/lib/utils";
 import { MoreHorizontal, Plus } from "lucide-react";
-import { GRUPOS, AUTO_LABELS, fmtBRL } from "@/lib/billing-format";
+import { GRUPOS, AUTO_LABELS, FONTES_OPERACIONAIS, fmtBRL } from "@/lib/billing-format";
 import { ROTULO_DO_COMERCIAL, fonteDoPreco, ligadoAoComercial, payloadDoItem } from "@/lib/preco-da-cobranca";
 
 type FormState = {
@@ -56,14 +61,22 @@ type FormState = {
 const EMPTY: FormState = { grupo: "armazenamento", item: "", unidade: "", valor_unit: "0", auto_source: "", ordem: "0", ativo: true };
 
 export default function PriceList() {
+  const customer = useActiveCustomer();
+  if (customer.falhou) return <FalhaDoClienteAtivo />;
+  if (customer.isLoading) return <CarregandoNaRegiao rotulo="Carregando o cliente…" continuaARota onTentar={() => void customer.tentar()} />;
+  return <TabelaDoCliente key={customer.code} customer={customer.code} />;
+}
+
+function TabelaDoCliente({ customer }: { customer: string }) {
+  const request = { headers: { [CABECALHO_DO_CLIENTE]: customer } };
   const qc = useQueryClient();
   const { toast } = useToast();
   // A tabela e a cobrança só se afirmam depois de lidas: carregando não é
   // "Nenhum serviço", e a cobrança não salva antes de chegar
   // (docs/plataforma/diagnostico-carregamento.md, decisão 6 de 06/11/2026).
-  const lista = useListPriceList();
+  const lista = useListPriceList({ request, query: { queryKey: [...getListPriceListQueryKey(), customer] } });
   const { data } = lista;
-  const leituraDaConfig = useGetBillingConfig();
+  const leituraDaConfig = useGetBillingConfig({ request, query: { queryKey: [...getGetBillingConfigQueryKey(), customer] } });
   const config = leituraDaConfig.data;
   // A falha sem nada lido fica na tela enquanto a pessoa tenta de novo (a cópia): o aviso não volta a "carregando"
   // nem sai com o foco no "Tentar de novo"; a releitura que falha com a tabela lida fica na linha de estado
@@ -81,15 +94,15 @@ export default function PriceList() {
   const fantasmasDaCobranca = useEspera(lendoACobranca);
   // Na chegada, as linhas reais entram no lugar das fantasmas por opacidade, subindo 4 px, em cascata (momento 2).
   const chegando = useChegada(lendoATabela);
-  const contagem = useContagemLembrada("tabela-de-precos", "todos", data ? { linhas: data.items?.length ?? 0 } : null);
+  const contagem = useContagemLembrada("tabela-de-precos", customer, data ? { linhas: data.items?.length ?? 0 } : null);
 
-  const create = useCreatePriceListItem();
-  const update = useUpdatePriceListItem();
-  const del = useDeletePriceListItem();
-  const saveConfig = useUpdateBillingConfig();
+  const create = useCreatePriceListItem({request});
+  const update = useUpdatePriceListItem({request});
+  const del = useDeletePriceListItem({request});
+  const saveConfig = useUpdateBillingConfig({request});
 
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [editId, setEditId] = useState<number | null>(null);
+  const [editId, setEditId] = useState<number | string | null>(null);
   // O item ligado ao Comercial (parte 7.3c) não edita o preço aqui.
   const [editLigado, setEditLigado] = useState(false);
   const [form, setForm] = useState<FormState>(EMPTY);
@@ -103,6 +116,8 @@ export default function PriceList() {
   const [rate, setRate] = useState("");
   const [nome, setNome] = useState("");
   const [email, setEmail] = useState("");
+  const [policy, setPolicy] = useState<BillingOperationalPolicy>({sources: []});
+  const [maxWeight, setMaxWeight] = useState("");
   // Os campos nascem com a configuração lida, no mesmo desenho em que ela chega: nem um quadro com eles vazios.
   const [configVista, setConfigVista] = useState<typeof config>(undefined);
   if (config && config !== configVista) {
@@ -110,13 +125,15 @@ export default function PriceList() {
     setRate(String((config.ad_valorem_rate || 0) * 100));
     setNome(config.cliente_nome || "");
     setEmail(config.cliente_email || "");
+    setMaxWeight(config.operational_policy?.max_supply_weight_kg == null ? "" : String(config.operational_policy.max_supply_weight_kg));
+    setPolicy({sources: config.operational_policy?.sources ?? [], vigente_de: config.operational_policy?.vigente_de ?? null, vigente_ate: config.operational_policy?.vigente_ate ?? null});
   }
 
   const refetch = () => qc.invalidateQueries({ queryKey: getListPriceListQueryKey() });
 
   const openNew = () => { setEditId(null); setEditLigado(false); setForm(EMPTY); setDialogOpen(true); };
   const openEdit = (it: PriceListItem) => {
-    setEditId(it.id);
+    setEditId(it._docId ?? it.id);
     setEditLigado(ligadoAoComercial(it as PriceListItem & { lpu_item_id?: unknown }));
     setForm({
       grupo: it.grupo,
@@ -136,7 +153,7 @@ export default function PriceList() {
       item: form.item,
       unidade: form.unidade || undefined,
       valor_unit: Number(form.valor_unit || 0),
-      auto_source: form.auto_source || undefined,
+      auto_source: form.auto_source,
       ordem: Number(form.ordem || 0),
       ativo: form.ativo,
     };
@@ -147,7 +164,7 @@ export default function PriceList() {
     else create.mutate({ data: payload }, { onSuccess, onError });
   };
 
-  const handleDelete = (id: number) => {
+  const handleDelete = (id: number | string) => {
     del.mutate(
       { id },
       {
@@ -158,7 +175,19 @@ export default function PriceList() {
   };
 
   const handleSaveConfig = () => {
-    const dados = { ad_valorem_rate: Number(rate || 0) / 100, cliente_nome: nome, cliente_email: email };
+    if (policy.vigente_de && policy.vigente_ate && policy.vigente_de > policy.vigente_ate) {
+      toast({title: "O fim da vigência precisa ser igual ou posterior ao início.", variant: "destructive"});
+      return;
+    }
+    const weight = maxWeight.trim() ? Number(maxWeight) : null;
+    if (weight !== null && (!Number.isFinite(weight) || weight <= 0)) {
+      toast({title: "Informe um peso limite maior que zero.", variant:"destructive"});
+      return;
+    }
+    const comPolitica = config?.operational_policy != null || policy.sources.length > 0;
+    const dados = { ad_valorem_rate: Number(rate || 0) / 100, cliente_nome: nome, cliente_email: email,
+      ...(comPolitica ? {operational_policy: {...policy, max_supply_weight_kg: weight}} : {}),
+    };
     // A chamada é a de sempre; o segundo toque com a cobrança ocupada não grava de novo.
     void acoes.executar(
       "cobranca",
@@ -179,7 +208,12 @@ export default function PriceList() {
             lida !== undefined &&
             lida.ad_valorem_rate === dados.ad_valorem_rate &&
             (lida.cliente_nome || "") === dados.cliente_nome &&
-            (lida.cliente_email || "") === dados.cliente_email
+            (lida.cliente_email || "") === dados.cliente_email &&
+            (!comPolitica || (policy.sources.every(source => lida.operational_policy?.sources.includes(source)) &&
+              lida.operational_policy?.sources.length === policy.sources.length &&
+              (lida.operational_policy?.vigente_de ?? null) === policy.vigente_de &&
+              (lida.operational_policy?.vigente_ate ?? null) === policy.vigente_ate &&
+              (lida.operational_policy?.max_supply_weight_kg ?? null) === weight))
           );
         },
       },
@@ -255,7 +289,7 @@ export default function PriceList() {
               ) : null}
               {items.map((it) => (
                 <tr
-                  key={it.id}
+                  key={it._docId ?? it.id}
                   className={cn("border-b border-border/40 last:border-0", !it.ativo && "text-muted-foreground")}
                 >
                   <td className="px-5 py-3">
@@ -341,6 +375,25 @@ export default function PriceList() {
             <Label htmlFor="billing-email">E-mail para envio da fatura</Label>
             <Input id="billing-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="cliente@empresa.com" />
           </div>
+          <fieldset className="space-y-3">
+            <legend className="text-sm font-medium">Fontes de apuração</legend>
+            <p className="text-xs text-muted-foreground">Marque as fontes deste cliente e escolha a origem da quantidade em cada serviço.</p>
+            {FONTES_OPERACIONAIS.map(source => (
+              <label key={source} className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={policy.sources.includes(source)}
+                  onChange={e => setPolicy({...policy, sources: e.currentTarget.checked ? [...policy.sources, source] : policy.sources.filter(key => key !== source)})} />
+                {AUTO_LABELS[source]}
+              </label>
+            ))}
+            {policy.sources.length > 0 && <div className="grid grid-cols-2 gap-2">
+              <div><Label htmlFor="billing-start">Vigente de</Label><Input id="billing-start" type="month" value={policy.vigente_de ?? ""} onChange={e => setPolicy({...policy, vigente_de: e.target.value || null})} /></div>
+              <div><Label htmlFor="billing-end">Vigente até</Label><Input id="billing-end" type="month" value={policy.vigente_ate ?? ""} onChange={e => setPolicy({...policy, vigente_ate: e.target.value || null})} /></div>
+            </div>}
+            {policy.sources.some(source => source === "abastecimento_sp" || source === "abastecimento_rj") && <div>
+              <Label htmlFor="billing-weight">Peso máximo por abastecimento (kg)</Label>
+              <Input id="billing-weight" type="number" min="0.001" step="any" value={maxWeight} onChange={e => setMaxWeight(e.target.value)} />
+            </div>}
+          </fieldset>
           <BotaoDeAcao
             variant="outline"
             className="w-full"
@@ -396,6 +449,9 @@ export default function PriceList() {
                   <SelectItem value="mov_entrada_pecas">Entradas (peças)</SelectItem>
                   <SelectItem value="mov_saida_pecas">Saídas (peças)</SelectItem>
                   <SelectItem value="mov_count">Nº de movimentações</SelectItem>
+                  {["inventario_pecas", "abastecimento_sp", "abastecimento_rj"].filter(source =>
+                    source === form.auto_source || config?.operational_policy?.sources?.includes(source)
+                  ).map(source => <SelectItem key={source} value={source}>{AUTO_LABELS[source]}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
@@ -422,7 +478,7 @@ export default function PriceList() {
         descricao="Esta ação não pode ser desfeita."
         confirmar="Remover"
         confirmando="Removendo…"
-        onConfirmar={() => { if (removing) handleDelete(removing.id); }}
+        onConfirmar={() => { if (removing) handleDelete(removing._docId ?? removing.id); }}
         onFechar={() => setRemoving(null)}
       />
     </div>

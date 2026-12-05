@@ -14,6 +14,7 @@ import {
 
 import type { ModuloContratavel } from "@workspace/dominio";
 
+import { escopoDasFaturasPublicadas } from "./portal/faturas-publicadas";
 import { useAppUser } from "./auth";
 import { FINANCE_DOCUMENT_ENTITY_TYPE } from "./document-rows";
 import { firestore } from "./firebase";
@@ -276,6 +277,9 @@ function buildRealtimeQuery(
   if (!firestore) return null;
 
   const ref = collection(firestore, target.collectionName);
+  if (target.collectionName === "client_invoices" && target.customerField) {
+    return query(ref, escopoDasFaturasPublicadas(customerCode), orderBy("competencia", "desc"));
+  }
   const filters: QueryConstraint[] = [];
 
   if (target.customerField) {

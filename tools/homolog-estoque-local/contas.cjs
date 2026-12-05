@@ -33,7 +33,7 @@ function ambienteDoEnsaio() {
   return `${process.env.GITHUB_RUN_ID}-${process.env.GITHUB_RUN_ATTEMPT}`;
 }
 
-function contasTemporarias(fixture) {
+function contasTemporarias(fixture, roles = ["operator", "viewer", "staff"]) {
   assert.equal(fixture.runId, ambienteDoEnsaio());
   const credential = applicationDefault();
   const app = initializeApp(
@@ -79,7 +79,7 @@ function contasTemporarias(fixture) {
 
   async function criar() {
     await permissoesDeAuth();
-    for (const role of ["operator", "viewer", "staff"]) {
+    for (const role of roles) {
       const uid = `DEMO-E2E-${fixture.runId}-${role}`;
       const email = `demo-local-${fixture.runId}-${role}@example.invalid`;
       assert.equal(fixture.emails[role], email);

@@ -492,6 +492,7 @@ export async function mutateLocalDepot(
             type: "retirada",
             priority: "normal",
             destination: `Depósito local · ${stock.name}`,
+            ...(stock.destination_state ? { destination_state: stock.destination_state } : {}),
             title: "Reposição do depósito local",
             idempotency_key: id,
             items: lines,
