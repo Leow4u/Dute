@@ -237,7 +237,7 @@ export function ConexoesDaLoja(props: Props) {
           type="button"
           variant="outline"
           aria-label="Conexões da loja"
-          className="h-11 shrink-0 gap-2 rounded-lg px-3 text-sm font-semibold text-foreground focus-visible:ring-2 focus-visible:ring-foco"
+          className="h-11 shrink-0 gap-2 rounded-lg px-3 text-sm font-semibold text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-foco focus-visible:ring-offset-0"
         >
           <Cable aria-hidden="true" className="size-4" />
           Conexões
