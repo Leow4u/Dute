@@ -520,7 +520,7 @@ export function AgentScreen({ basePath, suggestions, intro, placeholder, actions
         <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border/60 px-4 md:px-7">
           <button
             type="button"
-            className="grid h-9 w-9 place-items-center rounded-lg text-muted-foreground hover:bg-muted md:hidden"
+            className="grid h-9 w-9 place-items-center rounded-lg text-muted-foreground hover:bg-muted max-md:h-11 max-md:w-11 md:hidden"
             onClick={() => setMobileRail(true)}
             aria-label="Conversas"
           >
@@ -878,7 +878,7 @@ function Composer({
               disabled={disabled || files.length >= MAX_CHAT_FILES}
               aria-label="Anexar nota fiscal"
               title="Anexar nota fiscal (PDF ou foto)"
-              className="grid h-9 w-9 place-items-center rounded-xl text-muted-foreground hover:bg-muted disabled:opacity-40"
+              className="grid h-9 w-9 place-items-center rounded-xl text-muted-foreground hover:bg-muted disabled:opacity-40 max-md:h-11 max-md:w-11"
             >
               <Paperclip className="h-4 w-4" />
             </button>
@@ -893,7 +893,7 @@ function Composer({
           }}
           aria-label="Enviar"
           className={cn(
-            "grid h-9 w-9 place-items-center rounded-xl transition-colors",
+            "grid h-9 w-9 place-items-center rounded-xl transition-colors max-md:h-11 max-md:w-11",
             canSend ? "bg-foreground text-background hover:bg-foreground/85" : "bg-muted text-muted-foreground",
           )}
         >

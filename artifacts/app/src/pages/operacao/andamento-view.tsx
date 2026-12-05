@@ -173,7 +173,7 @@ function Conclusao({ ficha, form, onForm, anexos, prefixo }: { ficha: FichaDaOs;
           <Input id={`${prefixo}-data`} type="date" value={form.data} onChange={(event) => onForm({ ...form, data: event.target.value })} />
         </Campo>
         <Campo id={`${prefixo}-hora`} rotulo="Hora do fim">
-          <Input id={`${prefixo}-hora`} type="time" value={form.hora} onChange={(event) => onForm({ ...form, hora: event.target.value })} />
+          <Input id={`${prefixo}-hora`} type="time" lang="pt-BR" value={form.hora} onChange={(event) => onForm({ ...form, hora: event.target.value })} />
         </Campo>
         <Origem ficha={ficha} form={form} onForm={onForm} prefixo={prefixo} />
       </div>
@@ -293,7 +293,7 @@ export function AndamentoView({
           </h2>
           <span className="text-sm text-muted-foreground">escritório</span>
         </div>
-        <div role="group" aria-label="O que registrar" className="inline-flex rounded-md bg-muted p-1">
+        <div role="group" aria-label="O que registrar" className="flex max-w-full gap-1 overflow-x-auto overscroll-contain rounded-md bg-muted p-1">
           {tiposDeAndamento(ficha).map((tipo) => (
             <button
               key={tipo}
@@ -301,7 +301,7 @@ export function AndamentoView({
               aria-pressed={form.tipo === tipo}
               onClick={() => onForm({ ...form, tipo })}
               className={cn(
-                "h-8 rounded px-3 text-sm font-semibold focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-foco",
+                "h-11 shrink-0 rounded px-3 text-sm font-semibold focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-foco",
                 form.tipo === tipo ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
               )}
             >
@@ -327,7 +327,7 @@ export function AndamentoView({
             <Input id={`${id}-data`} type="date" value={form.data} onChange={(event) => onForm({ ...form, data: event.target.value })} />
           </Campo>
           <Campo id={`${id}-hora`} rotulo="Hora">
-            <Input id={`${id}-hora`} type="time" value={form.hora} onChange={(event) => onForm({ ...form, hora: event.target.value })} />
+            <Input id={`${id}-hora`} type="time" lang="pt-BR" value={form.hora} onChange={(event) => onForm({ ...form, hora: event.target.value })} />
           </Campo>
           <Origem ficha={ficha} form={form} onForm={onForm} prefixo={`${id}-etapa`} />
         </div>

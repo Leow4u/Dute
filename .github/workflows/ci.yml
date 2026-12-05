@@ -171,6 +171,21 @@ jobs:
             sleep 1
           done
           SMOKE_TOOL_DIR="$RUNNER_TEMP/dute-browser-smoke" node tools/check_frontend_startup.cjs http://127.0.0.1:4173 "$RUNNER_TEMP/dute-startup-after"
+      - name: Smoke do celular na demonstração
+        working-directory: .
+        run: |
+          pnpm --filter @workspace/app exec vite --config demo/vite.demo.config.ts --host 127.0.0.1 --port 5198 > "$RUNNER_TEMP/dute-demo.log" 2>&1 &
+          DEMO_PID=$!
+          trap 'kill "$DEMO_PID" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:5198/ > /dev/null; then break; fi
+            if [ "$attempt" -eq 30 ]; then
+              echo "::error::A demonstração não respondeu em 30 s."
+              exit 1
+            fi
+            sleep 1
+          done
+          SMOKE_TOOL_DIR="$RUNNER_TEMP/dute-browser-smoke" node tools/check_celular.mjs http://127.0.0.1:5198 "$RUNNER_TEMP/celular-smoke"
       - name: Upload startup evidence
         if: always()
         uses: actions/upload-artifact@v4

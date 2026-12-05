@@ -76,7 +76,7 @@ export function MobileTabBar({ activeModuleId, modules, variante = "padrao" }: M
                 aria-current={active ? "page" : undefined}
               >
                 <Icon className="h-5 w-5" aria-hidden="true" />
-                <span className="max-w-full truncate px-1">{module.label}</span>
+                <span className="max-w-full truncate px-1">{module.rotuloCurto ?? module.label}</span>
               </Link>
             </li>
           );
@@ -102,7 +102,7 @@ export function MobileTabBar({ activeModuleId, modules, variante = "padrao" }: M
             <SheetTitle>Mais</SheetTitle>
             <SheetDescription className="sr-only">Outras telas do sistema.</SheetDescription>
           </SheetHeader>
-          <ul className="safe-bottom py-2">
+          <ul className="py-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
             {more.map(({ module, routes }) =>
               routes.map((route) => {
                 const Icon = route.icon;

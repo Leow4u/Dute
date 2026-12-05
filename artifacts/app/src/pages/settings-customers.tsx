@@ -360,7 +360,7 @@ export default function SettingsCustomers() {
       {pessoasDoCliente.dialogos}
 
       <Dialog open={creating} ocupado={create.isPending} onOpenChange={(open) => !open && setCreating(false)}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[780px]">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-[780px]">
           <DialogHeader>
             <DialogTitle>Novo cliente</DialogTitle>
           </DialogHeader>

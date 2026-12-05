@@ -544,7 +544,7 @@ export function SkuModal({ sku, trigger }: { sku?: any; trigger?: ReactNode }) {
           </Button>
         )}
       </DialogTrigger>
-      <DialogContent className="sm:max-w-[600px] max-h-[90vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-[600px] max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? "Editar cadastro mestre" : "Novo cadastro mestre de SKU"}</DialogTitle>
         </DialogHeader>

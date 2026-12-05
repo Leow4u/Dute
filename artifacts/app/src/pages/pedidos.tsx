@@ -80,6 +80,7 @@ import { useEspera } from "@/lib/carregando/use-espera";
 import { usePalcoSemSaltos } from "@/lib/carregando/palco-sem-saltos";
 import { useListaSemSaltos } from "@/lib/carregando/use-lista-sem-saltos";
 import { EVENTOS_LIBERADO, OPERACAO_LIBERADO } from "@/lib/liberacao";
+import { COORDINATION_NAV_ROLES } from "@/lib/modules";
 import { hrefDaFicha } from "@/lib/eventos/ficha";
 import { chamarOperacao, novaChave } from "@/lib/operacao/api";
 import { hojeIso } from "@/lib/operacao/fila";
@@ -871,9 +872,11 @@ export default function Pedidos() {
               <OrderRow key={order.key} order={order} icon={Check} tone="done" />
             ))}
           </QueueGroup>
-          <Link href="/orders" className="px-1 text-sm text-primary-texto hover:underline">
-            Ver histórico completo de pedidos
-          </Link>
+          {COORDINATION_NAV_ROLES.includes(user?.publicMetadata.role as (typeof COORDINATION_NAV_ROLES)[number]) ? (
+            <Link href="/orders" className="px-1 text-sm text-primary-texto hover:underline">
+              Ver histórico completo de pedidos
+            </Link>
+          ) : null}
         </div>
       ) : (
         <div className="flex flex-col gap-6" {...listaOcupada}>
@@ -1654,9 +1657,9 @@ export function OrderRow({
       {open && items.length && !volumes ? <ItemList items={items} cliente={order.stage === "separar" ? order.pick?.customer_code : undefined} /> : null}
       {/* No celular os botões vêm depois da lista do que separar. */}
       {acoes || menu || evento ? (
-        <div className="flex gap-2 px-4 pb-4 pt-3 sm:hidden">
+        <div className="flex flex-col gap-4 px-4 pb-4 pt-3 sm:hidden">
           {evento}
-          {acoes ? <div className="flex flex-1 gap-2 [&>*]:flex-1">{acoes}</div> : null}
+          {acoes ? <div className="flex flex-col gap-4 [&>*]:min-h-11">{acoes}</div> : null}
           {menu}
         </div>
       ) : null}

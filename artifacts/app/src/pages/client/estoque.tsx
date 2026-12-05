@@ -1279,7 +1279,7 @@ export function ClienteEstoque() {
             <button
               type="button"
               onClick={() => abrirAGaveta()}
-              className="fixed inset-x-4 bottom-4 z-40 flex items-center justify-between rounded-2xl bg-foreground px-4 py-3 text-sm font-semibold text-background shadow-lg md:hidden"
+              className="fixed inset-x-4 z-40 flex min-h-11 touch-manipulation items-center justify-between rounded-2xl bg-foreground px-4 py-3 text-sm font-semibold text-background shadow-lg active:brightness-90 md:hidden bottom-[calc(var(--altura-da-barra-de-baixo)+env(safe-area-inset-bottom)+0.5rem)]"
             >
               <span>{`Evento · ${resumoDosItens(itensDoEvento)}`}</span>
               <span>Ver ›</span>
@@ -1289,7 +1289,7 @@ export function ClienteEstoque() {
           <button
             type="button"
             onClick={openCart}
-            className="fixed inset-x-4 bottom-4 z-40 flex items-center justify-between rounded-2xl bg-foreground px-4 py-3 text-sm font-semibold text-background shadow-lg md:hidden"
+            className="fixed inset-x-4 z-40 flex min-h-11 touch-manipulation items-center justify-between rounded-2xl bg-foreground px-4 py-3 text-sm font-semibold text-background shadow-lg active:brightness-90 md:hidden bottom-[calc(var(--altura-da-barra-de-baixo)+env(safe-area-inset-bottom)+0.5rem)]"
           >
             <span>
               Pedido · {formatNumber(cartLines.length)} {cartLines.length === 1 ? "item" : "itens"} · {formatNumber(cartQuantity)}{" "}
@@ -1525,6 +1525,7 @@ export function ClienteEstoque() {
               />
             ) : null}
 
+            {barraDoCelular ? <div aria-hidden="true" className="h-24 shrink-0 md:hidden" /> : null}
             {EVENTOS_LIBERADO ? (
               // A barra que sai com o foco sem outra no lugar (o modo que fecha com o pedido vazio, ou que abre sem itens
               // no evento) leva o foco ao título da página. O invólucro fica enquanto há o que mostrar nela, também com
@@ -2558,7 +2559,7 @@ export function FamilyCard({
           <button
             type="button"
             onClick={() => onDetails(product)}
-            className="mt-0.5 line-clamp-2 w-full cursor-pointer text-left text-sm font-semibold leading-5 hover:text-primary"
+            className="mt-0.5 line-clamp-2 w-full cursor-pointer text-left text-sm font-semibold leading-5 hover:text-primary max-md:min-h-11"
           >
             {title}
           </button>
@@ -2771,7 +2772,17 @@ export function CartPanel({
   const [destination, setDestination] = useState("");
   const [dueAt, setDueAt] = useState("");
   const [notes, setNotes] = useState("");
+  const [tentouEnvio, setTentouEnvio] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const destinoRef = useRef<HTMLInputElement>(null);
   const [hydratedKey, setHydratedKey] = useState("");
+  // O "Enviando…" entra no mesmo quadro do toque. Se a mutação ainda corre, ela segura o texto;
+  // se já terminou neste turno (a resposta que o teste devolve na hora), o botão solta no próximo.
+  useEffect(() => {
+    if (!enviando || isSubmitting) return undefined;
+    const soltar = setTimeout(() => setEnviando(false), 0);
+    return () => clearTimeout(soltar);
+  }, [enviando, isSubmitting]);
   const tituloDoPedido = useRef<HTMLHeadingElement>(null);
   const anunciar = useAnuncio();
   const savedOnDevice = useSyncExternalStore(
@@ -2895,12 +2906,18 @@ export function CartPanel({
         </Label>
         <Input
           id="cart-destination"
-          readOnly={isSubmitting}
+          ref={destinoRef}
+          readOnly={isSubmitting || enviando}
           value={destination}
           onChange={(event) => setDestination(event.target.value)}
           placeholder="Agência, prédio ou centro de custo"
           aria-required="true"
+          aria-invalid={tentouEnvio && !destination.trim() ? true : undefined}
+          aria-describedby={tentouEnvio && !destination.trim() ? "cart-destination-erro" : undefined}
         />
+        <p id="cart-destination-erro" className="min-h-5 text-xs text-destructive" role={tentouEnvio && !destination.trim() ? "alert" : undefined}>
+          {tentouEnvio && !destination.trim() ? "Informe onde entregar." : null}
+        </p>
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="cart-due-at">Para quando</Label>
@@ -2954,12 +2971,28 @@ export function CartPanel({
       ) : null}
       <BotaoDeAcao
         className="w-full cursor-pointer"
-        estado={isSubmitting ? "andamento" : "repouso"}
+        estado={enviando || isSubmitting ? "andamento" : "repouso"}
+        naHora
         icone={<CheckCircle2 className="h-4 w-4" aria-hidden="true" />}
         rotulo="Enviar pedido para a Dutelog"
-        andamento="Enviando o pedido…"
-        bloqueado={!isSubmitting && (lines.length === 0 || outboundBlocked)}
-        onClick={() => onSubmit({ orderName, destination, dueAt, notes })}
+        andamento="Enviando…"
+        bloqueado={!enviando && !isSubmitting && (lines.length === 0 || outboundBlocked)}
+        onClick={() => {
+          const prazo = problemaDoPrazoDoPedido(dueAt, new Date());
+          setTentouEnvio(true);
+          if (!destination.trim()) {
+            destinoRef.current?.focus();
+            destinoRef.current?.scrollIntoView?.({ block: "center" });
+            return;
+          }
+          if (prazo) {
+            document.getElementById("cart-due-at")?.focus();
+            document.getElementById("cart-due-at")?.scrollIntoView?.({ block: "center" });
+            return;
+          }
+          flushSync(() => setEnviando(true));
+          onSubmit({ orderName, destination, dueAt, notes });
+        }}
       />
     </div>
   );

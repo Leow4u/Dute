@@ -172,7 +172,29 @@ export function ClienteFaturas() {
                   </section>
 
                   <Card title="Faturas">
-                    <div className="overflow-x-auto">
+                    <ul className="flex flex-col gap-3 md:hidden">
+                      {invoices.map((invoice) => (
+                        <li key={invoice.competencia} className="flex flex-col gap-2 rounded-lg border border-border px-4 py-3">
+                          <div className="flex items-start justify-between gap-3">
+                            <span className="font-semibold">{monthLabel(invoice.competencia, true)}</span>
+                            <span className="tabular-nums">{formatMoney(invoice.total)}</span>
+                          </div>
+                          <span className="text-sm text-muted-foreground">Emitida {shortDate(invoice.issuedAt) || "—"}</span>
+                          <span className={cn(
+                            "w-fit rounded-full px-2.5 py-0.5 text-xs font-semibold",
+                            invoice.status === "paga" && "bg-success-soft text-success-soft-foreground",
+                            invoice.status === "vencida" && "bg-destructive-soft text-destructive-soft-foreground",
+                            invoice.status === "a_pagar" && "bg-warning-soft text-warning-soft-foreground",
+                          )}>
+                            {PORTAL_INVOICE_LABEL[invoice.status]}{invoice.status === "paga" && invoice.paidAt ? ` em ${shortDate(invoice.paidAt)}` : ""}
+                          </span>
+                          <Link href={`/portal/faturas/fatura?competencia=${invoice.competencia}`} className="inline-flex min-h-11 items-center text-sm font-medium text-primary-texto hover:underline">
+                            Ver fatura
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="hidden overflow-x-auto md:block">
                       <table className="w-full min-w-[560px] text-sm">
                         <thead>
                           <tr className="border-b border-border/60 text-left text-xs uppercase tracking-wider text-muted-foreground">
