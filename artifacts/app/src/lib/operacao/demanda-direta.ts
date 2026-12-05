@@ -33,12 +33,34 @@ export function tipoPelaHora(recebidaEm: string, executarAte: string): TipoDaDem
 }
 
 /**
- * "AAAA-MM-DD" e "HH:MM" digitados viram o instante com o fuso de São Paulo
- * (−03:00, sem horário de verão desde 2019), o formato que a callable pede.
+ * "9:00", "09:00", "9:00 AM" e "09:00 PM" viram "HH:MM" em 24 horas. O iPhone
+ * mostra o campo de hora em AM/PM; a gravação não depende de um campo próprio.
+ */
+function horaEm24(hora: string): string | null {
+  const texto = hora.trim().replace(/[\u00a0\u202f]/g, " ").replace(/\s+/g, " ").toUpperCase();
+  const match = /^(\d{1,2}):([0-5]\d)(?::[0-5]\d)?(?:\s*(AM|PM))?$/.exec(texto);
+  if (!match) return null;
+  let horas = Number(match[1]);
+  const minutos = match[2];
+  const periodo = match[3];
+  if (periodo) {
+    if (horas < 1 || horas > 12) return null;
+    if (periodo === "AM") horas = horas === 12 ? 0 : horas;
+    else horas = horas === 12 ? 12 : horas + 12;
+  } else if (horas > 23) {
+    return null;
+  }
+  return `${String(horas).padStart(2, "0")}:${minutos}`;
+}
+
+/**
+ * "AAAA-MM-DD" e a hora (24 h ou AM/PM) viram o instante com o fuso de São
+ * Paulo (−03:00, sem horário de verão desde 2019), o formato que a callable pede.
  */
 export function instanteDeSaoPaulo(data: string, hora: string): string | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || !/^([01]\d|2[0-3]):[0-5]\d/.test(hora)) return null;
-  const valor = `${data}T${hora.slice(0, 5)}-03:00`;
+  const hhmm = horaEm24(hora);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || !hhmm) return null;
+  const valor = `${data}T${hhmm}-03:00`;
   return Number.isNaN(Date.parse(valor)) ? null : valor;
 }
 
