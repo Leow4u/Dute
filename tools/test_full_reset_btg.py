@@ -110,7 +110,7 @@ APAGADAS_DE_PROPOSITO = {
     "ai_agent_playbooks": "conhecimento do Agent Dute, semeado de novo",
 }
 # As subcoleções ficam com o pai.
-SUBCOLECOES = {"aditivos": "contracts", "revisoes": "quotes"}
+SUBCOLECOES = {"aditivos": "contracts", "revisoes": "quotes", "stocks": "client_access"}
 FUNCTIONS = Path(__file__).resolve().parent.parent / "functions"
 
 
@@ -186,6 +186,20 @@ class FakeFirestore:
     # --- substitutos das funções do módulo -----------------------------------
     def list_root_collections(self, *, project_id: str, database: str, token: str) -> list[str]:
         return self.collections()
+
+    def request_json(self, url: str, *, token: str, project_id: str, method: str, payload: dict[str, Any]):
+        if not url.endswith("/documents:runQuery") or method != "POST" or payload != {
+            "structuredQuery": {
+                "from": [{"collectionId": "stocks", "allDescendants": True}],
+                "select": {"fields": [{"fieldPath": "__name__"}]},
+            }
+        }:
+            raise AssertionError(f"Consulta inesperada no teste: {method} {url}")
+        return [
+            {"document": {"name": doc["name"]}}
+            for path, docs in self.docs.items() if path.rsplit("/", 1)[-1] == "stocks"
+            for doc in docs.values()
+        ]
 
     def fetch_snapshot(self, collections: Any, *, project_id: str, database: str, token: str):
         # Como a REST API: só os documentos da própria coleção, sem descer nas
@@ -328,7 +342,7 @@ def comercial_docs(fake: FakeFirestore) -> dict[str, dict[str, Any]]:
 def fake_backend(fake: FakeFirestore):
     with mock.patch.object(full_reset_btg, "access_token", return_value="token"), mock.patch.object(
         full_reset_btg, "list_root_collections", fake.list_root_collections
-    ), mock.patch.object(full_reset_btg, "fetch_snapshot", fake.fetch_snapshot), mock.patch.object(
+    ), mock.patch.object(full_reset_btg, "request_json", fake.request_json), mock.patch.object(full_reset_btg, "fetch_snapshot", fake.fetch_snapshot), mock.patch.object(
         full_reset_btg, "batch_write", fake.batch_write
     ), mock.patch.object(full_reset_btg, "commit_writes", fake.commit_writes), mock.patch.object(
         full_reset_btg, "run_managed_export", fake.run_managed_export
@@ -424,8 +438,9 @@ class PlanTests(unittest.TestCase):
             and nome != full_reset_btg.EVENTS_COLLECTION
         }
         self.assertEqual(soltas, {})
-        for pai in SUBCOLECOES.values():
-            self.assertIn(pai, full_reset_btg.COMERCIAL_COLLECTIONS)
+        for nome, pai in SUBCOLECOES.items():
+            cadastro = full_reset_btg.SETUP_COLLECTIONS if nome == "stocks" else full_reset_btg.COMERCIAL_COLLECTIONS
+            self.assertIn(pai, cadastro)
 
     def test_count_rounds_go_with_the_stock(self) -> None:
         # As rodadas da contagem (count_rounds, WMS) são do estoque, como cycle_counts: apagadas na zeragem.
@@ -557,6 +572,12 @@ class PlanTests(unittest.TestCase):
             list(full_reset_btg.OPEN_EDITION_STATUSES),
             status[status.index("enviado") : status.index("no_evento") + 1],
         )
+
+    def test_delete_writes_never_includes_a_customer_stock_registration(self) -> None:
+        control = full_reset_btg.control_document_name(PROJECT, DATABASE)
+        snapshot = {"products": [raw_document("client_access/BTG Pactual/stocks", "store")]}
+        with self.assertRaisesRegex(RuntimeError, "acessos de estoque"):
+            full_reset_btg.delete_writes(snapshot, ["products"], control_name=control)
 
     def test_delete_writes_refuse_any_comercial_path(self) -> None:
         # O script só lê documentos das coleções raiz; se um dia descer nas
@@ -1060,6 +1081,42 @@ class MainTests(unittest.TestCase):
         self.assertNotIn("e1", self.fake.docs["events"])
         self.assertNotIn("e2", self.fake.docs["events"])
         self.assertIs(self.fake.fields("system_controls", "inventory")["movements_frozen"], False)
+
+    def test_stock_access_survives_reset_when_customer_and_contract_stay(self) -> None:
+        for index, flags in enumerate([(), ("--include-setup", "--keep", "customers", "--keep", "client_access")]):
+            with self.subTest(flags=flags):
+                fake = seeded_production()
+                path = "client_access/BTG Pactual/stocks"
+                fake.seed(path, "institucional", {"allowed_user_ids": ["ana"]})
+                with fake_backend(fake):
+                    code, _ = run_main(self.apply_args(*flags, backup=self.backup.with_name(f"backup-{index}.json")))
+                self.assertEqual(code, 0)
+                self.assertEqual(fake.fields(path, "institucional")["allowed_user_ids"], ["ana"])
+
+    def test_stock_access_blocks_partial_or_full_removal_of_setup(self) -> None:
+        self.fake.seed("client_access/Sem pai/stocks", "store", {"allowed_user_ids": []})
+        self.fake.seed("outros/registro/stocks", "outra", {})
+        for keep in [(), ("--keep", "customers"), ("--keep", "client_access")]:
+            for flags in [["--include-setup", *keep], self.apply_args("--include-setup", *keep)]:
+                with self.subTest(flags=flags), fake_backend(self.fake), self.assertRaises(SystemExit) as raised:
+                    run_main(flags)
+                self.assertIn("Sem pai", str(raised.exception))
+                self.assertNotIn("outra", str(raised.exception))
+                self.assertEqual(self.fake.batches, [])
+                self.assertEqual(self.fake.exports, [])
+
+    def test_stock_access_created_between_plan_and_freeze_stops_before_deletion(self) -> None:
+        write = self.fake.batch_write
+        before = copy.deepcopy(self.fake.docs)
+        def freeze_with_new_stock(writes: list[dict[str, Any]], **kwargs: Any) -> None:
+            write(writes, **kwargs)
+            self.fake.seed("client_access/BTG Pactual/stocks", "institucional", {})
+        with fake_backend(self.fake), mock.patch.object(full_reset_btg, "batch_write", freeze_with_new_stock), self.assertRaises(SystemExit) as raised:
+            run_main(self.apply_args("--include-setup"))
+        self.assertIn("BTG Pactual", str(raised.exception))
+        self.assertEqual(self.fake.exports, [])
+        self.assertEqual(self.fake.fields("system_controls", "inventory"), decode_document(before["system_controls"]["inventory"]))
+        self.assertEqual(self.fake.docs["products"], before["products"])
 
     def test_dry_run_include_setup_stops_when_a_customer_has_stage(self) -> None:
         self.fake.seed("customers", "prospect-1", {"stage": "prospect"})

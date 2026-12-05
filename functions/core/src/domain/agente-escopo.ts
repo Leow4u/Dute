@@ -50,6 +50,7 @@ const codigoDoCliente = z
 
 const PedidoDeEscopo = z.object({
   customer_code: codigoDoCliente.nullish(),
+  stock_id: z.string().trim().min(1).max(120).optional(),
   modulo: z.enum(MODULOS_DO_AGENTE, { errorMap: () => ({ message: "Módulo inválido." }) }),
 });
 
@@ -106,6 +107,8 @@ export async function escopoDoAgente(db: Firestore, caller: CoreProfile, data: u
   let customerCode: string;
   let cadastro: Registro | null;
   if (caller.role === "cliente") {
+    // O portal com divisões usa as callables do WMS. O núcleo atende somente o STORE legado.
+    if (pedido.stock_id && pedido.stock_id !== "store") throw new HttpsError("permission-denied", "Abra o Agent Dute pelo estoque autorizado no portal.");
     customerCode = caller.customerCode ?? "";
     if (!customerCode) throw new HttpsError("permission-denied", "Login de cliente sem cliente.");
     if (pedido.customer_code && pedido.customer_code !== customerCode) throw new HttpsError("permission-denied", "O cliente fala só do próprio cadastro.");

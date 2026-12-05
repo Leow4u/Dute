@@ -320,6 +320,10 @@ export async function saveCustomerStockFor(
   const ref = stockCollection(db, code).doc(id);
   return db.runTransaction(async (tx) => {
     await authorizeManagement(tx, db, uid, code);
+    const inventory = await tx.get(db.collection("system_controls").doc("inventory"));
+    if (inventory.get("reconciliation_status") === "full_reset_running") {
+      throw new HttpsError("failed-precondition", "Aguarde o fim da zeragem para alterar os estoques ou seus acessos.");
+    }
     const snapshot = await tx.get(ref);
     const current = stockFrom(snapshot, code);
     if (create && (current || key === nameKey(defaultName(code))))

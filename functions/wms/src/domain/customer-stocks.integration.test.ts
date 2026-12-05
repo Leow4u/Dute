@@ -90,6 +90,17 @@ after(async () => {
 });
 
 describe("registro e acessos de estoques do cliente", () => {
+  it("preserva o cadastro e os acessos enquanto a zeragem total está em andamento", async () => {
+    const stock = await create("INSTITUCIONAL", ["ana"]);
+    const control = db.doc("system_controls/inventory");
+    await control.set({ reconciliation_status: "full_reset_running" });
+    await assert.rejects(create("EVENTOS", []), /fim da zeragem/);
+    await assert.rejects(grants(stock.stock_id, []), /fim da zeragem/);
+    assert.deepEqual((await db.doc(`client_access/${customer}/stocks/${stock.stock_id}`).get()).get("allowed_user_ids"), ["ana"]);
+    await control.update({ reconciliation_status: "full_reset_completed" });
+    await grants(stock.stock_id, []);
+  });
+
   it("o sino mantém os avisos gerais e carrega somente avisos WMS de estoques liberados", async () => {
     const second = await create("INSTITUCIONAL", ["ana"]);
     await grants(DEFAULT_STOCK_ID, ["bruno"]);

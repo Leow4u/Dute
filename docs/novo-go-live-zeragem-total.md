@@ -35,6 +35,14 @@ dry-run mostra quantos ficam em `preserve_events`, `preserve_operacao_events`,
 antigo grava a mesma origem com o tipo `client_event_template.*`: esses
 eventos vão embora com `client_event_templates`.
 
+**Estoques por cliente.** A zeragem preserva os nomes e os acessos de
+`client_access/{cliente}/stocks/{estoque}`. Com `--include-setup`, o plano
+identifica os clientes com estoques configurados e interrompe a remoção de
+`customers` ou `client_access`, inclusive quando a lista de pessoas está
+vazia. Para manter a estrutura desses clientes, use `--keep customers --keep
+client_profiles --keep client_access`. A gestão de estoques aguarda o fim da
+zeragem para gravar novos estoques ou alterar os acessos.
+
 **Cadastro com `stage`.** O Comercial marca prospect e cliente com o campo
 `stage` em `customers`. Com `--include-setup`, se algum cadastro tem esse
 campo, a zeragem **para antes de qualquer escrita**, no dry-run e no apply, e

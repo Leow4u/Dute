@@ -69,6 +69,7 @@ describe("o escopo da conversa", () => {
       leValor: true,
       modeloDeOperacao: "uniformes",
     });
+    await assert.rejects(escopoDoAgente(db, cliente, { modulo: "wms", stock_id: "institucional" }), negado(/estoque autorizado/));
     await assert.rejects(escopoDoAgente(db, cliente, { modulo: "wms", customer_code: "SAFRA" }), negado(/só do próprio cadastro/));
     await assert.rejects(escopoDoAgente(db, cliente, { modulo: "comercial" }), negado(/não atende esse módulo/));
     await assert.rejects(escopoDoAgente(db, { ...cliente, customerCode: undefined }, { modulo: "wms" }), negado(/sem cliente/));

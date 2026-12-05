@@ -1705,6 +1705,8 @@ describe("ledger manual e congelamento", () => {
     const customer = "BTG Pactual";
     const external = "CAMISA";
     const stock = "institucional";
+    const location = "A-01";
+    await registerPosition(location, customer);
     const originalSku = "BTG-001";
     const institutionalSku = "BTG-002";
     await db.doc(`client_access/${customer}/stocks/${stock}`).set({ name: "INSTITUCIONAL", stock_id: stock, customer_code: customer, allowed_user_ids: [] });
@@ -1716,11 +1718,11 @@ describe("ledger manual e congelamento", () => {
       await Promise.all([
         db.doc(`products/${productId}`).set({ ...catalog, estoque_btg: 10 }),
         db.doc(`skus/${sku}`).set({ ...catalog, cod_btg: sku, estoque_atual: 10, estoque_disponivel: 10 }),
-        db.doc(`stock_balances/${sku}`).set({ ...common, id: sku, client_item_code: external, location_id: "LOCAL", qty_on_hand: 10, qty_reserved: 0, qty_available: 10 }),
+        db.doc(`stock_balances/${sku}`).set({ ...common, id: sku, client_item_code: external, location_id: location, qty_on_hand: 10, qty_reserved: 0, qty_available: 10 }),
         db.doc(`client_inventory/${clientScopedInventoryId(customer, sku)}`).set({ ...common, qty_on_hand: 10, qty_available: 10 }),
       ]);
     }
-    const count = { customer_code: customer, stock_id: stock, sku_code: institutionalSku, client_item_code: external, location_id: "LOCAL", counted_qty: 8, reason: "Auditoria dos estoques", idempotency_key: "audit-inst" };
+    const count = { customer_code: customer, stock_id: stock, sku_code: institutionalSku, client_item_code: external, location_id: location, counted_qty: 8, reason: "Auditoria dos estoques", idempotency_key: "audit-inst" };
     await assert.rejects(recordCycleCountTransaction(db, { ...count, stock_id: "store" }, actor), /estoque/);
     await assert.rejects(recordCycleCountTransaction(db, openingCountInput(openingInventorySessionDocumentId(customer), { stock_id: stock }), actor), /estoque original/);
     const result = await recordCycleCountTransaction(db, count, actor);
