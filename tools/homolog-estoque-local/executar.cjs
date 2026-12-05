@@ -82,6 +82,26 @@ async function callable(name, data, token) {
   return body.result ?? body.data;
 }
 
+async function abrirFormulario(page) {
+  await page.goto(`${baseURL}/sign-in`, { waitUntil: "domcontentloaded" });
+  const mostrar = page.getByRole("button", {
+    name: "Mostrar senha",
+    exact: true,
+  });
+  const ocultar = page.getByRole("button", {
+    name: "Ocultar senha",
+    exact: true,
+  });
+  // O formulário pode aparecer antes de estar interativo. Testa o controle com o campo vazio.
+  const fim = Date.now() + 20000;
+  while (!(await ocultar.isVisible()) && Date.now() < fim) {
+    await mostrar.click();
+    await ocultar.waitFor({ state: "visible", timeout: 1500 }).catch(() => {});
+  }
+  await ocultar.click();
+  await page.locator('input#senha[type="password"]').waitFor();
+}
+
 async function login(browser, account) {
   const context = await browser.newContext({
     locale: "pt-BR",
@@ -89,7 +109,7 @@ async function login(browser, account) {
   });
   const page = await context.newPage();
   page.setDefaultTimeout(22000);
-  await page.goto(`${baseURL}/sign-in`, { waitUntil: "domcontentloaded" });
+  await abrirFormulario(page);
   await page.getByLabel("E-mail", { exact: true }).fill(account.email);
   await page.getByLabel("Senha", { exact: true }).fill(account.password);
   const [response] = await Promise.all([
@@ -241,7 +261,7 @@ async function main() {
       async () => {
         const page = await browser.newPage();
         try {
-          await page.goto(`${baseURL}/sign-in`);
+          await abrirFormulario(page);
           await page
             .getByLabel("E-mail", { exact: true })
             .fill(`inexistente-${runId}@example.invalid`);
@@ -332,6 +352,7 @@ async function main() {
               customer_code: fixture.customerCode,
               stock_id: fixture.stockId,
               type: "solicitacao",
+              idempotency_key: "demo-misto-" + runId,
               title: "DEMO pedido com origens mistas",
               items: [
                 {

@@ -423,7 +423,25 @@ async function runWms(ctx) {
         .click(),
     ]);
     assert.ok(wire.ok(), "A conclusão oficial da separação falhou.");
-    const packed = unwrapped(await wire.json());
+    // A navegação pode descartar o corpo antes da leitura se a aba for recarregada.
+    const readDeadline = AbortSignal.timeout(WAIT);
+    const packed = unwrapped(
+      await Promise.race([
+        wire.json(),
+        new Promise((_, reject) =>
+          readDeadline.addEventListener(
+            "abort",
+            () =>
+              reject(
+                new Error(
+                  "A confirmação da remessa não retornou os identificadores a tempo.",
+                ),
+              ),
+            { once: true },
+          ),
+        ),
+      ]),
+    );
     assert.equal(packed.order_id, row.order_id);
     assert.equal(packed.pick_task_id, row.pick_task_id);
     assert.ok(
