@@ -21,7 +21,7 @@ vi.mock("@/lib/warehouse-ops/model", async (importOriginal) => {
     ...original,
     fetchJson: async (url: string) => {
       const { pathname } = new URL(url, "http://dute.local");
-      if (pathname === "/api/skus" || pathname === "/api/products") return { items: [] };
+      if (pathname === "/api/skus" || pathname === "/api/products") return { items: [], has_more: false };
       throw new Error(`Chamada inesperada: ${url}`);
     },
   };

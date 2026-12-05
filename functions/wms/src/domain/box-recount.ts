@@ -10,6 +10,7 @@ import { BOX_STATUS_EMPTIED, BOX_STATUS_STORED, ajustesDaCaixa, caixasComOItem, 
 import { publishedMoneyDeletes } from "./catalog-prices.js";
 import { isArchivedCatalogRecord } from "./catalog-codes.js";
 import { caixaDaRodada, conferirRodadaDaRecontagem, lerRodada } from "./count-rounds.js";
+import { readCustomerStock, stockIdOf } from "./customer-stocks.js";
 import { recordOwner } from "./customer-scope.js";
 import { problemaDaQuantidadeContada } from "./cycle-count-input.js";
 import { diaDeSaoPaulo } from "./datas-do-saldo.js";
@@ -132,6 +133,7 @@ export function problemaDaLinhaContada(qty: number, foraDaLista: boolean): strin
 export const RecountWarehouseBoxSchema = z
   .object({
     customer_code: z.string().trim().min(1).max(160),
+    stock_id: z.string().trim().min(1).max(128).optional(),
     box_code: z
       .string()
       .trim()
@@ -314,7 +316,7 @@ export type OrigemDaPeca = { kind: "loose"; qty: number } | { kind: "box"; box_c
 /** O cadastro do item fora da lista: tem de existir e ser do cliente; o arquivado volta a ativo. */
 type CadastroDoItem = { skuRef: DocumentReference<DocumentData>; sku: Data; productRef?: DocumentReference<DocumentData>; product?: Data; alvo: CatalogAggregateTarget };
 
-async function lerCadastro(transaction: Transaction, db: Firestore, customerCode: string, skuCode: string): Promise<CadastroDoItem> {
+async function lerCadastro(transaction: Transaction, db: Firestore, customerCode: string, skuCode: string, stockId: string): Promise<CadastroDoItem> {
   const doSku = await resolveCatalogAggregateTargets(transaction, db, skuCode);
   const skuSnapshot = doSku.skuRef ? await transaction.get(doSku.skuRef) : undefined;
   if (!doSku.skuRef || !skuSnapshot?.exists) {
@@ -334,8 +336,9 @@ async function lerCadastro(transaction: Transaction, db: Firestore, customerCode
       { owner: recordOwner(sku) },
     );
   }
+  if (stockIdOf(sku) !== stockId) throw new HttpsError("failed-precondition", "O SKU pertence a outro estoque.");
   const clientCode = text(sku.cod_cliente || sku.client_item_code || sku.cod_cliente_key);
-  const alvo = clientCode ? await resolveCatalogAggregateTargets(transaction, db, skuCode, clientCode) : doSku;
+  const alvo = clientCode ? await resolveCatalogAggregateTargets(transaction, db, skuCode, clientCode, { customerCode, stockId }) : doSku;
   const productSnapshot = alvo.productRef ? await transaction.get(alvo.productRef) : undefined;
   return {
     skuRef: doSku.skuRef,
@@ -448,6 +451,9 @@ export async function recountWarehouseBoxTransaction(db: Firestore, input: Entra
     if (text(box.customer_code) !== customerCode) {
       throw new HttpsError("permission-denied", "A caixa pertence a outro cliente.");
     }
+    const stock = await readCustomerStock(transaction, db, customerCode, stockIdOf(box));
+    if (input.stock_id && input.stock_id !== stock.stock_id) throw new HttpsError("failed-precondition", "A caixa pertence a outro estoque.");
+    const stockFields = { stock_id: stock.stock_id, stock_name: stock.name };
     const status = text(box.status);
     if (status === "committing") {
       recusa(
@@ -489,13 +495,14 @@ export async function recountWarehouseBoxTransaction(db: Firestore, input: Entra
     }
 
     // A prateleira: as caixas do cliente, as linhas da abertura e as guardas abertas.
-    const [caixasDaPrateleira, linhasDaCaixa, linhasDaPrateleira, chegando, saindo] = await Promise.all([
+    const leiturasDaPrateleira = await Promise.all([
       readRows(transaction, db.collection(WAREHOUSE_BOXES_COLLECTION).where("customer_code", "==", customerCode).where("location_id", "==", locationId)),
       readRows(transaction, db.collection(OPENING_LINES_COLLECTION).where("customer_code", "==", customerCode).where("box_code", "==", boxCode)),
       readRows(transaction, db.collection(OPENING_LINES_COLLECTION).where("customer_code", "==", customerCode).where("location_id", "==", locationId)),
       readRows(transaction, db.collection(PUTAWAY_TASKS_COLLECTION).where("customer_code", "==", customerCode).where("destination_location_id", "==", locationId)),
       readRows(transaction, db.collection(PUTAWAY_TASKS_COLLECTION).where("customer_code", "==", customerCode).where("source_location_id", "==", locationId)),
     ]);
+    const [caixasDaPrateleira, linhasDaCaixa, linhasDaPrateleira, chegando, saindo] = leiturasDaPrateleira.map(rows => rows.filter(row => stockIdOf(row.data) === stock.stock_id));
     // A guarda chegando ou saindo, e a caixa a caminho, ainda vão mexer na prateleira (achados G01 a G03).
     const aCaminho = caixasDaPrateleira.find((row) => text(row.data.status) === "committing");
     const guarda = [...chegando, ...saindo].find((row) => GUARDA_ABERTA.has(text(row.data.status).toLowerCase()));
@@ -509,7 +516,7 @@ export async function recountWarehouseBoxTransaction(db: Firestore, input: Entra
       );
     }
     // A rodada: só a aberta do cliente, e só a prateleira do alcance dela (o registro da rodada, 18/11/2026).
-    conferirRodadaDaRecontagem(rodada, roundId, customerCode, locationId, caixasDaPrateleira.map((row) => caixaDaRodada(row.id, row.data)));
+    conferirRodadaDaRecontagem(rodada, roundId, customerCode, locationId, caixasDaPrateleira.map((row) => caixaDaRodada(row.id, row.data)), stock.stock_id);
 
     // O esperado de cada item: o saldo da caixa (entrada − retirado + ajustes).
     const entrada = entradaDaCaixa(box, linhasDaCaixa);
@@ -556,7 +563,7 @@ export async function recountWarehouseBoxTransaction(db: Firestore, input: Entra
     // O cadastro do item fora da lista (tem de existir e ser do cliente).
     const cadastros = new Map<string, CadastroDoItem>();
     for (const linha of extra) {
-      const cadastro = await lerCadastro(transaction, db, customerCode, linha.sku_code);
+      const cadastro = await lerCadastro(transaction, db, customerCode, linha.sku_code, stock.stock_id);
       cadastros.set(linha.sku_code, cadastro);
       nomes.set(linha.sku_code, nomeDe(cadastro.sku));
     }
@@ -585,6 +592,7 @@ export async function recountWarehouseBoxTransaction(db: Firestore, input: Entra
     const saldos = new Map<string, { rows: Row[]; todos: Row[] }>();
     const lerOSaldo = async (sku: string) => {
       const lido = saldos.get(sku) ?? (await lerSaldo(transaction, db, customerCode, sku, locationId));
+      if (lido.todos.some(row => stockIdOf(row.data) !== stock.stock_id)) throw new HttpsError("failed-precondition", "O saldo pertence a outro estoque.");
       if (lido.rows.length > 1) {
         recusa("failed-precondition", `Mais de um saldo existe para SKU ${sku} no local ${locationId}.`, "BOX_RECOUNT_DUPLICATED_BALANCE", { sku_code: sku });
       }
@@ -707,7 +715,7 @@ export async function recountWarehouseBoxTransaction(db: Firestore, input: Entra
         continue;
       }
       const saldo = saldos.get(plano.sku)?.rows[0]?.data ?? {};
-      alvos.set(plano.sku, await resolveCatalogAggregateTargets(transaction, db, plano.sku, text(plano.nome.client_item_code || saldo.client_item_code) || undefined));
+      alvos.set(plano.sku, await resolveCatalogAggregateTargets(transaction, db, plano.sku, text(plano.nome.client_item_code || saldo.client_item_code) || undefined, { customerCode, stockId: stock.stock_id }));
     }
 
     // ------------------------------------------------------------ escritas
@@ -735,6 +743,7 @@ export async function recountWarehouseBoxTransaction(db: Firestore, input: Entra
         const balanceRef = row?.ref ?? db.collection(STOCK_BALANCES_COLLECTION).doc(balanceId);
         const balancePayload: Data = clean({
           customer_code: customerCode,
+          ...stockFields,
           sku_code: plano.sku,
           client_item_code: text(saldo.client_item_code) || nome.client_item_code,
           product_name: text(saldo.product_name) || nome.product_name || plano.sku,
@@ -765,6 +774,7 @@ export async function recountWarehouseBoxTransaction(db: Firestore, input: Entra
             type: tipo,
             quantity: Math.abs(plano.naPrateleira),
             customerCode,
+            stockId: stock.stock_id,
             skuCode: plano.sku,
             clientItemCode: text(balancePayload.client_item_code) || undefined,
             productName: text(balancePayload.product_name) || undefined,
@@ -791,6 +801,7 @@ export async function recountWarehouseBoxTransaction(db: Firestore, input: Entra
         );
         updateClientInventory(transaction, db, {
           customerCode,
+          stockId: stock.stock_id,
           skuCode: plano.sku,
           clientItemCode: text(balancePayload.client_item_code) || undefined,
           productName: text(balancePayload.product_name) || undefined,
@@ -805,6 +816,7 @@ export async function recountWarehouseBoxTransaction(db: Firestore, input: Entra
         clean({
           id: cycleCountId,
           customer_code: customerCode,
+          ...stockFields,
           sku_code: plano.sku,
           client_item_code: nome.client_item_code,
           product_name: nome.product_name,
@@ -936,6 +948,7 @@ export async function recountWarehouseBoxTransaction(db: Firestore, input: Entra
           entity_type: "box_recount",
           entity_id: recountId,
           customer_code: customerCode,
+          ...stockFields,
           occurred_at: occurredAt,
           source: EVENT_SOURCE,
           payload: {
@@ -974,6 +987,7 @@ export async function recountWarehouseBoxTransaction(db: Firestore, input: Entra
             entity_type: WAREHOUSE_BOXES_COLLECTION,
             entity_id: boxCode,
             customer_code: customerCode,
+            ...stockFields,
             occurred_at: occurredAt,
             source: EVENT_SOURCE,
             payload: clean({ box_code: boxCode, location_id: locationId, box_recount_id: recountId, round_id: roundId }),
@@ -1008,6 +1022,7 @@ export async function recountWarehouseBoxTransaction(db: Firestore, input: Entra
       kind: "inventory.box_recount",
       target_id: boxCode,
       customer_code: customerCode,
+      ...stockFields,
       input_hash: inputHash,
       status: "completed",
       actor: by,

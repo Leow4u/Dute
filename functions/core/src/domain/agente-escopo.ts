@@ -1,3 +1,4 @@
+import { assegurarAgenteDoNucleo } from "./agente-estoque-gerenciado.js";
 import type { Firestore } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/https";
 import { z } from "zod";
@@ -100,6 +101,7 @@ async function acessoDoCliente(db: Firestore, customerCode: string): Promise<{ m
 
 /** O escopo da conversa: o cliente, o módulo e os módulos da pessoa. Recusa o que não vale. */
 export async function escopoDoAgente(db: Firestore, caller: CoreProfile, data: unknown): Promise<EscopoDoAgente> {
+  await assegurarAgenteDoNucleo(db, caller);
   const pedido = interpretarEscopo(data);
   let customerCode: string;
   let cadastro: Registro | null;

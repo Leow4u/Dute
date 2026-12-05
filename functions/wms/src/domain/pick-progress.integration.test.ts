@@ -66,6 +66,7 @@ beforeEach(async () => {
       unit_cost: 40,
     });
   await Promise.all([
+    db.collection("users").doc(cliente.uid).set({ role: cliente.role, customer_code: cliente.customer_code }),
     db.collection("customers").doc("BTG_Pactual").set({ code: BTG, customer_code: BTG, name: BTG, sku_prefix: "BTG", status: "active" }),
     position("A-01", 1),
     position("A-02", 2),
@@ -589,6 +590,22 @@ describe("A caixa na separação (separação com caixas, parte 3b)", () => {
       }),
     ]);
   }
+
+  it("sugere e baixa apenas caixas do estoque da linha na mesma prateleira", async () => {
+    await prateleiras();
+    await caixa("CX-000004", "A-01", "2026-01-01T00:00:00Z", 5, {
+      stock_id: "institucional", lines: [{ sku_code: POLO, counted_qty: 5 }],
+    });
+    const { pickTaskId, linhaPolo } = await pedidoAprovado();
+    await assert.rejects(setPickLineSeparated(db, {
+      pick_task_id: pickTaskId, pick_line_id: linhaPolo, separated: true,
+      boxes: [{ box_code: "CX-000004", qty: 5 }], idempotency_key: chave("caixa-de-outro-estoque"),
+    }, guilherme), { code: "failed-precondition" });
+    await separar(pickTaskId, linhaPolo);
+    const guardadas = await caixas();
+    assert.equal(guardadas["CX-000004"].taken_units, undefined);
+    assert.equal(guardadas["CX-000001"].taken_units, 3);
+  });
 
   it("separar a linha baixa a caixa mais antiga, e a seguinte completa; a linha guarda de onde saiu", async () => {
     await prateleiras();

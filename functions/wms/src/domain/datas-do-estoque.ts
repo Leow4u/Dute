@@ -1,3 +1,4 @@
+import { stockIdOf } from "./customer-stocks.js";
 /**
  * As datas de entrada do estoque de um SKU, para quem olha
  * (docs/plataforma/fifo-por-data.md, seções 3.3 e 3.4, partes 5 e 6; telas
@@ -103,7 +104,7 @@ export function datasDoEstoque(
  * datas. Mesmas consultas do pedido (só igualdades, sem índice composto); a
  * sessão de abertura só é lida quando alguma ENTRADA veio dela.
  */
-export async function lerDatasDoEstoque(db: Firestore, customerCode: string, skuCode: string): Promise<DatasDoEstoque> {
+export async function lerDatasDoEstoque(db: Firestore, customerCode: string, skuCode: string, stockId?: string): Promise<DatasDoEstoque> {
   const [saldos, movimentos] = await Promise.all([
     skuBalancesQuery(db, customerCode, skuCode).get(),
     db
@@ -113,13 +114,14 @@ export async function lerDatasDoEstoque(db: Firestore, customerCode: string, sku
       .where("tipo_mov", "==", "ENTRADA")
       .get(),
   ]);
-  const entradas = movimentos.docs.map((doc) => doc.data());
+  const inStock = (row: DocumentData) => stockId === undefined || stockIdOf(row) === stockId;
+  const entradas = movimentos.docs.map((doc) => doc.data()).filter(inStock);
   const sessao = db.collection("opening_inventory_sessions").doc(openingInventorySessionDocumentId(customerCode));
   const abertura: DocumentData | undefined = precisaDaAbertura(entradas)
     ? (await sessao.get()).data()
     : undefined;
   return datasDoEstoque(
-    saldos.docs.map((doc) => doc.data()),
+    saldos.docs.map((doc) => doc.data()).filter(inStock),
     entradasDoRazao(entradas, { id: sessao.id, started_at: abertura?.started_at }),
   );
 }

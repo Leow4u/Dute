@@ -11,6 +11,7 @@ import { textosDaTela, textosForaDaLista } from "@/test/textos";
 import {
   ActiveFilterChips,
   CartPanel,
+  EmptyStockState,
   FamilyCard,
   MarketplaceToolbar,
   ProductDetailPanel,
@@ -46,6 +47,12 @@ function renderCart(outboundBlocked: boolean, cartKey = "") {
 }
 
 describe("pedido do portal durante a abertura", () => {
+  it("o estoque novo vazio mostra que aguarda material para receber", () => {
+    const html = renderToStaticMarkup(<EmptyStockState opening={false} stockName="INSTITUCIONAL" onNotifyDelivery={() => undefined} />);
+    expect(html).toContain("O estoque INSTITUCIONAL ainda está vazio");
+    expect(html).not.toContain("Inventário inicial em andamento");
+  });
+
   it("mostra a faixa uma vez, sem repetir o aviso embaixo do botão", () => {
     const html = renderCart(true);
     expect(html.match(/Inventário inicial em andamento/g)).toHaveLength(1);

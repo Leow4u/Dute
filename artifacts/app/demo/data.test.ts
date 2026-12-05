@@ -11,6 +11,7 @@ describe("dados da demonstração", () => {
   beforeEach(() => resetDemoState());
 
   it("só tem a conta de demonstração", () => {
+    expect(call("/api/client/stocks")).toEqual({ managed: false, stocks: [{ stock_id: "store", name: "Estoque principal" }] });
     const overview = clientOverview();
     expect(overview.customer.name).toBe(CUSTOMER);
     for (const item of overview.inventory.items) expect(item.customer_code).toBe(CUSTOMER);

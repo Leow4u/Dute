@@ -65,8 +65,8 @@ export function DatasDeEntrada({ datas, leitura }: { datas: readonly DataDeEntra
 }
 
 /** As datas do item do cliente, pelo getStockDates; o que não é uma data válida fica de fora. */
-export async function buscarDatasDeEntrada(sku: string): Promise<DataDeEntrada[]> {
-  const resposta = await fetch(`/api/client/inventory/dates/${encodeURIComponent(sku)}`);
+export async function buscarDatasDeEntrada(sku: string, stockId?: string): Promise<DataDeEntrada[]> {
+  const resposta = await fetch(`/api/client/inventory/dates/${encodeURIComponent(sku)}`, stockId ? { headers: { "x-stock-id": stockId } } : undefined);
   if (!resposta.ok) throw new Error("Não consegui carregar as datas de entrada.");
   const corpo = (await resposta.json()) as { datas?: unknown };
   return datasValidas(corpo.datas);

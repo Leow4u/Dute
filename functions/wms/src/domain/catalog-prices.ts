@@ -81,6 +81,7 @@ export function rememberCatalogPrice(
   input: {
     customerCode: string;
     skuCode: string;
+    stockId?: string;
     itemCode?: string;
     unitCost?: number;
     /** Valor absoluto da mercadoria deste SKU. */
@@ -100,6 +101,7 @@ export function rememberCatalogPrice(
   const payload: Record<string, unknown> = {
     id,
     customer_code: customerCode,
+    ...(input.stockId ? { stock_id: input.stockId } : {}),
     sku_code: skuCode,
     item_code: input.itemCode?.trim() || skuCode,
     updated_at: FieldValue.serverTimestamp(),
@@ -111,6 +113,7 @@ export function rememberCatalogPrice(
 }
 
 type InventoryRow = {
+  stock_id?: unknown;
   sku_code?: unknown;
   client_item_code?: unknown;
   qty_on_hand?: unknown;
@@ -118,6 +121,7 @@ type InventoryRow = {
 };
 
 type PriceRow = {
+  stock_id?: unknown;
   sku_code?: unknown;
   item_code?: unknown;
   preco_unit?: unknown;
@@ -139,11 +143,12 @@ function unitOf(price: PriceRow | undefined): number | null {
  * valorem, e o ponto flutuante perdia o centavo.
  */
 export function merchandiseValue(inventory: InventoryRow[], prices: PriceRow[]): number {
+  const itemKey = (row: { stock_id?: unknown }, code: string) => JSON.stringify([row.stock_id ?? "store", code]);
   const bySku = new Map<string, PriceRow>();
   const byItem = new Map<string, PriceRow>();
   for (const price of prices) {
     if (typeof price.sku_code === "string" && price.sku_code) bySku.set(price.sku_code, price);
-    if (typeof price.item_code === "string" && price.item_code) byItem.set(price.item_code, price);
+    if (typeof price.item_code === "string" && price.item_code) byItem.set(itemKey(price, price.item_code), price);
   }
   const covered = new Set<string>();
   const terms: Array<number | [number, number]> = [];
@@ -159,7 +164,7 @@ export function merchandiseValue(inventory: InventoryRow[], prices: PriceRow[]):
     const sku = typeof row.sku_code === "string" ? row.sku_code : "";
     if (sku && covered.has(sku)) continue;
     const item = typeof row.client_item_code === "string" ? row.client_item_code : "";
-    const unit = unitOf((sku && bySku.get(sku)) || (item && byItem.get(item)) || undefined);
+    const unit = unitOf((sku && bySku.get(sku)) || (item && byItem.get(itemKey(row, item))) || undefined);
     const qty = Number(row.qty_on_hand ?? 0);
     if (unit !== null && Number.isFinite(qty)) {
       terms.push([qty, unit]);
@@ -200,9 +205,8 @@ export async function splitCatalogPriceBatch(
         const unit = unitPriceOf(data);
         const customerCode =
           String(data.customer_code ?? LEGACY_CUSTOMER_CODE).trim() || LEGACY_CUSTOMER_CODE;
-        const skuCode = String(
-          data.sku_code ?? data.cod_btg ?? data.cod_cliente ?? document.id,
-        ).trim();
+        const legacyItem = data.stock_id && data.stock_id !== "store" && name === "products" ? document.id : data.cod_cliente;
+        const skuCode = String(data.sku_code ?? data.cod_btg ?? legacyItem ?? document.id).trim();
         const itemCode = String(
           data.client_item_code ?? data.cod_cliente ?? skuCode,
         ).trim();
@@ -212,6 +216,7 @@ export async function splitCatalogPriceBatch(
           const price: Record<string, unknown> = {
             id,
             customer_code: customerCode,
+            ...(data.stock_id ? { stock_id: data.stock_id } : {}),
             sku_code: skuCode,
             item_code: itemCode || skuCode,
             preco_unit: unit,

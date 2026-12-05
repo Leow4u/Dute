@@ -252,3 +252,46 @@ test("retirada pela API de SKU com saldo sem local tem a recusa do alocador, com
   ]);
   await assert.rejects(run("POST", "/pedidos", { customer_code: "A", type: "retirada", title: "Retirada sem local", items: [{ sku_code: "SKU-S", quantity: 1 }] }, {}, "no-location-request"), { code: "failed-precondition", message: /sem localização física/ });
 });
+
+test("chave pessoal só lista e abre pedidos e itens dos estoques liberados, inclusive nos replays", async () => {
+  const customer = "BTG-Chave";
+  const uid = "human-stock";
+  const keyId = "e".repeat(32);
+  const token = `dute_${keyId}.${"s".repeat(43)}`;
+  const stock = db.doc(`client_access/${customer}/stocks/eventos`);
+  await Promise.all([
+    db.doc("users/" + uid).set({ role: "cliente", customer_code: customer }),
+    db.doc("client_access/" + customer).set({ modules: ["wms"] }),
+    db.doc(`client_access/${customer}/stocks/store`).set({ name: "STORE", allowed_user_ids: [] }),
+    stock.set({ name: "Eventos", allowed_user_ids: [uid] }),
+    db.doc(`api_integrations/${keyId}`).set({ kind: "personal", permission: "full", delegated_by: uid, write_policy: "scoped", scopes: [], customers: [], expires_at_ms: Date.now() + 600000, token_hash: createHash("sha256").update(token).digest("hex") }),
+    db.doc("client_inventory/secreto").set({ customer_code: customer, sku_code: "segredo" }),
+    db.doc("client_inventory/visivel").set({ customer_code: customer, stock_id: "eventos", sku_code: "amostra" }),
+    db.doc("client_request_status/fora").set({ customer_code: customer }),
+    db.doc("skus/ITEM-EVENTOS").set({ customer_code: customer, stock_id: "eventos", sku_code: "ITEM-EVENTOS" }),
+  ]);
+  const handler = createModuleHandler(db, "dute-homolog", async () => ({ uid: "unused" }), armazenagemApi);
+  const get = (resource: string) => handler({ method: "GET", path: "/api/v1/armazenagem/" + resource, headers: { authorization: "Bearer " + token }, query: { limit: "1" } });
+  const estoque = await get("estoque");
+  assert.equal(estoque.status, 200);
+  assert.deepEqual((estoque.body.data as { id: string }[]).map(row => row.id), ["visivel"]);
+  assert.equal(estoque.body.next_cursor, null);
+  assert.equal((await get("pedidos/fora")).status, 403);
+  const request = { method: "POST", path: "/api/v1/armazenagem/pedidos", headers: { authorization: "Bearer " + token, "idempotency-key": "stock-acl" }, query: {}, body: { customer_code: customer, stock_id: "eventos", type: "solicitacao", items: [{ sku_code: "ITEM-EVENTOS", quantity: 1 }] } };
+  assert.equal((await handler(request)).status, 201);
+  assert.equal((await handler(request)).body.replayed, true);
+  await stock.update({ allowed_user_ids: [] });
+  assert.equal((await handler(request)).status, 403);
+});
+
+test("a integração técnica da loja continua no estoque original quando o cliente cria outro", async () => {
+  const registro = { customer_code: "A", stock_id: "institucional", sku_code: "SKU-INST", qty_on_hand: 2, qty_reserved: 0, location_id: "I1" };
+  await db.doc("stock_balances/tecnica-loja").set({ ...registro, stock_id: "store", sku_code: "SKU-LOJA" });
+  await db.doc("stock_balances/tecnica-privado").set(registro);
+  await db.doc("customer_requests/tecnica-privado").set({ ...registro, type: "retirada" });
+  const pagina = await run("GET", "/estoque");
+  assert.ok(pagina.data.some((row: { sku_code?: string }) => row.sku_code === "SKU-LOJA"));
+  assert.ok(pagina.data.every((row: { stock_id?: string }) => !row.stock_id || row.stock_id === "store"));
+  await assert.rejects(run("GET", "/pedidos/{id}", undefined, { id: "tecnica-privado" }), { code: "permission-denied" });
+  await assert.rejects(run("POST", "/pedidos", { customer_code: "A", stock_id: "institucional", type: "retirada", items: [{ sku_code: "SKU-INST", quantity: 1 }] }), { code: "permission-denied" });
+});

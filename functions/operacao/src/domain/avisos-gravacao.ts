@@ -13,7 +13,10 @@ import {
   idDoEmail,
   modeloDoEvento,
   soDaDutelog,
+  type EmailDoAviso,
 } from "./avisos.js";
+import { emailDeEstoquePendente } from "./aviso-estoque-pendente.js";
+import { modeloDeEstoque, origemDoAvisoDeEstoque, restringirDestinatariosDeEstoque } from "./avisos-estoque.js";
 import { EVENTS_COLLECTION } from "./events.js";
 import { acessoDoCliente, type OperacaoProfile } from "./profile.js";
 import { ACCESS_INVITE_EMAIL_KIND, emailDoConvitePendente, registrarEmailDoConvite } from "./convite-email.js";
@@ -128,16 +131,31 @@ export async function gerarAvisos(
     const acesso = await cliente.acesso(evento.customer_code);
     // O cliente arquivado ou "Sem portal" não recebe aviso, nem no sino nem por e-mail (pergunta 71).
     if (!acesso.portalAtivo || !clienteRecebeOModelo(modelo, acesso.modulos)) continue;
-    const documento = await db.collection(alvo.colecao).doc(alvo.id).get();
-    const aviso = avisoDoEvento(evento, documento.exists ? (documento.data() ?? {}) : null);
-    if (!aviso) continue;
-    const email = emailDoAviso(aviso, destinatariosDoModelo(modelo, await cliente.contatos(aviso.customer_code)), origem);
+    const contatos = await cliente.contatos(evento.customer_code);
     const criou = await db.runTransaction(async (transaction) => {
       const avisoRef = db.collection(CLIENT_NOTIFICATIONS_COLLECTION).doc(idDoAviso(evento.id));
-      if ((await transaction.get(avisoRef)).exists) return { aviso: false, email: false };
+      const [existente, documento] = await Promise.all([
+        transaction.get(avisoRef),
+        transaction.get(db.collection(alvo.colecao).doc(alvo.id)),
+      ]);
+      if (existente.exists) return { aviso: false, email: false };
+      const dados = documento.data();
+      const aviso = avisoDoEvento(evento, dados ?? null);
+      if (!aviso || !dados) return { aviso: false, email: false };
+      let destinatarios = destinatariosDoModelo(modelo, contatos);
+      let escopo: { stock_id?: string } = {};
+      if (modeloDeEstoque(modelo)) {
+        const id = await origemDoAvisoDeEstoque(transaction, db, aviso.customer_code, modelo, dados);
+        const origensDeclaradas = [snapshot.get("stock_id"), evento.payload.stock_id];
+        if (!id || origensDeclaradas.some(origem => origem !== undefined && origem !== id)) return { aviso: false, email: false };
+        escopo = { stock_id: id };
+        destinatarios = await restringirDestinatariosDeEstoque(transaction, db, aviso.customer_code, id, destinatarios);
+      }
+      const email = emailDoAviso(aviso, destinatarios, origem);
       transaction.create(avisoRef, {
         id: avisoRef.id,
         ...aviso,
+        ...escopo,
         evento_id: evento.id,
         evento_tipo: evento.type,
         ocorrido_em: evento.occurred_at,
@@ -149,6 +167,7 @@ export async function gerarAvisos(
           aviso_id: avisoRef.id,
           customer_code: aviso.customer_code,
           modelo,
+          ...escopo,
           ...email,
           status: "pending",
           tentativas: 0,
@@ -191,11 +210,20 @@ export async function enviarFila(
     const dados = doc.data();
     const convite = dados.kind === ACCESS_INVITE_EMAIL_KIND;
     try {
-      const corpo = convite
-        ? await emailDoConvitePendente(db, doc.id, dados.invite_id, origem)
-        : { to: Array.isArray(dados.to) ? dados.to.filter((item): item is string => typeof item === "string") : [], subject: texto(dados.subject), text: texto(dados.text) };
+      let corpo: EmailDoAviso | null;
+      if (convite) {
+        corpo = await emailDoConvitePendente(db, doc.id, dados.invite_id, origem);
+      } else if (modeloDeEstoque(dados.modelo)) {
+        corpo = await emailDeEstoquePendente(db, doc.ref);
+      } else {
+        corpo = {
+          to: Array.isArray(dados.to) ? dados.to.filter((item): item is string => typeof item === "string") : [],
+          subject: texto(dados.subject),
+          text: texto(dados.text),
+        };
+      }
       if (!corpo) {
-        await registrarEmailDoConvite(db, doc.id, dados.invite_id, { status: "cancelled", erro: null, updated_at: FieldValue.serverTimestamp() });
+        if (convite) await registrarEmailDoConvite(db, doc.id, dados.invite_id, { status: "cancelled", erro: null, updated_at: FieldValue.serverTimestamp() });
         continue;
       }
       const resposta = await enviar({ id: doc.id, from: remetente, ...corpo });

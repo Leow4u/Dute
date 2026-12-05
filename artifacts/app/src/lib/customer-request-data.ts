@@ -2,6 +2,8 @@ export type CustomerRequest = {
   id: string;
   request_number?: string | null;
   customer_code?: string;
+  stock_id?: string | null;
+  stock_name?: string | null;
   type?: string;
   priority?: string;
   title?: string;

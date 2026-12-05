@@ -2,24 +2,25 @@ import { type Firestore, type Transaction } from "firebase-admin/firestore";
 import { z } from "genkit";
 import { HttpsError } from "firebase-functions/https";
 import { advanceWarehouseTaskTransaction, createCustomerRequestTransaction, decideCustomerRequestTransaction, createInboundReceiptTransaction, updateInboundReceiptConferenceTransaction, createInventoryMovementTransaction } from "../domain/operations.js";
+import { assertStockAccess, DEFAULT_STOCK_ID, listAuthorizedStocks, stockIdOf } from "../domain/customer-stocks.js";
 import { areaDePassagem } from "../domain/areas-de-passagem.js";
 import { authorizePersonalRoute } from "./shared/principal.js";
-import { denied, digest, invalid, object, projectFields, readPage, requireCustomer, requireScope, type ApiContext, type ModuleDefinition, type ModuleRoute } from "./shared/core.js";
+import { denied, digest, invalid, object, projectFields, readPage, requireCustomer, requireScope, type ApiContext, type ApiRequest, type ModuleDefinition, type ModuleRoute } from "./shared/core.js";
 
 const base = "/api/v1/armazenagem";
 const text = z.string().trim().min(1).max(2000);
 const id = z.string().trim().min(1).max(200).regex(/^[A-Za-z0-9_.-]+$/);
 const item = z.object({
-  sku_code: id.optional(), client_item_code: text.optional(), product_name: text.optional(),
+  stock_id: id.optional(), sku_code: id.optional(), client_item_code: text.optional(), product_name: text.optional(),
   product_registration: z.enum(["existing", "new"]).optional(), location_id: id.optional(),
   quantity: z.number().positive(), notes: text.optional(), category: text.optional(), barcode: text.optional(),
   brand: text.optional(), size: text.optional(), color: text.optional(), condition: text.optional(),
 }).strict();
-const requestSchema = z.object({ customer_code: text, type: z.enum(["recebimento", "retirada", "solicitacao"]), priority: z.enum(["normal", "high", "urgent"]).default("normal"), title: text.optional(), description: text.optional(), destination: text.optional(), due_at: text.optional(), supplier: text.optional(), invoice_number: text.optional(), items: z.array(item).min(1).max(100) }).strict();
-const receiptSchema = z.object({ customer_code: text, supplier: text.optional(), invoice_number: text.optional(), reference: text.optional(), notes: text.optional(), priority: text.default("normal"), received_at: text.optional(), items: z.array(item).min(1).max(100) }).strict();
+const requestSchema = z.object({ stock_id: id.optional(), customer_code: text, type: z.enum(["recebimento", "retirada", "solicitacao"]), priority: z.enum(["normal", "high", "urgent"]).default("normal"), title: text.optional(), description: text.optional(), destination: text.optional(), due_at: text.optional(), supplier: text.optional(), invoice_number: text.optional(), items: z.array(item).min(1).max(100) }).strict();
+const receiptSchema = z.object({ stock_id: id.optional(), customer_code: text, supplier: text.optional(), invoice_number: text.optional(), reference: text.optional(), notes: text.optional(), priority: text.default("normal"), received_at: text.optional(), items: z.array(item).min(1).max(100) }).strict();
 const decisionSchema = z.object({ action: z.enum(["approve", "close"]), expected_status: text, reason: text.optional() }).strict();
 const conferenceSchema = z.object({ expected_version: z.string().regex(/^\d+:\d{1,9}$/), expected_status: text, lines: z.array(z.object({ inbound_item_id: id, received_qty: z.number().nonnegative(), location_id: id.optional(), notes: text.optional(), client_item_code: text.optional() }).strict()).min(1).max(100) }).strict();
-const movementSchema = z.object({ customer_code: text, type: z.enum(["ENTRADA", "SAIDA"]), quantity: z.number().positive(), sku_code: id, location_id: id, reason: text, reference: text.optional(), occurred_at: text.optional() }).strict();
+const movementSchema = z.object({ stock_id: id.optional(), customer_code: text, type: z.enum(["ENTRADA", "SAIDA"]), quantity: z.number().positive(), sku_code: id, location_id: id, reason: text, reference: text.optional(), occurred_at: text.optional() }).strict();
 const advanceSchema = z.object({ expected_status: z.enum(["created", "checking"]), note: text.optional() }).strict();
 function parse<S extends z.ZodTypeAny>(schema: S, value: unknown): z.output<S> {
   const result = schema.safeParse(value);
@@ -27,13 +28,13 @@ function parse<S extends z.ZodTypeAny>(schema: S, value: unknown): z.output<S> {
   return result.data as z.output<S>;
 }
 const fields = {
-  catalogo: ["customer_code", "sku_code", "cod_btg", "cod_cliente", "produto", "status", "category", "brand", "size", "color", "barcode"],
+  catalogo: ["stock_id", "stock_name", "customer_code", "sku_code", "cod_btg", "cod_cliente", "produto", "status", "category", "brand", "size", "color", "barcode"],
   posicoes: ["customer_code", "code", "aisle", "shelf", "status", "length_m", "depth_m", "height_m", "sequence"],
-  estoque: ["customer_code", "sku_code", "client_item_code", "product_name", "location_id", "qty_on_hand", "qty_reserved", "qty_available", "status"],
-  pedidos: ["customer_code", "request_number", "type", "status", "priority", "title", "description", "destination", "due_at", "quantity_total", "created_at", "updated_at"],
-  recebimentos: ["customer_code", "receipt_number", "supplier", "invoice_number", "reference", "status", "priority", "qty_expected", "qty_received", "item_count", "created_at", "updated_at"],
-  movimentacoes: ["customer_code", "sku_code", "client_item_code", "product_name", "location_id", "tipo_mov", "qtde", "type", "quantity", "saldo_delta", "estoque_resultante", "occurred_at", "created_at"],
-  itens: ["customer_code", "receipt_id", "line_number", "sku_code", "client_item_code", "product_name", "expected_qty", "received_qty", "location_id", "status"],
+  estoque: ["stock_id", "stock_name", "customer_code", "sku_code", "client_item_code", "product_name", "location_id", "qty_on_hand", "qty_reserved", "qty_available", "status"],
+  pedidos: ["stock_id", "stock_name", "customer_code", "request_number", "type", "status", "priority", "title", "description", "destination", "due_at", "quantity_total", "created_at", "updated_at"],
+  recebimentos: ["stock_id", "stock_name", "customer_code", "receipt_number", "supplier", "invoice_number", "reference", "status", "priority", "qty_expected", "qty_received", "item_count", "created_at", "updated_at"],
+  movimentacoes: ["stock_id", "stock_name", "customer_code", "sku_code", "client_item_code", "product_name", "location_id", "tipo_mov", "qtde", "type", "quantity", "saldo_delta", "estoque_resultante", "occurred_at", "created_at"],
+  itens: ["stock_id", "stock_name", "customer_code", "receipt_id", "line_number", "sku_code", "client_item_code", "product_name", "expected_qty", "received_qty", "location_id", "status"],
 };
 type ReadContext = ApiContext & { transaction?: Transaction };
 function guardedDb(ctx: ApiContext, guard: (read: ReadContext) => Promise<void>): Firestore {
@@ -55,6 +56,7 @@ async function target(ctx: ReadContext, collection: string, targetId: string): P
   if (!snapshot.exists) throw new HttpsError("not-found", "Registro não encontrado.");
   const data = snapshot.data()!;
   requireCustomer(ctx, data.customer_code);
+  if (ctx.integration.kind !== "personal" && stockIdOf(data) !== DEFAULT_STOCK_ID) denied("A integração não tem acesso a este estoque.");
   return { ...data, expected_version: `${snapshot.updateTime!.seconds}:${snapshot.updateTime!.nanoseconds}` };
 }
 async function position(ctx: ReadContext, code: string) {
@@ -72,9 +74,9 @@ async function location(ctx: ReadContext, code: string, customer: string) {
   if (!data) throw new HttpsError("not-found", "Registro não encontrado.");
   activeZone(ctx, data, customer);
 }
-async function sku(ctx: ReadContext, code: string, customer: string) {
+async function sku(ctx: ReadContext, code: string, customer: string, stock?: string) {
   const data = await target(ctx, "skus", code);
-  if (data.customer_code !== customer) denied("SKU de outro cliente.");
+  if (data.customer_code !== customer || (stock !== undefined && stockIdOf(data) !== stock)) denied("SKU fora do estoque autorizado.");
 }
 async function related(ctx: ReadContext, data: Record<string, unknown>, customer: string) {
   for (const [field, collection] of [["customer_request_id", "customer_requests"], ["order_id", "orders"]] as const) {
@@ -109,9 +111,10 @@ async function stockLocations(ctx: ReadContext, customer: string, code: string, 
     if (data) activeZone(ctx, data, customer);
   }
 }
-async function validateItems(ctx: ReadContext, customer: string, items: z.infer<typeof item>[]) {
+async function validateItems(ctx: ReadContext, customer: string, items: z.infer<typeof item>[], stockId: string) {
   for (const line of items) {
-    if (line.sku_code) await sku(ctx, line.sku_code, customer);
+    if (line.stock_id !== undefined && line.stock_id !== stockId) invalid("Todos os itens devem pertencer ao estoque do pedido.");
+    if (line.sku_code) await sku(ctx, line.sku_code, customer, stockId);
     // Novos produtos podem nascer apenas pelo recebimento. Códigos existentes
     // devem vir com SKU explícito; não permitir resolução ambígua por código.
     if (!line.sku_code && line.product_registration !== "new") invalid("Informe sku_code ou product_registration=new.");
@@ -119,8 +122,77 @@ async function validateItems(ctx: ReadContext, customer: string, items: z.infer<
     if (line.location_id) await location(ctx, line.location_id, customer);
   }
 }
+function portalPerson(ctx: ApiContext) {
+  const person = ctx.integration.principal;
+  return ctx.integration.kind === "personal" && person?.role === "cliente" ? person : undefined;
+}
+
+async function stockPage(ctx: ApiContext, collection: string, fields: string[], request: ApiRequest) {
+  const person = portalPerson(ctx);
+  if (!person && ctx.integration.kind === "personal") return readPage(ctx, collection, fields, request, { customerField: "customer_code" });
+  const { stock_id: selected, ...query } = request.query;
+  if (selected !== undefined) stockIdOf({ stock_id: selected });
+  const getPage = (cursor: unknown, limit: unknown = query.limit) =>
+    readPage(ctx, collection, fields, { ...request, query: { ...query, cursor, limit } }, { customerField: "customer_code" });
+  let page = await getPage(query.cursor);
+  if (!page.data.length && !selected) return page;
+
+  // As integrações técnicas existentes (por exemplo, a loja online) operam
+  // o estoque original. Criar outro estoque não amplia as suas credenciais.
+  const allowed = person
+    ? new Set((await ctx.db.runTransaction(tx => listAuthorizedStocks(tx, ctx.db, person, person.customer_code))).map(stock => stock.stock_id))
+    : new Set([DEFAULT_STOCK_ID]);
+  if (selected !== undefined && !allowed.has(String(selected))) denied();
+  const limit = Number(query.limit ?? 50);
+  const visible: Array<{ id: string }> = [];
+  while (true) {
+    for (const row of page.data) {
+      const stockId = stockIdOf(row);
+      if (allowed.has(stockId) && (selected === undefined || selected === stockId)) {
+        if (visible.length === limit) return { data: visible, next_cursor: visible[limit - 1].id };
+        visible.push(row);
+      }
+    }
+    if (!page.next_cursor) return { data: visible, next_cursor: null };
+    page = await getPage(page.next_cursor, 100);
+  }
+}
+
+async function stockDetail(ctx: ApiContext, collection: string, id: string) {
+  const person = portalPerson(ctx);
+  if (!person) return target(ctx, collection, id);
+  return ctx.db.runTransaction(async tx => {
+    const data = await target({ ...ctx, transaction: tx }, collection, id);
+    await assertStockAccess(tx, ctx.db, person, String(data.customer_code), stockIdOf(data));
+    return data;
+  });
+}
+
 function route(method: ModuleRoute["method"], path: string, scope: ModuleRoute["scope"], summary: string, run: ModuleRoute["run"]): ModuleRoute {
-  return { method, path: base + path, scope, role: "wms", summary, run: async (ctx, params, request) => { requireScope(ctx, scope); if (ctx.integration.kind === "personal") { if (!ctx.integration.principal) denied(); authorizePersonalRoute(ctx.integration.principal, method, base + path, scope, request.body); if (request.query.customer_code !== undefined) requireCustomer(ctx, request.query.customer_code); } return run(ctx, params, request); } };
+  return {
+    method, path: base + path, scope, role: "wms", summary,
+    // O recibo HTTP é externo à transação do domínio. Conferir a ACL outra
+    // vez antes de devolvê-lo evita reabrir um pedido após a revogação.
+    authorize: method === "POST" && path === "/pedidos" ? async (ctx, _params, request) => {
+      const person = portalPerson(ctx);
+      if (!person) return;
+      const input = parse(requestSchema, request.body);
+      requireCustomer(ctx, input.customer_code);
+      await ctx.db.runTransaction(tx => assertStockAccess(tx, ctx.db, person, input.customer_code, input.stock_id));
+    } : undefined,
+    run: async (ctx, params, request) => {
+      requireScope(ctx, scope);
+      if (ctx.integration.kind === "personal") {
+        if (!ctx.integration.principal) denied();
+        authorizePersonalRoute(ctx.integration.principal, method, base + path, scope, request.body);
+        if (request.query.customer_code !== undefined) requireCustomer(ctx, request.query.customer_code);
+      } else if (method === "POST" && request.body && typeof request.body === "object" &&
+        stockIdOf(object(request.body)) !== DEFAULT_STOCK_ID) {
+        denied("A integração não tem acesso a este estoque.");
+      }
+      return run(ctx, params, request);
+    },
+  };
 }
 const reads = [
   ["catalogo", "skus"], ["posicoes", "warehouse_positions"], ["estoque", "stock_balances"],
@@ -130,12 +202,12 @@ export const armazenagemApi: ModuleDefinition = {
   module: "armazenagem",
   released: (project) => ["dute-prod", "dute-homolog", "demo-dute-api-wms"].includes(project),
   routes: [
-    ...reads.map(([name, collection]) => route("GET", `/${name}`, "armazenagem:ler", `Consultar ${name}`, (ctx, _params, request) => readPage(ctx, ctx.integration.kind === "personal" && (ctx.actor.role === "cliente" || ctx.actor.role === "financeiro") && name === "estoque" ? "client_inventory" : ctx.integration.kind === "personal" && ctx.actor.role === "cliente" && name === "pedidos" ? "client_request_status" : collection, fields[name], request, { customerField: "customer_code" }))),
-    route("GET", "/pedidos/{id}", "armazenagem:ler", "Consultar pedido", async (ctx, params) => ({ data: projectFields(params.id!, await target(ctx, ctx.integration.kind === "personal" && ctx.actor.role === "cliente" ? "client_request_status" : "customer_requests", params.id!), fields.pedidos) })),
+    ...reads.map(([name, collection]) => route("GET", `/${name}`, "armazenagem:ler", `Consultar ${name}`, (ctx, _params, request) => stockPage(ctx, ctx.integration.kind === "personal" && (ctx.actor.role === "cliente" || ctx.actor.role === "financeiro") && name === "estoque" ? "client_inventory" : ctx.integration.kind === "personal" && ctx.actor.role === "cliente" && name === "pedidos" ? "client_request_status" : collection, fields[name], request))),
+    route("GET", "/pedidos/{id}", "armazenagem:ler", "Consultar pedido", async (ctx, params) => ({ data: projectFields(params.id!, await stockDetail(ctx, ctx.integration.kind === "personal" && ctx.actor.role === "cliente" ? "client_request_status" : "customer_requests", params.id!), fields.pedidos) })),
     route("GET", "/recebimentos/{id}", "armazenagem:ler", "Consultar recebimento", async (ctx, params) => ({ data: projectFields(params.id!, await target(ctx, "inbound_receipts", params.id!), [...fields.recebimentos, "expected_version"]) })),
     route("GET", "/recebimentos/{id}/itens", "armazenagem:ler", "Consultar linhas do recebimento", async (ctx, params, request) => {
       const receipt = await target(ctx, "inbound_receipts", params.id!);
-      const page = await readPage(ctx, "inbound_items", fields.itens, request, { customerField: "customer_code" });
+      const page = await stockPage(ctx, "inbound_items", fields.itens, request);
       // Filtro por relação sem expor linhas de outro recebimento. A paginação
       // permanece pelo cliente; páginas vazias podem ter next_cursor.
       if (request.query.customer_code !== undefined && request.query.customer_code !== receipt.customer_code) denied();
@@ -145,13 +217,13 @@ export const armazenagemApi: ModuleDefinition = {
     route("POST", "/pedidos", "armazenagem:pedidos:gravar", "Criar pedido", async (ctx, _params, request) => {
       const input = parse(requestSchema, request.body); requireCustomer(ctx, input.customer_code);
       const database = guardedDb(ctx, async ctx => {
-      await validateItems(ctx, input.customer_code, input.items);
+      await validateItems(ctx, input.customer_code, input.items, stockIdOf(input));
       if (input.type === "retirada") {
         if (input.items.some((line) => !line.sku_code)) invalid("Retirada exige SKUs existentes.");
         for (const line of input.items) await stockLocations(ctx, input.customer_code, line.sku_code!, line.location_id);
       }
       });
-      return createCustomerRequestTransaction(database, { ...input, idempotency_key: ctx.idempotencyKey }, ctx.actor);
+      return createCustomerRequestTransaction(database, { ...input, idempotency_key: ctx.idempotencyKey }, { ...ctx.actor, stockAccessUid: portalPerson(ctx)?.uid });
     }),
     route("PATCH", "/pedidos/{id}", "armazenagem:pedidos:gravar", "Aprovar ou encerrar pedido", async (ctx, params, request) => {
       const input = parse(decisionSchema, request.body);
@@ -169,7 +241,7 @@ export const armazenagemApi: ModuleDefinition = {
     }),
     route("POST", "/recebimentos", "armazenagem:recebimentos:gravar", "Criar recebimento", async (ctx, _params, request) => {
       const input = parse(receiptSchema, request.body); requireCustomer(ctx, input.customer_code);
-      const database = guardedDb(ctx, ctx => validateItems(ctx, input.customer_code, input.items));
+      const database = guardedDb(ctx, ctx => validateItems(ctx, input.customer_code, input.items, stockIdOf(input)));
       return createInboundReceiptTransaction(database, { ...input, idempotency_key: ctx.idempotencyKey }, ctx.actor);
     }),
     route("PATCH", "/recebimentos/{id}", "armazenagem:recebimentos:gravar", "Conferir recebimento", async (ctx, params, request) => {

@@ -340,6 +340,13 @@ export const APP_MODULES: AppModule[] = [
         roles: WMS_ROLES,
       }),
       navRoute({
+        id: "inventory-manage",
+        label: "Gerenciar estoques",
+        href: "/estoque/gerenciar",
+        icon: Boxes,
+        roles: ACCESS_ADMIN_ROLES,
+      }),
+      navRoute({
         id: "inventory-receive",
         label: "Receber",
         href: "/wms/receber",

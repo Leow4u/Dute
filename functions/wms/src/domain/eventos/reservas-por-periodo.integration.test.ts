@@ -30,6 +30,7 @@ const armazem = { uid: "armazem-teste", role: "wms", customer_code: customer };
 beforeEach(async () => {
   const reset = await fetch(`http://${host}/emulator/v1/projects/${PROJECT}/databases/(default)/documents`, { method: "DELETE" });
   assert.ok(reset.ok, await reset.text());
+  await db.collection("users").doc(cliente.uid).set(cliente);
   const batch = db.batch();
   const saldo = { ...item, customer_code: customer, qty_on_hand: 3, qty_available: 3, qty_reserved: 0 };
   batch.set(db.doc(`skus/${sku}`), { sku_code: sku, cod_btg: sku, cod_cliente: item.client_item_code, produto: item.product_name, customer_code: customer });

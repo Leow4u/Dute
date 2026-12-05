@@ -52,6 +52,21 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("histórico do estoque selecionado", () => {
+  it("busca as páginas seguintes quando as primeiras movimentações são de outro estoque", async () => {
+    const movement = (id: string, stock?: string, customer?: string) => document(id, {
+      cod_sku: id, data: "2026-12-01", ...(stock && { stock_id: stock }), ...(customer && { cod_cliente: customer }),
+    });
+    readDocs.mockResolvedValueOnce({ docs: [movement("institucional", "institucional"), movement("outro-cliente", "store", "Outro"), movement("legado")] });
+    readDocs.mockResolvedValueOnce({ docs: [movement("legado"), movement("novo-store", "store")] });
+    const response = await window.fetch("/api/movements?stock_id=store&customer_code=BTG%20Pactual&limit=2");
+    const page = await response.json();
+    expect(page.items.map((row: { id: string }) => row.id)).toEqual(["legado", "novo-store"]);
+    expect(page.total).toBe(2);
+    expect(page.has_more).toBe(false);
+  });
+});
+
 describe("leituras de ocupação do armazém", () => {
   it.each([
     "/api/warehouse/positions?limit=2000",
@@ -237,6 +252,22 @@ describe("a fila leva toda tarefa aberta", () => {
       pedido(`E${i}`, { pick: ["completed", hora(100 + i)], pack: ["completed", hora(120 + i)], ship: ["delivered", hora(140 + i)] }),
     );
   const referencias = (fila: Fila) => fila.tasks.map((tarefa) => tarefa.reference);
+
+  it("leva o identificador e o nome do estoque original às filas do armazém", async () => {
+    const estoque = { stock_id: "institucional", stock_name: "INSTITUCIONAL" };
+    const origem = { ...estoque, order_id: "ord_1", order_number: "PED-1" };
+    servir({
+      inbound_receipts: [tarefa("inb_1", { ...estoque, status: "planned" })],
+      putaway_tasks: [tarefa("put_1", { ...estoque, status: "pending" })],
+      pick_tasks: [tarefa("pick_ord_1", { ...origem, status: "planned" })],
+      pack_tasks: [tarefa("pack_ord_1", { ...origem, status: "ready" })],
+      shipments: [tarefa("ship_ord_1", { ...origem, status: "ready_to_dispatch" })],
+    });
+    const { queues } = await lerAsFilas();
+    for (const fila of ["receiving", "putaway", "picking", "packing", "expedition"]) {
+      expect(queues[fila]!.tasks[0], fila).toMatchObject(estoque);
+    }
+  });
 
   it("o pedido e a guarda antigos em aberto aparecem depois de doze pedidos entregues mais recentes", async () => {
     servir(

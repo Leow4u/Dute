@@ -16,6 +16,8 @@ const daysAgo = (days: number) => iso(days * D);
 const inDays = (days: number) => iso(-days * D);
 
 export const CUSTOMER = "TikTok";
+export const DEMO_STOCKS = [{ stock_id: "store", name: pick("Estoque principal", "Main stock") }];
+export const demoProfile = { customer_code: CUSTOMER, name: CUSTOMER, operation_template: "uniformes", sku_prefix: "TT", status: "active" };
 export const CUSTOMER_LEGAL_NAME = "TikTok (conta de demonstração)";
 
 type R = Record<string, any>;
@@ -1079,6 +1081,7 @@ const routes: Array<[string | null, RegExp, Handler]> = [
   [null, /^\/api\/reports\/movements$/, () => ({ items: movements, capped: false })],
   [null, /^\/api\/reports\/requests$/, () => ({ items: customerRequests(), capped: false })],
   [null, /^\/api\/documents$/, () => list(documents)],
+  ["GET", /^\/api\/client-profiles$/, () => list([demoProfile])],
   [null, /^\/api\/customers$/, () => list(customers)],
   [null, /^\/api\/billing\/users$/, () => list(users)],
   [null, /^\/api\/billing\/config$/, () => billingConfig],
@@ -1089,6 +1092,7 @@ const routes: Array<[string | null, RegExp, Handler]> = [
   [null, /^\/api\/billing\/me$/, () => ({ cliente_nome: CUSTOMER, role: "cliente" })],
   [null, /^\/api\/billing\/me\/current$/, () => periods[0]],
   [null, /^\/api\/billing\/me\/invoices$/, () => ({ items: periods })],
+  ["GET", /^\/api\/client\/stocks$/, () => ({ managed: false, stocks: DEMO_STOCKS })],
   [null, /^\/api\/client\/overview$/, () => clientOverview()],
   [null, /^\/api\/agent-dute\/conversations$/, () => ({ conversations: conversations() })],
   [null, /^\/api\/agent-dute\/chat$/, (_m, params) => chatFor(params.get("conversation_id"))],

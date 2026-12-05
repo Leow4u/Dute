@@ -2,9 +2,17 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Router } from "wouter";
 
 const estado = vi.hoisted(() => ({
+  acesso: {
+    enabled: true, managed: false, loading: false, error: null as Error | null,
+    accessKey: "uid_cliente:store", stocks: [{ id: "store", name: "STORE" }], select: vi.fn(),
+  },
+  leituras: vi.fn(),
+  filtro: vi.fn(),
+  buscar: vi.fn(),
   documentos: [] as Array<Record<string, unknown>>,
   marcar: vi.fn(async () => ({ lidos_ate: "2026-11-04T12:00:00.000Z" })),
 }));
@@ -12,10 +20,17 @@ const estado = vi.hoisted(() => ({
 vi.mock("@/lib/auth", () => ({
   useAppUser: () => ({ user: { uid: "uid_cliente", publicMetadata: { role: "cliente", customer_code: "ITAU" } } }),
 }));
+vi.mock("@/lib/portal/stock-context", () => ({ usePortalStock: () => estado.acesso }));
+vi.mock("firebase/firestore", async (importOriginal) => ({
+  ...await importOriginal<typeof import("firebase/firestore")>(),
+  collection: vi.fn(), query: vi.fn(), where: estado.filtro,
+}));
 vi.mock("@/lib/operacao/leitura", () => ({
-  useLeitura: (_chave: string, _consulta: unknown, mapear: (id: string, dados: Record<string, unknown>) => unknown) => ({
-    itens: estado.documentos.map((dados, indice) => mapear(`ntf_${indice}`, dados)).filter(Boolean), erro: false,
-  }),
+  useLeitura: (chave: string | null, consulta: (db: unknown) => unknown, mapear: (id: string, dados: Record<string, unknown>) => unknown) => {
+    estado.leituras(chave);
+    if (chave) consulta({});
+    return { itens: chave ? estado.documentos.map((dados, indice) => mapear(`ntf_${indice}`, dados)).filter(Boolean) : null, erro: false };
+  },
   useDocumento: () => ({ item: null, erro: false }),
 }));
 vi.mock("@/lib/operacao/api", () => ({ chamarOperacao: estado.marcar }));
@@ -26,10 +41,18 @@ vi.mock("@/lib/somente-armazenagem", async (importOriginal) => ({
 import { SinoDoPortal } from "./sino";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+let cliente: QueryClient;
 let raiz: Root;
 let container: HTMLDivElement;
 
 beforeEach(() => {
+  cliente = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  Object.assign(estado.acesso, { enabled: true, managed: false, loading: false, error: null, accessKey: "uid_cliente:store", stocks: [{ id: "store", name: "STORE" }] });
+  estado.leituras.mockClear();
+  estado.filtro.mockClear();
+  estado.acesso.select.mockClear();
+  estado.buscar.mockReset();
+  vi.stubGlobal("fetch", estado.buscar);
   estado.documentos = [];
   estado.marcar.mockClear();
   container = document.createElement("div");
@@ -39,11 +62,13 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(async () => raiz.unmount());
+  cliente.clear();
+  vi.unstubAllGlobals();
   container.remove();
 });
 
 async function montar() {
-  await act(async () => raiz.render(<Router ssrPath="/portal"><SinoDoPortal /></Router>));
+  await act(async () => raiz.render(<QueryClientProvider client={cliente}><Router ssrPath="/portal"><SinoDoPortal /></Router></QueryClientProvider>));
 }
 
 describe("o sino no portal de armazenagem", () => {
@@ -78,5 +103,56 @@ describe("o sino no portal de armazenagem", () => {
     await act(async () => botao.click());
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Nenhum aviso.");
     expect(estado.marcar).not.toHaveBeenCalled();
+  });
+
+  it("consulta os avisos de todos os estoques liberados e abre o estoque indicado no aviso", async () => {
+    Object.assign(estado.acesso, {
+      managed: true, accessKey: "uid_cliente:store:institucional",
+      stocks: [...estado.acesso.stocks, { id: "institucional", name: "INSTITUCIONAL" }],
+    });
+    estado.buscar.mockResolvedValue({ ok: true, json: async () => ({ notifications: [
+      { id: "n1", modelo: "estoque_disponivel", titulo: "Mercadoria institucional", stock_id: "institucional", link: "/portal/estoque" },
+      { id: "n2", modelo: "estoque_parado", titulo: "Estoque de outro acesso", stock_id: "eventos", link: "/portal/estoque" },
+      { id: "n3", modelo: "estoque_parado", titulo: "Estoque indefinido", link: "/portal/estoque" },
+      { id: "n4", modelo: "nf_emitida", titulo: "Fatura", link: "/portal/faturas" },
+    ] }) });
+    await montar();
+    const botao = container.querySelector("button")!;
+    await vi.waitFor(() => expect(botao.getAttribute("aria-label")).toBe("Avisos: 2 novos"));
+    expect(estado.buscar).toHaveBeenCalledExactlyOnceWith("/api/client/stock-data", expect.objectContaining({
+      method: "POST", body: JSON.stringify({ view: "notifications" }),
+    }));
+    expect(estado.leituras.mock.calls.every(([chave]) => !chave)).toBe(true);
+    await act(async () => botao.click());
+    const links = [...document.querySelectorAll<HTMLAnchorElement>('[role="dialog"] li a')];
+    expect(links.map(link => link.textContent)).toEqual([
+      expect.stringContaining("Mercadoria institucional"), expect.stringContaining("Fatura"),
+    ]);
+    await act(async () => links[0].click());
+    expect(estado.acesso.select).toHaveBeenCalledExactlyOnceWith("institucional");
+
+    Object.assign(estado.acesso, { accessKey: "uid_cliente:nenhum", stocks: [] });
+    await montar();
+    await vi.waitFor(() => expect(botao.getAttribute("aria-label")).toBe("Avisos: 1 novo"));
+    expect(estado.buscar).toHaveBeenCalledTimes(2);
+    await act(async () => botao.click());
+    expect(document.querySelector('[role="dialog"] ul')?.textContent).toContain("Fatura");
+    expect(document.querySelector('[role="dialog"] ul')?.textContent).not.toContain("Mercadoria");
+  });
+
+  it("restringe a consulta por modelo para contas sem o módulo WMS", async () => {
+    estado.acesso.enabled = false;
+    await montar();
+    expect(estado.filtro).toHaveBeenCalledWith("modelo", "in", ["os_agendada", "os_iniciada", "os_concluida", "nf_emitida", "pedido_do_portal"]);
+    expect(estado.buscar).not.toHaveBeenCalled();
+  });
+
+  it("aguarda uma resposta válida dos acessos antes de consultar qualquer aviso", async () => {
+    estado.acesso.loading = true;
+    await montar();
+    Object.assign(estado.acesso, { loading: false, error: new Error("Acesso indisponível") });
+    await montar();
+    expect(estado.leituras.mock.calls.every(([chave]) => !chave)).toBe(true);
+    expect(estado.buscar).not.toHaveBeenCalled();
   });
 });

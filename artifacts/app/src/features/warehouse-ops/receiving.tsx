@@ -96,7 +96,10 @@ import {
   productLookupFromRecord,
   uploadProductPhoto,
 } from "@/features/warehouse-ops/shared";
-import { customerRows } from "@/lib/active-customer";
+import { StockSelect } from "@/components/estoques/stock-select";
+import type { CustomerStock } from "@/lib/wms/customer-stocks";
+import { fetchWarehouseRows } from "@/lib/warehouse-rows";
+import { ORIGINAL_STOCK_ID, recordStockId, rowsInStock, stockDisplayName } from "@/lib/wms/stock-scope";
 import { useActiveCustomer } from "@/lib/active-customer-context";
 import { RECEBIMENTO_POR_CAIXA_LIBERADO } from "@/lib/liberacao";
 import { modoDaChegadaAvulsa } from "@/lib/wms/caixas-do-recebimento";
@@ -246,6 +249,17 @@ export function findExistingProduct(
     findProductByAnyCode(products, line.sku)?.product ??
     findProductByAnyCode(products, line.clientCode)?.product ??
     findProductByBarcode(products, line.barcode)
+  );
+}
+
+export async function fetchStockProductLookup(customerCode: string, stockId: string) {
+  const [skus, products] = await Promise.all([
+    fetchWarehouseRows<AnyRecord>("/api/skus?limit=5000"),
+    fetchWarehouseRows<AnyRecord>("/api/products?limit=5000"),
+  ]);
+  return mergeProductLookup(
+    rowsInStock(skus, customerCode, stockId).map(productLookupFromRecord),
+    rowsInStock(products, customerCode, stockId).map(productLookupFromRecord),
   );
 }
 
@@ -527,18 +541,38 @@ export function ReceivingTaskDetailCard({
   );
 }
 
+type ReceiptIntent = { signature: string; payload: Record<string, unknown> };
+type StockReceiptDraft = {
+  supplier: string;
+  invoiceNumber: string;
+  notes: string;
+  lines: ReceiptDraftLine[];
+  activeLineIndex: number;
+  submitError: string;
+  confirmedDuplicate: string;
+  intent: ReceiptIntent | null;
+};
+
 export function UnplannedReceiptDialog({
   open,
   isPending,
   onOpenChange,
   onCreate,
   receipts = [],
+  stocks,
+  initialStockId = ORIGINAL_STOCK_ID,
+  stockError,
+  onRetryStocks,
   onOpenReceipt,
 }: {
   open: boolean;
   isPending: boolean;
   onOpenChange: (open: boolean) => void;
   onCreate: (payload: Record<string, unknown>) => Promise<unknown> | void;
+  stocks?: CustomerStock[];
+  initialStockId?: string;
+  stockError?: Error | null;
+  onRetryStocks?: () => void;
   receipts?: WarehouseTask[];
   onOpenReceipt?: (task: WarehouseTask) => void;
 }) {
@@ -547,6 +581,9 @@ export function UnplannedReceiptDialog({
   const { code: customerCode, active: activeCustomer } = useActiveCustomer();
   // Por caixa onde a liberação vale e o modelo do cliente confere por caixa (parte 5g, decisão 1).
   const conferenceMode = modoDaChegadaAvulsa(RECEBIMENTO_POR_CAIXA_LIBERADO, activeCustomer?.profile?.template);
+  const [stockId, setStockId] = useState(initialStockId);
+  const destinations = stocks ?? [{stock_id: ORIGINAL_STOCK_ID, name: stockDisplayName({customer_code: customerCode})}];
+  const destination = destinations.find(stock => stock.stock_id === stockId);
   const [supplier, setSupplier] = useState("");
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [notes, setNotes] = useState("");
@@ -556,7 +593,8 @@ export function UnplannedReceiptDialog({
   const [submitError, setSubmitError] = useState("");
   const [confirmedDuplicate, setConfirmedDuplicate] = useState("");
   const sending = useRef(false);
-  const intent = useRef<{ signature: string; payload: Record<string, unknown> } | null>(null);
+  const intent = useRef<ReceiptIntent | null>(null);
+  const draftsByStock = useRef(new Map<string, StockReceiptDraft>());
   const session = useRef({ customerCode, revision: 0 });
   if (session.current.customerCode !== customerCode) session.current = { customerCode, revision: session.current.revision + 1 };
   const mounted = useRef(true);
@@ -589,41 +627,44 @@ export function UnplannedReceiptDialog({
     },
   });
   const fotosSubindoNa = (index: number) => fotos.enviando && alvoDasFotos.current?.index === index;
-  function clearDraft() {
+  function restoreDraft(draft?: StockReceiptDraft) {
     fotos.limpar();
     alvoDasFotos.current = null;
-    setSupplier("");
-    setInvoiceNumber("");
-    setNotes("");
-    setLines([emptyReceiptLine()]);
-    setActiveLineIndex(0);
-    setSubmitError("");
-    setConfirmedDuplicate("");
-    intent.current = null;
+    setSupplier(draft?.supplier ?? "");
+    setInvoiceNumber(draft?.invoiceNumber ?? "");
+    setNotes(draft?.notes ?? "");
+    setLines(draft?.lines ?? [emptyReceiptLine()]);
+    setActiveLineIndex(draft?.activeLineIndex ?? 0);
+    setSubmitError(draft?.submitError ?? "");
+    setConfirmedDuplicate(draft?.confirmedDuplicate ?? "");
+    intent.current = draft?.intent ?? null;
   }
   useEffect(() => {
-    clearDraft();
+    draftsByStock.current.clear();
+    setStockId(initialStockId);
+    restoreDraft();
     sending.current = false;
     setSubmitting(false);
-  }, [customerCode]);
+  }, [customerCode, initialStockId]);
   const busy = isPending || submitting;
+  const uploadingPhoto = fotos.enviando;
+
+  function changeDestination(nextId: string) {
+    if (nextId === stockId || sending.current || isPending || uploadingPhoto) return;
+    draftsByStock.current.set(stockId, {
+      supplier, invoiceNumber, notes, lines, activeLineIndex, submitError, confirmedDuplicate, intent: intent.current,
+    });
+    const nextDraft = draftsByStock.current.get(nextId);
+    draftsByStock.current.delete(nextId);
+    setStockId(nextId);
+    restoreDraft(nextDraft);
+  }
+
   const lookupQuery = useQuery({
-    queryKey: ["receiving-product-lookup", customerCode],
+    queryKey: ["receiving-product-lookup", customerCode, stockId],
     enabled: open,
     staleTime: 60_000,
-    queryFn: async () => {
-      // O catálogo inteiro do cliente, como na Contagem: sem `limit`, a API
-      // devolve a página padrão (50 linhas) e o produto além dela não era
-      // achado; a pessoa cadastrava como novo e as Functions recusavam
-      // ("já existe no cadastro com SKU BTG-000090", 30/10/2026).
-      const [skusPayload, productsPayload] = await Promise.all([
-        fetchJson<unknown>("/api/skus?limit=5000"),
-        fetchJson<unknown>("/api/products?limit=5000"),
-      ]);
-      const skus = customerRows(normalizeApiRows(skusPayload), customerCode).map(productLookupFromRecord);
-      const products = customerRows(normalizeApiRows(productsPayload), customerCode).map(productLookupFromRecord);
-      return mergeProductLookup(skus, products);
-    },
+    queryFn: () => fetchStockProductLookup(customerCode, stockId),
   });
   const productLookup = lookupQuery.data ?? [];
   // Antes de o catálogo chegar (ou quando ele não vem), a tela não diz que o
@@ -705,7 +746,7 @@ export function UnplannedReceiptDialog({
     return Boolean(barcode) && barcode === barcodeKey(other.barcode);
   }
 
-  const draftSignature = JSON.stringify({ customerCode, supplier: supplier.trim(), invoiceNumber: invoiceNumber.trim(), notes: notes.trim(), conferenceMode, lines });
+  const draftSignature = JSON.stringify({ customerCode, stockId, supplier: supplier.trim(), invoiceNumber: invoiceNumber.trim(), notes: notes.trim(), conferenceMode, lines });
   const retryingIntent = intent.current?.signature === draftSignature;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -714,7 +755,7 @@ export function UnplannedReceiptDialog({
     // Uma resposta perdida pode atualizar catálogo/fila. A mesma intenção
     // repete o payload congelado antes de revalidar esses dados externos.
     if (!retryingIntent) {
-      if (estadoDoCatalogo !== "pronto") return;
+      if (!destination || estadoDoCatalogo !== "pronto") return;
       if (duplicates.length > 0 && confirmedDuplicate !== duplicateSignature) return;
       const hasInvalidLine = lines.some((line, index) => {
         const currentKey = normalizeProductKey(line.clientCode || line.sku);
@@ -777,6 +818,7 @@ export function UnplannedReceiptDialog({
 
       const draft = {
         customer_code: customerCode,
+        stock_id: stockId,
         supplier: supplier.trim() || undefined,
         invoice_number: invoiceNumber.trim() || undefined,
         notes: notes.trim() || undefined,
@@ -794,7 +836,7 @@ export function UnplannedReceiptDialog({
     try {
       await onCreate(submittedIntent.payload);
       if (mounted.current && session.current === submittedSession) {
-        clearDraft();
+        restoreDraft();
         onOpenChange(false);
       }
     } catch (error) {
@@ -819,8 +861,8 @@ export function UnplannedReceiptDialog({
         quantity: Number(line.quantity), size: existing?.size || line.size, color: existing?.color || line.color };
     }),
   };
-  const duplicates = possiveisChegadasDuplicadas(receipts, duplicateDraft);
-  const duplicateSignature = JSON.stringify(duplicateDraft);
+  const duplicates = possiveisChegadasDuplicadas(receipts.filter(receipt => recordStockId(receipt) === stockId), duplicateDraft);
+  const duplicateSignature = JSON.stringify({ ...duplicateDraft, stock_id: stockId });
   const duplicateConfirmed = confirmedDuplicate === duplicateSignature;
 
   const lineIssues = lines.map((line, index) => {
@@ -851,7 +893,7 @@ export function UnplannedReceiptDialog({
       photoUploading: fotosSubindoNa(index),
     };
   });
-  const canSubmit =
+  const canSubmit = Boolean(destination) &&
     estadoDoCatalogo === "pronto" &&
     lines.some((line) => line.clientCode.trim() || line.sku.trim()) &&
     lineIssues.every(
@@ -892,6 +934,15 @@ export function UnplannedReceiptDialog({
         </DialogHeader>
         <form className="space-y-5" onSubmit={submit}>
           <fieldset className="min-w-0 space-y-5" disabled={busy}>
+          <StockSelect
+            label="Estoque de destino"
+            stocks={destinations}
+            stockId={destination?.stock_id || ""}
+            onChange={changeDestination}
+            disabled={busy || uploadingPhoto}
+          />
+          {stockError && <div role="alert" className="flex items-center gap-2 text-sm text-destructive">{stockError.message}
+            <Button type="button" variant="outline" size="sm" onClick={onRetryStocks}>Recarregar estoques</Button></div>}
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="chegada-fornecedor">Fornecedor</Label>

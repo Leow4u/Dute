@@ -1,3 +1,4 @@
+import { assertStockAccess, stockIdOf } from "./customer-stocks.js";
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/https";
 
@@ -87,6 +88,7 @@ export async function cancelShipmentNoticeTransaction(
     if (!actor.customer_code || request.customer_code !== actor.customer_code) {
       throw new HttpsError("permission-denied", "Aviso de outro cliente.");
     }
+    await assertStockAccess(transaction, db, actor, actor.customer_code, stockIdOf(request));
     if (!INBOUND.test(text(request.type))) {
       throw new HttpsError("failed-precondition", "Só avisos de envio podem ser cancelados aqui.");
     }
@@ -114,6 +116,7 @@ export async function cancelShipmentNoticeTransaction(
       statusRef,
       {
         customer_code: request.customer_code,
+        stock_id: stockIdOf(request),
         status: "cancelled",
         operational_status: "cancelled",
         cancelled_at: now,

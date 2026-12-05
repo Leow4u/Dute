@@ -8,6 +8,7 @@ import { AgentAttachmentSchema, attachmentsForDraft, type AgentAttachment } from
 import { FERRAMENTAS_DO_AGENTE } from "./agente-catalogo.js";
 import { cartaoDasRespostas, emOrdem, notasDoPrompt, playbooksDoPrompt, playbooksUsados } from "./agente-comuns.js";
 import { escopoDoAgente, type EscopoDoAgente } from "./agente-escopo.js";
+import { assegurarAgenteDoNucleo } from "./agente-estoque-gerenciado.js";
 import { executarFerramenta, ferramentasDoEscopo, texto, type FerramentaDoAgente } from "./agente-ferramentas.js";
 import { leitorDoAgente } from "./agente-leitor.js";
 import { anexosDaMensagem, lerNotaAnexada, type LerNota } from "./agente-nota.js";
@@ -146,6 +147,7 @@ function comAnexos(cartao: Record<string, unknown> | undefined, atuais: AgentAtt
 
 function conferirDono(dados: Record<string, unknown>, escopo: EscopoDoAgente): void {
   if (dados.user_id !== escopo.uid || dados.customer_code !== escopo.customerCode) throw new HttpsError("permission-denied", "Esta conversa pertence a outro usuário.");
+  if (escopo.audiencia === "cliente" && texto(dados.stock_id) && dados.stock_id !== "store") throw new HttpsError("permission-denied", "Abra esta conversa pelo estoque autorizado no portal.");
   if ((texto(dados.modulo) || "wms") !== escopo.modulo) throw new HttpsError("failed-precondition", "Esta conversa é de outro módulo.");
 }
 
@@ -190,6 +192,7 @@ export async function conversarComDute(db: Firestore, caller: CoreProfile, data:
     descricao: item.descricao,
     entrada: item.entrada,
     executar: async (entrada) => {
+      await assegurarAgenteDoNucleo(db, caller);
       const saida = await executarFerramenta(item, contexto, entrada);
       chamadas.push({ nome: item.nome, saida });
       return saida;
@@ -320,6 +323,7 @@ export async function conversarComDute(db: Firestore, caller: CoreProfile, data:
       }),
     );
   }
+  await assegurarAgenteDoNucleo(db, caller);
   await lote.commit();
 
   // Conversa longa: o que sai da janela vira resumo. A falha aqui nunca derruba a resposta, que já foi gravada.

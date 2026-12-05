@@ -94,11 +94,11 @@ describe("Estoque na v3", () => {
     const fonte = readFileSync(new URL("./estoque.tsx", import.meta.url), "utf8");
     // Só o "Contagem" do cabeçalho vai à entrada; o aviso da abertura vai à tela da abertura, e "Contar este item" à
     // prateleira do item ou à rodada (18/11/2026).
-    expect(fonte.match(/href="\/wms\/contagem"/g)).toHaveLength(1);
-    expect(fonte).toMatch(/\{warehouseWriter \? \(\s*<Button asChild variant="outline">\s*<Link href="\/wms\/contagem">/);
+    expect(fonte).toContain('href={stockHref("/wms/contagem", customerCode, stockId)}');
+    expect(fonte).toMatch(/\{warehouseWriter \? \(\s*<Button asChild variant="outline">\s*<Link href=\{stockHref\("\/wms\/contagem", customerCode, stockId\)\}>/);
     expect(fonte).toMatch(/warehouseWriter \? \(\s*<Button asChild variant="outline" size="sm">\s*<Link href=\{ROTA_DA_ABERTURA\}>/);
     expect(fonte).toContain("const contar = contarOItem(item.locations);");
-    expect(fonte).toMatch(/\{warehouseWriter \? \(\s*<div className="mt-auto flex[\s\S]{0,400}?<Link href=\{contar\.href\}>/);
+    expect(fonte).toMatch(/\{warehouseWriter \? \(\s*<div className="mt-auto flex[\s\S]{0,400}?<Link href=\{stockHref\(contar\.href, customerCode, stockId\)\}>/);
     expect(fonte).toMatch(/\{warehouseWriter \? \(\s*<div className="mt-auto flex/);
     expect(fonte).toContain('{tab === "history" && warehouseWriter ? (');
   });
@@ -280,6 +280,9 @@ describe("as datas de entrada na ficha (FIFO por data, parte 6)", () => {
     const route = functionRoute(caminho, "GET");
     expect(route?.name).toBe("getStockDates");
     expect(await route?.payload(caminho)).toEqual({ customer_code: "BTG Pactual", sku_code: "BTG-000214" });
+    expect(await route?.payload(caminho, { headers: { "x-stock-id": "inst" } })).toEqual({
+      customer_code: "BTG Pactual", sku_code: "BTG-000214", stock_id: "inst",
+    });
     expect(functionRoute(caminho, "POST")).toBeNull();
 
     const chamadas: string[] = [];

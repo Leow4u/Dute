@@ -67,7 +67,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
+import { recordCustomerCode } from "@/lib/active-customer";
 import { useActiveCustomer } from "@/lib/active-customer-context";
+import { recordStockId, stockDisplayName } from "@/lib/wms/stock-scope";
 import { useAppUser } from "@/lib/auth";
 import { useAnuncio } from "@/lib/carregando/anunciador";
 import { useContagemLembrada, type ContagensDaLista } from "@/lib/carregando/contagem-lembrada";
@@ -128,11 +130,11 @@ import {
 import { groupWarehouseOrders, queueTasks, type OrderGroup } from "@/lib/warehouse-ops/orders";
 import {
   buildBalanceValidation,
+  fetchApprovalBalances,
   formatRequestAge,
   requestSummary,
   requestTitle,
   type CustomerRequest,
-  type StockBalance,
 } from "./customer-requests";
 
 const numberFormatter = new Intl.NumberFormat("pt-BR");
@@ -192,6 +194,11 @@ function orderItems(order: OrderGroup) {
   return order.pick?.items ?? order.pack?.items ?? order.ship?.items ?? [];
 }
 
+function orderSource(order: OrderGroup) {
+  const tasks = [order.pick, order.pack, order.ship];
+  return tasks.find((task) => task?.stock_name || task?.stock_id) ?? order.pick ?? order.pack ?? order.ship;
+}
+
 /** "116 itens · 3.335 un. · 42 volumes · lacre 88231": a linha do pedido e o diálogo de cancelar. */
 export function orderMeta(order: OrderGroup) {
   const items = orderItems(order);
@@ -199,6 +206,7 @@ export function orderMeta(order: OrderGroup) {
   const seal = order.ship?.seal_code ?? order.pack?.seal_code;
   const volumes = Number(order.ship?.package_count ?? order.pack?.package_count ?? 0) || 0;
   return [
+    `Estoque de origem · ${stockDisplayName(orderSource(order) ?? {})}`,
     items.length ? `${items.length} ${items.length === 1 ? "item" : "itens"}` : null,
     units ? `${numberFormatter.format(units)} un.` : null,
     volumes ? textoDeVolumes(volumes) : null,
@@ -322,8 +330,7 @@ export default function Pedidos() {
   });
   const balances = useQuery({
     queryKey: ["stock-balances", "customer-requests"],
-    queryFn: () =>
-      fetchJson<{ items: StockBalance[] }>("/api/stock-balances?limit=500"),
+    queryFn: fetchApprovalBalances,
     enabled: decider,
     refetchInterval: 120_000,
     retry: 1,
@@ -904,7 +911,7 @@ export default function Pedidos() {
                     {request ? (
                       <LinhaParaAprovar
                         request={request}
-                        validation={buildBalanceValidation(request, balances.data?.items, balances.isLoading, Boolean(balances.error))}
+                        validation={buildBalanceValidation(request, balances.data, balances.isLoading, Boolean(balances.error))}
                         linhas={linhas}
                         variant={variante(`approve:${request.id}`)}
                         onAprovar={() => decidir(request, "aprovar")}
@@ -1154,7 +1161,7 @@ export default function Pedidos() {
               <DialogHeader>
                 <DialogTitle>Cancelar pedido {dialogoVisivel.order.orderNumber}</DialogTitle>
                 <p className="text-sm font-medium text-muted-foreground">
-                  {[cliente.name, orderMeta(dialogoVisivel.order)].filter(Boolean).join(" · ")}
+                  {[recordCustomerCode(orderSource(dialogoVisivel.order)), orderMeta(dialogoVisivel.order)].filter(Boolean).join(" · ")}
                 </p>
               </DialogHeader>
               <CancelarPedidoView
@@ -1651,7 +1658,7 @@ export function OrderRow({
         actionsClassName={volumes ? "hidden sm:flex sm:flex-wrap sm:justify-end" : "hidden sm:flex"}
       />
       {/* A caixa só aparece enquanto o pedido está para separar: depois, o item já saiu dela. */}
-      {open && items.length && !volumes ? <ItemList items={items} cliente={order.stage === "separar" ? order.pick?.customer_code : undefined} /> : null}
+      {open && items.length && !volumes ? <ItemList items={items} clienteDoPedido={recordCustomerCode(orderSource(order))} stockId={recordStockId(orderSource(order))} cliente={order.stage === "separar" ? order.pick?.customer_code : undefined} /> : null}
       {/* No celular os botões vêm depois da lista do que separar. */}
       {acoes || menu || evento ? (
         <div className="flex gap-2 px-4 pb-4 pt-3 sm:hidden">
@@ -1661,7 +1668,7 @@ export function OrderRow({
         </div>
       ) : null}
       {/* As caixas que o pedido abriu e que ainda estão com a etiqueta velha: a última linha do pedido. */}
-      {volumes ? <EtiquetasDeCaixaDoPedido items={items} cliente={order.pick?.customer_code ?? order.ship?.customer_code} pedido={order.orderId ?? order.key} /> : null}
+      {volumes ? <EtiquetasDeCaixaDoPedido items={items} stockId={recordStockId(orderSource(order))} cliente={order.pick?.customer_code ?? order.ship?.customer_code} pedido={order.orderId ?? order.key} /> : null}
     </div>
   );
 }
@@ -1671,10 +1678,10 @@ export function OrderRow({
  * .dc.html): as caixas que o pedido abriu e cuja etiqueta não é a do saldo de
  * agora, com "Imprimir". Sem caixa para trocar, nada.
  */
-function EtiquetasDeCaixaDoPedido({ items, cliente, pedido }: { items: NonNullable<WarehouseTask["items"]>; cliente?: string | null; pedido: string }) {
+function EtiquetasDeCaixaDoPedido({ items, cliente, stockId, pedido }: { items: NonNullable<WarehouseTask["items"]>; cliente?: string | null; stockId: string; pedido: string }) {
   // Só lê as caixas do cliente quando alguma linha do pedido saiu de caixa.
   const saiuDeCaixa = items.some((item) => item.separated_boxes?.length);
-  const caixas = useCaixasDoCliente(saiuDeCaixa ? cliente : null);
+  const caixas = useCaixasDoCliente(saiuDeCaixa ? cliente : null, stockId);
   const paraTrocar = useMemo(() => (caixas.data ? etiquetasParaTrocar(items, caixas.data) : []), [items, caixas.data]);
   // Com o pedido junto, a volta das etiquetas é ao pedido.
   return <AvisoDeEtiquetasDeCaixa quantas={paraTrocar.length} href={paraTrocar.length ? labelsUrl({ boxes: paraTrocar.map((caixa) => caixa.code), order: pedido }) : null} />;
@@ -1729,10 +1736,10 @@ export { codigosDoItem } from "@/lib/warehouse-ops/lista-de-separacao";
  * unidades e, em cada linha, a foto, o nome com o tamanho ("Polo Masculino
  * Piquet Preto · GG"), os códigos, a caixa onde o item está e a quantidade.
  */
-export function ItemList({ items, cliente }: { items: NonNullable<WarehouseTask["items"]>; cliente?: string | null }) {
+export function ItemList({ items, cliente, clienteDoPedido, stockId }: { items: NonNullable<WarehouseTask["items"]>; cliente?: string | null; clienteDoPedido?: string; stockId?: string }) {
   // Mesma foto do Estoque: quem separa confere o item pela imagem.
-  const photoFor = useItemPhotos();
-  const grupos = useListaDeSeparacao(items, cliente);
+  const photoFor = useItemPhotos(true, clienteDoPedido ?? cliente, stockId);
+  const grupos = useListaDeSeparacao(items, cliente, stockId);
   return (
     <div className="border-t border-border/50 bg-muted/30 px-4 pb-2 md:px-5 md:pl-[4.6rem]">
       {grupos.map((grupo) => (

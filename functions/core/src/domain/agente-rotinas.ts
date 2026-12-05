@@ -1,3 +1,4 @@
+import { estoqueGerenciado } from "./agente-estoque-gerenciado.js";
 import { createHash, randomUUID } from "node:crypto";
 
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
@@ -257,6 +258,8 @@ export async function pegarRotinasVencidas(db: Firestore, agora: Date, limite = 
   const lidas = await db.collection(ROUTINES_COLLECTION).where("next_run_at", "<=", agoraIso).limit(limite).get();
   const pegas: RotinaVencida[] = [];
   for (const doc of lidas.docs) {
+    const user = await db.collection("users").doc(String(doc.get("user_id"))).get();
+    if (user.get("role") === "cliente" && await estoqueGerenciado(db, String(doc.get("customer_code")))) continue;
     const rotina = await db.runTransaction(async (transaction) => {
       const dados = (await transaction.get(doc.ref)).data();
       if (!dados || dados.active !== true || typeof dados.next_run_at !== "string" || dados.next_run_at > agoraIso) return null;

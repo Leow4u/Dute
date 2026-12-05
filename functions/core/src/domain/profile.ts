@@ -1,3 +1,4 @@
+import { assegurarAgenteDoNucleo } from "./agente-estoque-gerenciado.js";
 import type { Firestore } from "firebase-admin/firestore";
 import { HttpsError, type CallableRequest } from "firebase-functions/https";
 
@@ -60,6 +61,7 @@ export async function requireDuteCaller(db: Firestore, request: CallableRequest<
   assertAgenteLiberado(projectId);
   const auth = assertAuth(request);
   const profile = await loadProfile(db, auth.uid, auth.token.email, auth.token.name);
+  await assegurarAgenteDoNucleo(db, profile);
   const problema = agenteProblem(profile.role);
   if (problema) throw new HttpsError("permission-denied", problema);
   return profile;

@@ -1,0 +1,88 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const api = vi.hoisted(() => ({
+  save: vi.fn(),
+  stocks: [
+    { stock_id: "store", name: "STORE", allowed_user_ids: [], legacy_open: true },
+    { stock_id: "inst", name: "INSTITUCIONAL", allowed_user_ids: ["ana"], legacy_open: false },
+  ],
+  users: [
+    { uid: "ana", name: "Ana", email: "ana@example.com" },
+    { uid: "bia", name: "Bia", email: "bia@example.com" },
+  ],
+}));
+vi.mock("@/lib/active-customer-context", () => ({
+  useActiveCustomer: () => ({ code: "BTG Pactual", active: { name: "BTG" } }),
+}));
+vi.mock("@/lib/wms/customer-stocks", () => ({
+  useStockManagement: () => ({ data: { stocks: api.stocks, users: api.users } }),
+  useStockSkus: () => ({ data: { items: [] } }),
+  saveStock: api.save,
+}));
+vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
+import GerenciarEstoques from "./gerenciar-estoques";
+
+let root: Root;
+let client: QueryClient;
+beforeEach(async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.save.mockReset().mockResolvedValue({ name: "EVENTOS" });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const div = document.createElement("div");
+  document.body.appendChild(div);
+  root = createRoot(div);
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <GerenciarEstoques />
+      </QueryClientProvider>,
+    ),
+  );
+});
+afterEach(() => {
+  act(() => root.unmount());
+  client.clear();
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+});
+function clickText(text: string) {
+  const button = Array.from(document.querySelectorAll("button")).find((b) =>
+    b.textContent?.trim() === text || b.querySelector('[data-atual]')?.textContent?.trim() === text,
+  );
+  expect(button).toBeDefined();
+  return act(async () => {
+    button!.click();
+  });
+}
+
+describe("gerenciar estoques do cliente ativo", () => {
+  it("cria com nome livre, começa sem acesso e envia somente as pessoas escolhidas", async () => {
+    await clickText("Novo estoque");
+    const input = document.querySelector<HTMLInputElement>("#stock-name")!;
+    const checks = [...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+    expect(checks.every((check) => !check.checked)).toBe(true);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, " EVENTOS ");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      checks[1].click();
+    });
+    await clickText("Criar estoque");
+    expect(api.save).toHaveBeenCalledWith("BTG Pactual", "EVENTOS", ["bia"], undefined);
+  });
+
+  it("revoga a última pessoa e mantém o estoque", async () => {
+    const open = document.querySelector<HTMLButtonElement>(
+      'button[aria-label^="Gerenciar acesso de INSTITUCIONAL"]',
+    )!;
+    await act(async () => open.click());
+    const check = document.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    expect(check.checked).toBe(true);
+    await act(async () => check.click());
+    await clickText("Salvar acessos");
+    expect(api.save).toHaveBeenCalledWith("BTG Pactual", "", [], "inst");
+  });
+});

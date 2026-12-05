@@ -5,6 +5,7 @@ import { HttpsError } from "firebase-functions/https";
 import { z } from "genkit";
 
 import { BOX_STATUS_STORED, ajustesDaCaixa, unidadesDaCaixaAgora } from "./box-balance.js";
+import { stockIdOf } from "./customer-stocks.js";
 import { createEvent, type OperationalActor } from "./operations.js";
 import { WAREHOUSE_BOXES_COLLECTION } from "./warehouse-boxes.js";
 
@@ -153,7 +154,7 @@ export async function recordBoxBalanceLabelPrint(db: Firestore, raw: unknown, ac
             entity_id: code,
             customer_code: text(box.customer_code),
             occurred_at: occurredAt,
-            payload: clean({ box_code: code, location_id: location || undefined, balance_units: balance, balance_at: balanceAt || undefined, print_count: count }),
+            payload: clean({ box_code: code, stock_id: stockIdOf(box), location_id: location || undefined, balance_units: balance, balance_at: balanceAt || undefined, print_count: count }),
             source: EVENT_SOURCE,
           },
           actor,

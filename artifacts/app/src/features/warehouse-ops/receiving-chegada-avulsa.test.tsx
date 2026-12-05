@@ -29,6 +29,12 @@ const estado = vi.hoisted(() => {
       produto: { id: codigo, cod_cliente: codigo, cod_cliente_key: codigo, produto: `Camisa ${codigo}`, customer_code: "BTG Pactual" },
     };
   });
+  const store = catalogo[89]!;
+  const institutional = {
+    sku: { ...store.sku, id: "BTG-INST-090", sku_code: "BTG-INST-090", cod_btg: "BTG-INST-090", stock_id: "inst" },
+    produto: { ...store.produto, id: "INST-PROD-090", stock_id: "inst" },
+  };
+  catalogo.push(institutional);
   // `segurar` deixa a leitura do catálogo pendente até a promessa resolver; `falhar` faz a leitura recusar.
   return { PAGINA_PADRAO, catalogo, chamadas: [] as string[], customerCode: "BTG Pactual", segurar: null as Promise<void> | null, falhar: false };
 });
@@ -47,10 +53,10 @@ vi.mock("@/lib/warehouse-ops/model", async (importOriginal) => {
       const limite = Number(searchParams.get("limit")) || estado.PAGINA_PADRAO;
       const decrescente = [...estado.catalogo].reverse();
       if (pathname === "/api/skus") {
-        return { items: decrescente.map((item) => item.sku).slice(0, limite), total: estado.catalogo.length };
+        return { items: decrescente.map((item) => item.sku).slice(0, limite), total: estado.catalogo.length, has_more: false };
       }
       if (pathname === "/api/products") {
-        return { items: decrescente.map((item) => item.produto).slice(0, limite), total: estado.catalogo.length };
+        return { items: decrescente.map((item) => item.produto).slice(0, limite), total: estado.catalogo.length, has_more: false };
       }
       throw new Error(`Chamada inesperada: ${url}`);
     },
@@ -234,9 +240,11 @@ describe("as buscas de catálogo das telas do WMS", () => {
   it("toda leitura de /api/skus e /api/products de um formulário pede o limite", () => {
     for (const arquivo of ["./receiving.tsx", "./inventory.tsx", "./exceptions.tsx"]) {
       const fonte = readFileSync(new URL(arquivo, import.meta.url), "utf8");
-      // Qualquer forma da chamada (genérico, aspas); um hook compartilhado de
-      // busca de catálogo terá de entrar nesta lista.
-      const leituras = [...fonte.matchAll(/fetchJson(?:<[^>]*>)?\(\s*["'`]\/api\/(?:skus|products)([^"'`]*)["'`]/g)];
+      if (arquivo === "./inventory.tsx") {
+        expect(fonte).toContain("fetchStockProductLookup(customerCode,");
+        continue;
+      }
+      const leituras = [...fonte.matchAll(/(?:fetchJson|fetchWarehouseRows)(?:<[^>]*>)?\(\s*["'`]\/api\/(?:skus|products)([^"'`]*)["'`]/g)];
       expect(leituras.length, arquivo).toBeGreaterThan(0);
       for (const leitura of leituras) {
         expect(leitura[1], `${arquivo}: ${leitura[0]}`).toMatch(/^\?limit=\d+$/);
@@ -248,6 +256,48 @@ describe("as buscas de catálogo das telas do WMS", () => {
 
 
 describe("a intenção de registrar chegada avulsa", () => {
+  it("preserva os rascunhos por destino quando os dois estoques usam o mesmo código de produto", async () => {
+    await renderDialog({ stocks: [{ stock_id: "store", name: "STORE" }, { stock_id: "inst", name: "INSTITUCIONAL" }] });
+    const code = "A.01.0806.090.GG";
+    const documentField = () => document.querySelector<HTMLInputElement>("#chegada-documento")!;
+    async function selectStock(stockId: string) {
+      await act(async () => {
+        const select = document.querySelector<HTMLSelectElement>("select")!;
+        select.value = stockId;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    }
+    await digitar("Código do produto da linha 1", code);
+    await esperar(() => campo("SKU da linha 1").value === "BTG-000090", "o SKU do STORE");
+    await typeDocument("NF-STORE");
+    await selectStock("inst");
+    await esperar(() => client.getQueryData(["receiving-product-lookup", "BTG Pactual", "inst"]) !== undefined, "o catálogo institucional");
+    expect(campo("Código do produto da linha 1").value).toBe("");
+    expect(campo("SKU da linha 1").value).toBe("");
+    expect(documentField().value).toBe("");
+    await submit();
+    expect(props.onCreate).not.toHaveBeenCalled();
+
+    await digitar("Código do produto da linha 1", code);
+    await esperar(() => campo("SKU da linha 1").value === "BTG-INST-090", "o SKU do institucional");
+    await typeDocument("NF-INST");
+    await selectStock("store");
+    expect(campo("SKU da linha 1").value).toBe("BTG-000090");
+    expect(documentField().value).toBe("NF-STORE");
+    await submit();
+    expect(props.onCreate).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      stock_id: "store", invoice_number: "NF-STORE", items: [expect.objectContaining({ sku_code: "BTG-000090", client_item_code: code })],
+    }));
+
+    await selectStock("inst");
+    expect(campo("SKU da linha 1").value).toBe("BTG-INST-090");
+    expect(documentField().value).toBe("NF-INST");
+    await submit();
+    expect(props.onCreate).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      stock_id: "inst", invoice_number: "NF-INST", items: [expect.objectContaining({ sku_code: "BTG-INST-090", client_item_code: code })],
+    }));
+  });
+
   it("preserva formulário e payload exato após falha, trava envio síncrono e só limpa depois de sucesso", async () => {
     let resolve!: () => void;
     const onCreate = vi.fn().mockRejectedValueOnce(new Error("Sem conexão"))
@@ -285,7 +335,7 @@ describe("a intenção de registrar chegada avulsa", () => {
     await submit();
     // Refetch pode trazer o cadastro recém-criado ou a própria chegada; replay
     // precisa mandar o recibo original, independentemente do catálogo atual.
-    await act(async () => { client.setQueryData(["receiving-product-lookup", "BTG Pactual"], []); });
+    await act(async () => { client.setQueryData(["receiving-product-lookup", "BTG Pactual", "store"], []); });
     await renderDialog({ receipts: [{ id: "receiving:criada", title: "AVL-001", customer_code: "BTG Pactual", invoice_number: "046143", status: "created", items: [{ client_item_code: "A.01.0806.090.GG", expected_quantity: 1 }] }] });
     await submit();
     expect(onCreate).toHaveBeenCalledTimes(2);

@@ -48,8 +48,11 @@ export function browserCartStorage(): CartStorage | null {
 }
 
 /** Por cliente e por pessoa: quem entra depois no mesmo aparelho não abre o pedido de outro. */
-export function cartStorageKey(customerCode: string, uid: string) {
-  return customerCode && uid ? `dute.portal.pedido.${customerCode}.${uid}` : "";
+export function cartStorageKey(customerCode: string, uid: string, stockId = "store") {
+  if (!customerCode || !uid || !stockId) return "";
+  // Os pedidos já guardados antes da divisão pertencem ao estoque original.
+  return stockId === "store" ? `dute.portal.pedido.${customerCode}.${uid}`
+    : `dute.portal.pedido-estoque.${JSON.stringify([customerCode, uid, stockId])}`;
 }
 
 function quantities(value: unknown): Record<string, number> {

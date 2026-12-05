@@ -1,13 +1,18 @@
 import type { QueryClient } from "@tanstack/react-query";
 import {
-  clientOverviewQueryKey, getRequests, type ClientOverview, type ClientRequest, type CreateClientRequestPayload,
+  overviewKey, getRequests, type ClientOverview, type ClientRequest, type CreateClientRequestPayload,
 } from "./shared";
 
 /** Muda só o pedido desta operação. Uma recusa nunca desfaz outro pedido enviado em paralelo. */
 export function atualizarHistorico(
   client: QueryClient, cliente: string | undefined, atualizar: (pedidos: ClientRequest[]) => ClientRequest[],
+  accessKey?: string, stockId?: string,
 ) {
-  client.setQueryData<ClientOverview>(clientOverviewQueryKey, (atual) => {
+  const scope = overviewKey(accessKey);
+  client.setQueriesData<ClientOverview>({
+    queryKey: scope,
+    predicate: q => q.queryKey.length === scope.length || (Boolean(accessKey) && (!stockId || q.queryKey[scope.length] === stockId)),
+  }, (atual) => {
     if (!atual || atual.customer?.code !== cliente) return atual;
     return { ...atual, request_history: atualizar(atual.request_history ?? getRequests(atual)) };
   });
@@ -17,6 +22,7 @@ export function pedidoEmEnvio(payload: CreateClientRequestPayload): ClientReques
   return {
     id: `envio-${payload.idempotency_key}`,
     type: payload.type,
+    stock_id: payload.stock_id || "store",
     status: "enviando",
     reserva_no_cache: "reservar",
     title: payload.title,

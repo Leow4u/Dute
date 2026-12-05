@@ -1,5 +1,6 @@
+import { stockIdOf } from "./customer-stocks.js";
 import type { AgentAttachment } from "./agent-attachments.js";
-import type { Firestore, QuerySnapshot } from "firebase-admin/firestore";
+import type { Firestore, Query, QueryDocumentSnapshot, QuerySnapshot } from "firebase-admin/firestore";
 
 import { isPortalOrder, PORTAL_INVOICE_LABEL, PORTAL_ORDER_LABEL, portalInvoiceStatus, portalOrderStatus, portalTrackingRequestId } from "../api/shared/status-do-portal.js";
 import { isPublishedToCustomer, loadKnowledgeContext, type KnowledgeAudience } from "./agent-knowledge.js";
@@ -18,6 +19,9 @@ import { sentidoDoMovimento } from "./sentido-do-movimento.js";
 export type AgentScope = {
   customerCode: string;
   audience: KnowledgeAudience;
+  stockId?: string;
+  stockName?: string;
+  managedStocks?: boolean;
 };
 
 /** Consultas que o Agent Dute oferece ao modelo (nomes das ferramentas). */
@@ -161,10 +165,29 @@ function itemView(item: Row) {
   };
 }
 
-async function inventoryRows(db: Firestore, scope: AgentScope) {
+export function inAgentStock(row: Record<string, unknown> | undefined, stockId?: string) {
+  return !!row && (stockId === undefined || stockIdOf(row) === stockId);
+}
+
+/** Aplica o limite após o estoque: documentos antigos do STORE podem não ter stock_id. */
+export async function recentStockDocuments(source: Query, stockId: string | undefined, limit: number) {
+  if (!stockId) return (await source.limit(limit).get()).docs;
+  const size = Math.min(limit, 250);
+  const records: QueryDocumentSnapshot[] = [];
+  let cursor: QueryDocumentSnapshot | undefined;
+  while (records.length < limit) {
+    const page: QuerySnapshot = await (cursor ? source.startAfter(cursor) : source).limit(size).get();
+    records.push(...page.docs.filter(doc => inAgentStock(doc.data(), stockId)));
+    if (page.size < size) break;
+    cursor = page.docs.at(-1);
+  }
+  return records.slice(0, limit);
+}
+
+export async function inventoryRows(db: Firestore, scope: AgentScope) {
   return rows(
     await db.collection("client_inventory").where("customer_code", "==", scope.customerCode).get(),
-  );
+  ).filter(row => inAgentStock(row, scope.stockId));
 }
 
 export async function stockSummary(db: Firestore, scope: AgentScope) {
@@ -268,24 +291,22 @@ function requestView(request: Row, tracking: Row | undefined, now: Date) {
 const PORTAL_ORDER_READ_CAP = 500;
 
 async function recentRequests(db: Firestore, scope: AgentScope) {
-  return rows(
-    await db
-      .collection("client_request_status")
-      .where("customer_code", "==", scope.customerCode)
-      .orderBy("updated_at", "desc")
-      .limit(PORTAL_ORDER_READ_CAP)
-      .get(),
-  );
+  const query = db.collection("client_request_status")
+    .where("customer_code", "==", scope.customerCode)
+    .orderBy("updated_at", "desc");
+  return (await recentStockDocuments(query, scope.stockId, PORTAL_ORDER_READ_CAP)).map(doc => ({ ...doc.data(), id: doc.id }) as Row);
 }
 
 async function trackingByRequest(db: Firestore, scope: AgentScope) {
-  const snapshot = await db.collection("client_order_tracking")
+  const query = db.collection("client_order_tracking")
     .where("customer_code", "==", scope.customerCode)
     .orderBy("updated_at", "desc")
-    .limit(PORTAL_ORDER_READ_CAP)
-    .select("customer_request_id", "status", "due_at", "order_number")
-    .get();
-  return new Map(rows(snapshot).map((row) => [portalTrackingRequestId(row), row]));
+    .select("stock_id", "customer_request_id", "status", "due_at", "order_number", "updated_at");
+  const docs = await recentStockDocuments(query, scope.stockId, PORTAL_ORDER_READ_CAP);
+  return new Map(docs.map(doc => {
+    const row: Row = { ...doc.data(), id: doc.id };
+    return [portalTrackingRequestId(row), row];
+  }));
 }
 
 export type OrderFilter = "andamento" | "concluidos" | "recusados" | "atrasados" | "todos";
@@ -322,13 +343,14 @@ async function trackingForRequest(db: Firestore, scope: AgentScope, request: Row
   const knownId = text(request.order_id);
   const id = knownId && !knownId.includes("/") ? knownId : `ord_${request.id}`;
   const snapshot = await collection.doc(id).get();
-  if (snapshot.exists && snapshot.get("customer_code") === scope.customerCode) {
+  if (snapshot.exists && snapshot.get("customer_code") === scope.customerCode && inAgentStock(snapshot.data(), scope.stockId)) {
     const row: Row = { ...snapshot.data(), id: snapshot.id };
     if (portalTrackingRequestId(row) === request.id) return row;
   }
-  const linked = await collection.where("customer_code", "==", scope.customerCode)
-    .where("customer_request_id", "==", request.id).limit(1).get();
-  return rows(linked)[0];
+  const linked = collection.where("customer_code", "==", scope.customerCode)
+    .where("customer_request_id", "==", request.id);
+  const [doc] = await recentStockDocuments(linked, scope.stockId, 1);
+  return doc ? { ...doc.data(), id: doc.id } as Row : undefined;
 }
 
 export async function orderDetails(db: Firestore, scope: AgentScope, reference: string) {
@@ -336,7 +358,7 @@ export async function orderDetails(db: Firestore, scope: AgentScope, reference: 
   let request: Row | undefined;
   if (wanted && !wanted.includes("/")) {
     const snapshot = await db.collection("client_request_status").doc(wanted).get();
-    if (snapshot.exists && snapshot.data()?.customer_code === scope.customerCode) {
+    if (snapshot.exists && snapshot.data()?.customer_code === scope.customerCode && inAgentStock(snapshot.data(), scope.stockId)) {
       request = { ...(snapshot.data() as Record<string, unknown>), id: snapshot.id };
     }
   }
@@ -355,7 +377,7 @@ export async function orderDetails(db: Firestore, scope: AgentScope, reference: 
     db.collection("customer_requests").doc(request.id).get(),
     isPortalOrder(request) ? trackingForRequest(db, scope, request) : undefined,
   ]);
-  const sourceData = source.exists && source.data()?.customer_code === scope.customerCode ? source.data() ?? {} : {};
+  const sourceData = source.exists && source.data()?.customer_code === scope.customerCode && inAgentStock(source.data(), scope.stockId) ? source.data() ?? {} : {};
   const items = Array.isArray(sourceData.items) ? (sourceData.items as Array<Record<string, unknown>>) : [];
   return {
     encontrado: true,
@@ -397,16 +419,12 @@ export async function movementSummary(
   }
   // Só os do cliente, na consulta: filtrar depois do limite deixava o volume
   // de outro cliente no período esconder os movimentos deste.
-  let movements = rows(
-    await db
-      .collection("movements")
-      .where("customer_code", "==", scope.customerCode)
-      .where("data", ">=", from.toISOString())
-      .where("data", "<", to.toISOString())
-      .orderBy("data", "desc")
-      .limit(MOVEMENTS_READ)
-      .get(),
-  );
+  const query = db.collection("movements")
+    .where("customer_code", "==", scope.customerCode)
+    .where("data", ">=", from.toISOString())
+    .where("data", "<", to.toISOString())
+    .orderBy("data", "desc");
+  let movements = (await recentStockDocuments(query, scope.stockId, MOVEMENTS_READ)).map(doc => ({ ...doc.data(), id: doc.id }) as Row);
   let summedFrom = input.de;
   let cutNote: string | undefined;
   if (movements.length === MOVEMENTS_READ) {
@@ -535,7 +553,7 @@ export type HistoryMessage = {
  */
 export async function recentHistory(
   db: Firestore,
-  input: { conversationId: string; customerCode: string; userId: string },
+  input: { conversationId: string; customerCode: string; userId: string; stockId?: string },
   limit = 20,
 ): Promise<HistoryMessage[]> {
   const snapshot = await db
@@ -547,6 +565,7 @@ export async function recentHistory(
     .limit(limit)
     .get();
   return snapshot.docs
+    .filter(doc => inAgentStock(doc.data(), input.stockId))
     .map((doc) => {
       const data = doc.data();
       return {

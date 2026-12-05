@@ -1,3 +1,5 @@
+import { conferirEstoqueDeEventos, itemDoEstoqueDeEventos } from "./eventos/estoque.js";
+import type { StockActor } from "./customer-stocks.js";
 import { createHash } from "node:crypto";
 
 import { FieldValue, type Firestore, type Transaction } from "firebase-admin/firestore";
@@ -68,10 +70,10 @@ export async function readEventAvailability(tx: Transaction, db: Firestore, inpu
     tx.get(eventCalendarRef(db, customerCode, skuCode)),
     tx.get(db.collection("event_reservations").where("customer_code", "==", customerCode).where("sku_code", "==", skuCode)),
   ]);
-  const commitments = snapshot.docs.map((doc) => doc.data() as EventCommitment);
+  const commitments = snapshot.docs.filter((doc) => itemDoEstoqueDeEventos(doc.data())).map((doc) => doc.data() as EventCommitment);
   let freeInExpedition = input.freeInExpedition ?? 0;
   if (input.freeInExpedition === undefined && commitments.some((entry) => (entry.pending_putaway_qty ?? 0) > 0)) {
-    const balances = await readRows(tx, skuBalancesQuery(db, customerCode, skuCode));
+    const balances = (await readRows(tx, skuBalancesQuery(db, customerCode, skuCode))).filter(row => itemDoEstoqueDeEventos(row.data));
     freeInExpedition = expeditionFree(balances);
   }
   // No teste da baixa, available mede o que se pode retirar desta origem preservando o pico da agenda.
@@ -122,7 +124,7 @@ async function previewInTransaction(tx: Transaction, db: Firestore, customerCode
   const totals = new Map<string, number>();
   for (const item of input.items) totals.set(item.sku_code, (totals.get(item.sku_code) ?? 0) + item.quantity);
   return Promise.all([...totals].map(async ([sku_code, quantity]) => {
-    const balances = await readRows(tx, skuBalancesQuery(db, customerCode, sku_code));
+    const balances = (await readRows(tx, skuBalancesQuery(db, customerCode, sku_code))).filter(row => itemDoEstoqueDeEventos(row.data));
     const availability = await readEventAvailability(tx, db, {
       customerCode, skuCode: sku_code, period: input, quantity, returnBufferDays: input.return_buffer_days,
       freeStock: clientSplit(balances).qty_available, freeInExpedition: expeditionFree(balances), excludeRequestId: input.exclude_request_id,
@@ -131,8 +133,11 @@ async function previewInTransaction(tx: Transaction, db: Firestore, customerCode
   }));
 }
 
-export async function previewEventReservation(db: Firestore, customerCode: string, input: PreviewInput) {
-  const results = await db.runTransaction((tx) => previewInTransaction(tx, db, customerCode, input));
+export async function previewEventReservation(db: Firestore, customerCode: string, input: PreviewInput, actor?: StockActor) {
+  const results = await db.runTransaction(async tx => {
+    if (actor) await conferirEstoqueDeEventos(tx, db, actor, customerCode);
+    return previewInTransaction(tx, db, customerCode, input);
+  });
   return {
     items: results.map(({ sku_code, quantity, available }) => ({ sku_code, quantity, available })),
     conflicts: results.flatMap(({ sku_code, conflicts }) => conflicts.map((conflict) => ({ ...conflict, sku_code }))),

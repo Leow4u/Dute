@@ -193,6 +193,7 @@ function complete(r: Receipt, extra: Row = {}, k = key("complete")) {
 }
 /** O aviso de envio do portal, vinculado à chegada no Receber; devolve o id dele. */
 async function avisoVinculado(r: Receipt) {
+  await db.doc("users/cli-1").set({ role: "cliente", customer_code: r.customer });
   const aviso = (await createCustomerRequestTransaction(
     db,
     {

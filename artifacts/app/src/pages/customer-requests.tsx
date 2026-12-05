@@ -32,6 +32,8 @@ import { canDecideRequests, humanApiError } from "@/lib/permissions";
 import { useItemPhotos } from "@/lib/use-item-photos";
 import { cn } from "@/lib/utils";
 import { recordCustomerCode } from "@/lib/active-customer";
+import { recordStockId, stockDisplayName } from "@/lib/wms/stock-scope";
+import { fetchWarehouseRows } from "@/lib/warehouse-rows";
 import { erroDaResposta } from "@/lib/erro-da-resposta";
 import { FalhaNaLeitura } from "@/components/ui/erro-na-leitura";
 import { CartaoComBrilho, Esqueleto } from "@/components/ui/esqueleto";
@@ -60,6 +62,7 @@ export type StockBalance = {
   id?: string | number | null;
   _docId?: string | null;
   customer_code?: string | null;
+  stock_id?: string | null;
   sku_code?: string | null;
   cod_sku?: string | null;
   client_item_code?: string | null;
@@ -74,10 +77,9 @@ export type StockBalance = {
   status?: string | null;
 };
 
-type StockBalanceResponse = {
-  items: StockBalance[];
-  total: number;
-};
+export function fetchApprovalBalances() {
+  return fetchWarehouseRows<StockBalance>("/api/stock-balances?limit=500");
+}
 
 type RequestAction = "approve" | "reject" | "close";
 
@@ -419,12 +421,12 @@ function getStockBalanceAvailable(balance: StockBalance) {
 function findStockBalancesForLine(
   balances: StockBalance[],
   line: RequestValidationLine,
-  customerCode?: string,
+  request: CustomerRequest,
 ) {
+  const customerCode = recordCustomerCode(request);
+  const stockId = recordStockId(request);
   return balances.filter((balance) => {
-    const balanceCustomer = firstNonEmpty(balance.customer_code);
-    const sameCustomer =
-      !customerCode || !balanceCustomer || balanceCustomer === customerCode;
+    if (recordCustomerCode(balance) !== customerCode || recordStockId(balance) !== stockId) return false;
     const sameSku =
       line.skuCode && getStockBalanceSku(balance) === line.skuCode;
     const sameClientItem =
@@ -435,7 +437,7 @@ function findStockBalancesForLine(
     const shelf = areaDePassagem(getStockBalanceLocation(balance)) === null;
 
     return (
-      sameCustomer && sameLocation && shelf && Boolean(sameSku || sameClientItem)
+      sameLocation && shelf && Boolean(sameSku || sameClientItem)
     );
   });
 }
@@ -603,7 +605,7 @@ export function buildBalanceValidation(
     const matches = findStockBalancesForLine(
       balances,
       line,
-      request.customer_code,
+      request,
     );
 
     if (matches.length === 0) {
@@ -1049,6 +1051,8 @@ export function requestSummary(request: CustomerRequest) {
   return [
     requestTypeLabel(request.type),
     recordCustomerCode(request),
+    isOutboundRequest(request) ? `Origem · ${stockDisplayName(request)}` : null,
+    isInboundRequest(request) ? `Destino · ${stockDisplayName(request)}` : null,
     lines ? plural(lines, "item", "itens") : null,
     total !== undefined ? `${numberFormatter.format(total)} un.` : null,
   ]
@@ -1088,8 +1092,7 @@ export default function CustomerRequests() {
 
   const stockBalances = useQuery({
     queryKey: stockBalancesQueryKey,
-    queryFn: () =>
-      fetchJson<StockBalanceResponse>("/api/stock-balances?limit=500"),
+    queryFn: fetchApprovalBalances,
     refetchInterval: 120_000,
     retry: 1,
   });
@@ -1175,7 +1178,7 @@ export default function CustomerRequests() {
 
   const balanceValidationById = useMemo(() => {
     const result = new Map<string, BalanceValidation>();
-    const balances = stockBalances.data?.items;
+    const balances = stockBalances.data;
     const isChecking =
       stockBalances.isLoading || (stockBalances.isFetching && !balances);
     const hasBalanceError = Boolean(stockBalances.error);
@@ -1190,7 +1193,7 @@ export default function CustomerRequests() {
     return result;
   }, [
     allRequests,
-    stockBalances.data?.items,
+    stockBalances.data,
     stockBalances.error,
     stockBalances.isFetching,
     stockBalances.isLoading,
@@ -1215,6 +1218,7 @@ export default function CustomerRequests() {
         return [
           item.id,
           item.customer_code,
+          stockDisplayName(item),
           item.type,
           item.title,
           item.description,
@@ -1249,7 +1253,7 @@ export default function CustomerRequests() {
     balanceValidationById.get(item.id) ??
     buildBalanceValidation(
       item,
-      stockBalances.data?.items,
+      stockBalances.data,
       stockBalances.isLoading,
       Boolean(stockBalances.error),
     );
@@ -1509,7 +1513,7 @@ function RequestDetail({
   // Conferindo o saldo: a caixa entra aos 300 ms, em tinta; a conferência rápida não pisca nada.
   const esperaDoSaldo = useEspera(verdict.tone === "checking");
   // Mesma foto do Estoque, para quem aprova ver o que está sendo pedido.
-  const photoFor = useItemPhotos();
+  const photoFor = useItemPhotos(true, recordCustomerCode(request), recordStockId(request));
   const status = normalizeStatus(request.status);
   const reserved = request.stock_reservation_status === "reserved";
   // Pedido já decidido não é revalidado contra o saldo de agora: a reserva
@@ -1559,6 +1563,12 @@ function RequestDetail({
           <div>
             Cliente <span className="font-semibold text-foreground">{recordCustomerCode(request)}</span>
           </div>
+          {isOutboundRequest(request) || isInboundRequest(request) ? (
+            <div>
+              {isInboundRequest(request) ? "Estoque de destino" : "Estoque de origem"}{" "}
+              <strong className="font-semibold text-foreground">{stockDisplayName(request)}</strong>
+            </div>
+          ) : null}
           <div>
             Pedido por{" "}
             <span className="font-semibold text-foreground">

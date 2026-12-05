@@ -3,7 +3,8 @@ import { HttpsError } from "firebase-functions/https";
 
 import { editionEventPeriod, eventCalendarRef, eventReservationRef, touchEventCalendar } from "./event-calendar.js";
 import { DEFAULT_RETURN_BUFFER_DAYS, isReturnBufferDays } from "./event-periods.js";
-import { assertCatalogOwnedBy } from "./customer-scope.js";
+import { DEFAULT_STOCK_ID } from "./customer-stocks.js";
+import { itemDoEstoqueDeEventos } from "./eventos/estoque.js";
 import { descricaoDaEdicao, viewDaEdicao, type EdicaoView } from "./eventos/edicao.js";
 import { EDICOES_COLLECTION } from "./eventos/edicao-gravacao.js";
 import {
@@ -24,6 +25,7 @@ export async function migrateEventReservation(db: Firestore, editionId: string, 
   return db.runTransaction(async (tx) => {
     const data = (await tx.get(editionRef)).data();
     if (!data) throw new HttpsError("failed-precondition", "Edição não encontrada.");
+    if (!itemDoEstoqueDeEventos(data)) throw new HttpsError("failed-precondition", "A edição pertence a outro estoque.");
     const plan = await prepareLegacyEventConversion(tx, db, viewDaEdicao(editionId, data), data.return_buffer_days, "vinculada");
     return apply && "commit" in plan ? plan.commit() : plan.status;
   });
@@ -63,11 +65,14 @@ export async function prepareLegacyEventConversion(
     tx.get(orderRef),
   ]);
   const request = requestSnap.data();
-  if (!request || (request.event_edition_id ?? null) !== expectedLink || request.customer_code !== customer) {
+  if (!request || !itemDoEstoqueDeEventos(request) || (request.event_edition_id ?? null) !== expectedLink || request.customer_code !== customer) {
     throw new HttpsError("failed-precondition", "A solicitação não corresponde ao cliente e à edição.");
   }
   const task = tasks[0];
   const order = orderSnapshot.data();
+  if ((order && !itemDoEstoqueDeEventos(order)) || [...tasks, ...reservations].some(row => !itemDoEstoqueDeEventos(row.data))) {
+    throw new HttpsError("failed-precondition", "As reservas, as tarefas e o pedido da edição devem ser do estoque original.");
+  }
   if (edition.pedido?.separado_em || tasks.some(({ data }) => data.status !== "planned" || Number(data.picked_units) > 0)
     || reservations.some(({ data }) => ["picked", "consumed"].includes(String(data.status)))) {
     return { status: "separacao_iniciada" };
@@ -117,7 +122,7 @@ export async function prepareLegacyEventConversion(
   ]);
   const oldLines = [...pickLines, ...orderItems];
   if (pickLines.some(({ data }) => data.separated_at || Number(data.separated_qty) > 0)) return { status: "separacao_iniciada" };
-  if (oldLines.some(({ data }) => data.customer_code !== customer || data.status !== "open"
+  if (oldLines.some(({ data }) => !itemDoEstoqueDeEventos(data) || data.customer_code !== customer || data.status !== "open"
     || Number(data.qty_picked ?? data.picked_qty) > 0)) {
     throw new HttpsError("failed-precondition", "Há linhas fora do estado inicial de separação.");
   }
@@ -126,13 +131,10 @@ export async function prepareLegacyEventConversion(
     const [calendarReservation, rows, catalog] = await Promise.all([
       tx.get(ref),
       readRows(tx, skuBalancesQuery(db, customer, sku)),
-      resolveCatalogAggregateTargets(tx, db, sku, released.clientItemCode),
+      resolveCatalogAggregateTargets(tx, db, sku, released.clientItemCode, { customerCode: customer, stockId: DEFAULT_STOCK_ID }),
       tx.get(eventCalendarRef(db, customer, sku)),
     ]);
-    if (catalog.skuRef) {
-      const skuDoc = await tx.get(catalog.skuRef);
-      assertCatalogOwnedBy(customer, [skuDoc.data()], `O SKU ${sku}`);
-    }
+    if (rows.some(row => !itemDoEstoqueDeEventos(row.data))) throw new HttpsError("failed-precondition", "O saldo usado na reserva da edição pertence a outro estoque.");
     if (calendarReservation.exists) throw new HttpsError("failed-precondition", "Já existe compromisso por período junto da reserva física antiga.");
     const writes: BalanceWrite[] = [];
     for (const [location, qty] of released.byLocation) {
@@ -157,7 +159,7 @@ export async function prepareLegacyEventConversion(
         // A migração só troca a reserva. Preserva nome, fotos e publicação da projeção.
         const projection = db.collection("client_inventory").doc(clientScopedInventoryId(customer, sku));
         tx.set(projection, {
-          id: projection.id, customer_code: customer, sku_code: sku,
+          id: projection.id, customer_code: customer, stock_id: DEFAULT_STOCK_ID, sku_code: sku,
           qty_on_hand: after.reduce((sum, row) => sum + Number(row.data.qty_on_hand), 0),
           qty_reserved: after.reduce((sum, row) => sum + Number(row.data.qty_reserved ?? 0), 0),
           ...clientSplit(after), updated_at: timestamp,
@@ -173,7 +175,7 @@ export async function prepareLegacyEventConversion(
           tx.create(ref, {
             ...event,
             event_id: requestId, event_edition_id: editionId, order_id: orderId,
-            customer_code: customer, sku_code: sku, quantity: released.quantity,
+            customer_code: customer, stock_id: DEFAULT_STOCK_ID, sku_code: sku, quantity: released.quantity,
             physical_qty: 0, status: "scheduled", created_at: timestamp,
           });
         }
@@ -182,6 +184,7 @@ export async function prepareLegacyEventConversion(
       for (const row of [...reservations, ...oldLines]) tx.delete(row.ref);
       const metadata = {
         ...event,
+        stock_id: DEFAULT_STOCK_ID,
         stock_reservation_status: approved ? "scheduled" : "awaiting_confirmation",
         reserved_quantity_total: approved ? items.reduce((sum, item) => sum + item.quantity, 0) : 0,
         updated_at: timestamp,
@@ -197,7 +200,7 @@ export async function prepareLegacyEventConversion(
       createEvent(tx, db, `evt_period_migration_${editionId}_${edition.status}`, {
         type: "stock.event_reservation_migrated", title: "Reserva física de evento migrada",
         description: "Endereços liberados até o início da separação.",
-        severity: "info", entity_type: "solicitacao_cliente", entity_id: requestId, customer_code: customer,
+        severity: "info", entity_type: "solicitacao_cliente", entity_id: requestId, customer_code: customer, stock_id: DEFAULT_STOCK_ID,
         payload: { edition_id: editionId, status: edition.status, reservation_count: reservations.length }, inbox: false,
       }, { uid: "migracao-reservas-eventos", role: "sistema" });
       return approved ? "convertida" : "liberada";

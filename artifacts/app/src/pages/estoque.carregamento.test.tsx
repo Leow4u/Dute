@@ -37,6 +37,10 @@ vi.mock("@/lib/active-customer-context", async () => {
   const options = activeCustomerOptions([{ customer_code: "BTG", name: "BTG Pactual", operation_template: "uniformes", sku_prefix: "BTG" }] as never);
   return { useActiveCustomer: () => ({ active: options[0], code: "BTG", options, setCode: () => undefined, isLoading: false, codeProvavel: "BTG" }) };
 });
+vi.mock("@/lib/wms/customer-stocks", async (original) => ({
+  ...(await original<typeof import("@/lib/wms/customer-stocks")>()),
+  useCustomerStocks: () => ({ data: { stocks: [{ stock_id: "store", name: "STORE" }] } }),
+}));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: () => undefined }) }));
 vi.mock("@/hooks/use-desktop", () => ({ useIsDesktop: () => true }));
 vi.mock("@/lib/liberacao", async (original) => ({ ...(await original<typeof import("@/lib/liberacao")>()), MEMORIA_LIBERADA: true }));
@@ -52,13 +56,13 @@ const FOTO = "https://example.com/polo.jpg";
 function dados(caminho: string): unknown {
   switch (caminho) {
     case "/api/skus":
-      return { items: [{ sku_code: "BTG-000001", cod_cliente: "A.01.0806.005.GG", produto: "Polo Masculino Piquet Preto", tamanho: "GG", estoque_atual: 12, customer_code: "BTG" }] };
+      return { has_more: false, items: [{ sku_code: "BTG-000001", cod_cliente: "A.01.0806.005.GG", produto: "Polo Masculino Piquet Preto", tamanho: "GG", estoque_atual: 12, customer_code: "BTG" }] };
     case "/api/stock-balances":
-      return { items: [{ sku_code: "BTG-000001", location_id: "B-02", qty_on_hand: 12, customer_code: "BTG" }] };
+      return { has_more: false, items: [{ sku_code: "BTG-000001", location_id: "B-02", qty_on_hand: 12, customer_code: "BTG" }] };
     case "/api/products":
-      return { items: [{ cod_cliente: "A.01.0806.005.GG", produto: "Polo Masculino Piquet Preto", customer_code: "BTG", photo_urls: [FOTO], foto_url: FOTO }] };
+      return { has_more: false, items: [{ cod_cliente: "A.01.0806.005.GG", produto: "Polo Masculino Piquet Preto", customer_code: "BTG", photo_urls: [FOTO], foto_url: FOTO }] };
     case "/api/movements":
-      return { items: [{ id: "m1", tipo_mov: "ENTRADA", qtde: 12, sinal: 1, data: "2026-11-12T12:00:00.000Z", responsavel: "Ana" }] };
+      return { has_more: false, items: [{ id: "m1", tipo_mov: "ENTRADA", qtde: 12, sinal: 1, data: "2026-11-12T12:00:00.000Z", responsavel: "Ana" }] };
     default:
       return caminho.startsWith("/api/warehouse/stock-dates/") ? { locais: [] } : { items: [], has_more: false };
   }

@@ -1,3 +1,4 @@
+import { DEFAULT_STOCK_ID, stockIdOf } from "./customer-stocks.js";
 import { createHash } from "node:crypto";
 import { FieldValue, type Firestore, type Transaction, type DocumentReference } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/https";
@@ -9,7 +10,7 @@ import {
 } from "./catalog-codes.js";
 import { assertCatalogOwnedBy, LEGACY_CUSTOMER_CODE } from "./customer-scope.js";
 import { nomeParaGravar } from "./nome-para-gravar.js";
-import { openingInventorySessionDocumentId, recordCycleCountTransaction, type OperationalActor, type RecordCycleCountInput } from "./operations.js";
+import { openingInventorySessionDocumentId, recordCycleCountTransaction, stockClientCodeKey, stockProductId, type OperationalActor, type RecordCycleCountInput } from "./operations.js";
 import {
   BOX_COUNTER_DOC, BOX_EDITOR_ROLES, WAREHOUSE_BOXES_COLLECTION, WAREHOUSE_COUNTERS_COLLECTION,
   CreateWarehouseBoxSchema, asPosition, buildOccupancy, emptyOccupancy, formatBoxCode,
@@ -35,7 +36,7 @@ export const GetOpeningConferenceBoxSchema = z.object(baseFields);
 export const SaveOpeningConferenceLineSchema = CycleCountFieldsSchema.omit({
   mode: true, location_id: true, occurred_at: true,
 }).extend({
-  ...mutationFields, line_id: identity.optional(), counted_qty: z.number().finite().positive(),
+  ...mutationFields, stock_id: z.literal(DEFAULT_STOCK_ID).optional(), line_id: identity.optional(), counted_qty: z.number().finite().positive(),
   unit_cost: z.number().finite().positive(),
   genero: z.string().trim().min(1).max(80), grupo: z.string().trim().min(1).max(120),
   sku_code: z.string().trim().max(120).refine((value) => !value.includes("/"), "SKU inválido.").optional(),
@@ -63,7 +64,7 @@ async function readSession(tx: Transaction, db: Firestore, scope: { customer_cod
     tx.get(db.collection("opening_inventory_sessions").doc(scope.session_id)),
     tx.get(db.collection("system_controls").doc("inventory")),
   ]);
-  if (!session.exists || (requireOpen && session.get("status") !== "open") || session.get("customer_code") !== scope.customer_code) throw new HttpsError("failed-precondition", "O inventário de abertura não está ativo para este cliente.");
+  if (!session.exists || stockIdOf(session.data()) !== DEFAULT_STOCK_ID || (requireOpen && session.get("status") !== "open") || session.get("customer_code") !== scope.customer_code) throw new HttpsError("failed-precondition", "O inventário de abertura não está ativo para este cliente.");
   if (requireOpen && (control.get("movements_frozen") === true || control.get("reconciliation_status") === "running")) throw new HttpsError("failed-precondition", "Movimentações de estoque estão bloqueadas para reconciliação.");
 }
 async function readBox(tx: Transaction, db: Firestore, scope: Scope, requireOpen = true) {
@@ -72,7 +73,7 @@ async function readBox(tx: Transaction, db: Firestore, scope: Scope, requireOpen
   const snap = await tx.get(ref);
   if (!snap.exists) throw new HttpsError("not-found", "Caixa não encontrada.");
   const box = snap.data()!;
-  if (box.customer_code !== scope.customer_code || (box.origin as Row | undefined)?.session_id !== scope.session_id) throw new HttpsError("permission-denied", "Caixa de outro cliente ou sessão.");
+  if (stockIdOf(box) !== DEFAULT_STOCK_ID || box.customer_code !== scope.customer_code || (box.origin as Row | undefined)?.session_id !== scope.session_id) throw new HttpsError("permission-denied", "Caixa de outro cliente ou sessão.");
   return { ref, box };
 }
 function lineQuery(db: Firestore, code: string) { return db.collection(OPENING_CONFERENCE_LINES).where("box_code", "==", code); }
@@ -134,16 +135,18 @@ async function validateCatalog(tx: Transaction, db: Firestore, customer: string,
   const code = upper(line.client_item_code || sku);
   const isNew = line.product_registration === "new";
   if (!code || (!isNew && !sku)) throw new HttpsError("invalid-argument", "Informe o código do cliente e selecione o produto.");
+  const catalogKey = stockClientCodeKey(customer, DEFAULT_STOCK_ID, code);
   const [products, skus, productDoc, skuDoc] = await Promise.all([
-    tx.get(db.collection("products").where("cod_cliente_key", "==", code)),
-    tx.get(db.collection("skus").where("cod_cliente_key", "==", code)),
-    tx.get(db.collection("products").doc(code.replace(/[^a-zA-Z0-9_.-]/g, "_"))),
+    tx.get(db.collection("products").where("cod_cliente_key", "==", catalogKey)),
+    tx.get(db.collection("skus").where("cod_cliente_key", "==", catalogKey)),
+    tx.get(db.collection("products").doc(stockProductId(customer, DEFAULT_STOCK_ID, code))),
     sku ? tx.get(db.collection("skus").doc(sku)) : Promise.resolve(undefined),
   ]);
   const productRows = products.docs.map((doc) => doc.data());
   const skuRows = skus.docs.map((doc) => doc.data());
   const records = [...productRows, ...skuRows, ...(productDoc.exists ? [productDoc.data()!] : []), ...(skuDoc?.exists ? [skuDoc.data()!] : [])];
   assertCatalogOwnedBy(customer, records, `O código ${code}`);
+  if (records.some(row => stockIdOf(row) !== DEFAULT_STOCK_ID)) throw new HttpsError("failed-precondition", "O inventário de abertura aceita apenas itens do estoque original.");
   const productRecords = [...productRows, ...(productDoc.exists ? [productDoc.data()!] : [])];
   const skuRecords = [...skuRows, ...(skuDoc?.exists ? [skuDoc.data()!] : [])];
   // Cartão ativo sem SKU (lançamento cancelado, ou o item arquivado só no

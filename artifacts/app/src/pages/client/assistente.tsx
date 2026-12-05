@@ -3,15 +3,18 @@ import { useMemo } from "react";
 
 import { AgentScreen } from "@/components/agent/agent-screen";
 import { AGENT_PATH, daySuggestions, type Suggestion } from "@/lib/agent-chat";
-import { clienteDoNucleo } from "@/lib/agente/cliente";
+import { CLIENTE_DO_WMS, clienteDoEstoque, clienteDoNucleo } from "@/lib/agente/cliente";
 import { ProvedorDoAgente } from "@/lib/agente/contexto";
 import { abreAgenteDoNucleo } from "@/lib/agente/navegacao";
 import { useAgoraDoPortal } from "@/lib/portal/use-agora";
+import { ehFaltaDeConexao } from "@/lib/conexao";
 import { useAppUser } from "@/lib/auth";
 import { invoiceLines } from "@/lib/client-home";
 import { splitOrders } from "@/lib/orders";
 
-import { ClientDataBoundary, getInventoryItems, getInvoiceHistory, getOrders, getRequests, toNumber, type ClientOverview } from "./shared";
+import { usePortalStock } from "@/lib/portal/stock-context";
+
+import { ClientDataBoundary, ClientModuleLoading, ClientModuleError, getInventoryItems, getInvoiceHistory, getOrders, getRequests, toNumber, type ClientOverview } from "./shared";
 
 /**
  * Agent Dute no portal: a tela única do agente, com sugestões do dia da conta.
@@ -43,7 +46,16 @@ function suggestionsFor(overview: ClientOverview, now: Date): Suggestion[] {
 }
 
 export function ClienteAssistente() {
-  return <ClientDataBoundary>{(overview) => <ClientAgent overview={overview} />}</ClientDataBoundary>;
+  const { managed, loading, error, stock, retry } = usePortalStock();
+  if (loading) return <ClientModuleLoading titulo="Agent Dute" />;
+  if (error) return <ClientModuleError semConexao={ehFaltaDeConexao(error)} tentando={loading} onTentar={retry} />;
+  if (managed && !stock) return (
+    <main className="p-6">
+      <h1 className="text-2xl font-semibold">Agent Dute</h1>
+      <p className="mt-2 text-sm text-muted-foreground">Nenhum estoque liberado. Fale com o responsável pelo seu acesso.</p>
+    </main>
+  );
+  return <ClientDataBoundary stockId={managed ? stock?.id : undefined}>{(overview) => <ClientAgent overview={overview} />}</ClientDataBoundary>;
 }
 
 function ClientAgent({ overview }: { overview: ClientOverview }) {
@@ -51,14 +63,20 @@ function ClientAgent({ overview }: { overview: ClientOverview }) {
   const suggestions = useMemo(() => suggestionsFor(overview, now), [overview, now]);
   const { user } = useAppUser();
   const customerCode = user?.publicMetadata.customer_code?.trim() ?? "";
-  const nucleo = useMemo(() => (customerCode && abreAgenteDoNucleo(user?.publicMetadata.role) ? clienteDoNucleo("wms", customerCode) : null), [customerCode, user?.publicMetadata.role]);
+  const { managed, stock, accessKey } = usePortalStock();
+  const agente = useMemo(() => {
+    if (managed && stock && accessKey) return clienteDoEstoque(stock.id, accessKey);
+    return customerCode && abreAgenteDoNucleo(user?.publicMetadata.role) ? clienteDoNucleo("wms", customerCode) : CLIENTE_DO_WMS;
+  }, [managed, stock?.id, accessKey, customerCode, user?.publicMetadata.role]);
   const tela = (
     <AgentScreen
+      key={JSON.stringify(agente.chave)}
       basePath={AGENT_PATH}
+      stockId={managed ? stock?.id : undefined}
       suggestions={suggestions}
-      intro="Eu consulto o estoque, os pedidos, as entregas e as faturas na Dutelog, em tempo real."
+      intro={managed && stock ? `Consulte o estoque ${stock.name}, seus pedidos e entregas.` : "Eu consulto o estoque, os pedidos, as entregas e as faturas na Dutelog, em tempo real."}
       placeholder="Pergunte sobre estoque, pedidos, entregas ou faturas…"
     />
   );
-  return nucleo ? <ProvedorDoAgente cliente={nucleo}>{tela}</ProvedorDoAgente> : tela;
+  return <ProvedorDoAgente cliente={agente}>{tela}</ProvedorDoAgente>;
 }

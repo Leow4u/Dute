@@ -16,6 +16,9 @@ import {
   decideCustomerRequestTransaction,
   openingInventorySessionDocumentId,
   recordCycleCountTransaction,
+  stockClientCodeKey,
+  stockProductId,
+  clientScopedInventoryId,
   removeOpeningInventoryLineTransaction,
   setReturnDispositionTransaction,
   updateInboundReceiptConferenceTransaction,
@@ -64,6 +67,9 @@ async function clearFirestore() {
     `http://${host}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`,
     { method: "DELETE" },
   );
+  await Promise.all(["client-1", "client-opening-block", "client-custo", "client-rej", "client-inbox", "client-ped"].map(uid =>
+    db.collection("users").doc(uid).set({ role: "cliente", customer_code: "BTG Pactual" }),
+  ));
   assert.equal(response.ok, true, await response.text());
   // Produto novo ganha SKU na sigla do cliente (domain/catalog-codes.ts).
   await db.collection("customers").doc("BTG_Pactual").set({
@@ -768,6 +774,47 @@ describe("fluxo WMS transacional", () => {
     await advance(`receiving:${inboundId}`, "checking");
     const skus = await db.collection("skus").where("cod_cliente_key", "==", "MOLETOM-1").get();
     assert.deepEqual(skus.docs.map((doc) => [doc.id, doc.data().estoque_atual]), [["BTG-000001", 14]]);
+  });
+
+  it("recebe o mesmo código de etiqueta e de barras em dois estoques e reserva somente na origem escolhida", async () => {
+    await clearFirestore();
+    const customer = "BTG Pactual";
+    const registry = db.collection("client_access").doc(customer).collection("stocks");
+    await Promise.all([
+      registry.doc("store").set({ stock_id: "store", name: "STORE", customer_code: customer, allowed_user_ids: [] }),
+      registry.doc("institucional").set({ stock_id: "institucional", name: "INSTITUCIONAL", customer_code: customer, allowed_user_ids: ["client-ped"] }),
+    ]);
+    const skus: string[] = [];
+    for (const [stockId, qty] of [["store", 9], ["institucional", 5]] as const) {
+      const receipt = await createInboundReceiptTransaction(db, {
+        customer_code: customer, stock_id: stockId, idempotency_key: "entrada-" + stockId,
+        items: [{ product_registration: "new", client_item_code: "CAD-A5", product_name: "Caderno", category: "Papelaria",
+          barcode: "123456789", photo_urls: ["https://example.test/caderno.jpg"], unit_cost: 10, quantity: qty, location_id: "A-01" }],
+      }, actor);
+      const id = String(receipt.receipt_id);
+      const [line] = (await db.collection("inbound_items").where("receipt_id", "==", id).get()).docs;
+      skus.push(line!.get("sku_code"));
+      await advance(`receiving:${id}`, "created");
+      await updateInboundReceiptConferenceTransaction(db, { receipt_id: id, expected_status: "checking", idempotency_key: "conf-" + id,
+        lines: [{ inbound_item_id: line!.id, received_qty: qty, location_id: "A-01" }] }, actor);
+      await advance(`receiving:${id}`, "checking");
+    }
+    assert.notEqual(skus[0], skus[1]);
+    const profile = { uid: "client-ped", role: "cliente", customer_code: customer };
+    const order = (sku: string, stockId: string, key: string) => createCustomerRequestTransaction(db, {
+      type: "retirada", priority: "normal", customer_code: customer, stock_id: stockId, destination: "Escritório",
+      idempotency_key: key, items: [{ sku_code: sku, client_item_code: "CAD-A5", product_name: "Caderno", quantity: 2 }],
+    }, profile);
+    await assert.rejects(order(skus[0]!, "store", "sem-acesso"), { code: "permission-denied" });
+    await assert.rejects(order(skus[0]!, "institucional", "origem-errada"));
+    // A abertura do legado STORE também não bloqueia o estoque recém-recebido.
+    await db.doc("system_controls/inventory").set({ stock_initialized: false, opening_inventory_required: true });
+    await order(skus[1]!, "institucional", "pedido-institucional");
+    const inventory = await db.collection("client_inventory").where("customer_code", "==", customer).get();
+    assert.deepEqual(inventory.docs.map(d => [d.get("stock_id"), d.get("qty_on_hand"), Number(d.get("qty_reserved") ?? 0)]).sort(),
+      [["institucional", 5, 2], ["store", 9, 0]]);
+    const requests = await db.collection("customer_requests").get();
+    assert.deepEqual(requests.docs.map(d => d.get("stock_id")), ["institucional"]);
   });
 
   it("cadastra produto e SKU novos no recebimento avulso sem antecipar o saldo", async () => {
@@ -1653,6 +1700,44 @@ describe("inventário de abertura transacional", () => {
 });
 
 describe("ledger manual e congelamento", () => {
+  it("conta somente o estoque do SKU, inclusive quando dois estoques usam o mesmo código externo", async () => {
+    await clearFirestore();
+    const customer = "BTG Pactual";
+    const external = "CAMISA";
+    const stock = "institucional";
+    const originalSku = "BTG-001";
+    const institutionalSku = "BTG-002";
+    await db.doc(`client_access/${customer}/stocks/${stock}`).set({ name: "INSTITUCIONAL", stock_id: stock, customer_code: customer, allowed_user_ids: [] });
+    for (const [stockId, sku] of [["store", originalSku], [stock, institutionalSku]]) {
+      const scope = stockId === "store" ? {} : { stock_id: stockId };
+      const common = { customer_code: customer, sku_code: sku, ...scope };
+      const productId = stockProductId(customer, stockId, external);
+      const catalog = { ...common, cod_cliente: external, cod_cliente_key: stockClientCodeKey(customer, stockId, external) };
+      await Promise.all([
+        db.doc(`products/${productId}`).set({ ...catalog, estoque_btg: 10 }),
+        db.doc(`skus/${sku}`).set({ ...catalog, cod_btg: sku, estoque_atual: 10, estoque_disponivel: 10 }),
+        db.doc(`stock_balances/${sku}`).set({ ...common, id: sku, client_item_code: external, location_id: "LOCAL", qty_on_hand: 10, qty_reserved: 0, qty_available: 10 }),
+        db.doc(`client_inventory/${clientScopedInventoryId(customer, sku)}`).set({ ...common, qty_on_hand: 10, qty_available: 10 }),
+      ]);
+    }
+    const count = { customer_code: customer, stock_id: stock, sku_code: institutionalSku, client_item_code: external, location_id: "LOCAL", counted_qty: 8, reason: "Auditoria dos estoques", idempotency_key: "audit-inst" };
+    await assert.rejects(recordCycleCountTransaction(db, { ...count, stock_id: "store" }, actor), /estoque/);
+    await assert.rejects(recordCycleCountTransaction(db, openingCountInput(openingInventorySessionDocumentId(customer), { stock_id: stock }), actor), /estoque original/);
+    const result = await recordCycleCountTransaction(db, count, actor);
+    assert.equal(result.adjustment_delta, -2);
+    assert.deepEqual(await recordCycleCountTransaction(db, count, actor), result);
+    for (const [stockId, sku, expected] of [["store", originalSku, 10], [stock, institutionalSku, 8]] as const) {
+      assert.equal((await db.doc(`stock_balances/${sku}`).get()).get("qty_on_hand"), expected);
+      assert.equal((await db.doc(`skus/${sku}`).get()).get("estoque_atual"), expected);
+      assert.equal((await db.doc(`products/${stockProductId(customer, stockId, external)}`).get()).get("estoque_btg"), expected);
+      assert.equal((await db.doc(`client_inventory/${clientScopedInventoryId(customer, sku)}`).get()).get("qty_on_hand"), expected);
+    }
+    const movements = await db.collection("movements").get();
+    assert.equal(movements.size, 1);
+    assert.equal(movements.docs[0]?.get("stock_id"), stock);
+    assert.equal((await db.collection("cycle_counts").doc(String(result.cycle_count_id)).get()).get("stock_id"), stock);
+  });
+
   it("registra inventário cíclico transacional sem romper reservas", async () => {
     await clearFirestore();
     await registerPosition("LOC-CYCLE");

@@ -16,7 +16,7 @@ const { listeners, invalidateQueries, appUser, perfil } = vi.hoisted(() => ({
     },
   },
   // O contrato do cliente (useOperationProfile); null é o perfil ainda carregando.
-  perfil: { modules: ["wms", "financeiro"] as string[] | null },
+  perfil: { managed: false, modules: ["wms", "financeiro"] as string[] | null },
 }));
 
 // Sem DOM nos testes: os efeitos rodam na hora em que o componente é chamado.
@@ -33,6 +33,7 @@ vi.mock("react", async (importOriginal) => {
 vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({ invalidateQueries }),
 }));
+vi.mock("./portal/stock-context", () => ({ usePortalStockRegistry: () => ({ data: { managed: perfil.managed } }) }));
 vi.mock("./auth", () => ({
   useAppUser: () => ({ user: appUser.current, isLoaded: true }),
 }));
@@ -69,6 +70,7 @@ beforeEach(() => {
   listeners.length = 0;
   invalidateQueries.mockReset();
   perfil.modules = ["wms", "financeiro"];
+  perfil.managed = false;
 });
 
 afterEach(() => {
@@ -89,6 +91,20 @@ describe("tempo real do portal do cliente", () => {
     expect(portalStatus[0].filters).toEqual([
       { field: "customer_code", op: "==", value: "Itaú" },
     ]);
+  });
+
+  it("a conta com estoques gerenciados usa o sinal de acesso sem assinar dados de estoque ou conversas", () => {
+    appUser.current = { uid: "cliente-btg", publicMetadata: { role: "cliente", customer_code: "BTG Pactual" } };
+    perfil.managed = true;
+    RealtimeSyncBridge();
+    for (const path of ["client_inventory", "client_order_tracking", "client_request_status", "client_documents", "agent_messages", "agent_conversations"]) {
+      expect(listenerOf(path)).toHaveLength(0);
+    }
+    const [status] = listenerOf("client_portal_status");
+    status.next({ docChanges: () => [{ type: "added" }] });
+    status.next({ docChanges: () => [{ type: "modified" }] });
+    vi.runAllTimers();
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["portal-stock-access"] });
   });
 
   it("a trava de saída que muda atualiza o resumo do portal sem recarregar a página", () => {

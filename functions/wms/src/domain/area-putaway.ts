@@ -260,6 +260,8 @@ export async function openAreaPutaway(db: Firestore, raw: unknown, actor: Operat
     const reason = input.reason;
     transaction.create(db.collection(PUTAWAY_TASKS_COLLECTION).doc(taskId), clean({
       id: taskId,
+      stock_id: saldo.stock_id,
+      stock_name: saldo.stock_name,
       customer_code: input.customer_code,
       sku_code: input.sku_code,
       client_item_code: clientItemCode,

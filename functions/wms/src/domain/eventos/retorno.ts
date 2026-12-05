@@ -1,3 +1,5 @@
+import { DEFAULT_STOCK_ID } from "../customer-stocks.js";
+import { itemDoEstoqueDeEventos } from "./estoque.js";
 import { createHash } from "node:crypto";
 
 import { FieldValue, type DocumentReference, type Firestore, type Transaction } from "firebase-admin/firestore";
@@ -261,6 +263,7 @@ async function conferirDevolucao(
   const fonte = original.data();
   const recusar = (motivo: string): never => { throw new HttpsError("failed-precondition", motivo); };
   if (!fonte) throw new HttpsError("failed-precondition", "A devolução não foi encontrada em Devoluções.");
+  if (!itemDoEstoqueDeEventos(fonte)) recusar("A devolução é de outro estoque.");
   if (fonte.customer_code !== edicao.customer_code) recusar("A devolução é de outro cliente.");
   const recebido = iso(fonte.received_at);
   const recebidoEm = recebido && emInstante(recebido) ? new Date(recebido).toISOString() : null;
@@ -281,6 +284,7 @@ async function conferirDevolucao(
   const quantidades = new Map<string, QuantidadesRecebidas>();
   for (const doc of recebidas.docs) {
     const item = doc.data();
+    if (!itemDoEstoqueDeEventos(item)) recusar("A devolução contém uma linha de outro estoque.");
     if (item.customer_code && item.customer_code !== edicao.customer_code) recusar("A devolução é de outro cliente.");
     const sku = texto(item.sku_code);
     if (!sku || !Number.isSafeInteger(item.quantity) || item.quantity <= 0) recusar("Confira as quantidades registradas em Devoluções.");
@@ -470,6 +474,7 @@ export async function receiveEventReturnTransaction(db: Firestore, input: Recebe
     const orderId = edicao.pedido?.order_id ?? null;
     if (orderId && !input.sem_estoque) await assertInventoryOperationsEnabled(transaction, db);
     const pedidoLido = orderId ? await transaction.get(db.collection(ORDERS_COLLECTION).doc(orderId)) : null;
+    if (pedidoLido?.exists && !itemDoEstoqueDeEventos(pedidoLido.data())) throw new HttpsError("failed-precondition", "O pedido é de outro estoque.");
     const pedido = pedidoLido ? { status: texto(pedidoLido.get("status")) } : null;
     const problema = problemaDoRetorno(edicao, pedido, input);
     if (problema) throw new HttpsError("failed-precondition", problema);
@@ -487,8 +492,8 @@ export async function receiveEventReturnTransaction(db: Firestore, input: Recebe
     const positions = voltaram.length ? (await transaction.get(db.collection(POSITIONS_COLLECTION))).docs.map((documento) => documento.data()) : [];
     const leituras: LeituraDoSku[] = [];
     for (const linha of voltaram) {
-      const rows = await readRows(transaction, skuBalancesQuery(db, customerCode, linha.sku_code));
-      const alvo = await resolveCatalogAggregateTargets(transaction, db, linha.sku_code, linha.client_item_code ?? undefined);
+      const rows = (await readRows(transaction, skuBalancesQuery(db, customerCode, linha.sku_code))).filter(row => itemDoEstoqueDeEventos(row.data));
+      const alvo = await resolveCatalogAggregateTargets(transaction, db, linha.sku_code, linha.client_item_code ?? undefined, { customerCode, stockId: DEFAULT_STOCK_ID });
       const reserva = reservas.find((candidata) => texto(candidata.sku_code) === linha.sku_code) ?? null;
       leituras.push({ linha, rows, alvo, reserva });
     }

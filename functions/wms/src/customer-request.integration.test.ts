@@ -159,3 +159,68 @@ describe("o pedido de um evento só nasce pelo envio da edição", () => {
     assert.equal("event_edition_id" in (nascidas.docs[0]?.data() ?? {}), false);
   });
 });
+
+describe("estoque de origem do pedido", () => {
+  it("reserva, aprova e separa apenas itens do estoque liberado, inclusive na repetição", async () => {
+    const cliente = "ITAU";
+    const stock = db.doc("client_access/ITAU/stocks/institucional");
+    const balances = db.collection("stock_balances");
+    const base = { customer_code: cliente, client_item_code: "CADERNO", location_id: "A-01", qty_on_hand: 10, qty_reserved: 0 };
+    await Promise.all([
+      db.doc("client_access/ITAU").set({ modules: ["wms"] }),
+      db.doc("client_access/ITAU/stocks/store").set({ name: "STORE", allowed_user_ids: [] }),
+      stock.set({ name: "INSTITUCIONAL", allowed_user_ids: ["cli"] }),
+      balances.doc("legado").set({ ...base, sku_code: "ITAU-1" }),
+      balances.doc("novo").set({ ...base, sku_code: "ITAU-2", stock_id: "institucional" }),
+    ]);
+    const pedido = {
+      customer_code: cliente, type: "retirada", stock_id: "institucional",
+      idempotency_key: "so-institucional", items: [{ sku_code: "ITAU-2", quantity: 3 }],
+    };
+    for (const stock_id of ["store", "outro"]) {
+      await assert.rejects(pedir({ ...pedido, stock_id }), { code: "permission-denied" });
+    }
+    await assert.rejects(pedir({ ...pedido, items: [...pedido.items, { sku_code: "ITAU-1", quantity: 1 }] }), { code: "failed-precondition" });
+    await assert.rejects(pedir({ ...pedido, items: [{ ...pedido.items[0], stock_id: "store" }] }), { code: "invalid-argument" });
+    await assert.rejects(pedir({ ...pedido, items: [{ ...pedido.items[0], client_item_code: "ETIQUETA-ALHEIA" }] }), { code: "failed-precondition" });
+    const criado = await pedir(pedido) as { id: string };
+    assert.deepEqual(await pedir(pedido), criado);
+    const { advanceWarehouseTaskTransaction, decideCustomerRequestTransaction } = await import("./domain/operations.js");
+    const aprovado: Record<string, unknown> = await decideCustomerRequestTransaction(db, { request_id: criado.id, action: "approve", expected_status: "open", idempotency_key: "aprovar" }, { uid: "ops", role: "wms" });
+    for (const path of [
+      'customer_requests/' + criado.id, 'client_request_status/' + criado.id,
+      'orders/' + aprovado.order_id, 'client_order_tracking/' + aprovado.order_id, 'pick_tasks/' + aprovado.pick_task_id,
+      'client_inventory/cinv_ITAU__ITAU-2',
+    ]) {
+      assert.equal((await db.doc(path).get()).get("stock_id"), "institucional", path);
+    }
+    assert.equal((await balances.doc("legado").get()).get("qty_reserved"), 0);
+    assert.equal((await balances.doc("novo").get()).get("qty_reserved"), 3);
+    const advance = (task: string, status: string, operation?: Parameters<typeof advanceWarehouseTaskTransaction>[1]["operation"]) =>
+      advanceWarehouseTaskTransaction(db, { task_uid: task, expected_status: status, operation }, { uid: "ops", role: "wms" });
+    const pick = "picking:" + aprovado.pick_task_id;
+    const [line] = (await db.collection("pick_lines").where("pick_task_id", "==", aprovado.pick_task_id).get()).docs;
+    const [orderItem] = (await db.collection("order_items").where("order_id", "==", aprovado.order_id).get()).docs;
+    await advance(pick, "planned");
+    const picked: Record<string, unknown> = await advance(pick, "in_progress", { picking_lines: [{ pick_line_id: line.id, qty_picked: 3 }] });
+    const pack = "packing:" + picked.pack_task_id;
+    await advance(pack, "ready");
+    const packed: Record<string, unknown> = await advance(pack, "in_progress", { seal_code: "L1", packing_lines: [{ order_item_id: orderItem.id, qty_packed: 3 }] });
+    const shipment = "shipping:" + packed.shipment_id;
+    await advance(shipment, "ready_to_dispatch", { carrier: "Dutelog", driver_name: "Operador", vehicle_plate: "TESTE01" });
+    await advance(shipment, "dispatched", { proof_reference: "Comprovante", delivery_notes: "Entregue" });
+    assert.equal((await balances.doc("legado").get()).get("qty_on_hand"), 10);
+    assert.equal((await balances.doc("novo").get()).get("qty_on_hand"), 7);
+    assert.equal((await balances.doc("novo").get()).get("qty_reserved"), 0);
+    const segundo = await pedir({ ...pedido, idempotency_key: "cancelar" }) as { id: string };
+    const cancel = () => (wms.cancelCustomerOrder as unknown as Callable).run({
+      auth: { uid: "cli", token: {} }, data: { request_id: segundo.id }, rawRequest: {},
+    } as never);
+    await cancel();
+    assert.equal((await balances.doc("novo").get()).get("qty_reserved"), 0);
+    assert.equal((await balances.doc("legado").get()).get("qty_on_hand"), 10);
+    await stock.update({ allowed_user_ids: [] });
+    await assert.rejects(pedir(pedido), { code: "permission-denied" });
+    await assert.rejects(async () => cancel(), { code: "permission-denied" });
+  });
+});

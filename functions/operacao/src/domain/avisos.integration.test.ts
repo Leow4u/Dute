@@ -202,6 +202,47 @@ describe("a rotina dos avisos", () => {
     assert.match(email.text, /https:\/\/app\.dutelog\.com\.br\/portal\/estoque/);
   });
 
+  it("separa os avisos e o e-mail pelos usuários com acesso ao estoque da chegada ou do alerta", async () => {
+    await rodar(AS_10H);
+    const stock = db.doc("client_access/ITAU").collection("stocks");
+    const models = ["estoque_disponivel", "estoque_parado"];
+    await Promise.all([
+      stock.doc("store").set({ name: "STORE", allowed_user_ids: ["gestora"] }),
+      stock.doc("inst").set({ name: "INSTITUCIONAL", allowed_user_ids: ["obra", "bloqueada", "outro-cliente"] }),
+      db.doc("users/gestora").set({ role: "cliente", customer_code: "ITAU", email: "gestora@itau.com" }),
+      db.doc("users/obra").set({ role: "cliente", customer_code: "ITAU", email: "OBRA@gerenciadora.com" }),
+      db.doc("users/bloqueada").set({ role: "cliente", customer_code: "ITAU", email: "semacesso@itau.com", access_disabled: true }),
+      db.doc("users/outro-cliente").set({ role: "cliente", customer_code: "SAFRA", email: "outra@itau.com" }),
+      db.doc("customer_contacts/ct_gestora").update({ avisos: models }),
+      db.doc("customer_contacts/ct_obra").update({ avisos: models }),
+      ...["semacesso", "outra", "sem-login"].map(nome => db.doc("customer_contacts/" + nome).set({ customer_code: "ITAU", email: nome + "@itau.com", ativo: true, avisos: models })),
+    ]);
+    for (const [id, origem] of [["chegada-inst", { stock_id: "inst" }], ["chegada-store", {}]] as const) {
+      await db.doc("inbound_receipts/" + id).set({ id, customer_code: "ITAU", ...origem, status: "received", putaway_status: "completed" });
+      await evento(id, "inventory.arrival_stored", { id, receipt_id: id, notification_model: "estoque_disponivel", items: [{ sku_code: id, quantity: 2 }] }, minutos(AS_10H, 1), { source: "functions" });
+    }
+    await evento("origem-divergente", "inventory.arrival_stored", {
+      id: "chegada-inst", receipt_id: "chegada-inst", notification_model: "estoque_disponivel",
+      stock_id: "store", items: [{ sku_code: "OUTRO", quantity: 8 }],
+    }, minutos(AS_10H, 1), { source: "functions", stock_id: "inst" });
+    for (const [id, origem, itens] of [
+      ["parado-inst", { stock_id: "inst" }, [{ sku_code: "CAD", stock_id: "inst" }]],
+      ["parado-legado", {}, [{ sku_code: "CAD" }]],
+      ["parado-inconsistente", { stock_id: "inst" }, [{ sku_code: "SEGREDO", stock_id: "store" }]],
+      ["parado-sem-origem-no-item", { stock_id: "inst" }, [{ sku_code: "INCERTO" }]],
+    ] as const) {
+      await db.doc("ai_stock_alerts/" + id).set({ id, customer_code: "ITAU", status: "aprovada", ...origem, itens_enviados: itens });
+      await evento(id, "estoque_parado.aprovado", { id }, minutos(AS_10H, 1), { source: "functions_core" });
+    }
+    const resultado = await rodar(minutos(AS_10H, 5));
+    assert.equal(resultado.avisos, 3);
+    assert.equal(resultado.emails, 3);
+    assert.deepEqual((await avisos()).map(row => [row.entidade, row.stock_id]), [["chegada-inst", "inst"], ["chegada-store", "store"], ["parado-inst", "inst"]]);
+    for (const row of await emails()) {
+      assert.deepEqual(row.to, row.stock_id === "inst" ? ["obra@gerenciadora.com"] : ["gestora@itau.com"]);
+    }
+  });
+
   it("sem contato com o modelo ligado, só o sino", async () => {
     await rodar(AS_10H);
     await evento("evt_concluida", "os.completed", { id: "10050-01", instante: minutos(AS_10H, 1).toISOString() }, minutos(AS_10H, 1));
@@ -369,5 +410,88 @@ describe("o sino visto (parte 4.6c)", () => {
     await assert.rejects(markNotificationsReadFor(db, roberto, { ate: "2026-10-28" }), /Campo não aceito/);
     await assert.rejects(markNotificationsReadFor(db, { uid: "interno-1", role: "interno" }, {}), /Só o cliente/);
     assert.equal((await db.collection(CLIENT_NOTIFICATION_READS_COLLECTION).get()).size, 0);
+  });
+});
+
+describe("permissões dos e-mails de estoque já enfileirados", () => {
+  const cliente = "ITAU";
+  const arrival = "estoque_disponivel";
+  const stale = "estoque_parado";
+  const gestor = "gestora@itau.com";
+  const obra = "obra@gerenciadora.com";
+  const stock = (id: string) => db.collection("client_access").doc(cliente).collection("stocks").doc(id);
+  const fila = (id: string) => db.collection(EMAIL_OUTBOX_COLLECTION).doc(id);
+
+  beforeEach(async () => {
+    const batch = db.batch();
+    for (const [uid, email] of [["gestora", gestor], ["obra", obra]]) {
+      batch.set(db.collection("users").doc(uid), { role: "cliente", customer_code: cliente, email });
+      batch.update(db.collection("customer_contacts").doc(`ct_${uid}`), { avisos: [arrival, stale] });
+    }
+    batch.set(stock("institucional"), { allowed_user_ids: ["gestora", "obra"] });
+    batch.set(stock("store"), { allowed_user_ids: ["obra"] });
+    await batch.commit();
+  });
+
+  async function enfileirar(id: string, modelo: string, extras: Record<string, unknown>) {
+    await fila(id).set({ status: "pending", customer_code: cliente, modelo, to: [gestor, obra],
+      subject: "Estoque", text: "Itens no estoque", tentativas: 0, ...extras });
+  }
+
+  it("remove o login revogado e revalida a adesão em uma nova tentativa", async () => {
+    await enfileirar("institucional", arrival, { stock_id: "institucional" });
+    await stock("institucional").update({ allowed_user_ids: ["gestora"] });
+    const destinatarios: string[][] = [];
+    assert.equal((await enviarFila(db, async email => {
+      destinatarios.push(email.to);
+      throw new Error("Indisponível");
+    }, REMETENTE)).falhas, 1);
+    assert.deepEqual(destinatarios, [[gestor]]);
+    assert.deepEqual((await fila("institucional").get()).get("to"), [gestor]);
+
+    await db.collection("customer_contacts").doc("ct_gestora").update({ avisos: [] });
+    const resultado = await enviarFila(db, async email => {
+      destinatarios.push(email.to);
+      return { status: "sent" };
+    }, REMETENTE);
+    assert.deepEqual(destinatarios, [[gestor]]);
+    assert.equal(resultado.enviados, 0);
+    const cancelado = await fila("institucional").get();
+    assert.equal(cancelado.get("status"), "cancelled");
+    assert.deepEqual(cancelado.get("to"), []);
+  });
+
+  it("cancela quando o login foi desativado, inclusive quando o aviso tem um destinatário identificado", async () => {
+    await enfileirar("pessoal", arrival, { stock_id: "institucional", notification_user_id: "gestora" });
+    await db.collection("users").doc("gestora").update({ access_disabled: true });
+    const enviados: string[] = [];
+    await enviarFila(db, async email => { enviados.push(email.id); return { status: "sent" }; }, REMETENTE);
+    assert.deepEqual(enviados, []);
+    assert.equal((await fila("pessoal").get()).get("status"), "cancelled");
+  });
+
+  it("resolve recibos antigos pela origem e cancela agregados ambíguos, fontes alheias ou ausentes", async () => {
+    const casos = [
+      { id: "store-antigo", modelo: arrival, colecao: "inbound_receipts", dados: { customer_code: cliente } },
+      { id: "institucional", modelo: arrival, colecao: "inbound_receipts", dados: { customer_code: cliente, stock_id: "institucional" } },
+      { id: "outro-cliente", modelo: arrival, colecao: "inbound_receipts", dados: { customer_code: "SAFRA" } },
+      { id: "agregado", modelo: stale, colecao: "ai_stock_alerts", dados: { customer_code: cliente } },
+    ];
+    await stock("institucional").update({ allowed_user_ids: ["gestora"] });
+    for (const caso of casos) {
+      await db.collection(caso.colecao).doc(caso.id).set(caso.dados);
+      await db.collection(CLIENT_NOTIFICATIONS_COLLECTION).doc(caso.id).set({ customer_code: cliente, modelo: caso.modelo, entidade: caso.id });
+      await enfileirar(caso.id, caso.modelo, { aviso_id: caso.id });
+    }
+    await enfileirar("fonte-ausente", arrival, { aviso_id: "inexistente" });
+    const enviados = new Map<string, string[]>();
+    await enviarFila(db, async email => { enviados.set(email.id, email.to); return { status: "sent" }; }, REMETENTE);
+    assert.deepEqual([...enviados.keys()].sort(), ["institucional", "store-antigo"]);
+    assert.deepEqual(enviados.get("store-antigo"), [obra]);
+    assert.deepEqual(enviados.get("institucional"), [gestor]);
+    assert.equal((await fila("store-antigo").get()).get("stock_id"), "store");
+    for (const id of ["agregado", "outro-cliente", "fonte-ausente"]) {
+      assert.equal((await fila(id).get()).get("status"), "cancelled");
+    }
   });
 });

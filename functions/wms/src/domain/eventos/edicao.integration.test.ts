@@ -122,6 +122,7 @@ beforeEach(async () => {
   const host = process.env.FIRESTORE_EMULATOR_HOST;
   if (!host) throw new Error("FIRESTORE_EMULATOR_HOST não definido.");
   await fetch(`http://${host}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, { method: "DELETE" });
+  for (const pessoa of [cristiane, outraCliente]) await db.collection("users").doc(pessoa.uid).set(pessoa);
 });
 
 after(async () => {
@@ -129,6 +130,24 @@ after(async () => {
 });
 
 describe("a edição do evento no servidor", () => {
+  it("só quem tem STORE cria, muda e repete operações de Eventos; itens exclusivos de outro estoque ficam de fora", async () => {
+    const libere = (uids: string[]) => db.collection("client_access").doc(BTG).collection("stocks").doc("store").set({ stock_id: "store", allowed_user_ids: uids });
+    const input = { idempotency_key: "evt-acesso-estoque-1", name: "Necton" };
+    const criada = await criar(input);
+    await libere([]);
+    const negado = (err: unknown) => (err as { code: string }).code === "permission-denied";
+    await assert.rejects(criar(input), negado);
+    await assert.rejects(mudar(criada.id, 1, { label: "Outro" }), negado);
+    await libere([cristiane.uid]);
+    const campos = { customer_code: BTG, sku_code: sku(1), size: "M", category: "Institucional" };
+    await db.collection("client_inventory").doc("de-outro-estoque").set({ ...campos, stock_id: "institucional" });
+    const patch = { itens: [{ sku_code: sku(1), product_name: "Polo", quantity: 1 }] };
+    await assert.rejects(mudar(criada.id, 1, patch), { code: "failed-precondition" });
+    await db.collection("client_inventory").doc("original").set({ ...campos, category: "STORE" });
+    const mudada = await mudar(criada.id, 1, patch);
+    assert.equal(mudada.edition.itens[0].category, "STORE");
+  });
+
   it("1. nasce com o nome só: rascunho, edicao 1, a capa com editions_count 1, o preço vazio e o evento de auditoria", async () => {
     const r = await criar({ idempotency_key: "necton-2027-0001", name: "B2B Conference Necton", description: "Conferência anual de clientes" });
     assert.equal(r.created, true);

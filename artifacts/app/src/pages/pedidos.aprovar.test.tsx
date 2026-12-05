@@ -87,7 +87,7 @@ async function servir(entrada: RequestInfo | URL, init?: RequestInit) {
     estado.avancos.push(decodeURIComponent(avanco[1]));
     return new Promise((resolver) => estado.respostasDoAvanco.push((corpo, status) => resolver(resposta(corpo, status))));
   }
-  if (url.pathname === "/api/stock-balances") return resposta({ items: [] });
+  if (url.pathname === "/api/stock-balances") return resposta({ items: [], has_more: false });
   if (url.pathname === "/api/customer-requests") return resposta({ items: estado.solicitacoes.map((item) => ({ ...item })) });
   const decisao = url.pathname.match(/^\/api\/customer-requests\/([^/]+)\/(approve|reject)$/);
   if (decisao && metodo === "POST") {
@@ -1345,7 +1345,7 @@ describe("os textos e a acessibilidade de Para aprovar", () => {
     "Para aprovar",
     /^\d+$/,
     /^Pedido 104[235]$/,
-    /^Retirada · BTG Pactual · \d+ itens · \d+ un\.$/,
+    /^Retirada · BTG Pactual · Origem · STORE · \d+ itens · \d+ un\.$/,
     "há 25 min",
     /^· há \d+ min$/,
     "·",

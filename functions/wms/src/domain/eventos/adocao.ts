@@ -1,3 +1,4 @@
+import { itemDoEstoqueDeEventos } from "./estoque.js";
 import { createHash } from "node:crypto";
 
 import { FieldValue, type DocumentSnapshot, type Firestore, type Transaction } from "firebase-admin/firestore";
@@ -279,9 +280,11 @@ export async function adoptOrderIntoEditionTransaction(db: Firestore, input: Ado
     const req = await transaction.get(db.collection("customer_requests").doc(request_id));
     if (!req.exists) throw new HttpsError("not-found", "Solicitação não encontrada.");
     const solicitacao = linha(req);
+    if (!itemDoEstoqueDeEventos(solicitacao.data)) recusar("A solicitação é de outro estoque.");
     const pedidos = await readRows(transaction, db.collection("orders").where("customer_request_id", "==", request_id));
     if (pedidos.length > 1) recusar("A solicitação tem mais de um pedido.");
     const pedido = pedidos[0] ?? null;
+    if (pedido && !itemDoEstoqueDeEventos(pedido.data)) recusar("O pedido é de outro estoque.");
     const { remessa, linhas, pacotes } = await lerRemessa(transaction, db, pedido);
     const projecoes = await transaction.getAll(
       db.collection("client_request_status").doc(request_id),

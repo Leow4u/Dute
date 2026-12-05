@@ -157,6 +157,7 @@ function firstName(name: string | undefined) {
 export type AgentScreenProps = {
   /** Rota da tela: /portal/agente (cliente) ou /agente (equipe). */
   basePath: string;
+  stockId?: string;
   suggestions: Suggestion[];
   /** Frase sob o "Como posso ajudar?". A tela na v3 (parte 5.5j) não tem: sem legenda. */
   intro?: string;
@@ -169,7 +170,7 @@ export type AgentScreenProps = {
   actions?: ReactNode;
 };
 
-export function AgentScreen({ basePath, suggestions, intro, placeholder, actions, aviso = AVISO_DA_CONVERSA, whatsapp = true }: AgentScreenProps) {
+export function AgentScreen({ basePath, stockId, suggestions, intro, placeholder, actions, aviso = AVISO_DA_CONVERSA, whatsapp = true }: AgentScreenProps) {
   const { user } = useAppUser();
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -213,7 +214,7 @@ export function AgentScreen({ basePath, suggestions, intro, placeholder, actions
       setFiles((current) => [...current, { key, name: file.name, status: "uploading" }]);
       // Scan grande é reduzido no navegador antes de subir (attachment-compact.ts).
       prepareAttachment(file)
-        .then((ready) => uploadAttachment(ready, `chat_${conversationId ?? "novo"}`))
+        .then((ready) => uploadAttachment(ready, `chat_${conversationId ?? "novo"}`, stockId))
         .then((attachment) =>
           setFiles((current) => current.map((item) => (item.key === key ? { ...item, status: "ready", attachment } : item))),
         )

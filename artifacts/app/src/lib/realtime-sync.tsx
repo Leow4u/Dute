@@ -20,6 +20,7 @@ import { firestore } from "./firebase";
 import { LEGACY_CUSTOMER_CODE } from "./active-customer";
 import { INTERNAL_ROLES } from "./modules";
 import { useOperationProfile } from "./operation-profile";
+import { usePortalStockRegistry } from "./portal/stock-context";
 import { leiturasDoPortal } from "./operations";
 
 // Perfil de cliente sem código (convites antigos) é da BTG.
@@ -63,26 +64,26 @@ type RealtimeTarget = {
 };
 
 /** O que a conta do cliente assina: só as projeções que o contrato abre, mais a própria conversa com o agente. */
-function customerRealtimeTargets(modules: readonly ModuloContratavel[]): RealtimeTarget[] {
+function customerRealtimeTargets(modules: readonly ModuloContratavel[], restricted: boolean): RealtimeTarget[] {
   const leituras = leiturasDoPortal(modules);
   return [
-    ...CUSTOMER_AUTHORIZED_COLLECTIONS.filter((item) => !item.leitura || leituras[item.leitura]).map(
+    ...CUSTOMER_AUTHORIZED_COLLECTIONS.filter(item => (!item.leitura || leituras[item.leitura]) && (!restricted || !item.leitura || item.leitura === "faturas")).map(
       ({ collectionName, extraEquals }): RealtimeTarget => ({
         collectionName,
         customerField: "customer_code",
         ...(extraEquals ? { extraEquals } : {}),
       }),
     ),
-    {
+    ...(restricted ? [] : [{
       collectionName: "agent_conversations",
-      customerField: "customer_code",
-      userField: "user_id",
+      customerField: "customer_code" as const,
+      userField: "user_id" as const,
     },
     {
       collectionName: "agent_messages",
-      customerField: "customer_code",
-      userField: "user_id",
-    },
+      customerField: "customer_code" as const,
+      userField: "user_id" as const,
+    }]),
   ];
 }
 
@@ -240,7 +241,7 @@ const COLLECTION_QUERY_KEYS: Record<string, readonly (readonly string[])[]> = {
   client_invoices: [["client-portal-overview"]],
   client_documents: [["client-portal-overview"]],
   // Trava de saída da abertura: o carrinho do portal libera "Enviar pedido" sem recarregar.
-  client_portal_status: [["client-portal-overview"]],
+  client_portal_status: [["client-portal-overview"], ["portal-stock-access"]],
   agent_conversations: [["agent-dute-chat"]],
   agent_messages: [["agent-dute-chat"], ["agent-operational-notifications"]],
   operational_notifications: [["agent-operational-notifications"]],
@@ -318,6 +319,9 @@ export function RealtimeSyncBridge() {
   const contrato = profile?.modules ?? null;
   const contratoKey = contrato ? contrato.join(",") : null;
   const queryClient = useQueryClient();
+  const stockAccessEnabled = user?.publicMetadata.role === "cliente" && Boolean(contrato?.includes("wms"));
+  const registry = usePortalStockRegistry(user?.publicMetadata.customer_code ?? "", user?.uid ?? "", stockAccessEnabled);
+  const restricted = stockAccessEnabled && (registry.isError || registry.data?.managed !== false);
   const timerRef = useRef<number | null>(null);
   const changedCollectionsRef = useRef<Set<string>>(new Set());
 
@@ -343,7 +347,7 @@ export function RealtimeSyncBridge() {
     // permission-denied contínuo.
     if (customer && !contrato) return;
     const targets = customer
-      ? uniqueTargets(customerRealtimeTargets(contrato ?? []))
+      ? uniqueTargets(customerRealtimeTargets(contrato ?? [], restricted))
       : uniqueTargets([
           ...internalHotCollectionsForRole(role).map((collectionName) => ({
             collectionName,
@@ -418,6 +422,7 @@ export function RealtimeSyncBridge() {
     user?.publicMetadata.role,
     user?.uid,
     contratoKey,
+    restricted,
   ]);
 
   return null;

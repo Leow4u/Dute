@@ -1,3 +1,6 @@
+import { useStockSkus } from "@/lib/wms/customer-stocks";
+import { fetchWarehouseRows } from "@/lib/warehouse-rows";
+import { ORIGINAL_STOCK_ID, recordStockId } from "@/lib/wms/stock-scope";
 import { useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { collection, getDocs, limit, orderBy, query, where } from "firebase/firestore";
@@ -9,7 +12,7 @@ import { useLeituraComFalha } from "@/lib/carregando/use-leitura-com-falha";
 import { firestore } from "@/lib/firebase";
 
 import { catalogoDaContagem, contagemLida, contagensDoCliente, inicioDoDiaEmSaoPaulo, prateleirasDaContagem, type ContagemDoDia, type PrateleiraDaContagem } from "./contagem-por-caixa";
-import { fetchJson, type AnyRecord } from "./model";
+import { type AnyRecord } from "./model";
 import { useCaixasDoCliente, useEntradaDaAbertura, usePosicoesDoArmazem } from "./use-lista-de-separacao";
 
 /**
@@ -19,8 +22,6 @@ import { useCaixasDoCliente, useEntradaDaAbertura, usePosicoesDoArmazem } from "
  * catálogo. Nenhuma callable nova e nenhuma escrita. Sem o cliente ativo
  * confirmado (`null`), nada é lido: o `customer_code` é a fronteira.
  */
-
-type Itens = { items?: AnyRecord[] };
 
 /** As chaves que o "Tentar de novo" relê do zero (a leitura presa sem dado não recomeça sozinha). */
 const CHAVES = [["warehouse-positions"], ["warehouse-boxes"], ["opening-inventory-lines"], ["stock-balances"], ["estoque", "skus"]] as const;
@@ -39,28 +40,23 @@ export type LeituraDaContagem = {
   tentar: () => Promise<unknown>;
 };
 
-export function useContagemPorCaixa(cliente: string | null): LeituraDaContagem {
+export function useContagemPorCaixa(cliente: string | null, stockId = ORIGINAL_STOCK_ID): LeituraDaContagem {
   const codigo = String(cliente ?? "").trim();
   const ligado = Boolean(codigo);
   const posicoes = usePosicoesDoArmazem(ligado);
-  const caixas = useCaixasDoCliente(ligado ? codigo : null);
-  const abertura = useEntradaDaAbertura(ligado ? codigo : null);
+  const caixas = useCaixasDoCliente(ligado ? codigo : null, stockId);
+  const abertura = useEntradaDaAbertura(ligado && stockId === ORIGINAL_STOCK_ID ? codigo : null);
   // O saldo de cada prateleira (a guarda por linha move o saldo sem registrar caixa): a mesma leitura do Mapa e do
   // Estoque, sem filtro (a consulta por cliente pediria um índice novo); a conta fica só com os saldos do cliente.
   const saldos = useQuery({
-    queryKey: ["stock-balances", "estoque"],
+    queryKey: ["stock-balances", "estoque", "all-pages"],
     enabled: ligado,
     staleTime: 30_000,
     refetchInterval: 120_000,
-    queryFn: () => fetchJson<Itens>("/api/stock-balances?limit=2000"),
+    queryFn: async () => ({ items: await fetchWarehouseRows<AnyRecord>("/api/stock-balances?limit=2000") }),
   });
   // Os nomes do catálogo, a mesma chave do Estoque e do Mapa: o cache serve às três telas.
-  const catalogo = useQuery({
-    queryKey: ["estoque", "skus"],
-    enabled: ligado,
-    staleTime: 120_000,
-    queryFn: () => fetchJson<Itens>("/api/skus?limit=2000"),
-  });
+  const catalogo = useStockSkus(ligado);
 
   // A leitura que falhou sem nada lido fica na tela enquanto tenta de novo (as cópias): o aviso e o "Tentar de novo"
   // não somem com o foco nele, e a falta de conexão não vira o erro genérico na nova tentativa.
@@ -76,11 +72,11 @@ export function useContagemPorCaixa(cliente: string | null): LeituraDaContagem {
         cliente: codigo,
         posicoes: posicoes.data?.items ?? [],
         caixas: caixas.data ?? [],
-        abertura: abertura.data ?? [],
-        saldos: saldos.data?.items ?? [],
-        catalogo: catalogoDaContagem(catalogo.data?.items ?? []),
+        abertura: stockId === ORIGINAL_STOCK_ID ? abertura.data ?? [] : [],
+        saldos: saldos.data?.items?.filter(row => recordStockId(row) === stockId) ?? [],
+        catalogo: catalogoDaContagem(catalogo.data?.items?.filter(row => recordStockId(row) === stockId) ?? []),
       }),
-    [codigo, posicoes.data?.items, caixas.data, abertura.data, saldos.data?.items, catalogo.data?.items],
+    [codigo, stockId, posicoes.data?.items, caixas.data, abertura.data, saldos.data?.items, catalogo.data?.items],
   );
 
   const queryClient = useQueryClient();
@@ -114,18 +110,18 @@ export type LeituraDasContagens = {
  * (`occurred_at`), que dispensa índice composto; o dia começa à meia-noite de
  * São Paulo.
  */
-export function useContagensDeHoje(cliente: string | null, agora: () => Date = () => new Date()): LeituraDasContagens {
+export function useContagensDeHoje(cliente: string | null, agora: () => Date = () => new Date(), stockId = ORIGINAL_STOCK_ID): LeituraDasContagens {
   const codigo = String(cliente ?? "").trim();
   const inicio = inicioDoDiaEmSaoPaulo(agora());
   const consulta = useQuery({
-    queryKey: ["cycle-counts", "hoje", inicio],
+    queryKey: ["cycle-counts", "hoje", inicio, stockId],
     enabled: Boolean(codigo),
     staleTime: 15_000,
     refetchInterval: 60_000,
     queryFn: async () => {
       if (!firestore) throw new Error("Firebase não configurado.");
       const snapshot = await getDocs(query(collection(firestore, "cycle_counts"), where("occurred_at", ">=", inicio), orderBy("occurred_at", "desc"), limit(500)));
-      return snapshot.docs.flatMap((registro) => contagemLida(registro.id, registro.data()) ?? []);
+      return snapshot.docs.filter(registro => recordStockId(registro.data()) === stockId).flatMap((registro) => contagemLida(registro.id, registro.data()) ?? []);
     },
   });
   const naTela = useLeituraComFalha(consulta);

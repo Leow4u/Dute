@@ -114,12 +114,14 @@ describe("a entrada das callables do agente", () => {
 
 describe("o leitor no banco", () => {
   it("o de um cliente nunca devolve o dado de outro", async () => {
+    await db.collection("client_inventory").doc("itau_institucional").set({customer_code: "ITAU", stock_id: "institucional", sku_code: "ITAU-000002"});
     const daItau = leitorDoAgente(db, { customerCode: "ITAU", audiencia: "cliente", leValor: true });
     assert.deepEqual(
       (await daItau.doCliente("client_inventory", { limite: 50 })).map((item) => item.id),
       ["itau_1"],
     );
     assert.equal(await daItau.documento("client_inventory", "safra_1"), null);
+    assert.equal(await daItau.documento("client_inventory", "itau_institucional"), null);
     assert.equal((await daItau.documento("client_inventory", "itau_1"))?.sku_code, "ITAU-000001");
   });
 
