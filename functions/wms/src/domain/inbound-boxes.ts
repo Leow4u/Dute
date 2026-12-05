@@ -1,3 +1,4 @@
+import { normalizeBarcode, scanCodeCandidates } from "./catalog-codes.js";
 import { stockIdOf } from "./customer-stocks.js";
 import { createHash } from "node:crypto";
 
@@ -120,7 +121,15 @@ const mutationFields = {
   idempotency_key: operationKey,
 };
 
-export const StartInboundBoxSchema = z.object({ ...receiptFields, idempotency_key: operationKey });
+const scannedCode = z.string().trim().min(1, "Leia uma etiqueta.").max(200).regex(/^[^\x00-\x1F\x7F]+$/, "Etiqueta inválida.");
+export const StartInboundBoxSchema = z.object({
+  ...receiptFields, idempotency_key: operationKey,
+  supplier_box_code: scannedCode.optional(),
+  expected_boxes: z.number().int().min(1).max(200).optional(),
+});
+const ScanInboundBoxPieceSchema = z.object({
+  ...receiptFields, box_code: boxCodeField, barcode: scannedCode, idempotency_key: operationKey,
+});
 
 export const SaveInboundBoxLineSchema = z.object({
   ...mutationFields,
@@ -506,6 +515,19 @@ function boxEvent(
 
 // ------------------------------------------------------------------ iniciar
 
+function receiptVolumeQuery(db: Firestore, receiptId: string) {
+  return db.collection(WAREHOUSE_BOXES_COLLECTION).where("receipt_id", "==", receiptId)
+    .select("supplier_box_code", "arrival_expected_boxes");
+}
+
+async function assertVolumesArrived(tx: Transaction, db: Firestore, receiptId: string, box: Row) {
+  if (!box.arrival_expected_boxes) return;
+  const boxes = await tx.get(receiptVolumeQuery(db, receiptId));
+  if (boxes.size !== box.arrival_expected_boxes) {
+    throw new HttpsError("failed-precondition", `Registre todas as caixas do romaneio antes de conferir as peças (${boxes.size}/${box.arrival_expected_boxes}).`);
+  }
+}
+
 /** Abre a próxima caixa (CX) da chegada, vazia, em conferência. */
 export async function startInboundBox(db: Firestore, raw: unknown, actor: OperationalActor) {
   requireEditor(actor);
@@ -520,6 +542,31 @@ export async function startInboundBox(db: Firestore, raw: unknown, actor: Operat
     await assertInventoryOperationsEnabled(transaction, db);
     const receipt = await readReceipt(transaction, db, input.receipt_id);
     const owner = assertReceiptTakesBoxes(receipt, input.customer_code);
+    const volumes = await transaction.get(receiptVolumeQuery(db, input.receipt_id));
+    const aliases = input.supplier_box_code ? scanCodeCandidates(input.supplier_box_code) : [];
+    const scan = aliases.at(-1);
+    const expected = Number(volumes.docs[0]?.get("arrival_expected_boxes")) || 0;
+    if (input.expected_boxes !== undefined && (!scan || (expected && input.expected_boxes !== expected))) {
+      throw new HttpsError("failed-precondition", "A quantidade precisa coincidir com o romaneio deste recebimento.");
+    }
+    if (scan) {
+      const matching = volumes.docs.filter(doc => aliases.includes(doc.id) || aliases.includes(text(doc.get("supplier_box_code"))));
+      if (matching.length > 1) throw new HttpsError("failed-precondition", "A etiqueta identifica duas caixas desta chegada.");
+      const existing = matching[0];
+      if (existing) {
+        const { box } = await readBox(transaction, db, existing.id, input.receipt_id, owner);
+        return finish(transaction, opRef, { action: "start", targetId: existing.id, customerCode: owner, inputHash }, actor,
+          { ok: true, box, events: [] });
+      }
+      if (/^CX-\d{6,}$/.test(scan)) throw new HttpsError("not-found", "A etiqueta oficial é de outra caixa ou chegada.");
+      if (!expected && (volumes.size || !input.expected_boxes)) {
+        throw new HttpsError("failed-precondition", volumes.size
+          ? "Esta chegada já começou no modo manual." : "Informe quantas caixas constam no romaneio.");
+      }
+      if (expected && volumes.size >= expected) throw new HttpsError("failed-precondition", "Todos os volumes desta chegada já foram registrados.");
+    } else if (expected) {
+      throw new HttpsError("failed-precondition", "Leia a etiqueta do fornecedor para registrar um volume deste romaneio.");
+    }
     const counter = await transaction.get(counterRef);
     const sequence = Number(counter.get("last") ?? 0) + 1;
     const code = formatBoxCode(sequence);
@@ -539,6 +586,7 @@ export async function startInboundBox(db: Firestore, raw: unknown, actor: Operat
       customer_code: owner,
       stock_id: stockIdOf(receipt),
       ...(receipt.stock_name ? { stock_name: receipt.stock_name } : {}),
+      ...(scan ? { supplier_box_code: scan, arrival_expected_boxes: expected || input.expected_boxes, arrived_at: startedAt } : {}),
       status: "counting",
       // No topo, para a tela listar as caixas da chegada (parte 5).
       receipt_id: input.receipt_id,
@@ -608,10 +656,17 @@ export async function startInboundBox(db: Firestore, raw: unknown, actor: Operat
 /** Põe (ou tira, com 0) uma linha da NF na caixa em conferência. */
 export async function saveInboundBoxLine(db: Firestore, raw: unknown, actor: OperationalActor) {
   requireEditor(actor);
-  const input = parse(SaveInboundBoxLineSchema, raw);
+  return writeInboundBoxLine(db, parse(SaveInboundBoxLineSchema, raw), actor);
+}
+
+export async function scanInboundBoxPiece(db: Firestore, raw: unknown, actor: OperationalActor) {
+  requireEditor(actor);
+  return writeInboundBoxLine(db, parse(ScanInboundBoxPieceSchema, raw), actor);
+}
+
+async function writeInboundBoxLine(db: Firestore, input: z.output<typeof SaveInboundBoxLineSchema> | z.output<typeof ScanInboundBoxPieceSchema>, actor: OperationalActor) {
   const inputHash = digest(input, 64);
-  const opRef = operationRef(db, "line", input.receipt_id, input.idempotency_key);
-  const itemRef = db.collection(INBOUND_ITEMS_COLLECTION).doc(input.inbound_item_id);
+  const opRef = operationRef(db, "barcode" in input ? "piece_scan" : "line", input.receipt_id, input.idempotency_key);
 
   return db.runTransaction(async (transaction) => {
     const previous = await replayOf(transaction, opRef, inputHash);
@@ -621,19 +676,43 @@ export async function saveInboundBoxLine(db: Firestore, raw: unknown, actor: Ope
     const owner = assertReceiptTakesBoxes(receipt, input.customer_code);
     const { ref: boxRef, box } = await readBox(transaction, db, input.box_code, input.receipt_id, owner);
     requireStatus(box, input.box_code, "counting");
-    revision(box, input.expected_revision);
-    const itemSnapshot = await transaction.get(itemRef);
+    await assertVolumesArrived(transaction, db, input.receipt_id, box);
+    let itemSnapshot: DocumentSnapshot;
+    if ("barcode" in input) {
+      const codes = scanCodeCandidates(input.barcode);
+      const lines = await transaction.get(db.collection(INBOUND_ITEMS_COLLECTION).where("receipt_id", "==", input.receipt_id));
+      const matchesLine = (doc:DocumentSnapshot) => [doc.get("sku_code"), doc.get("client_item_code"), doc.get("barcode")]
+        .some(alias => codes.includes(text(alias).toUpperCase()));
+      let matching = lines.docs.filter(matchesLine);
+      if (!matching.length || codes.length > 1) {
+        const catalog = await Promise.all(codes.flatMap(code => [
+          transaction.get(db.collection("skus").where("barcode_key", "==", normalizeBarcode(code))),
+          transaction.get(db.collection("skus").where("barcode", "==", code)),
+        ]));
+        const skus = new Set(catalog.flatMap(result => result.docs)
+          .filter(doc => recordOwner(doc.data()) === owner && stockIdOf(doc.data()) === stockIdOf(receipt))
+          .map(doc => text(doc.get("sku_code") || doc.get("cod_btg") || doc.id).toUpperCase()));
+        matching = lines.docs.filter(doc => matchesLine(doc) || skus.has(text(doc.get("sku_code")).toUpperCase()));
+      }
+      if (!matching.length) throw new HttpsError("not-found", "A peça lida não consta nesta chegada. Confira a etiqueta e o estoque.");
+      if (matching.length > 1) throw new HttpsError("failed-precondition", "O código corresponde a mais de uma linha da NF. Selecione a linha correta na conferência por produto.");
+      itemSnapshot = matching[0]!;
+    } else {
+      revision(box, input.expected_revision);
+      itemSnapshot = await transaction.get(db.collection(INBOUND_ITEMS_COLLECTION).doc(input.inbound_item_id));
+    }
     if (!itemSnapshot.exists) throw new HttpsError("not-found", "Linha da chegada não encontrada.");
+    const itemRef = itemSnapshot.ref;
     const item = itemSnapshot.data() ?? {};
-    if (text(item.receipt_id) !== input.receipt_id || recordOwner(item) !== owner) {
-      throw new HttpsError("permission-denied", "Linha de outra chegada.");
+    if (text(item.receipt_id) !== input.receipt_id || recordOwner(item) !== owner || (item.stock_id && stockIdOf(item) !== stockIdOf(receipt))) {
+      throw new HttpsError("permission-denied", "Linha de outra chegada ou estoque.");
     }
     const lineNumber = Number(item.line_number) || 0;
     const skuCode = text(item.sku_code);
     if (!skuCode) {
       throw new HttpsError(
         "failed-precondition",
-        `Linha ${lineNumber || input.inbound_item_id} está com código a definir. Informe o código da etiqueta antes de pôr na caixa.`,
+        `Linha ${lineNumber || itemRef.id} está com código a definir. Informe o código da etiqueta antes de pôr na caixa.`,
       );
     }
     const itemLocation = text(item.location_id).toUpperCase();
@@ -645,13 +724,13 @@ export async function saveInboundBoxLine(db: Firestore, raw: unknown, actor: Ope
     }
 
     const next: InboundBoxLine = {
-      inbound_item_id: input.inbound_item_id,
+      inbound_item_id: itemRef.id,
       line_number: lineNumber,
       sku_code: skuCode,
       client_item_code: text(item.client_item_code) || skuCode,
       product_name: text(item.product_name) || skuCode,
       size: text(item.size) || null,
-      counted_qty: round(input.counted_qty),
+      counted_qty: "barcode" in input ? round((linesOf(box).find(line => line.inbound_item_id === itemRef.id)?.counted_qty ?? 0) + 1) : round(input.counted_qty),
     };
     const content = boxContentWith(linesOf(box), next);
     const removing = next.counted_qty <= 0;
@@ -660,7 +739,7 @@ export async function saveInboundBoxLine(db: Firestore, raw: unknown, actor: Ope
     if (removing) codes.delete(input.box_code);
     else codes.add(input.box_code);
     const boxCodes = [...codes].sort();
-    const nextRevision = input.expected_revision + 1;
+    const nextRevision = Number(box.conference_revision ?? 0) + 1;
 
     transaction.update(boxRef, {
       lines: content.lines,
@@ -683,7 +762,7 @@ export async function saveInboundBoxLine(db: Firestore, raw: unknown, actor: Ope
         box_code: input.box_code,
         receipt_id: input.receipt_id,
         receipt_number: receiptNumber,
-        inbound_item_id: input.inbound_item_id,
+        inbound_item_id: itemRef.id,
         line_number: lineNumber,
         sku_code: skuCode,
         client_item_code: next.client_item_code,
@@ -700,7 +779,7 @@ export async function saveInboundBoxLine(db: Firestore, raw: unknown, actor: Ope
       draft_line_count: content.draft_line_count,
       draft_unit_count: content.draft_unit_count,
       conference_revision: nextRevision,
-      inbound_item: { id: input.inbound_item_id, boxed_qty: boxedQty, box_codes: boxCodes },
+      inbound_item: { id: itemRef.id, boxed_qty: boxedQty, box_codes: boxCodes },
       events: [event],
     });
   });

@@ -1,0 +1,288 @@
+import assert from "node:assert/strict";
+import { before, beforeEach, after, describe, it } from "node:test";
+import { initializeApp, deleteApp } from "firebase-admin/app";
+import { getFirestore, type Firestore } from "firebase-admin/firestore";
+import { clientScopedInventoryId } from "./operations.js";
+import {
+  assertLocalDepot,
+  localBalanceRef,
+  localStockRef,
+  saveLocalDepotConfig,
+} from "./local-depot-access.js";
+import {
+  getLocalDepotFor,
+  mutateLocalDepot,
+  setLocalPolicy,
+} from "./local-depot.js";
+
+const project = "demo-dute-local-depot";
+const scope = { customer_code: "ACME", stock_id: "store" };
+const sku = "ACME-000001",
+  line = { sku_code: sku, quantity: 3 };
+const client = { uid: "local-user", role: "cliente", customer_code: "ACME" };
+const admin = { uid: "manager", role: "admin" };
+let app: ReturnType<typeof initializeApp>, db: Firestore;
+const stock = () => localStockRef(db, scope.customer_code, scope.stock_id);
+const balance = () =>
+  localBalanceRef(db, scope.customer_code, scope.stock_id, sku);
+const issue = (key: string, quantity = 3) =>
+  mutateLocalDepot(
+    db,
+    client,
+    scope,
+    { idempotency_key: key, items: [{ sku_code: sku, quantity }] },
+    "issue",
+  );
+const replenish = (key: string, quantity: number, source = "manual") =>
+  mutateLocalDepot(
+    db,
+    client,
+    scope,
+    { idempotency_key: key, items: [{ sku_code: sku, quantity }], source },
+    "replenish",
+  );
+const denied = { code: "permission-denied" };
+before(() => {
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
+  app = initializeApp({ projectId: project }, "local-depot-test");
+  db = getFirestore(app);
+});
+after(async () => deleteApp(app));
+beforeEach(async () => {
+  const cleared = await fetch(
+    `http://${process.env.FIRESTORE_EMULATOR_HOST}/emulator/v1/projects/${project}/databases/(default)/documents`,
+    { method: "DELETE" },
+  );
+  assert.ok(cleared.ok);
+  const fields = {
+    ...scope,
+    sku_code: sku,
+    client_item_code: "POLO",
+    product_name: "Camisa polo",
+    qty_on_hand: 20,
+    qty_reserved: 0,
+    qty_available: 20,
+  };
+  await Promise.all([
+    db.doc("users/" + client.uid).set(client),
+    db.doc("users/" + admin.uid).set(admin),
+    db.doc("client_access/ACME").set({ modules: ["wms"], portal_ativo: true }),
+    db
+      .doc("client_access/ACME/stocks/inst")
+      .set({ name: "Institucional", allowed_user_ids: [] }),
+    db
+      .doc("stock_balances/bal")
+      .set({ ...fields, id: "bal", location_id: "A-01" }),
+    db.doc("skus/" + sku).set({
+      ...fields,
+      id: sku,
+      cod_btg: sku,
+      sku_code_key: sku,
+      cod_cliente: "POLO",
+      cod_cliente_key: "POLO",
+      estoque_atual: 20,
+      estoque_reservado: 0,
+      estoque_disponivel: 20,
+    }),
+    db.doc("products/POLO").set({
+      id: "POLO",
+      ...scope,
+      cod_cliente: "POLO",
+      cod_cliente_key: "POLO",
+      estoque_btg: 20,
+    }),
+    db.doc("client_inventory/" + clientScopedInventoryId("ACME", sku)).set({
+      ...fields,
+      primary_photo_url: "https://example.test/real-polo.png",
+    }),
+    db.doc("client_inventory/other-stock").set({
+      ...fields,
+      stock_id: "inst",
+      sku_code: "OUTRO",
+      primary_photo_url: "private",
+    }),
+    balance().set({ ...scope, sku_code: sku, qty_on_hand: 4 }),
+  ]);
+  await saveLocalDepotConfig(db, admin, "ACME", "store", true, [client.uid]);
+});
+
+describe("Depósito local por estoque do cliente", () => {
+  it("mantém o contrato de acesso legado ao salvar operadores e revalida as duas concessões", async () => {
+    assert.equal((await stock().get()).exists, false);
+    const initial = await getLocalDepotFor(db, client, scope);
+    assert.deepEqual(
+      initial.items.map((i) => [
+        i.sku_code,
+        i.central_available,
+        i.local_on_hand,
+        i.photo_url,
+      ]),
+      [[sku, 20, 4, "https://example.test/real-polo.png"]],
+    );
+    assert.equal(initial.can_operate, true);
+    assert.equal(initial.has_shop_mirror, false);
+    assert.equal(
+      (
+        await getLocalDepotFor(db, admin, {
+          customer_code: "BTG Pactual",
+          stock_id: "store",
+        })
+      ).has_shop_mirror,
+      true,
+    );
+    await assert.rejects(
+      saveLocalDepotConfig(db, admin, "Sem cliente", "store", true, []),
+      { code: "not-found" },
+    );
+    await assert.rejects(
+      getLocalDepotFor(db, client, { ...scope, stock_id: "inst" }),
+      denied,
+    );
+    await assert.rejects(
+      mutateLocalDepot(
+        db,
+        admin,
+        scope,
+        { idempotency_key: "x", items: [line] },
+        "issue",
+      ),
+      denied,
+    );
+    await assert.rejects(
+      saveLocalDepotConfig(db, client, "ACME", "store", true, [client.uid]),
+      denied,
+    );
+    await db
+      .doc("users/estranho")
+      .set({ role: "cliente", customer_code: "OUTRO" });
+    await assert.rejects(
+      saveLocalDepotConfig(db, admin, "ACME", "store", true, ["estranho"]),
+      denied,
+    );
+    const previous = await issue("entrega");
+    await saveLocalDepotConfig(db, admin, "ACME", "store", true, []);
+    await assert.rejects(issue("entrega"), denied);
+    assert.equal(
+      (await getLocalDepotFor(db, client, scope)).can_operate,
+      false,
+    );
+    assert.ok(previous.id);
+    await stock().set({ name: "Loja", allowed_user_ids: [] });
+    await assert.rejects(getLocalDepotFor(db, client, scope), denied);
+  });
+
+  it("uma saída concorrente não duplica a baixa e nunca toca o saldo central", async () => {
+    const [a, b] = await Promise.all([issue("uma"), issue("uma")]);
+    assert.deepEqual(a, b);
+    assert.equal((await balance().get()).get("qty_on_hand"), 1);
+    await assert.rejects(issue("uma", 1), { code: "already-exists" });
+    await assert.rejects(issue("outra"), { code: "failed-precondition" });
+    assert.equal((await stock().collection("local_issues").get()).size, 1);
+    assert.equal(
+      (await db.doc("stock_balances/bal").get()).get("qty_on_hand"),
+      20,
+    );
+    await balance().set({ qty_on_hand: 4 }, { merge: true });
+    const concurrent = await Promise.allSettled([
+      issue("nova-1"),
+      issue("nova-2"),
+    ]);
+    assert.equal(concurrent.filter((r) => r.status === "fulfilled").length, 1);
+    assert.equal((await balance().get()).get("qty_on_hand"), 1);
+  });
+
+  it("materializa uma única solicitação WMS com reserva real e bloqueia repetição da sugestão aberta", async () => {
+    await setLocalPolicy(db, admin, scope, {
+      sku_code: sku,
+      minimum_stock: 6,
+      target_stock: 9,
+      shop_minimum_stock: null,
+      shop_target_stock: null,
+    });
+    const [one, other] = await Promise.allSettled([
+      replenish("sug1", 5, "suggested"),
+      replenish("sug2", 5, "suggested"),
+    ]);
+    assert.equal(
+      [one, other].filter((r) => r.status === "fulfilled").length,
+      1,
+    );
+    const created = one.status === "fulfilled" ? one : other;
+    assert.equal(created.status, "fulfilled");
+    const accepted = created.value;
+    assert.equal(
+      (await db.collection("customer_requests").doc(accepted.id).get()).get(
+        "local_replenishment",
+      ),
+      true,
+    );
+    assert.equal((await db.collection("customer_requests").get()).size, 1);
+    assert.equal(
+      (await db.doc("stock_balances/bal").get()).get("qty_reserved"),
+      5,
+    );
+    const retry = await replenish(
+      one.status === "fulfilled" ? "sug1" : "sug2",
+      5,
+      "suggested",
+    );
+    assert.deepEqual(retry, accepted);
+    const read = await getLocalDepotFor(db, client, scope);
+    assert.equal(read.items[0]!.awaiting_qty, 5);
+    assert.equal(read.items[0]!.target_stock, 9);
+    assert.equal(read.items[0]!.local_on_hand, 4);
+    assert.equal(read.items[0]!.central_available, 15);
+    await assert.rejects(replenish("novo", 50), {
+      code: "failed-precondition",
+    });
+    assert.equal(
+      (await stock().collection("local_replenishments").get()).size,
+      1,
+    );
+  });
+
+  it("a conferência parcial desconta apenas as caixas já encerradas e o saldo da loja segue separado", async () => {
+    const r = stock().collection("local_receipts").doc("ord");
+    await r.set({
+      id: r.id,
+      status: "receiving",
+      order_id: "ord",
+      order_number: "PED-001",
+      request_id: "req",
+      boxes_count: 2,
+      arrived_count: 2,
+      checked_count: 1,
+      shipped_at: new Date(),
+    });
+    await r
+      .collection("volumes")
+      .doc("v1")
+      .set({
+        status: "checked",
+        expected: [{ sku_code: sku, quantity: 4 }],
+        counted: [line],
+      });
+    await r
+      .collection("volumes")
+      .doc("v2")
+      .set({
+        status: "arrived",
+        expected: [{ sku_code: sku, quantity: 2 }],
+        counted: [],
+      });
+    const result = await getLocalDepotFor(db, client, scope);
+    assert.deepEqual(
+      [result.items[0]?.in_transit_qty, result.items[0]?.awaiting_qty],
+      [2, 0],
+    );
+    assert.equal(result.issues.length, 0);
+    assert.equal(
+      (
+        await db.runTransaction((tx) =>
+          assertLocalDepot(tx, db, admin, "ACME", "store", "read"),
+        )
+      ).can_operate,
+      false,
+    );
+  });
+});

@@ -17,6 +17,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { LocalDepotDialog } from "@/components/estoques/local-depot-config";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PageHeader } from "@/components/ui/page-header";
@@ -173,6 +174,7 @@ function CustomerStocksPage({ code, name }: { code: string; name: string }) {
     return byStock;
   }, [catalog.data, code]);
   const showNumber = (quantity?: number) => (catalog.data ? (quantity || 0).toLocaleString("pt-BR") : "—");
+  const [localDepot, setLocalDepot] = useState<ManagedStock | null>(null);
   const [dialog, setDialog] = useState<ManagedStock | "new" | null>(null);
   return (
     <div className="space-y-6">
@@ -245,6 +247,7 @@ function CustomerStocksPage({ code, name }: { code: string; name: string }) {
                     <Users className="size-4" />
                     Acessos · {count}
                   </Button>
+                  <Button size="sm" variant="outline" onClick={() => setLocalDepot(stock)} aria-label={`Configurar depósito local de ${stock.name}`}>Depósito local</Button>
                   <Button size="sm" variant="outline" asChild>
                     <Link href={`/estoque?${params}`}>Ver itens</Link>
                   </Button>
@@ -260,6 +263,7 @@ function CustomerStocksPage({ code, name }: { code: string; name: string }) {
           </ul>
         </section>
       )}
+      {localDepot && query.data && <LocalDepotDialog stock={localDepot} users={query.data.users} customerCode={code} close={() => setLocalDepot(null)} />}
       {dialog && query.data && (
         <AccessDialog
           stock={dialog === "new" ? undefined : dialog}

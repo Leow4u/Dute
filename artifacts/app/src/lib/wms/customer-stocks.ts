@@ -52,3 +52,31 @@ export function useStockSkus(enabled = true) {
     refetchInterval: 120_000,
   });
 }
+
+export type LocalDepotConfig = { enabled: boolean; operator_ids: string[]; stock_id: string };
+
+export function getLocalDepotConfig(customerCode: string, stockId: string) {
+  return callStock<LocalDepotConfig>("getLocalDepotConfig", { customer_code: customerCode, stock_id: stockId });
+}
+
+export function setLocalDepotConfig(customerCode: string, config: LocalDepotConfig) {
+  return callStock<LocalDepotConfig>("setLocalDepotConfig", { customer_code: customerCode, ...config });
+}
+
+export type DepotPolicy = {
+  minimum_stock: number | null;
+  target_stock: number | null;
+  shop_minimum_stock: number | null;
+  shop_target_stock: number | null;
+};
+
+export function setLocalDepotPolicy(customerCode: string, stockId: string, sku: string, policy: DepotPolicy) {
+  return callStock("setLocalDepotPolicy", {customer_code:customerCode, stock_id:stockId, sku_code:sku, ...policy});
+}
+
+export function decideReplenishment(id: string, action: "approve" | "reject", reason?: string) {
+  return callStock("decideCustomerRequest", {
+    request_id: id, action, expected_status: "open", idempotency_key:`${id}:${action}:open`,
+    ...(reason ? {reason} : {}),
+  });
+}

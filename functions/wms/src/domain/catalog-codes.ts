@@ -122,6 +122,13 @@ export function normalizeBarcode(value: unknown): string {
   return text(value).toUpperCase().replace(/\s+/g, "");
 }
 
+/** Um leitor HID pode antepor o identificador AIM. Conserve o literal para detectar colisões. */
+export function scanCodeCandidates(raw: string) {
+  const literal = raw.trim().toUpperCase();
+  const value = literal.replace(/^\](?:C[01]|E[0-6]|Q[0-3]|A0|I0)(?=.)/, "");
+  return [...new Set([literal, value])];
+}
+
 /**
  * Código de barras é único dentro do cliente: produto novo com o código de
  * barras de um produto ativo do mesmo cliente é o mesmo produto. Outro
