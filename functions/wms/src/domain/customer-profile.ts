@@ -99,6 +99,13 @@ export function canonicalSkuPrefix(value: unknown): string {
     .replace(/[^A-Z0-9]/g, "");
 }
 
+/** Sem Armazenagem, a sigla pode ficar vazia. Com wms, continua obrigatória. */
+export function skuPrefixForSave(value: unknown, modules: readonly string[]): string {
+  const prefix = canonicalSkuPrefix(value);
+  if (!prefix && !modules.includes("wms")) return "";
+  return normalizeSkuPrefix(value);
+}
+
 export function normalizeSkuPrefix(value: unknown): string {
   const prefix = canonicalSkuPrefix(value);
   if (!prefix) {
@@ -261,10 +268,11 @@ export function buildCustomerPayload(mutation: CustomerMutation): Record<string,
   }
 
   const operationTemplate = resolveOperationTemplate(data.operation_template ?? before.operation_template);
-  const skuPrefix = normalizeSkuPrefix(data.sku_prefix ?? before.sku_prefix);
+  const modules = resolveContractedModules(data.modules ?? before.modules);
+  const skuPrefix = skuPrefixForSave(data.sku_prefix !== undefined ? data.sku_prefix : before.sku_prefix, modules);
   const portalStatus = resolvePortalStatus(data.portal_status ?? before.portal_status, operationTemplate);
 
-  return {
+  const payload: Record<string, unknown> = {
     ...data,
     id: documentId,
     code,
@@ -273,10 +281,9 @@ export function buildCustomerPayload(mutation: CustomerMutation): Record<string,
     status: resolveCustomerStatus(data.status ?? before.status),
     portal_status: portalStatus,
     operation_template: operationTemplate,
-    sku_prefix: skuPrefix,
     // Depois do `...data`: o navegador não grava a lista crua. Alteração
     // que não manda o campo mantém o que estava.
-    modules: resolveContractedModules(data.modules ?? before.modules),
+    modules,
     billing_mode: text(data.billing_mode ?? before.billing_mode) || "lpu",
     default_currency: text(data.default_currency ?? before.default_currency) || "BRL",
     archived: false,
@@ -285,6 +292,10 @@ export function buildCustomerPayload(mutation: CustomerMutation): Record<string,
       : { updated_by: actorUid }),
     updated_at: FieldValue.serverTimestamp(),
   };
+  // Sigla vazia não entra no documento: dois clientes sem wms colidiriam em "".
+  if (skuPrefix) payload.sku_prefix = skuPrefix;
+  else delete payload.sku_prefix;
+  return payload;
 }
 
 /** Campos do cadastro que o portal pode ver. Nada de contrato nem observação. */
@@ -404,6 +415,7 @@ export async function assertSkuPrefixAvailable(
   prefix: string,
   documentId: string,
 ): Promise<void> {
+  if (!canonicalSkuPrefix(prefix)) return;
   const snapshot = await transaction.get(
     db.collection(CUSTOMERS_COLLECTION).where("sku_prefix", "==", prefix),
   );

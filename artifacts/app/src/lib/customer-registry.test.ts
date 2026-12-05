@@ -138,14 +138,16 @@ describe("formulário do cliente", () => {
 
   it("aponta o primeiro problema antes de salvar", () => {
     const form = { ...emptyCustomerForm(), name: "Itaú Unibanco" };
+    const comWms = { ...form, modules: ["wms", "financeiro"] as const };
     // A mesma frase das Functions (customer-profile.ts): diz o que corrigir, sem explicar.
     expect(customerFormProblem(form, "create")).toBe("Informe o código operacional do cliente.");
-    expect(customerFormProblem({ ...form, code: "Itaú" }, "create")).toMatch(/Informe a sigla/);
+    expect(customerFormProblem({ ...form, code: "Itaú" }, "create")).toBe("Marque ao menos um módulo contratado.");
+    expect(customerFormProblem({ ...comWms, code: "Itaú" }, "create")).toMatch(/Informe a sigla/);
     expect(customerFormProblem({ ...form, code: "Itaú", sku_prefix: "I" }, "create")).toMatch(/2 a 6/);
-    expect(customerFormProblem({ ...form, code: "Itaú", sku_prefix: "ITAU", primary_contact_email: "x" }, "create")).toMatch(/E-mail/);
-    expect(customerFormProblem({ ...form, code: "Itaú", sku_prefix: "ITAU" }, "create")).toBeNull();
+    expect(customerFormProblem({ ...comWms, code: "Itaú", sku_prefix: "ITAU", primary_contact_email: "x" }, "create")).toMatch(/E-mail/);
+    expect(customerFormProblem({ ...comWms, code: "Itaú", sku_prefix: "ITAU" }, "create")).toBeNull();
     // Na edição o código já existe e não é digitado.
-    expect(customerFormProblem({ ...form, sku_prefix: "ITAU" }, "edit")).toBeNull();
+    expect(customerFormProblem({ ...comWms, sku_prefix: "ITAU" }, "edit")).toBeNull();
   });
 
   it("payload: create leva código e cobrança padrão; update não leva código", () => {
@@ -157,7 +159,7 @@ describe("formulário do cliente", () => {
       operation_template: "mobiliario" as const,
       primary_contact_email: "Facilities@Itau.com ",
     };
-    const create = customerPayload(form, "create");
+    const create = customerPayload({ ...form, modules: ["wms", "financeiro"] }, "create");
     expect(create.code).toBe("Itaú");
     expect(create.name).toBe("Itaú Unibanco");
     expect(create.sku_prefix).toBe("ITAU");
@@ -234,7 +236,20 @@ describe("linhas da lista", () => {
 describe("módulos contratados no cadastro (Fase 2)", () => {
   it("cadastro sem o campo abre com armazenagem e faturas, o que a BTG tem hoje", () => {
     expect(customerFormFrom(btg).modules).toEqual(["wms", "financeiro"]);
-    expect(emptyCustomerForm().modules).toEqual(["wms", "financeiro"]);
+    expect(emptyCustomerForm().modules).toEqual([]);
+  });
+
+  it("a sigla só vai no salvar com wms ou quando foi digitada", () => {
+    const semWms = {
+      ...emptyCustomerForm(),
+      code: "IRIS",
+      name: "Ateliê Íris",
+      sku_prefix: "ATELIE",
+      modules: ["operacao"] as const,
+    };
+    expect(customerPayload(semWms, "create", { modules: true, siglaDigitada: false })).not.toHaveProperty("sku_prefix");
+    expect(customerPayload({ ...semWms, modules: ["wms"] }, "create", { modules: true, siglaDigitada: false }).sku_prefix).toBe("ATELIE");
+    expect(customerPayload(semWms, "create", { modules: true, siglaDigitada: true }).sku_prefix).toBe("ATELIE");
   });
 
   it("abre com os módulos salvos, na ordem do registro", () => {

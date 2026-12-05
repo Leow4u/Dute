@@ -144,6 +144,14 @@ function link(texto: string, scope: ParentNode = container) {
   return [...scope.querySelectorAll<HTMLAnchorElement>("a")].find((item) => item.textContent?.trim() === texto);
 }
 
+async function marcarModulo(rotulo: string) {
+  const label = [...dialogo().querySelectorAll("label")].find((item) => item.textContent?.trim() === rotulo);
+  expect(label, rotulo).toBeTruthy();
+  const caixa = label!.querySelector<HTMLButtonElement>('[role="checkbox"]');
+  expect(caixa, rotulo).toBeTruthy();
+  await act(async () => caixa!.click());
+}
+
 async function preencher(id: string, value: string) {
   await act(async () => {
     const input = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement;
@@ -428,6 +436,8 @@ describe("Configurações › Clientes, a galeria", () => {
     await preencher("c-name", "Banco Inter");
     await preencher("c-code", "INTER");
     expect((document.getElementById("c-prefix") as HTMLInputElement).value).toBe("BANCO");
+    await marcarModulo("Armazenagem");
+    await marcarModulo("Financeiro");
     await tocar("Criar cliente");
     await esperar(() => expect(container.querySelector("h1#cliente-titulo")?.textContent).toContain("Banco Inter"));
     const criacao = chamadas.find((chamada) => chamada.method === "POST")!;
@@ -441,6 +451,8 @@ describe("Configurações › Clientes, a galeria", () => {
     await tocar("Novo cliente");
     await preencher("c-name", "Banco Inter");
     await preencher("c-code", "INTER");
+    await marcarModulo("Armazenagem");
+    await marcarModulo("Financeiro");
     await tocar("Criar cliente");
     await esperar(() => {
       expect(criacaoPresa).toHaveLength(1);
