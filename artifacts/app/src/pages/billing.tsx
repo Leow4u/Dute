@@ -301,7 +301,6 @@ export default function Billing() {
         void refetch();
       },
       onError: (erro) => {
-        setConfirmacao(null);
         failure("Fatura não publicada")(erro);
         void refetch();
       },
