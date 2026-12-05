@@ -302,7 +302,9 @@ export async function adoptOrderIntoEditionTransaction(db: Firestore, input: Ado
     if (problema) recusar(problema);
     const vinculados = [...(pedido ? [pedido] : []), ...projecoes.filter((p) => p.exists).map(linha)];
     if (vinculados.some((r) => texto(r.data.event_edition_id))) recusar("O pedido ou a solicitação já pertence a uma edição.");
-    if ([...vinculados, ...(remessa ? [remessa] : []), ...linhas, ...pacotes].some((r) => r.data.customer_code !== view.customer_code))
+    const documentosDoPedido = [...vinculados, ...(remessa ? [remessa] : []), ...linhas, ...pacotes];
+    if (documentosDoPedido.some((r) => !itemDoEstoqueDeEventos(r.data))) recusar("Os registros do pedido são de outro estoque.");
+    if (documentosDoPedido.some((r) => r.data.customer_code !== view.customer_code))
       recusar("Os registros do pedido são de outro cliente.");
     const pedidosIndicados = [req.get("order_id"), req.get("created_entities.order_id"), projecoes[0].get("order_id")];
     const solicitacaoDoRastreio = projecoes[1]?.get("customer_request_id");

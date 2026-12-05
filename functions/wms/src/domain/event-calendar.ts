@@ -166,11 +166,11 @@ export async function rescheduleEventReservation(
     Promise.all(refs.map((ref) => tx.get(ref))),
     previewInTransaction(tx, db, customer, { ...period, return_buffer_days: returnBufferDays, items: after.itens, exclude_request_id: requestId }),
   ]);
-  if (task.size !== 1 || task.docs[0]!.get("status") !== "planned") {
+  if (task.size !== 1 || !itemDoEstoqueDeEventos(task.docs[0]!.data()) || task.docs[0]!.get("status") !== "planned") {
     throw new HttpsError("failed-precondition", "A separação já começou. O período da reserva está fechado.");
   }
   reservations.forEach((doc, index) => {
-    if (doc.get("status") !== "scheduled" || doc.get("customer_code") !== customer || doc.get("quantity") !== after.itens[index]!.quantity) {
+    if (!itemDoEstoqueDeEventos(doc.data()) || doc.get("status") !== "scheduled" || doc.get("customer_code") !== customer || doc.get("quantity") !== after.itens[index]!.quantity) {
       throw new HttpsError("failed-precondition", "A reserva da edição ainda não está agendada por período. Confira a migração antes de reagendar.");
     }
   });

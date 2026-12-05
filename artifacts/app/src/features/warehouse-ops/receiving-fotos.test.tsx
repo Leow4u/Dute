@@ -113,7 +113,7 @@ beforeEach(async () => {
   document.body.appendChild(container);
   raiz = createRoot(container);
   await act(async () => raiz!.render(<QueryClientProvider client={client}><UnplannedReceiptDialog {...props} /></QueryClientProvider>));
-  await esperar(() => client.getQueryData(["receiving-product-lookup", "BTG Pactual"]) !== undefined, "o catálogo");
+  await esperar(() => client.getQueryData(["receiving-product-lookup", "BTG Pactual", "store"]) !== undefined, "o catálogo");
 });
 
 afterEach(() => {

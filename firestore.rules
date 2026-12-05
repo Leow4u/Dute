@@ -241,6 +241,7 @@ service cloud.firestore {
     function canReadOriginalStockEvents() {
       let original = /databases/$(database)/documents/client_access/$(profileCustomerCode())/stocks/store;
       return isOwnProjectionWith('wms')
+        && get(userDoc()).data.get('directory_hidden', false) != true
         && (!exists(original) || request.auth.uid in get(original).data.get('allowed_user_ids', []));
     }
 
