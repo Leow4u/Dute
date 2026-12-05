@@ -48,6 +48,7 @@ export type DepotIssue = { id: string; items: DepotLine[]; created_at: string };
 export type LocalDepot = {
   enabled: boolean;
   can_operate: boolean;
+  can_manage_connections?: boolean;
   has_shop_mirror: boolean;
   stock_id: string;
   stock_name: string;

@@ -30,6 +30,7 @@ const stages = {
   dados: "Preparação das mercadorias e permissões do ensaio",
   operador: "Login no navegador e acesso do operador",
   consulta: "Login no navegador e acesso de consulta",
+  conector: "Conector do Bling isolado por estoque",
   misto: "Recusa de pedido com dois estoques na API",
   equipe: "Login no navegador da coordenação do armazém",
   pedido: "Reposição sugerida e aprovada pelo operador",
@@ -342,6 +343,20 @@ async function main() {
           : "Login confirmado. Os dois catálogos e seus carrinhos foram conferidos. A conta de consulta ficou sem ação de movimentação local.";
       }, ["dados"]);
     }
+    await stage("conector", async () => {
+      try {
+        await callable("getStoreConnection", {
+          customer_code: fixture.customerCode,
+          stock_id: fixture.stockId,
+          provider: "bling",
+        }, users.viewer.token);
+      } catch (error) {
+        if (error.remoteStatus === "FAILED_PRECONDITION")
+          return "O catálogo DEMO não mostrou a ação Conectar e a função publicada recusou o espelho para esse cliente.";
+        throw error;
+      }
+      throw new FalhaDoEnsaio("O conector da loja ficou disponível para o cliente sintético não habilitado.");
+    }, ["consulta"]);
     await stage(
       "misto",
       async () => {

@@ -232,6 +232,7 @@ export async function getLocalDepotFor(
           auth.enabled &&
           supportsLocalShopMirror(scope.customer_code, scope.stock_id),
         can_operate: auth.can_operate,
+        can_manage_connections: auth.can_manage_connections,
         stock_id: scope.stock_id,
         stock_name: auth.name,
       };

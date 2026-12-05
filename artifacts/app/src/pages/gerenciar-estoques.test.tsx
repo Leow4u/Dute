@@ -149,4 +149,41 @@ describe("gerenciar estoques do cliente ativo", () => {
     await clickText("Salvar acessos");
     expect(api.save).toHaveBeenCalledWith("BTG Pactual", "", [], "inst");
   });
+
+  it("permite revogar a gestora do Bling e conceder a outra pessoa separadamente da operação do STORE", async () => {
+    api.config.mockResolvedValue({
+      stock_id: "store",
+      enabled: true,
+      operator_ids: ["ana"],
+      connection_manager_ids: ["bia"],
+    });
+    const open = document.querySelector<HTMLButtonElement>(
+      'button[aria-label="Configurar depósito local de STORE"]',
+    )!;
+    await act(async () => open.click());
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+    const groups = document.querySelectorAll<HTMLFieldSetElement>(
+      '[role="dialog"] fieldset',
+    );
+    expect(groups).toHaveLength(2);
+    expect(groups[1]!.querySelector("legend")?.textContent).toBe(
+      "Quem pode gerenciar a conexão com o Bling",
+    );
+    const checkboxes = (group: HTMLFieldSetElement) => [
+      ...group.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
+    ];
+    expect(checkboxes(groups[0]!).map((b) => b.checked)).toEqual([true, false]);
+    const [ana, bia] = checkboxes(groups[1]!);
+    expect([ana!.checked, bia!.checked]).toEqual([false, true]);
+    await act(async () => bia!.click());
+    await act(async () => ana!.click());
+    await clickText("Salvar configuração");
+    expect(api.saveConfig).toHaveBeenCalledWith("BTG Pactual", {
+      stock_id: "store",
+      enabled: true,
+      operator_ids: ["ana"],
+      connection_manager_ids: ["ana"],
+      expected_connection_manager_ids: ["bia"],
+    });
+  });
 });
