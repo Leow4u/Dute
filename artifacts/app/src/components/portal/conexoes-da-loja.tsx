@@ -275,10 +275,15 @@ function ConexaoBling({
           text: "Bling desconectado deste estoque.",
         });
       }
-    } catch {
+    } catch (error) {
       const errors: Record<Acao, string> = {
         conectar:
-          "Não foi possível abrir a autorização do Bling. Tente conectar novamente.",
+          typeof error === "object" &&
+          error !== null &&
+          "code" in error &&
+          error.code === "functions/failed-precondition"
+            ? "Peça à administração da Dutelog para configurar a integração com o Bling. Depois, volte aqui para conectar."
+            : "Não foi possível abrir a autorização do Bling. Tente conectar novamente.",
         vincular:
           "Não foi possível validar a leitura. Confira o depósito e o item escolhido, e tente novamente.",
         desconectar:

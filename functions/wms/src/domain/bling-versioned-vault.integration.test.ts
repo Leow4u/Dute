@@ -67,7 +67,8 @@ describe("versões OAuth do Bling em um único segredo", () => {
       /^(127\.0\.0\.1|localhost|\[::1\]):\d+$/,
     );
     db = getFirestore(app);
-    await db.recursiveDelete(db.collection("bling_oauth_vault"));
+    const aliases = await db.collection("bling_oauth_vault").select().get();
+    await Promise.all(aliases.docs.map((alias) => alias.ref.delete()));
   });
   after(() => deleteApp(app));
 

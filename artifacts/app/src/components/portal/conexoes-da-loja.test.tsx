@@ -82,14 +82,32 @@ afterEach(async () => {
   dom.remove();
 });
 describe("Conexões da loja no catálogo", () => {
-  it("disponibiliza Conectar para o gerente e não navega ao falhar a autorização", async () => {
-    api.startStoreConnection.mockRejectedValue(new Error("erro simulado"));
-    await mount(status("disconnected"));
-    await click("Conectar");
-    expect(api.startStoreConnection).toHaveBeenCalledWith(scope);
-    await wait(() => dom.querySelector('[role="alert"]'));
-    expect(dom.textContent).toContain("Não foi possível abrir a autorização");
-  });
+  it.each([
+    [
+      "functions/failed-precondition",
+      "Peça à administração da Dutelog para configurar a integração com o Bling. Depois, volte aqui para conectar.",
+    ],
+    [
+      "functions/unavailable",
+      "Não foi possível abrir a autorização do Bling. Tente conectar novamente.",
+    ],
+  ])(
+    "orienta o gerente conforme a falha %s ao conectar",
+    async (code, message) => {
+      api.startStoreConnection.mockRejectedValue(
+        Object.assign(new Error("erro simulado"), { code }),
+      );
+      await mount(status("disconnected"));
+      await click("Conectar");
+      expect(api.startStoreConnection).toHaveBeenCalledWith(scope);
+      await wait(
+        () => dom.querySelector('[role="alert"]')?.textContent === message,
+      );
+      expect(button("Conectar")?.getAttribute("aria-disabled")).not.toBe(
+        "true",
+      );
+    },
+  );
   it.each(["linked", "disconnected"] as const)(
     "mantém o estado %s em consulta sem controles de gestão",
     async (state) => {
