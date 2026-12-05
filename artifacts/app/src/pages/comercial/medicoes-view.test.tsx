@@ -316,7 +316,7 @@ describe("tela de medições: cada situação tem uma ação principal", () => {
     const html = render({ medicao: null, competencia: "2026-09", chips: competenciasDoContrato([AGOSTO], HOJE) });
     expect(principais(html)).toEqual(["Abrir medição"]);
     const t = texts(html);
-    expect(t).toEqual(expect.arrayContaining(["Banco Safra · Setembro/2026", "Não aberta", "Prazo de envio 01/10"]));
+    expect(t).toEqual(expect.arrayContaining(["Banco Safra · Setembro/2026", "Atrasada", "Prazo de envio 01/10"]));
     expect(t).not.toContain("Resumo por item");
   });
 });

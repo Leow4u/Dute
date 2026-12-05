@@ -328,6 +328,14 @@ export function seloDaMedicao(situacao: SituacaoDaCompetencia): { rotulo: string
   return SELOS[situacao];
 }
 
+/** Não aberta com o prazo de envio vencido aparece como Atrasada. */
+export function seloDaCompetencia(situacao: SituacaoDaCompetencia, competencia: string, hoje: string): { rotulo: string; tom: TomDaMedicao } {
+  if (situacao === "nao_aberta" && prazoDeEnvio(competencia, hoje).atrasado) {
+    return { rotulo: "Atrasada", tom: "critico" };
+  }
+  return seloDaMedicao(situacao);
+}
+
 // --- Competências do contrato -------------------------------------------------------------------
 
 export type ChipDeCompetencia = {
@@ -355,6 +363,20 @@ function resumoDaMedicao(medicao: Medicao): string {
 
 function seloDeVerbo(status: StatusMedicao): string {
   return { rascunho: "Rascunho", enviada: "Enviada", aprovada: "Aprovada", contestada: "Contestada" }[status];
+}
+
+/**
+ * O contrato da medição. Com id, o escolhido. Sem id, o primeiro só no lg
+ * ou mais: abaixo disso "Abrir medição" não vale para um contrato que
+ * ninguém tocou.
+ */
+export function contratoDaMedicao<T extends { id: string }>(contratos: readonly T[], id: string | null, telaLarga = true): T | null {
+  if (id) {
+    const escolhido = contratos.find((contrato) => contrato.id === id);
+    if (escolhido) return escolhido;
+    if (!telaLarga) return null;
+  }
+  return telaLarga ? (contratos[0] ?? null) : null;
 }
 
 /**

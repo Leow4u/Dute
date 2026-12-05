@@ -170,12 +170,13 @@ describe("documento A4 do orçamento", () => {
     expect(html.match(/bg-primary text-primary-foreground/g)).toHaveLength(1);
   });
 
-  it("no celular o papel não se espreme: fica na largura do A4 e a caixa em volta rola para o lado", () => {
+  it("no celular a prévia encolhe na tela e a impressão não leva o transform", () => {
     const html = render();
     const papel = html.match(/<article aria-label="Orçamento 10045 – RV01" class="([^"]*)"/)?.[1] ?? "";
     expect(papel.split(" ")).toEqual(expect.arrayContaining(["w-[794px]", "max-w-none", "shrink-0"]));
     expect(papel.split(" ")).not.toContain("w-full");
-    expect(html).toMatch(/<div class="[^"]*overflow-x-auto[^"]*"><article/);
+    expect(html).toContain("previa-na-tela");
+    expect(html).toContain("@media print { .previa-na-tela { transform: none !important;");
   });
 
   it("aberto da aprovação, volta a ela", () => {

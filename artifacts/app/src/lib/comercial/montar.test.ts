@@ -277,6 +277,14 @@ describe("grade no jeito do Excel", () => {
 });
 
 describe("prévia dos totais pela conta de lib/dominio", () => {
+  it("1.234,56 × 2,5 é R$ 3.086,40", () => {
+    const linha = { ...linhaAvulsa("mult"), descricao: "Serviço avulso", quantidade: "2,5", preco: "1.234,56", motivo: "Fora da tabela" };
+    const previa = previaDosTotais([linha]);
+    expect(previa.porLinha.mult).toBe(308_640);
+    expect(previa.totalCents).toBe(308_640);
+    expect(formatarReais(previa.totalCents!).replace(/\u00a0/g, " ")).toBe("R$ 3.086,40");
+  });
+
   it("igual ao total de lib/dominio, arredondado por linha (três linhas de 1 × 0,335 = 1,02; uma de 3 × 0,335 = 1,01)", () => {
     const alterada = (chave: string, quantidade: string) =>
       tabela(chave, "lpu_est_tran", quantidade, { preco: "0,335", motivo: "Preço combinado" });

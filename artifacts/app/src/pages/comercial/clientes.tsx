@@ -9,6 +9,7 @@ import {
   contatoDoDocumento,
   contratoDoDocumento,
   empresasSugeridas,
+  cadastroEscolhido,
   filtrarCadastros,
   hojeLocal,
   localDoDocumento,
@@ -26,6 +27,7 @@ import {
 } from "@/lib/comercial/clientes";
 import { carga, novaTentativaDe, useLeitura } from "@/lib/comercial/leitura";
 import { useAppUser } from "@/lib/auth";
+import { useTelaLarga } from "@/lib/comercial/tela";
 import { firestore } from "@/lib/firebase";
 
 import { ContatoDialog, EditarCadastroDialog, LocalDialog, MarcarClienteDialog, NovoProspectDialog } from "./clientes-dialogos";
@@ -92,12 +94,11 @@ export default function ComercialClientesPage() {
   const contratos = useLeitura("contracts", (db) => collection(db, "contracts"), contratoDoDocumento);
 
   const lista = cadastros.itens ?? [];
+  const telaLarga = useTelaLarga();
   const selecionado = useMemo<CadastroComercial | null>(() => {
-    const escolhido = lista.find((cadastro) => cadastro.id === selecionadoId);
-    if (escolhido) return escolhido;
     const { clientes, prospects } = filtrarCadastros(lista, segmento, busca);
-    return clientes[0] ?? prospects[0] ?? null;
-  }, [lista, selecionadoId, segmento, busca]);
+    return cadastroEscolhido(lista, [...clientes, ...prospects], selecionadoId, telaLarga);
+  }, [lista, selecionadoId, segmento, busca, telaLarga]);
   const code = selecionado?.code ?? null;
 
   const locais = useLeitura(
@@ -174,7 +175,10 @@ export default function ComercialClientesPage() {
         contratos={carga(contratos)}
         hoje={hoje}
         segmento={segmento}
-        onSegmento={setSegmento}
+        onSegmento={(proximo) => {
+          setSegmento(proximo);
+          if (!telaLarga) setSelecionadoId(null);
+        }}
         busca={busca}
         onBusca={setBusca}
         selecionado={selecionado}
@@ -228,7 +232,10 @@ export default function ComercialClientesPage() {
         onSalvar={(form) => {
           if (dialogo?.tipo !== "prospect") return;
           void gravar("saveCommercialCustomer", payloadNovoProspect(form, dialogo.chave), "Prospect criado", (resultado) => {
-            if (typeof resultado.customer_id === "string") setSelecionadoId(resultado.customer_id);
+            if (typeof resultado.customer_id === "string") {
+              setSelecionadoId(resultado.customer_id);
+              window.setTimeout(() => document.getElementById(`cadastro-${resultado.customer_id}`)?.scrollIntoView({ block: "center" }), 0);
+            }
             setSegmento("todos");
             setBusca("");
             setAba(ABA_INICIAL);

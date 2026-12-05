@@ -23,6 +23,7 @@ import {
   hrefDoOrcamento,
   itemDaFila,
   linhasPorOrigem,
+  orcamentoDaFicha,
   pontoDaEtapa,
   rotuloDoContratoDoOrcamento,
   segmentoInicial,
@@ -556,5 +557,25 @@ describe("ficha resumida", () => {
     expect(acaoDaEtapa("para_aprovar")).toBe("Abrir orçamento");
     expect(acaoDaEtapa("perdida")).toBe("Abrir orçamento");
     expect(hrefDoOrcamento("10045")).toBe("/comercial/orcamento?numero=10045");
+  });
+});
+
+describe("ficha da fila com e sem lg", () => {
+  const todos = [{ numero: "1" }, { numero: "2" }];
+  const soDois = [{ numero: "2" }];
+
+  it("no lg, sem escolha, abre o primeiro; abaixo do lg, não", () => {
+    expect(orcamentoDaFicha(todos, todos, null, null, true)?.numero).toBe("1");
+    expect(orcamentoDaFicha(todos, todos, null, null, false)).toBeNull();
+  });
+
+  it("trocar o filtro limpa a ficha no celular e, no desktop, cai no primeiro do filtro novo", () => {
+    expect(orcamentoDaFicha(todos, soDois, "1", null, false)).toBeNull();
+    expect(orcamentoDaFicha(todos, soDois, "1", null, true)?.numero).toBe("2");
+  });
+
+  it("o toque explícito permanece nos dois tamanhos", () => {
+    expect(orcamentoDaFicha(todos, todos, "2", null, false)?.numero).toBe("2");
+    expect(orcamentoDaFicha(todos, todos, "2", null, true)?.numero).toBe("2");
   });
 });

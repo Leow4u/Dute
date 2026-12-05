@@ -181,10 +181,10 @@ function paraDoItem(item: ItemDaFila, contexto: ContextoDaFila): string | null {
 
 function Cabecalho({ busca, onBusca, onNovo, onOrcarExecucao }: FilaViewProps) {
   return (
-    <header className="flex flex-wrap items-center gap-4">
+    <header className="flex flex-col gap-4 md:flex-row md:flex-wrap md:items-center">
       <h1 className="mr-2 text-3xl font-extrabold tracking-tight">Orçamentos</h1>
-      <div className="flex w-full flex-wrap items-center gap-2.5 sm:ml-auto sm:w-auto">
-        <label className="relative block min-w-0 flex-1 sm:flex-none">
+      <div className="flex w-full flex-col gap-2.5 md:ml-auto md:w-auto md:flex-row md:items-center">
+        <label className="relative block w-full min-w-0 md:w-80">
           <Search className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground" aria-hidden="true" />
           <Input
             type="search"
@@ -192,17 +192,19 @@ function Cabecalho({ busca, onBusca, onNovo, onOrcarExecucao }: FilaViewProps) {
             placeholder="Número, nº legado, cliente, referência ou título"
             value={busca}
             onChange={(event) => onBusca(event.target.value)}
-            className="w-full pl-9 sm:w-80"
+            className="h-11 w-full pl-9"
           />
         </label>
-        <Button type="button" variant="outline" onClick={onOrcarExecucao}>
-          <FilePlus aria-hidden="true" />
-          {ROTULO_DA_ACAO.orcar_execucao}
-        </Button>
-        <Button type="button" onClick={onNovo}>
-          <Plus aria-hidden="true" />
-          Novo orçamento
-        </Button>
+        <div className="grid grid-cols-2 gap-2.5 md:flex">
+          <Button type="button" variant="outline" size="lg" className="min-h-11" onClick={onOrcarExecucao}>
+            <FilePlus aria-hidden="true" />
+            {ROTULO_DA_ACAO.orcar_execucao}
+          </Button>
+          <Button type="button" size="lg" className="min-h-11" onClick={onNovo}>
+            <Plus aria-hidden="true" />
+            Novo orçamento
+          </Button>
+        </div>
       </div>
     </header>
   );
@@ -211,9 +213,10 @@ function Cabecalho({ busca, onBusca, onNovo, onOrcarExecucao }: FilaViewProps) {
 function Segmentos({ estado, itens, segmento, onSegmento }: FilaViewProps) {
   const contagem = contarSegmentos(itens);
   return (
-    <div role="group" aria-label="Etapa" className="flex flex-wrap items-center gap-2">
+    <div role="group" aria-label="Etapa" className="flex items-center gap-2 overflow-x-auto pb-1 md:flex-wrap">
       {SEGMENTOS_DA_FILA.map((item) => {
         const ativo = item === segmento;
+        const zerado = contagem[item] === 0 && !ativo;
         return (
           <button
             key={item}
@@ -221,8 +224,9 @@ function Segmentos({ estado, itens, segmento, onSegmento }: FilaViewProps) {
             aria-pressed={ativo}
             onClick={() => onSegmento(item)}
             className={cn(
-              "inline-flex h-9 items-center gap-2 rounded-full border px-3 text-sm font-bold transition-colors",
+              "inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-3 text-sm font-bold transition-colors",
               ativo ? "border-foreground bg-foreground text-background" : "border-border bg-card text-foreground hover:bg-surface-hover",
+              zerado && "text-muted-foreground",
             )}
           >
             {item === "todas" ? null : <Ponto etapa={item} anel={ativo} />}
@@ -463,7 +467,7 @@ function Ficha(props: FilaViewProps & { selecionado: ItemDaFila }) {
         {item.perda?.motivo ? <Quadro rotulo="Motivo">{item.perda.motivo}</Quadro> : null}
         {item.status === "rascunho" && item.devolucao?.nota ? <Quadro rotulo="Devolução">{item.devolucao.nota}</Quadro> : null}
       </Secao>
-      <div className="flex flex-wrap gap-2 px-5 pb-5 pt-4">
+      <div className="sticky bottom-0 z-20 flex flex-col gap-2 border-t border-border bg-card px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 lg:static lg:flex-row lg:flex-wrap lg:border-0 lg:px-5 lg:pb-5 lg:pt-4">
         {envio.acao ? (
           <BotaoDeAcao
             variant="outline"
@@ -475,10 +479,10 @@ function Ficha(props: FilaViewProps & { selecionado: ItemDaFila }) {
             onClick={() => envio.onEnviar(item, envio.acao!)}
           />
         ) : null}
-        <AcoesDepoisDoEnvio acoes={depois.acoes} onAcao={depois.onAcao} ocupado={depois.ocupado} tamanho="sm" />
+        <AcoesDepoisDoEnvio acoes={depois.acoes} onAcao={depois.onAcao} ocupado={depois.ocupado} tamanho="sm" ignorar={["perder"]} />
         {item.semOrcamento ? null : (
           <>
-            <Button asChild variant="outline" size="sm">
+            <Button asChild variant={fichaAberta ? "default" : "outline"} size="lg" className="min-h-11 w-full lg:w-auto">
               <Link href={href}>{acaoDaEtapa(item.etapa, item.status)}</Link>
             </Button>
             <Button asChild variant="outline" size="sm">
@@ -489,6 +493,11 @@ function Ficha(props: FilaViewProps & { selecionado: ItemDaFila }) {
             </Button>
           </>
         )}
+        {depois.acoes.secundarias.includes("perder") || depois.acoes.principal === "perder" ? (
+          <Button type="button" variant="destructive" size="lg" className="min-h-11 w-full lg:ml-auto lg:w-auto" disabled={depois.ocupado} onClick={() => depois.onAcao("perder")}>
+            {ROTULO_DA_ACAO.perder}
+          </Button>
+        ) : null}
         {[envio.erro, depois.aviso].filter(Boolean).map((mensagem) => (
           <p
             key={mensagem}
@@ -504,11 +513,13 @@ function Ficha(props: FilaViewProps & { selecionado: ItemDaFila }) {
 }
 
 export function FilaView(props: FilaViewProps) {
-  const { estado, selecionado } = props;
+  const { estado, selecionado, fichaAberta } = props;
   return (
     <div className="v3 flex flex-col gap-5 text-foreground">
-      <Cabecalho {...props} />
-      <Segmentos {...props} />
+      <div className={cn("flex flex-col gap-5", fichaAberta && "max-lg:hidden")}>
+        <Cabecalho {...props} />
+        <Segmentos {...props} />
+      </div>
       {estado === "pronto" && props.leitura ? <FaixaAoVivo leitura={props.leitura} /> : null}
       <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
         <Lista {...props} />

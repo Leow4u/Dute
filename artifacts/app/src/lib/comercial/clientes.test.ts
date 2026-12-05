@@ -12,6 +12,7 @@ import {
   avisosDoFormulario,
   avisosOferecidos,
   cadastroDoDocumento,
+  cadastroEscolhido,
   contarSegmentos,
   contatoDoDocumento,
   contratoDoDocumento,
@@ -22,6 +23,9 @@ import {
   enderecoEmLinha,
   filtrarCadastros,
   formatarCnpj,
+  isoDeDataBr,
+  mascaraCnpj,
+  mascararData,
   formatarTelefone,
   formDaEdicao,
   formDoContato,
@@ -333,6 +337,38 @@ describe("contatos agrupados por empresa", () => {
   });
 });
 
+describe("data e CNPJ na digitação", () => {
+  it("dd/mm/aaaa vira ISO e a máscara entra enquanto se digita", () => {
+    expect(mascararData("3006")).toBe("30/06");
+    expect(mascararData("30062027")).toBe("30/06/2027");
+    expect(isoDeDataBr("30/06/2027")).toBe("2027-06-30");
+    expect(isoDeDataBr("31/02/2027")).toBeNull();
+    expect(isoDeDataBr("30/06")).toBeNull();
+  });
+
+  it("CNPJ ganha a máscara e o texto completo continua o de hoje", () => {
+    expect(mascaraCnpj("11222333000181")).toBe("11.222.333/0001-81");
+    expect(mascaraCnpj("11.222")).toBe("11.222");
+    expect(payloadNovoProspect({ nome: "Vértice", codigo: "", cnpj: mascaraCnpj("11222333000181"), cidade: "", uf: "" }, "k")).toMatchObject({
+      document: "11.222.333/0001-81",
+    });
+  });
+});
+
+describe("ficha de clientes com e sem lg", () => {
+  const itau = CADASTROS.find((cadastro) => cadastro.nome === "Itaú Unibanco")!;
+  const safra = CADASTROS.find((cadastro) => cadastro.nome === "Banco Safra")!;
+  const visiveis = [safra];
+
+  it("no lg abre o primeiro sem id; abaixo do lg só o toque, e o filtro sem ele limpa", () => {
+    expect(cadastroEscolhido(CADASTROS, visiveis, null, true)?.id).toBe(safra.id);
+    expect(cadastroEscolhido(CADASTROS, visiveis, null, false)).toBeNull();
+    expect(cadastroEscolhido(CADASTROS, visiveis, itau.id, false)).toBeNull();
+    expect(cadastroEscolhido(CADASTROS, visiveis, itau.id, true)?.id).toBe(itau.id);
+    expect(cadastroEscolhido(CADASTROS, visiveis, safra.id, false)?.id).toBe(safra.id);
+  });
+});
+
 describe("nome parecido antes de criar", () => {
   it("acha o mesmo nome sem acento, sem sufixo societário, contido ou com palavra própria em comum", () => {
     expect(nomes(nomesParecidos("itau", CADASTROS))).toEqual(["Itaú Unibanco"]);
@@ -345,6 +381,8 @@ describe("nome parecido antes de criar", () => {
     expect(nomesParecidos("Banco Inter", CADASTROS)).toEqual([]);
     expect(nomesParecidos("SB", CADASTROS)).toEqual([]);
     expect(nomesParecidos("", CADASTROS)).toEqual([]);
+    expect(nomesParecidos("teste", CADASTROS)).toEqual([]);
+    expect(nomesParecidos("Cliente teste", CADASTROS)).toEqual([]);
   });
 });
 

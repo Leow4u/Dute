@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useLocation, useSearch } from "wouter";
 
 import { contatoDoDocumento, contratoDoDocumento, localDoDocumento } from "@/lib/comercial/clientes";
@@ -79,15 +79,14 @@ function Documento({ parametros }: { parametros: ParametrosDoDocumento }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quote.dados, demanda.dados, revisao.dados, contato.dados, origem.dados, destino.dados, contrato.dados, nomeDe, autorUid, numero]);
 
-  // O nome do arquivo que o navegador sugere ao salvar o PDF; ao sair, o título do app volta.
-  useEffect(() => {
-    if (!documento) return undefined;
-    const anterior = document.title;
-    document.title = documento.nomeDoArquivo;
+  // O título final entra antes da pintura, para a aba não piscar "Documento do o…".
+  useLayoutEffect(() => {
+    const titulo = documento?.nomeDoArquivo ?? `Orçamento ${numero}`;
+    document.title = titulo;
     return () => {
-      document.title = anterior;
+      if (document.title === titulo) document.title = "Dutelog";
     };
-  }, [documento?.nomeDoArquivo]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [documento?.nomeDoArquivo, numero]);
 
   // Depois do envio, a impressão abre uma vez, quando a cópia congelada chega (com os nomes lidos).
   const jaAbriu = useRef(false);

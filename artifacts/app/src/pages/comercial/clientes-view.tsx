@@ -252,9 +252,10 @@ function LinhaDoCadastro({
     .join(" · ");
   return (
     <button
-      type="button"
-      aria-pressed={ativo}
-      onClick={() => onSelecionar(cadastro.id)}
+            type="button"
+            id={`cadastro-${cadastro.id}`}
+            aria-pressed={ativo}
+            onClick={() => onSelecionar(cadastro.id)}
       className={cn(
         "flex w-full items-center gap-3 border-l-4 border-t border-t-muted py-3 pl-3 pr-4 text-left transition-colors first:border-t-0",
         ativo ? "border-l-foreground bg-background" : "border-l-transparent bg-card hover:bg-surface-hover",
