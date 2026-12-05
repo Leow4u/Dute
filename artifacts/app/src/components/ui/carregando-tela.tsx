@@ -105,8 +105,8 @@ export function CarregandoTela({
 
   if (marco === "sem-resposta") {
     return (
-      // "Tentar de novo" com 44 px, como os outros avisos da tela que não abre.
-      <div data-carregando-tela="" className={cn("flex min-h-[40vh] items-center justify-center p-4 [&_button]:min-h-11", className)}>
+      // "Tentar de novo" com 56 px na tela que demora a abrir.
+      <div data-carregando-tela="" className={cn("flex min-h-[40vh] items-center justify-center p-4 [&_button]:min-h-14", className)}>
         <ErroNaLeitura mensagem={SEM_RESPOSTA} tentando={false} onTentar={onTentar} className="w-full max-w-xl" />
       </div>
     );
@@ -128,7 +128,7 @@ export function CarregandoTela({
                   <Clock3 className="size-3.5" aria-hidden="true" />
                   {DEMORANDO}
                 </span>
-                <Button type="button" variant="outline" className="min-h-11" onClick={onTentar}>
+                <Button type="button" variant="outline" className="min-h-14" onClick={onTentar}>
                   <RefreshCw className="size-4" aria-hidden="true" />
                   Tentar de novo
                 </Button>

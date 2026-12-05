@@ -18,6 +18,7 @@ import { installDemoApi } from "./api";
 import { installDemoMenu } from "./menu";
 import { useDemoHashLocation } from "./hash-location";
 import DemoCampo from "./campo";
+import DemoFicha from "./ficha";
 import DemoLogin from "./login";
 import { readSession } from "./session";
 
@@ -36,6 +37,21 @@ if (window.location.hash.startsWith("#/demo/campo")) {
             <TooltipProvider>
               <Anunciador />
               <DemoCampo />
+            </TooltipProvider>
+          </QueryClientProvider>
+        </AuthProvider>
+      </PwaInstallProvider>
+    </Router>,
+  );
+} else if (window.location.hash.startsWith("#/demo/ficha")) {
+  root.render(
+    <Router hook={useDemoHashLocation}>
+      <PwaInstallProvider>
+        <AuthProvider>
+          <QueryClientProvider client={new QueryClient()}>
+            <TooltipProvider>
+              <Anunciador />
+              <DemoFicha />
             </TooltipProvider>
           </QueryClientProvider>
         </AuthProvider>

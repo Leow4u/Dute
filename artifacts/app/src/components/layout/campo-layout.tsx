@@ -46,12 +46,13 @@ function AvisoDaFila() {
     return anunciar("Enviando os registros guardados");
   }, [espera.visivel, anunciar]);
   const faixa = espera.visivel ? { texto: textoDoEnvio.current, online: true } : semSinal.current ? { texto: semSinal.current, online: false } : null;
+  if (!faixa && !falhas.length) return null;
   return (
-    <>
+    <div data-aviso-da-fila="" className="pointer-events-none fixed inset-x-0 top-14 z-30 flex flex-col">
       {faixa ? (
         <p
           className={cn(
-            "flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold",
+            "pointer-events-auto flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold",
             faixa.online ? "bg-info-soft text-info-soft-foreground" : "bg-amber-soft text-amber-soft-foreground",
           )}
         >
@@ -60,7 +61,7 @@ function AvisoDaFila() {
         </p>
       ) : null}
       {falhas.map((falha) => (
-        <div key={falha.chave} role="alert" className="flex items-start gap-2 bg-destructive-soft px-4 py-2 text-sm text-destructive-soft-foreground">
+        <div key={falha.chave} role="alert" className="pointer-events-auto flex items-start gap-2 bg-destructive-soft px-4 py-2 text-sm text-destructive-soft-foreground">
           <span className="min-w-0 flex-1">
             <span className="font-semibold">{falha.rotulo}</span> · {falha.mensagem}
           </span>
@@ -69,7 +70,7 @@ function AvisoDaFila() {
           </button>
         </div>
       ))}
-    </>
+    </div>
   );
 }
 

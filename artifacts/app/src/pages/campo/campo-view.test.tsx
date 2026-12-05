@@ -188,8 +188,33 @@ describe("OS em execução no celular", () => {
   });
 
   it.each([
+    ["em_revisao"],
+    ["revisada"],
+  ] as const)("OS %s é leitura: resumo, sem frase de pré-condição", (status) => {
+    const ficha = fichaDaLeitura("90001-01", {
+      status,
+      edicao: 1,
+      demanda: "90001",
+      customer_code: "TESTE",
+      itens: [{ id: "ln_1", item: "Peça TESTE", planejado: "1", executado: "1" }],
+      etapas: [{ etapa: "fim", instante: "2026-12-04T15:00:00.000Z" }],
+      fotos: [{ id: "ft_aaaaaaaaaaaaaaaa", caminho: "os/90001-01/fotos/ft_aaaaaaaaaaaaaaaa.jpg", instante: "2026-12-04T18:00:00.000Z" }],
+      conclusao: { instante: "2026-12-04T18:40:00.000Z", aceite: "sem_aceite", responsavel: { nome: "Pessoa TESTE" } },
+    });
+    const textos = textosDaTela(renderOs({ ficha }));
+    expect(textos).toContain("Etapas");
+    expect(textos).toContain("Itens");
+    expect(textos).toContain("Fotos");
+    expect(textos).toContain("Concluída às");
+    expect(textos).toContain("15:40");
+    expect(textos).not.toContain("Tirar foto");
+    expect(textos).not.toContain("Registre a primeira etapa antes dos itens.");
+    expect(textos).not.toContain("A OS precisa estar agendada ou em execução para receber foto");
+  });
+
+  it.each([
     ["agendada", false], ["em_execucao", false],
-    ["aberta", true], ["em_revisao", true], ["revisada", true], ["cancelada", true],
+    ["aberta", true], ["cancelada", true],
   ] as const)("Tirar foto na OS %s: bloqueado = %s", (status, bloqueado) => {
     const ficha = fichaDaLeitura("90001-01", { status, edicao: 1, demanda: "90001", customer_code: "TESTE" });
     const tela = JSDOM.fragment(renderOs({ ficha }));
