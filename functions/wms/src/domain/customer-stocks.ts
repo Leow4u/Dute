@@ -344,6 +344,15 @@ export async function saveCustomerStockFor(
       }
     }
     let originalAccess = id === DEFAULT_STOCK_ID ? requested : undefined;
+    if (!create && code === LEGACY_CUSTOMER_CODE && id === DEFAULT_STOCK_ID) {
+      // Voltar a ver o STORE não deve devolver a permissão de conectar a conta da loja.
+      const depot = ref.collection("local_settings").doc("depot");
+      const managers: unknown = (await tx.get(depot)).get("connection_manager_ids");
+      if (Array.isArray(managers)) {
+        const retained = managers.filter((person) => requested.includes(person));
+        if (retained.length !== managers.length) tx.update(depot, { connection_manager_ids: retained });
+      }
+    }
     if (create) {
       const original = ref.parent.doc(DEFAULT_STOCK_ID);
       if (!(await tx.get(original)).exists) {

@@ -1,6 +1,7 @@
 import { ehFaltaDeConexao } from "@/lib/conexao";
 import { prazoDoPedidoEmIso, problemaDoPrazoDoPedido } from "@/lib/portal/data-do-campo";
 import { CampoData } from "@/components/portal/campo-data";
+import { ConexoesDaLoja, permiteConexaoDaLoja, useRetornoDaConexao } from "@/components/portal/conexoes-da-loja";
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
@@ -229,15 +230,18 @@ export function ClienteEstoque() {
 
 function EstoqueSelecionado() {
   const selection = usePortalStock();
+  const { user } = useAppUser();
+  const customer = user?.publicMetadata?.role === "cliente" ? user.publicMetadata.customer_code : undefined;
+  const connectionNotice = useRetornoDaConexao(user?.uid, customer, selection);
   if (selection.loading) return <ClientModuleLoading titulo="Estoque" rotulo="Consultando os estoques liberados…" />;
   if (selection.error) return <ClientModuleError semConexao={ehFaltaDeConexao(selection.error)} tentando={false} onTentar={selection.retry} />;
   if (!selection.stock) return <ClientModuleShell title="Estoque" overview={{}} icon={Box}>
     <EmptyModuleState icon={PackageOpen} title="Nenhum estoque liberado" description="Entre em contato com o responsável pelo seu acesso para solicitar a liberação de um estoque." />
   </ClientModuleShell>;
-  return <CatalogoDoEstoque key={selection.stock.id} stock={selection.stock} />;
+  return <CatalogoDoEstoque key={selection.stock.id} stock={selection.stock} connectionNotice={connectionNotice} />;
 }
 
-function CatalogoDoEstoque({ stock }: { stock: PortalStock }) {
+function CatalogoDoEstoque({ stock, connectionNotice }: { stock: PortalStock; connectionNotice: ReturnType<typeof useRetornoDaConexao> }) {
   const { accessKey, managed } = usePortalStock();
   const overviewQuery = useClientOverview(stock.id);
   const { user } = useAppUser();
@@ -1348,6 +1352,13 @@ function CatalogoDoEstoque({ stock }: { stock: PortalStock }) {
               )
             }
           >
+            {!modoEvento && user?.uid && user.publicMetadata?.role === "cliente" &&
+              overview.customer?.code === user.publicMetadata.customer_code && permiteConexaoDaLoja(overview.customer?.code, stock) && (
+                <ConexoesDaLoja key={JSON.stringify([user.uid, stock.id, accessKey])}
+                  uid={user.uid} customer={overview.customer!.code!} stockId={stock.id} accessKey={accessKey || ""}
+                  products={products.filter((p) => !p.archived).map((p) => ({ sku: p.sku, label: productTitleWithSize(p) + " · " + p.clientCode }))}
+                  notice={connectionNotice} />
+              )}
             {edicaoAberta ? (
               // A faixa que sai com o foco (o modo que fecha) o leva ao "Tentar de novo" da falha que entra no lugar dela
               // e, sem a falha (a troca de edição, com a leitura no meio), à busca da barra.

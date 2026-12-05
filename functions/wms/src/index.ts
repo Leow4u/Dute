@@ -2,6 +2,8 @@ import { localDepotHandlers } from "./local-depot-callables.js";
 import { assertStockAccess as authorizeCustomerStock } from "./domain/customer-stocks.js";
 import { armazenagemApi } from "./api/module.js";
 import { blingReader, getLocalShopBalancesFor } from "./domain/bling-shop-mirror.js";
+import { createBlingConnectionProvider } from "./domain/bling-connection-provider.js";
+import { createStockConnectionService } from "./domain/stock-connection.js";
 import { customerStockHandlers } from "./customer-stock-callables.js";
 import { createModuleHandler, httpModuleHandler } from "./api/shared/handler.js";
 import { applicationDefault, initializeApp } from "firebase-admin/app";
@@ -8848,3 +8850,22 @@ export const getLocalShopBalances = onCall({ timeoutSeconds: 150 }, async (reque
   const profile = await getProfile(request);
   return getLocalShopBalancesFor(db, profile, request.data ?? {}, blingReader(PROJECT_ID));
 });
+
+/** A sessão do portal identifica a pessoa inclusive no retorno da autorização do provedor. */
+function stockConnectionAction(action: keyof ReturnType<typeof createStockConnectionService>) {
+  return async (request: CallableRequest<Record<string, unknown>>) => {
+    const profile = await getProfile(request);
+    if (profile.role !== "cliente") {
+      throw new HttpsError("permission-denied", "As conexões da loja são gerenciadas pelo portal do cliente.");
+    }
+    const service = createStockConnectionService(db, createBlingConnectionProvider(PROJECT_ID), PROJECT_ID);
+    return service[action](profile, request.data ?? {});
+  };
+}
+
+export const getStoreConnection = onCall(stockConnectionAction("status"));
+export const startStoreConnection = onCall({ timeoutSeconds: 150 }, stockConnectionAction("start"));
+export const finishStoreConnection = onCall({ timeoutSeconds: 150 }, stockConnectionAction("finish"));
+export const listStoreConnectionDeposits = onCall({ timeoutSeconds: 150 }, stockConnectionAction("listDeposits"));
+export const linkStoreConnectionDeposit = onCall({ timeoutSeconds: 150 }, stockConnectionAction("link"));
+export const disconnectStoreConnection = onCall({ timeoutSeconds: 150 }, stockConnectionAction("disconnect"));

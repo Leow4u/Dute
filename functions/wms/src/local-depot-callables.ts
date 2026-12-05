@@ -34,15 +34,23 @@ export function localDepotHandlers(
     async config(request: CallableRequest<Record<string, unknown>>) {
       const { actor, scope } = await context(request);
       return db.runTransaction(async (tx) => {
-        const { stock_id, enabled, operator_ids } = await assertLocalDepot(
-          tx,
-          db,
-          actor,
-          scope.customer_code,
-          scope.stock_id,
-          "manage",
-        );
-        return { stock_id, enabled, operator_ids };
+        const { stock_id, enabled, operator_ids, connection_manager_ids } =
+          await assertLocalDepot(
+            tx,
+            db,
+            actor,
+            scope.customer_code,
+            scope.stock_id,
+            "manage",
+          );
+        return {
+          stock_id,
+          enabled,
+          operator_ids,
+          ...(connection_manager_ids !== undefined
+            ? { connection_manager_ids }
+            : {}),
+        };
       });
     },
     async configure(request: CallableRequest<Record<string, unknown>>) {
@@ -54,6 +62,8 @@ export function localDepotHandlers(
         scope.stock_id,
         data.enabled,
         data.operator_ids,
+        data.connection_manager_ids,
+        data.expected_connection_manager_ids,
       );
     },
     async policy(request: CallableRequest<Record<string, unknown>>) {

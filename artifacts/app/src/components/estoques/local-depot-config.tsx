@@ -86,6 +86,14 @@ function ConfigForm({
   );
   const [enabled, setEnabled] = useState(initial.enabled);
   const [operators, setOperators] = useState(new Set(initial.operator_ids));
+  const [savedManagers] = useState(initial.connection_manager_ids);
+  const [connectionManagers, setConnectionManagers] = useState(
+    new Set(savedManagers),
+  );
+  const managersEdited =
+    savedManagers !== undefined &&
+    (connectionManagers.size !== savedManagers.length ||
+      savedManagers.some((uid) => !connectionManagers.has(uid)));
   const cache = useQueryClient();
   const { toast } = useToast();
   const save = useMutation({
@@ -96,6 +104,14 @@ function ConfigForm({
         operator_ids: permitted
           .filter((u) => operators.has(u.uid))
           .map((u) => u.uid),
+        ...(managersEdited
+          ? {
+              expected_connection_manager_ids: savedManagers,
+              connection_manager_ids: permitted
+                .filter((u) => connectionManagers.has(u.uid))
+                .map((u) => u.uid),
+            }
+          : {}),
       }),
     onSuccess: async (result) => {
       cache.setQueryData(
@@ -111,6 +127,10 @@ function ConfigForm({
       });
       close();
     },
+    onError: () =>
+      cache.invalidateQueries({
+        queryKey: ["local-depot-config", customerCode, stock.stock_id],
+      }),
     onSettled: () => setSaving(false),
   });
   function submit(event: FormEvent) {
@@ -131,41 +151,24 @@ function ConfigForm({
         />
         Habilitar depósito local neste estoque
       </label>
-      <fieldset className="space-y-2" disabled={save.isPending || !enabled}>
-        <legend className="font-medium">Operadores do depósito local</legend>
-        <p className="text-sm text-muted-foreground">
-          Escolha entre as pessoas com acesso a este estoque quem pode operar o
-          depósito no portal.
-        </p>
-        {permitted.map((u) => (
-          <label
-            key={u.uid}
-            className="flex min-h-10 items-center gap-3 text-sm"
-          >
-            <input
-              type="checkbox"
-              checked={operators.has(u.uid)}
-              onChange={(e) => {
-                const next = new Set(operators);
-                if (e.target.checked) next.add(u.uid);
-                else next.delete(u.uid);
-                setOperators(next);
-              }}
-            />
-            <span>
-              {u.name || u.email}
-              <span className="block text-xs text-muted-foreground">
-                {u.email}
-              </span>
-            </span>
-          </label>
-        ))}
-        {!permitted.length && (
-          <p className="text-sm">
-            Libere o acesso ao estoque para escolher operadores.
-          </p>
-        )}
-      </fieldset>
+      <UserGrants
+        title="Operadores do depósito local"
+        hint="Escolha quem pode operar o depósito no portal."
+        users={permitted}
+        selected={operators}
+        onChange={setOperators}
+        disabled={save.isPending || !enabled}
+      />
+      {savedManagers !== undefined && (
+        <UserGrants
+          title="Quem pode gerenciar a conexão com o Bling"
+          hint="Essas pessoas poderão conectar a conta da loja, escolher o depósito do Bling e desconectar a conta."
+          users={permitted}
+          selected={connectionManagers}
+          onChange={setConnectionManagers}
+          disabled={save.isPending}
+        />
+      )}
       {save.isError && (
         <p role="alert" className="text-sm text-destructive">
           {save.error.message}
@@ -185,5 +188,56 @@ function ConfigForm({
         </Button>
       </DialogFooter>
     </form>
+  );
+}
+
+function UserGrants({
+  title,
+  hint,
+  users,
+  selected,
+  onChange,
+  disabled,
+}: {
+  title: string;
+  hint: string;
+  users: StockUser[];
+  selected: Set<string>;
+  onChange: (value: Set<string>) => void;
+  disabled: boolean;
+}) {
+  return (
+    <fieldset className="space-y-2" disabled={disabled}>
+      <legend className="font-medium">{title}</legend>
+      <p className="text-sm text-muted-foreground">{hint}</p>
+      {users.map((user) => (
+        <label
+          key={user.uid}
+          className="flex min-h-10 items-center gap-3 text-sm"
+        >
+          <input
+            type="checkbox"
+            checked={selected.has(user.uid)}
+            onChange={(event) => {
+              const next = new Set(selected);
+              if (event.target.checked) next.add(user.uid);
+              else next.delete(user.uid);
+              onChange(next);
+            }}
+          />
+          <span>
+            {user.name || user.email}
+            <span className="block text-xs text-muted-foreground">
+              {user.email}
+            </span>
+          </span>
+        </label>
+      ))}
+      {!users.length && (
+        <p className="text-sm">
+          Libere o acesso ao estoque para selecionar pessoas.
+        </p>
+      )}
+    </fieldset>
   );
 }

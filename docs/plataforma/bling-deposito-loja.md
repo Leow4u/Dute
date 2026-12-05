@@ -5,33 +5,25 @@ O portal do BTG mostra o saldo **físico** do depósito da loja, com a data da
 registrada pela equipe no ERP. A saída física do depósito local é registrada
 na Dutelog e independe da disponibilidade do Bling.
 
-## Habilitar em homologação
+## Conectar pelo STORE em homologação
 
-1. Na conta Bling da loja, criar ou usar um aplicativo OAuth autorizado a
-   **consultar produtos e estoques**. A equipe administradora deve conferir o
-   ID do depósito físico da loja e validar um SKU, inclusive o tamanho. Os
-   códigos comerciais do STORE devem coincidir com os códigos no Bling.
-2. No fluxo OAuth do aplicativo, conferir o `state` no retorno e trocar o
-   authorization code pelos tokens no servidor. Cadastrar no Secret Manager do
-   projeto **dute-homolog** um segredo exclusivo deste aplicativo e cliente.
-   O nome começa com `bling-shop-`. O conteúdo é um objeto JSON com
-   `client_id`, `client_secret` e `refresh_token`. Opcionalmente, incluir
-   `access_token` e sua data de expiração em UTC, em `expires_at` (ISO 8601).
-   A conta de execução de `getLocalShopBalances` precisa de
-   `roles/secretmanager.secretAccessor` e `roles/secretmanager.secretVersionAdder`
-   **neste segredo**. A função salva cada renovação OAuth como uma nova versão.
-3. No Firestore de homologação, em
-   `client_access/BTG Pactual/stocks/store/local_integrations/bling_shop`,
-   cadastrar os campos `enabled` (booleano), `deposit_id` (string com o ID
-   numérico exato) e `oauth_secret` (nome do segredo, sem caminho nem versão).
-   Manter os tokens apenas no Secret Manager. Para desligar, definir `enabled`
-   como `false`. O portal não oferece edição desses parâmetros.
-4. Entrar no portal com uma pessoa liberada para o STORE e consultar os
-   saldos por local. Comparar um SKU e sua variação com o saldo físico desse
-   mesmo depósito no ERP. Na homologação, conferir no ERP os efeitos de uma
-   venda e de um estorno já registrados, consultar novamente após a validade da
-   leitura e comparar o horário e o saldo. Uma pessoa sem acesso ao STORE não
-   deve conseguir ler nem o saldo já consultado por outra.
+1. Em **Estoque → Gerenciar estoques**, a administração abre **Depósito local** do STORE do BTG, habilita o depósito e escolhe quem pode gerenciar a conexão. A pessoa precisa ter acesso ao STORE. Ver saldos, fazer pedidos e operar o depósito continuam com suas permissões próprias.
+2. No portal do cliente, essa pessoa abre **Estoque → STORE → Conexões da loja → Bling → Conectar**. O navegador abre a página oficial do Bling. O responsável pela conta da loja autoriza o aplicativo a consultar produtos, depósitos e estoques.
+3. O Bling devolve a pessoa ao STORE na mesma guia. O servidor confere a autorização e a permissão atual. Escolha o depósito da **loja física** e um produto com o mesmo código comercial e variação nos dois sistemas. Teste a leitura e confirme o vínculo. O teste aceita um saldo real igual a zero.
+4. As pessoas liberadas para consultar o STORE passam a ver o saldo. Quem gerencia a conexão pode desconectá-la ou autorizar a conta novamente. Para validar com a loja, compare um SKU e tamanho com o mesmo depósito no ERP e confira a data da leitura após uma venda ou estorno já registrado.
+
+A conexão pertence ao estoque e é independente da pessoa que autorizou. O primeiro provedor disponível é o Bling, no STORE do BTG. O catálogo e os pedidos permanecem disponíveis durante a configuração. O portal retorna ao mesmo estoque tanto no computador como no celular.
+
+## Preparar o aplicativo e os segredos da homologação
+
+Faça esta configuração uma vez no projeto `dute-homolog`:
+
+- Cadastre o aplicativo no Bling e selecione permissões de consulta para os produtos, depósitos e saldos necessários. Cadastre o endereço HTTPS de retorno **exatamente** como `https://dute-app-368642218894.southamerica-east1.run.app/portal/estoque`.
+- No Secret Manager, crie `bling-connection-app`. Adicione uma versão JSON com os campos `client_id` e `client_secret` fornecidos pelo Bling. A autenticação inicial usa o código retornado pelo provedor e a renovação usa o refresh token.
+- Crie o segredo `bling-shop-oauth-btg-store` para receber as versões de tokens do STORE. As referências privadas no Firestore identificam a versão pertencente a cada autorização. Conexões manuais pré-existentes continuam usando seu segredo original até a troca ou desconexão.
+- Confira a conta **de execução das funções** na configuração das Cloud Functions de homologação. Conceda a ela `secretmanager.versions.access` em `bling-connection-app`. Em `bling-shop-oauth-btg-store`, conceda `secretmanager.versions.access`, `secretmanager.versions.add` e `secretmanager.versions.destroy` para leitura, rotação e descarte. Restrinja os vínculos aos respectivos segredos. A criação dos dois segredos é feita pela administração do projeto.
+
+O ensaio de estoque em homologação registra os metadados visíveis desses dois segredos, o estado do depósito local e a quantidade de pessoas indicadas para gerenciar conexões. A confirmação do acesso real da loja depende do consentimento de uma pessoa autorizada no Bling e da leitura de um SKU do depósito escolhido.
 
 ## Leitura e falhas
 
@@ -40,8 +32,7 @@ pessoa e confere a ACL do STORE e a habilitação do depósito local. A função
 consulta os códigos da projeção `client_inventory` do estoque e relaciona os
 IDs às variantes por `GET /produtos`. Em seguida faz
 `GET /estoques/saldos/{idDeposito}` com esses IDs. O valor exibido vem de
-`saldoFisicoTotal` desse depósito. O único POST ao Bling é a renovação OAuth
-em `/oauth/token`. O navegador recebe apenas códigos, quantidades e data.
+`saldoFisicoTotal` desse depósito. O conector também consulta os depósitos disponíveis em `GET /depositos`. As chamadas POST ao Bling trocam ou renovam credenciais em `/oauth/token`. O navegador recebe apenas códigos, quantidades e data.
 
 O portal pode reaproveitar uma leitura por um minuto. Depois disso, a próxima
 consulta atualiza o espelho. Consultas simultâneas compartilham a operação.
@@ -57,8 +48,7 @@ vezes apenas substitui a leitura anterior.
 
 Um item sem correspondência não recebe saldo zero. A primeira indisponibilidade
 deixa o saldo sem informação. A troca do depósito invalida o espelho anterior.
-Se o ERP revogar a autorização, a equipe deve autorizar novamente o aplicativo
-e atualizar a versão do segredo.
+Se o ERP revogar a autorização, a pessoa responsável pode reconectar a conta pelo STORE.
 
 Documentação oficial do Bling: [referência da API](https://developer.bling.com.br/referencia),
 [OAuth e escopos](https://developer.bling.com.br/aplicativos) e

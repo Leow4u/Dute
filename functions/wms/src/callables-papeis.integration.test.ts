@@ -70,6 +70,7 @@ const RECEBIMENTO_LOCAL = { ...ESTOQUE_LOCAL, request_id: "reposicao-inexistente
 const MOVIMENTO_LOCAL = { ...ESTOQUE_LOCAL, idempotency_key: "teste-papeis", items: [{ sku_code: "SKU-TESTE", quantity: 1 }] };
 const LE_ESTOQUE: readonly Papel[] = ["owner", "admin", "interno", "wms", "suporte", "cliente"];
 const SEM_ESTOQUE = "Você não tem acesso a este estoque.";
+const CONEXAO_DO_PORTAL = "As conexões da loja são gerenciadas pelo portal do cliente.";
 // A checagem do estoque vem antes da checagem de administração ou operação do depósito.
 function recusaNoDeposito(mensagem: string) {
   return (papel: Papel) => papel === "financeiro" ? SEM_ESTOQUE : mensagem;
@@ -94,6 +95,12 @@ const MATRIZ: Record<string, Linha> = {
   acceptInvite: { passam: TODOS },
   listCustomerStocks: { passam: LE_ESTOQUE, recusa: SEM_ESTOQUE },
   getLocalDepot: { passam: LE_ESTOQUE, recusa: SEM_ESTOQUE, entrada: ESTOQUE_LOCAL },
+  getStoreConnection: { passam: CLIENTE, recusa: CONEXAO_DO_PORTAL, entrada: ESTOQUE_LOCAL },
+  startStoreConnection: { passam: CLIENTE, recusa: CONEXAO_DO_PORTAL, soRecusa: true },
+  finishStoreConnection: { passam: CLIENTE, recusa: CONEXAO_DO_PORTAL, soRecusa: true },
+  listStoreConnectionDeposits: { passam: CLIENTE, recusa: CONEXAO_DO_PORTAL, soRecusa: true },
+  linkStoreConnectionDeposit: { passam: CLIENTE, recusa: CONEXAO_DO_PORTAL, soRecusa: true },
+  disconnectStoreConnection: { passam: CLIENTE, recusa: CONEXAO_DO_PORTAL, soRecusa: true },
   getLocalDepotReceipt: { passam: LE_ESTOQUE, recusa: SEM_ESTOQUE, entrada: RECEBIMENTO_LOCAL },
   getLocalDepotConfig: { passam: ACESSO, recusa: SO_CONFIGURA_DEPOSITO, entrada: ESTOQUE_LOCAL },
   setLocalDepotConfig: { passam: ACESSO, recusa: SO_CONFIGURA_DEPOSITO, entrada: { ...ESTOQUE_LOCAL, enabled: true, operator_ids: ["papel-cliente"] } },

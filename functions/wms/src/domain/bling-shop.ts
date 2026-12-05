@@ -1,37 +1,24 @@
 import { applicationDefault } from "firebase-admin/app";
+import { createVersionedBlingVault } from "./bling-versioned-vault.js";
 import { setTimeout as delay } from "node:timers/promises";
+import {
+  SecretNotConfigured,
+  managedShopSecret,
+  jsonRecord as record,
+  nonEmpty,
+  type BlingApp,
+  type ShopCredentials,
+  type Vault,
+} from "./bling-connection-provider-vault.js";
 
 const BLING_API = "https://api.bling.com.br/Api/v3";
 const PRODUCT_BATCH = 50;
 
 export type ShopBalance = { sku_code: string; quantity: number };
-export type ShopCredentials = {
-  client_id: string;
-  client_secret: string;
-  refresh_token: string;
-  access_token?: string;
-  expires_at?: string;
-};
-
+export type { ShopCredentials } from "./bling-connection-provider-vault.js";
+export { SecretNotConfigured } from "./bling-connection-provider-vault.js";
 type Transport = typeof fetch;
-type Vault = {
-  read(): Promise<ShopCredentials>;
-  save(value: ShopCredentials): Promise<void>;
-};
 
-function record(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new Error("invalid_response");
-  return value as Record<string, unknown>;
-}
-
-function nonEmpty(value: unknown): string {
-  if (typeof value !== "string" || !value.trim())
-    throw new Error("invalid_response");
-  return value;
-}
-
-export class SecretNotConfigured extends Error {}
 class BlingHttpError extends Error {
   constructor(readonly status: number) {
     super("bling_http_error");
@@ -48,6 +35,10 @@ export function projectShopVault(
     !/^[a-z0-9-]+$/.test(projectId) ||
     !/^bling-shop-[a-z0-9-]{1,80}$/.test(secret)
   )
+    throw new Error("invalid_secret_reference");
+  if (managedShopSecret.test(secret))
+    return createVersionedBlingVault(projectId, secret, signal);
+  if (secret === "bling-shop-oauth-btg-store")
     throw new Error("invalid_secret_reference");
   const url = `https://secretmanager.googleapis.com/v1/projects/${projectId}/secrets/${secret}`;
   async function call(suffix: string, value?: ShopCredentials) {
@@ -106,13 +97,13 @@ export function projectShopVault(
   };
 }
 
-async function renewedCredentials(
-  vault: Vault,
-  credentials: ShopCredentials,
+export async function blingTokens(
+  credentials: BlingApp,
+  params: URLSearchParams,
   request: Transport,
   signal: AbortSignal,
 ): Promise<ShopCredentials> {
-  // Único POST ao Bling: OAuth. Nenhum método de escrita de estoque é exposto.
+  // O POST na API do Bling é reservado à troca OAuth.
   const response = await request(`${BLING_API}/oauth/token`, {
     method: "POST",
     redirect: "error",
@@ -123,13 +114,14 @@ async function renewedCredentials(
       Accept: "application/json",
       "enable-jwt": "1",
     },
-    body: new URLSearchParams({
-      grant_type: "refresh_token",
-      refresh_token: credentials.refresh_token,
-    }),
+    body: params,
   });
   if (!response.ok) throw new BlingHttpError(response.status);
-  const body = record(await response.json());
+  const body = record(
+    await response.json().catch(() => {
+      throw new Error("invalid_response");
+    }),
+  );
   if (
     typeof body.expires_in !== "number" ||
     !Number.isFinite(body.expires_in) ||
@@ -142,22 +134,17 @@ async function renewedCredentials(
     refresh_token: nonEmpty(body.refresh_token),
     expires_at: new Date(Date.now() + body.expires_in * 1000).toISOString(),
   };
-  await vault.save(next);
   return next;
 }
 
-/** Consulta apenas códigos do catálogo autorizado e apenas saldo físico do depósito configurado. */
-export async function readBlingShop(
-  depositId: string,
-  codes: string[],
+/** Compartilha autenticação, rotação e limite de requisições entre as consultas do mesmo fluxo. */
+export async function blingSession(
   vault: Vault,
   signal: AbortSignal,
   request: Transport = fetch,
   intervalMs = 350,
-): Promise<ShopBalance[]> {
-  if (!/^[1-9]\d{0,18}$/.test(depositId)) throw new Error("invalid_deposit");
+) {
   let credentials = await vault.read();
-  if (!codes.length) return [];
   let renewed = false;
   let lastRequest = 0;
   const send: Transport = async (address, options) => {
@@ -167,7 +154,16 @@ export async function readBlingShop(
     return request(address, options);
   };
   async function renew() {
-    credentials = await renewedCredentials(vault, credentials, send, signal);
+    credentials = await blingTokens(
+      credentials,
+      new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: credentials.refresh_token,
+      }),
+      send,
+      signal,
+    );
+    await vault.save(credentials);
     renewed = true;
   }
   if (
@@ -195,12 +191,42 @@ export async function readBlingShop(
       await renew();
       response = await get();
     }
+    if (response.status === 429) {
+      const header = response.headers.get("Retry-After");
+      const seconds = header === null ? 1 : Number(header);
+      if (Number.isFinite(seconds) && seconds >= 0 && seconds <= 5) {
+        if (seconds > 0) await delay(seconds * 1000, undefined, { signal });
+        response = await get();
+      }
+    }
     if (!response.ok) throw new BlingHttpError(response.status);
-    const body = record(await response.json());
+    const body = record(
+      await response.json().catch(() => {
+        throw new Error("invalid_response");
+      }),
+    );
     if (!Array.isArray(body.data)) throw new Error("invalid_response");
     return body.data.map(record);
   }
 
+  return list;
+}
+
+/** Consulta apenas códigos do catálogo autorizado e apenas saldo físico do depósito configurado. */
+export async function readBlingShop(
+  depositId: string,
+  codes: string[],
+  vault: Vault,
+  signal: AbortSignal,
+  request: Transport = fetch,
+  intervalMs = 350,
+): Promise<ShopBalance[]> {
+  if (!/^[1-9]\d{0,18}$/.test(depositId)) throw new Error("invalid_deposit");
+  if (!codes.length) {
+    await vault.read();
+    return [];
+  }
+  const list = await blingSession(vault, signal, request, intervalMs);
   const unique = [...new Set(codes)];
   const quantities = new Map<string, number>();
   for (let offset = 0; offset < unique.length; offset += PRODUCT_BATCH) {

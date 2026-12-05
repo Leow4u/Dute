@@ -5,10 +5,13 @@ import { getFirestore, type Firestore } from "firebase-admin/firestore";
 import { clientScopedInventoryId } from "./operations.js";
 import {
   assertLocalDepot,
+  assertStockConnectionManager,
   localBalanceRef,
   localStockRef,
   saveLocalDepotConfig,
 } from "./local-depot-access.js";
+import { saveCustomerStockFor } from "./customer-stocks.js";
+import { LEGACY_CUSTOMER_CODE } from "./customer-scope.js";
 import {
   getLocalDepotFor,
   mutateLocalDepot,
@@ -107,6 +110,159 @@ beforeEach(async () => {
 });
 
 describe("Depósito local por estoque do cliente", () => {
+  it("autoriza a conexão do STORE separadamente da operação e revalida a concessão em cada uso", async () => {
+    const customer = LEGACY_CUSTOMER_CODE;
+    const store = { customer_code: customer, stock_id: "store" };
+    const person = (uid: string) => ({
+      uid,
+      role: "cliente",
+      customer_code: customer,
+    });
+    const manager = person("gestora"),
+      operator = person("operador");
+    const canConnect = (actor: typeof manager | typeof admin) =>
+      db.runTransaction((tx) =>
+        assertStockConnectionManager(tx, db, actor, customer, "store"),
+      );
+    await Promise.all([
+      db.doc("users/" + manager.uid).set(manager),
+      db.doc("users/" + operator.uid).set(operator),
+      db
+        .doc("client_access/" + customer)
+        .set({ modules: ["wms"], portal_ativo: true }),
+      localStockRef(db, customer, "institucional").set({
+        name: "INSTITUCIONAL",
+        allowed_user_ids: [manager.uid],
+      }),
+    ]);
+    const missingGrant = await getLocalDepotFor(db, manager, store);
+    assert.equal(missingGrant.can_manage_connections, false);
+    const configured = await saveLocalDepotConfig(
+      db,
+      admin,
+      customer,
+      "store",
+      true,
+      [operator.uid],
+      [manager.uid],
+    );
+    assert.deepEqual(configured.connection_manager_ids, [manager.uid]);
+    await assert.rejects(canConnect(operator), denied);
+    await assert.rejects(canConnect(admin), denied);
+    const granted = await canConnect(manager);
+    assert.equal(granted.can_operate, false);
+    const publicView = await getLocalDepotFor(db, manager, store);
+    assert.equal(publicView.can_manage_connections, true);
+    assert.equal("connection_manager_ids" in publicView, false);
+    await assert.rejects(
+      saveLocalDepotConfig(
+        db,
+        operator,
+        customer,
+        "store",
+        true,
+        [],
+        [operator.uid],
+      ),
+      denied,
+    );
+    await assert.rejects(
+      saveLocalDepotConfig(
+        db,
+        admin,
+        customer,
+        "store",
+        true,
+        [],
+        [client.uid],
+      ),
+      denied,
+    );
+    await assert.rejects(
+      saveLocalDepotConfig(
+        db,
+        admin,
+        scope.customer_code,
+        "store",
+        true,
+        [],
+        [client.uid],
+      ),
+      { code: "invalid-argument" },
+    );
+    await assert.rejects(
+      saveLocalDepotConfig(
+        db,
+        admin,
+        customer,
+        "institucional",
+        true,
+        [],
+        [manager.uid],
+      ),
+      { code: "invalid-argument" },
+    );
+    await assert.rejects(
+      db.runTransaction((tx) =>
+        assertStockConnectionManager(
+          tx,
+          db,
+          manager,
+          customer,
+          "institucional",
+        ),
+      ),
+      denied,
+    );
+
+    // Uma versão antiga do painel altera os operadores sem substituir a concessão.
+    await saveLocalDepotConfig(db, admin, customer, "store", false, []);
+    await assert.rejects(canConnect(manager), denied);
+    await saveLocalDepotConfig(db, admin, customer, "store", true, []);
+    assert.equal((await canConnect(manager)).can_manage_connections, true);
+    await db.doc("users/" + manager.uid).update({ access_disabled: true });
+    await assert.rejects(canConnect(manager), denied);
+    await db.doc("users/" + manager.uid).update({ access_disabled: false });
+
+    await saveCustomerStockFor(
+      db,
+      admin.uid,
+      { ...store, allowed_user_ids: [operator.uid] },
+      false,
+    );
+    await assert.rejects(canConnect(manager), denied);
+    await saveCustomerStockFor(
+      db,
+      admin.uid,
+      { ...store, allowed_user_ids: [operator.uid, manager.uid] },
+      false,
+    );
+    await assert.rejects(canConnect(manager), denied);
+    await saveLocalDepotConfig(
+      db,
+      admin,
+      customer,
+      "store",
+      true,
+      [],
+      [manager.uid],
+    );
+    await saveLocalDepotConfig(db, admin, customer, "store", true, [], []);
+    await assert.rejects(
+      saveLocalDepotConfig(
+        db,
+        admin,
+        customer,
+        "store",
+        true,
+        [],
+        [manager.uid, operator.uid],
+        [manager.uid],
+      ),
+      { code: "failed-precondition" },
+    );
+    await assert.rejects(canConnect(manager), denied);
+  });
   it("mantém o contrato de acesso legado ao salvar operadores e revalida as duas concessões", async () => {
     assert.equal((await stock().get()).exists, false);
     const initial = await getLocalDepotFor(db, client, scope);

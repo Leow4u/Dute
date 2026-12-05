@@ -46,6 +46,11 @@ jobs:
           EVIDENCIAS: ${{ runner.temp }}/estoque-homolog
           PLAYWRIGHT_TOOL_DIR: ${{ runner.temp }}/navegador-estoque
         run: node tools/homolog-estoque-local/executar.cjs
+      - name: Conferir configuração do STORE e metadados do Bling em homologação
+        if: success() || failure()
+        env:
+          EVIDENCIAS: ${{ runner.temp }}/estoque-homolog
+        run: node tools/homolog-estoque-local/conexao-bling.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
