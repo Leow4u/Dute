@@ -1030,6 +1030,11 @@ const FUNCTIONS_ERROR_STATUS: Record<string, number> = {
   "deadline-exceeded": 504,
 };
 
+const CALLABLE_TIMEOUT_MS: Readonly<Record<string, number>> = {
+  generateCatalogPhoto: 180_000,
+  getLocalShopBalances: 160_000,
+};
+
 function functionsErrorStatus(error: unknown) {
   const rawCode =
     typeof (error as { code?: unknown })?.code === "string"
@@ -1061,7 +1066,7 @@ export async function callFunctionsApi(
     const callable = httpsCallable(
       functionsDoApp(firebaseApp),
       route.name,
-      { timeout: route.name === "generateCatalogPhoto" ? 180_000 : 70_000 },
+      { timeout: CALLABLE_TIMEOUT_MS[route.name] ?? 70_000 },
     );
     const result = await callable(await route.payload(pathname, init));
     return response(result.data, route.status ?? 200);
