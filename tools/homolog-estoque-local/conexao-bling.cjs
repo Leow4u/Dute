@@ -26,17 +26,20 @@ async function main() {
   }
   try {
     const db = getFirestore(app);
-    const store = db.doc("client_access/BTG Pactual/stocks/store");
-    const [settings] = await db.getAll(
-      store.collection("local_settings").doc("depot"),
-      {
-        fieldMask: ["enabled", "connection_manager_ids"],
-      },
+    const { localDepotSettings } =
+      await import("../../functions/wms/lib/domain/local-depot-access.js");
+    const { LEGACY_CUSTOMER_CODE } =
+      await import("../../functions/wms/lib/domain/customer-scope.js");
+    const { DEFAULT_STOCK_ID } =
+      await import("../../functions/wms/lib/domain/customer-stocks.js");
+    const settings = await db.runTransaction(
+      (tx) =>
+        localDepotSettings(tx, db, LEGACY_CUSTOMER_CODE, DEFAULT_STOCK_ID),
+      { readOnly: true },
     );
-    const managers = settings.get("connection_manager_ids");
     registrar(
       "STORE na homologação",
-      `Depósito local habilitado: ${settings.get("enabled") === true ? "sim" : "não"}. Pessoas indicadas para gerenciar conexões: ${Array.isArray(managers) ? managers.length : 0}.`,
+      `Depósito local habilitado: ${settings.enabled ? "sim" : "não"}. Pessoas indicadas para gerenciar conexões: ${settings.connection_manager_ids?.length || 0}.`,
     );
 
     const { access_token } = await credential.getAccessToken();
