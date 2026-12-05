@@ -1,7 +1,7 @@
 import { ref } from "firebase/storage";
 
 import { compactarFoto, enviarComProgresso } from "../envio-de-fotos";
-import { firebaseStorage } from "../firebase";
+import { obterStorage } from "../storage-do-app";
 import { chamarOperacao } from "../operacao/api";
 import { caminhoDoAnexo, pedidoDaSolicitacao, type FormularioDaSolicitacao } from "./solicitacao";
 
@@ -24,10 +24,11 @@ export async function enviarSolicitacao(
   chave: string,
   aoProgredir?: (anexo: number, fracao: number) => void,
 ): Promise<{ solicitacao_id: string }> {
-  if (form.anexos.length && !firebaseStorage) throw new Error("Firebase não configurado.");
+  const storage = form.anexos.length ? await obterStorage() : null;
+  if (form.anexos.length && !storage) throw new Error("Firebase não configurado.");
   for (const [indice, anexo] of form.anexos.entries()) {
     const arquivo = await compactarFoto(anexo.arquivo, { manterTipo: true });
-    await enviarComProgresso(ref(firebaseStorage!, caminhoDoAnexo(customerCode, anexo.nome)), arquivo, { contentType: arquivo.type }, (fracao) => aoProgredir?.(indice, fracao)).catch((error: unknown) => {
+    await enviarComProgresso(ref(storage!, caminhoDoAnexo(customerCode, anexo.nome)), arquivo, { contentType: arquivo.type }, (fracao) => aoProgredir?.(indice, fracao)).catch((error: unknown) => {
       // O mesmo anexo já subiu numa tentativa anterior: o storage.rules não deixa sobrescrever.
       if ((error as { code?: string })?.code !== "storage/unauthorized") throw error;
     });
