@@ -1333,6 +1333,13 @@ function CatalogoDoEstoque({ stock, connectionNotice }: { stock: PortalStock; co
           <ClientModuleShell
             overview={overview}
             title={managed ? `Estoque · ${stock.name}` : "Estoque"}
+            titleAction={!modoEvento && user?.uid && user.publicMetadata?.role === "cliente" &&
+              overview.customer?.code === user.publicMetadata.customer_code && permiteConexaoDaLoja(overview.customer?.code, stock) && (
+                <ConexoesDaLoja key={JSON.stringify([user.uid, stock.id, accessKey])}
+                  uid={user.uid} customer={overview.customer!.code!} stockId={stock.id} accessKey={accessKey || ""}
+                  products={products.filter((p) => !p.archived).map((p) => ({ sku: p.sku, label: productTitleWithSize(p) + " · " + p.clientCode }))}
+                  notice={connectionNotice} />
+              )}
             description={products.length ? overviewLine(summary, !modoEvento) : undefined}
             icon={Box}
             headerAction={
@@ -1352,13 +1359,6 @@ function CatalogoDoEstoque({ stock, connectionNotice }: { stock: PortalStock; co
               )
             }
           >
-            {!modoEvento && user?.uid && user.publicMetadata?.role === "cliente" &&
-              overview.customer?.code === user.publicMetadata.customer_code && permiteConexaoDaLoja(overview.customer?.code, stock) && (
-                <ConexoesDaLoja key={JSON.stringify([user.uid, stock.id, accessKey])}
-                  uid={user.uid} customer={overview.customer!.code!} stockId={stock.id} accessKey={accessKey || ""}
-                  products={products.filter((p) => !p.archived).map((p) => ({ sku: p.sku, label: productTitleWithSize(p) + " · " + p.clientCode }))}
-                  notice={connectionNotice} />
-              )}
             {edicaoAberta ? (
               // A faixa que sai com o foco (o modo que fecha) o leva ao "Tentar de novo" da falha que entra no lugar dela
               // e, sem a falha (a troca de edição, com a leitura no meio), à busca da barra.

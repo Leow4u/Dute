@@ -183,7 +183,7 @@ async function verificarAcessoPortal(page, ctx, perfil) {
   await openCatalog(page, ctx, perfil);
   await selectStock(page, "STORE");
   const card = await catalogItem(page, ctx.item, ctx.institutionalItem);
-  assert.equal(await button(page, "Conectar").count(), 0, "O cliente DEMO não tem conexão com o Bling.");
+  assert.equal(await button(page, "Conexões da loja").count(), 0, "O cliente DEMO não tem conexões de loja habilitadas.");
   await ctx.capture(page, "portal-store-" + perfil, card);
 
   if (perfil === "consulta") {
