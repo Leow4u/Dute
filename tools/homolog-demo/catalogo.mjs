@@ -11,9 +11,11 @@ import {
   priceTableId,
 } from "../../functions/comercial/lib/domain/tabelas.js";
 
+export const CONTRATO_DEMO_IRIS_ID = "ct_demo_iris";
+
 const identidade = {
   customer_code: "DEMO-IRIS",
-  contract_id: null,
+  contract_id: CONTRATO_DEMO_IRIS_ID,
   variante: "Comercial",
 };
 const inicio = "2026-12-01";
@@ -86,6 +88,26 @@ export const tabelaIris = {
   schema_version: PRICE_TABLE_SCHEMA_VERSION,
   fonte: { tipo: "DEMO-seed-homolog" },
   importado_em: criadoEm,
+};
+
+/** Entrada de saveContractPriceTableFor. A carga real usa esta chamada, idempotente. */
+export const entradaDaTabelaIris = {
+  contrato_id: CONTRATO_DEMO_IRIS_ID,
+  idempotency_key: "DEMO-tabela-iris",
+  nome: tabelaIris.nome,
+  codigo: tabelaIris.codigo,
+  variante: identidade.variante,
+  vigente_de: inicio,
+  vigente_ate: null,
+  itens: servicos.map(({ codigo, nome, servico, unidade, preco }) => ({
+    codigo,
+    descricao: nome,
+    unidade,
+    preco,
+    categoria: "DEMO-Cenografia",
+    item: nome,
+    servico,
+  })),
 };
 
 export const catalogoComercial = [
