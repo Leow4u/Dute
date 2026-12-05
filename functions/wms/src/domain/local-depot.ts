@@ -16,6 +16,7 @@ import {
   supportsLocalShopMirror,
 } from "./local-depot-access.js";
 import {
+  assertInventoryOperationsEnabled,
   createCustomerRequestInTransaction,
   type OperationalActor,
 } from "./operations.js";
@@ -365,6 +366,7 @@ export async function mutateLocalDepot(
           request_number?: string;
         };
       }
+      if (kind === "issue") await assertInventoryOperationsEnabled(tx, db);
       const catalog = await Promise.all(
         items.map((line) => findCatalogItem(tx, db, scope, line.sku_code)),
       );

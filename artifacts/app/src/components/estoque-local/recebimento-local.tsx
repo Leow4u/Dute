@@ -193,7 +193,6 @@ function Leitor({
     alive.current = true;
     return () => {
       alive.current = false;
-      queue.current = [];
     };
   }, []);
   const data = receipt.data;
@@ -345,6 +344,10 @@ function Leitor({
           Boolean(queue.current[0]?.command && !definitive.includes(code)),
       );
       setError(mensagemDoErro(failure));
+      if (code === "aborted") {
+        const result = await receipt.refetch();
+        if (alive.current && result.data) current.current = result.data;
+      }
     } finally {
       running.current = false;
     }
@@ -375,7 +378,9 @@ function Leitor({
     scanner.current?.focus();
     void drain();
   }
-  const box = data?.boxes.find((b) => b.code === active);
+  const box = data?.boxes.find(
+    (b) => b.code === active && b.status === "arrived",
+  );
   const rows = box ? rowsOf(box) : [];
   const divergence = rows.some((row) => row.expected !== row.counted);
   const arrived =
@@ -451,7 +456,7 @@ function Leitor({
               </p>
             </form>
           )}
-          {error && (
+          {canOperate && error && (
             <div role="alert" className="space-y-2">
               <p className="text-destructive">{error}</p>
               <div className="flex flex-wrap gap-2">
@@ -482,7 +487,7 @@ function Leitor({
                         : "Em trânsito"}
                   </span>
                 </div>
-                {b.code !== active && (
+                {b.code !== box?.code && (
                   <details>
                     <summary className="cursor-pointer text-sm">
                       Produtos do volume

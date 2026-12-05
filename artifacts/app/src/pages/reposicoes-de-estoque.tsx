@@ -41,11 +41,13 @@ function PolicyDialog({
   item,
   customerCode,
   stockId,
+  showShop,
   close,
 }: {
   item: Item;
   customerCode: string;
   stockId: string;
+  showShop: boolean;
   close: () => void;
 }) {
   const cache = useQueryClient();
@@ -72,7 +74,11 @@ function PolicyDialog({
     const numbers = Object.fromEntries(
       fields.map(([name]) => [
         name,
-        form.get(name) === "" ? null : Number(form.get(name)),
+        form.get(name) == null
+          ? (item[name] ?? null)
+          : form.get(name) === ""
+            ? null
+            : Number(form.get(name)),
       ]),
     ) as DepotPolicy;
     for (const [min, target] of [
@@ -112,20 +118,23 @@ function PolicyDialog({
             quantidade mínima.
           </p>
           <div className="grid grid-cols-2 gap-3">
-            {fields.map(([key, label]) => (
-              <label key={key} className="grid gap-1 text-sm">
-                {label}
-                <input
-                  type="number"
-                  name={key}
-                  min="0"
-                  step="1"
-                  defaultValue={item[key] ?? ""}
-                  disabled={mutation.isPending}
-                  className="rounded border bg-background p-2"
-                />
-              </label>
-            ))}
+            {fields
+              .filter(([key]) => showShop || !key.startsWith("shop_"))
+              .map(([key, label]) => (
+                <label key={key} className="grid gap-1 text-sm">
+                  {label}
+                  <input
+                    type="number"
+                    name={key}
+                    min="0"
+                    max="999999"
+                    step="1"
+                    defaultValue={item[key] ?? ""}
+                    disabled={mutation.isPending}
+                    className="rounded border bg-background p-2"
+                  />
+                </label>
+              ))}
           </div>
           {(error || mutation.error) && (
             <p role="alert" className="text-sm text-destructive">
@@ -240,14 +249,15 @@ function Queue({ code, stockId }: { code: string; stockId: string }) {
               <ul className="space-y-2">
                 {row.items.map((line) => {
                   const product = items.get(line.sku_code);
+                  const photo = line.photo_url || product?.photo_url;
                   return (
                     <li
                       key={line.sku_code}
                       className="flex items-center gap-3 text-sm"
                     >
-                      {product?.photo_url && (
+                      {photo && (
                         <img
-                          src={product.photo_url}
+                          src={photo}
                           alt=""
                           className="size-12 shrink-0 rounded border object-contain"
                           loading="lazy"
@@ -261,8 +271,8 @@ function Queue({ code, stockId }: { code: string; stockId: string }) {
                         </strong>
                         <span className="block text-xs text-muted-foreground">
                           {[
-                            product?.color,
-                            product?.size,
+                            line.color || product?.color,
+                            line.size || product?.size,
                             line.client_item_code || line.sku_code,
                           ]
                             .filter(Boolean)
@@ -344,6 +354,7 @@ function Queue({ code, stockId }: { code: string; stockId: string }) {
       {policy && (
         <PolicyDialog
           item={policy}
+          showShop={depot.has_shop_mirror}
           customerCode={code}
           stockId={stockId}
           close={() => setPolicy(null)}

@@ -171,6 +171,41 @@ describe("Depósito local por estoque do cliente", () => {
     await assert.rejects(getLocalDepotFor(db, client, scope), denied);
   });
 
+  it("respeita a pausa do WMS e devolve o comprovante de uma saída já confirmada", async () => {
+    const beforePause = await issue("confirmada", 1);
+    const control = db.doc("system_controls/inventory");
+    for (const flags of [
+      { movements_frozen: true },
+      { reconciliation_status: "running" },
+    ]) {
+      await control.set(flags);
+      assert.deepEqual(await issue("confirmada", 1), beforePause);
+      await assert.rejects(issue("nova", 2), {
+        code: "failed-precondition",
+        details: {
+          code: "INVENTORY_RECONCILIATION_IN_PROGRESS",
+          reconciliation_id: null,
+        },
+      });
+      assert.equal((await balance().get()).get("qty_on_hand"), 3);
+      assert.equal((await stock().collection("local_issues").get()).size, 1);
+      assert.equal((await stock().collection("local_commands").get()).size, 1);
+    }
+    await control.delete();
+    await stock()
+      .collection("local_replenishments")
+      .doc("anterior")
+      .set({
+        status: "cancelled",
+        archived: true,
+        source: "suggested",
+        items: [line],
+        created_at: new Date(),
+      });
+    assert.equal((await issue("nova", 2)).status, "issued");
+    assert.equal((await balance().get()).get("qty_on_hand"), 1);
+  });
+
   it("uma saída concorrente não duplica a baixa e nunca toca o saldo central", async () => {
     const [a, b] = await Promise.all([issue("uma"), issue("uma")]);
     assert.deepEqual(a, b);

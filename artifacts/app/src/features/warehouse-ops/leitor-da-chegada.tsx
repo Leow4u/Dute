@@ -129,6 +129,7 @@ export function LeitorDaChegada(props: Props) {
     busy.current = true;
     setServerBusy(true);
     setRetry(false);
+    let paused = false;
     try {
       while (mounted.current && pending.current.length) {
         const read = pending.current[0]!;
@@ -218,6 +219,7 @@ export function LeitorDaChegada(props: Props) {
             error instanceof Error ? error.message : "Falha na leitura.";
           report("unknown", msg);
           if (!pedidoFoiRejeitado(error)) {
+            paused = true;
             setRetry(true);
             break;
           }
@@ -226,11 +228,16 @@ export function LeitorDaChegada(props: Props) {
         }
       }
     } finally {
-      if (mounted.current) {
-        void live.current.refresh();
-        setServerBusy(false);
+      try {
+        if (mounted.current) await live.current.refresh();
+      } finally {
+        busy.current = false;
+        if (mounted.current) {
+          setServerBusy(false);
+          // Leituras recebidas durante a atualização mantêm sua posição na fila.
+          if (!paused && pending.current.length) void process();
+        }
       }
-      busy.current = false;
     }
   }
   function submit(e: FormEvent) {
@@ -240,7 +247,12 @@ export function LeitorDaChegada(props: Props) {
     const raw = field.value.trim();
     if (!raw) return;
     field.value = "";
-    if (/[\u0000-\u001f\u007f]/.test(raw) || raw.length > 200) {
+    if (
+      raw.length > 200 ||
+      Array.from(raw).some(
+        (char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127,
+      )
+    ) {
       report("unknown", "Leia uma única etiqueta por vez.");
       return;
     }
@@ -347,6 +359,17 @@ export function LeitorDaChegada(props: Props) {
           Quantidade de caixas no romaneio
           <Input
             type="number"
+            autoFocus
+            onKeyDown={(e) => {
+              if (
+                e.key === "Enter" &&
+                e.currentTarget.checkValidity() &&
+                planned
+              ) {
+                e.preventDefault();
+                input.current?.focus();
+              }
+            }}
             value={planned}
             min={1}
             max={200}
@@ -355,6 +378,12 @@ export function LeitorDaChegada(props: Props) {
             disabled={held}
           />
         </label>
+      )}
+      {!complete && (
+        <p className="text-sm text-muted-foreground">
+          Cada etiqueta original diferente registra um volume deste romaneio.
+          Após a chegada de todas as caixas, leia novamente a que vai conferir.
+        </p>
       )}
       {expected > 0 && (
         <p className="text-sm text-muted-foreground">
@@ -372,6 +401,7 @@ export function LeitorDaChegada(props: Props) {
         <div className="flex flex-wrap gap-2">
           <Input
             id="supplier-receipt-scan"
+            autoFocus={Boolean(expected)}
             ref={input}
             className="min-w-36 flex-1"
             autoComplete="off"
@@ -421,7 +451,11 @@ export function LeitorDaChegada(props: Props) {
         </p>
       )}
       {retry && (
-        <Button variant="outline" onClick={() => void process()}>
+        <Button
+          variant="outline"
+          disabled={serverBusy}
+          onClick={() => void process()}
+        >
           Tentar novamente com as mesmas leituras
         </Button>
       )}

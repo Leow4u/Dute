@@ -705,7 +705,7 @@ async function writeInboundBoxLine(db: Firestore, input: z.output<typeof SaveInb
     const itemRef = itemSnapshot.ref;
     const item = itemSnapshot.data() ?? {};
     if (text(item.receipt_id) !== input.receipt_id || recordOwner(item) !== owner || (item.stock_id && stockIdOf(item) !== stockIdOf(receipt))) {
-      throw new HttpsError("permission-denied", "Linha de outra chegada ou estoque.");
+      throw new HttpsError("permission-denied", "Linha de outra chegada.");
     }
     const lineNumber = Number(item.line_number) || 0;
     const skuCode = text(item.sku_code);
