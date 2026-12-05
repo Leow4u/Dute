@@ -641,6 +641,20 @@ export async function lerTabelaPorId(transaction: Transaction, db: Firestore, id
   return tabelaDoDocumento(snapshot.id, snapshot.data() ?? {});
 }
 
+/**
+ * Data que escolhe a tabela. A execução ("Orçar execução") usa o fim do
+ * período executado, mesmo quando o orçamento nasce depois. O orçamento
+ * comum usa o dia da criação.
+ */
+export function dataDoPreco(acao: "create" | "create_execution", hoje: string, executadoAte: string | undefined): string {
+  return acao === "create_execution" && executadoAte ? executadoAte : hoje;
+}
+
+/** Data de preço já gravada na revisão. Sem o campo, vale a data-base. */
+function dataPrecoGravada(valor: unknown, dataBase: string): string {
+  return typeof valor === "string" && /^\d{4}-\d{2}-\d{2}$/.test(valor) ? valor : dataBase;
+}
+
 /** A tabela que vale na data-base para o cliente, o contrato e a variante (tabelas.ts), ou null. */
 function escolherTabela(
   tabelas: readonly TabelaLida[],
@@ -743,8 +757,9 @@ type DuplicarInput = z.infer<typeof DuplicarOrcamento>;
 /**
  * Cria a demanda e o orçamento juntos. "create" abre a proposta (RV 0 em
  * montagem). "create_execution" ("Orçar execução") abre a demanda direta,
- * tipo paraquedas, já executada: a RV 0 é de execução ("execução a orçar") e
- * a data-base é a da criação, como em toda RV 0.
+ * tipo paraquedas, já executada: a RV 0 é de execução ("execução a orçar").
+ * A data-base continua a da criação. A tabela e o campo data_preco usam o
+ * fim executado, para a vigência da época da execução.
  */
 async function criar(db: Firestore, caller: ComercialProfile, input: CriarInput | CriarExecucaoInput, agora: () => Date) {
   const actor = actorOf(caller);
@@ -778,6 +793,7 @@ async function criar(db: Firestore, caller: ComercialProfile, input: CriarInput 
       const instante = agora();
       const iso = instante.toISOString();
       const hoje = dataDeHoje(instante);
+      const dataPreco = dataDoPreco(input.action, hoje, input.action === "create_execution" ? input.executado_ate : undefined);
 
       // Leituras.
       const numero = await reservarNumero(transaction, db);
@@ -792,10 +808,10 @@ async function criar(db: Firestore, caller: ComercialProfile, input: CriarInput 
       const itens = await lerItens(transaction, db, entradas);
 
       // Conta.
-      const tabela = escolherTabela(tabelas, { customer_code: code, contrato_id: contrato?.id ?? null, variante, data_base: hoje });
+      const tabela = escolherTabela(tabelas, { customer_code: code, contrato_id: contrato?.id ?? null, variante, data_base: dataPreco });
       const precificado = precificar(entradas, tabela, itens, operationId);
       const numeroLegado = input.numero_legado ?? null;
-      const marcas = marcasDoOrcamento({ linhas: precificado.linhas, tabela, data_base: hoje, numero_legado: numeroLegado });
+      const marcas = marcasDoOrcamento({ linhas: precificado.linhas, tabela, data_base: dataPreco, numero_legado: numeroLegado });
 
       // Escritas.
       const executado = direta ? { de: input.executado_de, ate: input.executado_ate } : null;
@@ -846,6 +862,7 @@ async function criar(db: Firestore, caller: ComercialProfile, input: CriarInput 
           uid: caller.uid,
           autorNome: nomeDoAutor(caller),
         }),
+        data_preco: dataPreco,
         // A RV de execução da demanda direta não tem RV fechada para comparar: passa pela aprovação.
         ...(direta
           ? {
@@ -1111,6 +1128,7 @@ async function atualizar(db: Firestore, caller: ComercialProfile, input: Atualiz
       const demanda = demandaSnap.data() ?? {};
       const quote = quoteSnap.data() ?? {};
       const dataBase = String(quote.data_base);
+      const dataPreco = dataPrecoGravada(quote.data_preco, dataBase);
       const status = quote.status as StatusOrcamento;
       conferirDemandaAtiva(demanda, numero);
       if (status !== "rascunho") {
@@ -1175,12 +1193,12 @@ async function atualizar(db: Firestore, caller: ComercialProfile, input: Atualiz
       let tabela: TabelaLida | null;
       if (trocouTabela || recuperarTabela) {
         const tabelas = await lerTabelas(transaction, db, code);
-        tabela = escolherTabela(tabelas, { customer_code: code, contrato_id: contratoId, variante, data_base: dataBase });
+        tabela = escolherTabela(tabelas, { customer_code: code, contrato_id: contratoId, variante, data_base: dataPreco });
       } else {
         tabela = tabelaAntes.id ? await lerTabelaPorId(transaction, db, tabelaAntes.id) : null;
       }
       if (recuperarTabela && !tabela) {
-        throw new HttpsError("failed-precondition", `Nenhuma tabela ${variante} cobre a data-base ${dataBase} deste contrato.`);
+        throw new HttpsError("failed-precondition", `Nenhuma tabela ${variante} cobre a data-base ${dataPreco} deste contrato.`);
       }
       const itens = await lerItens(transaction, db, input.linhas ?? linhasAntes);
       // As linhas que o app manda valem como vieram; as gravadas, numa tabela trocada, seguem a tabela nova sem recusar.
@@ -1189,7 +1207,7 @@ async function atualizar(db: Firestore, caller: ComercialProfile, input: Atualiz
         (trocouTabela && !recuperarTabela
           ? entradasNaTabelaNova(linhasAntes, { tabela, itens }, {
               comId: true,
-              motivo: (causa) => motivoDoAvulso(causa, { data_base: dataBase, preco: "preço anterior da linha" }),
+              motivo: (causa) => motivoDoAvulso(causa, { data_base: dataPreco, preco: "preço anterior da linha" }),
             })
           : linhasAntes.map((linha) => entradaDaLinha(linha, true)));
       if (recuperarTabela && tabela) {
@@ -1217,7 +1235,7 @@ async function atualizar(db: Firestore, caller: ComercialProfile, input: Atualiz
         if (antes?.preco_anterior && antes.preco === linha.preco) linha.preco_anterior = antes.preco_anterior;
       }
       const numeroLegado = input.numero_legado !== undefined ? input.numero_legado : textoOuNull(demanda.numero_legado);
-      const marcas = marcasDoOrcamento({ linhas: precificado.linhas, tabela, data_base: dataBase, numero_legado: numeroLegado });
+      const marcas = marcasDoOrcamento({ linhas: precificado.linhas, tabela, data_base: dataPreco, numero_legado: numeroLegado });
 
       // Escritas.
       const demandaPatch: Record<string, unknown> = {};
@@ -1646,6 +1664,7 @@ export function revisaoCongelada(quote: Dados, demanda: Dados, congelamento: Con
     edicao: quote.edicao,
     customer_code: quote.customer_code,
     data_base: quote.data_base,
+    data_preco: dataPrecoGravada(quote.data_preco, String(quote.data_base ?? "")),
     tabela: quote.tabela,
     linhas: quote.linhas,
     subtotal_cents: quote.subtotal_cents,
@@ -1793,6 +1812,7 @@ export function rvRestaurada(
       status: "enviado",
       edicao,
       data_base: enviada.data_base,
+      data_preco: dataPrecoGravada(enviada.data_preco, String(enviada.data_base ?? "")),
       tabela: enviada.tabela,
       linhas: enviada.linhas,
       subtotal_cents: enviada.subtotal_cents,
@@ -2157,7 +2177,7 @@ export async function advanceQuoteFor(
         marcas = marcasDoOrcamento({
           linhas,
           tabela,
-          data_base: String(quote.data_base),
+          data_base: dataPrecoGravada(quote.data_preco, String(quote.data_base)),
           numero_legado: textoOuNull(demanda.numero_legado),
         });
       }
