@@ -1,5 +1,7 @@
+import { localDepotHandlers } from "./local-depot-callables.js";
 import { assertStockAccess as authorizeCustomerStock } from "./domain/customer-stocks.js";
 import { armazenagemApi } from "./api/module.js";
+import { blingReader, getLocalShopBalancesFor } from "./domain/bling-shop-mirror.js";
 import { customerStockHandlers } from "./customer-stock-callables.js";
 import { createModuleHandler, httpModuleHandler } from "./api/shared/handler.js";
 import { applicationDefault, initializeApp } from "firebase-admin/app";
@@ -142,6 +144,7 @@ import {
   resumeOpeningConferenceBox as resumeOpeningConferenceBoxFor,
 } from "./domain/opening-inventory-conference.js";
 import {
+  scanInboundBoxPiece as scanInboundBoxPieceFor,
   startInboundBox as startInboundBoxFor,
   saveInboundBoxLine as saveInboundBoxLineFor,
   setInboundBoxState as setInboundBoxStateFor,
@@ -155,6 +158,7 @@ import {
   refuseInboundBoxShelf as refuseInboundBoxShelfFor,
   recordInboundBoxLabelPrint as recordInboundBoxLabelPrintFor,
 } from "./domain/inbound-boxes.js";
+import { getLocalDepotReceipt as getLocalDepotReceiptFor, updateLocalDepotReceipt as updateLocalDepotReceiptFor } from "./domain/local-depot-receipt.js";
 import { readSystemHealth } from "./domain/system-health.js";
 import { CostSettingsSchema, readSystemDashboard, saveCostSettings } from "./domain/system-dashboard.js";
 import { codeFunctions, InfraSettingsSchema, readSystemInfra, saveInfraSettings, type GcpFetch } from "./domain/system-infra.js";
@@ -8714,6 +8718,22 @@ export const startInboundBox = onCall(async (request) => {
   return startInboundBoxFor(db, request.data, profile);
 });
 
+export const getLocalDepotReceipt = onCall(async (request) => {
+  const actor = await getProfile(request);
+  return getLocalDepotReceiptFor(db, actor, request.data);
+});
+
+export const updateLocalDepotReceipt = onCall(async (request) => {
+  const actor = await getProfile(request);
+  return updateLocalDepotReceiptFor(db, actor, request.data);
+});
+
+export const scanInboundBoxPiece = onCall(async (request) => {
+  const profile = await getProfile(request);
+  requireWarehouseWrite(profile);
+  return scanInboundBoxPieceFor(db, request.data, profile);
+});
+
 export const saveInboundBoxLine = onCall(async (request) => {
   const profile = await getProfile(request);
   requireWarehouseWrite(profile);
@@ -8813,3 +8833,18 @@ export const listCustomerStocks = onCall(customerStocks.list);
 export const getCustomerStockManagement = onCall(customerStocks.management);
 export const createCustomerStock = onCall(customerStocks.create);
 export const setCustomerStockAccess = onCall(customerStocks.setAccess);
+
+
+const localDepot = localDepotHandlers(db, getProfile);
+export const getLocalDepot = onCall(localDepot.read);
+export const getLocalDepotConfig = onCall(localDepot.config);
+export const setLocalDepotConfig = onCall(localDepot.configure);
+export const setLocalDepotPolicy = onCall(localDepot.policy);
+export const createLocalReplenishment = onCall(localDepot.replenish);
+export const issueLocalStock = onCall(localDepot.issue);
+
+/** Espelho do depósito da loja. A resposta contém o saldo físico e a data da leitura completa. */
+export const getLocalShopBalances = onCall({ timeoutSeconds: 150 }, async (request) => {
+  const profile = await getProfile(request);
+  return getLocalShopBalancesFor(db, profile, request.data ?? {}, blingReader(PROJECT_ID));
+});

@@ -163,7 +163,8 @@ after(async () => {
 });
 
 describe("fluxo WMS transacional", () => {
-  it("aloca endereços internamente, impede sobre-reserva e conclui a entrega", async () => {
+  async function exerciseOutbound(localDepot: boolean) {
+    await clearFirestore();
     await Promise.all([
       db.collection("stock_balances").doc("balance-a").set({
         id: "balance-a",
@@ -215,6 +216,12 @@ describe("fluxo WMS transacional", () => {
       { ...actor, role: "cliente", uid: "client-1" },
     );
     const requestId = String(created.id);
+    const localRoot = db.collection("client_access").doc("BTG Pactual").collection("stocks").doc("store");
+    const localRequest = localRoot.collection("local_replenishments").doc(requestId);
+    if (localDepot) {
+      await db.collection("customer_requests").doc(requestId).update({ local_replenishment: true });
+      await localRequest.set({ status: "requested" });
+    }
     const approved = (await decideCustomerRequestTransaction(
       db,
       {
@@ -344,6 +351,19 @@ describe("fluxo WMS transacional", () => {
       driver_name: "Rafael",
       vehicle_plate: "DUTE-001",
     });
+    const receipt = localRoot.collection("local_receipts").doc(orderId);
+    assert.equal((await receipt.get()).exists, localDepot);
+    if (localDepot) {
+      assert.equal((await localRequest.get()).get("status"), "shipped");
+      assert.equal((await receipt.get()).get("arrived_count"), 0);
+      const volumes = await receipt.collection("volumes").get();
+      assert.equal(volumes.size, 1);
+      assert.equal(volumes.docs[0].get("code"), String(approved.order_number) + "-V1");
+      assert.equal(volumes.docs[0].get("expected")[0].quantity, 6);
+      assert.equal((await localRoot.collection("local_balances").get()).size, 0);
+    }
+    const inTransit = await db.collection("stock_balances").where("sku_code", "==", "BTG-TEST-1").get();
+    assert.equal(inTransit.docs.reduce((total, doc) => total + Number(doc.get("qty_on_hand")), 0), localDepot ? 1 : 7);
     await assert.rejects(
       advance(`shipping:${shipmentId}`, "dispatched"),
       /comprovante de entrega/,
@@ -397,7 +417,9 @@ describe("fluxo WMS transacional", () => {
     assert.equal(projection.data()?.qty_on_hand, 1);
     assert.equal(projection.data()?.qty_reserved, 0);
     assert.equal(projection.data()?.qty_available, 1);
-  });
+  }
+  it("aloca endereços internamente, impede sobre-reserva e conclui a entrega", () => exerciseOutbound(false));
+  it("expede a reposição pelo packing oficial, baixa no despacho e preserva o saldo na entrega", () => exerciseOutbound(true));
 
   it("permite somente uma reserva quando duas aprovações concorrem pelo mesmo saldo", async () => {
     await clearFirestore();

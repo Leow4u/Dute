@@ -61,6 +61,18 @@ function mutationPayload(
 }
 
 export function functionRoute(pathname: string, method: string): FunctionRoute | null {
+  if (method === "GET" && (pathname === "/api/client/local-depot" || pathname === "/api/client/local-shop-balances")) {
+    return {
+      name: pathname.endsWith("/local-depot") ? "getLocalDepot" : "getLocalShopBalances",
+      payload: async (_pathname, init) => ({ customer_code: clienteDaChamada(init), ...stockFromHeaders(init) }),
+    };
+  }
+  if (method === "POST" && (pathname === "/api/client/local-replenishments" || pathname === "/api/client/local-issues")) {
+    return {
+      name: pathname.endsWith("/local-replenishments") ? "createLocalReplenishment" : "issueLocalStock",
+      payload: async (_pathname, init) => readJsonBody(init),
+    };
+  }
   if (method === "POST" && pathname === "/api/client/stock-data") {
     return { name: "readPortalStockData", payload: async (_path, init) => readJsonBody(init) };
   }
@@ -1018,6 +1030,11 @@ const FUNCTIONS_ERROR_STATUS: Record<string, number> = {
   "deadline-exceeded": 504,
 };
 
+const CALLABLE_TIMEOUT_MS: Readonly<Record<string, number>> = {
+  generateCatalogPhoto: 180_000,
+  getLocalShopBalances: 160_000,
+};
+
 function functionsErrorStatus(error: unknown) {
   const rawCode =
     typeof (error as { code?: unknown })?.code === "string"
@@ -1049,7 +1066,7 @@ export async function callFunctionsApi(
     const callable = httpsCallable(
       functionsDoApp(firebaseApp),
       route.name,
-      { timeout: route.name === "generateCatalogPhoto" ? 180_000 : 70_000 },
+      { timeout: CALLABLE_TIMEOUT_MS[route.name] ?? 70_000 },
     );
     const result = await callable(await route.payload(pathname, init));
     return response(result.data, route.status ?? 200);

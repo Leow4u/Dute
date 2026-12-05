@@ -414,9 +414,9 @@ function PortalPanels({ children }: { children: ReactNode }) {
   const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
   // No portal, o modelo de operação do cliente decide quais módulos existem.
   const operation = useOperationProfile();
-  const { stocks } = usePortalStock();
+  const { stocks, stock } = usePortalStock();
   const hasEventStock = stocks.some(stock => stock.id === "store");
-  const modules = getNavigationForProfileRole(user?.publicMetadata.role, operation.profile)
+  const modules = getNavigationForProfileRole(user?.publicMetadata.role, operation.profile, undefined, undefined, undefined, stock?.localDepotEnabled === true)
     .filter(module => module.id !== "client-events" || hasEventStock);
   const activeModule = getActiveModule(modules, location);
   // Na tela da conta nenhum item do menu fica aceso.
@@ -584,7 +584,7 @@ function PortalPanels({ children }: { children: ReactNode }) {
             className="hidden h-8 w-auto min-w-0 max-w-[168px] shrink object-contain dark:block"
           />
           <div className="flex min-w-0 items-center gap-2">
-            {activeId === "client-inventory" && <StockNavigation active mobile />}
+            {(activeId === "client-inventory" || activeModule.localDepot) && <StockNavigation active mobile />}
             {showSino ? <SinoDoPortal lado="bottom" /> : null}
             <AccountMenu basePath={basePath} compact cabecalho signOut={signOut} user={user} />
           </div>

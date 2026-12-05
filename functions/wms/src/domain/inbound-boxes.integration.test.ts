@@ -9,6 +9,7 @@ import {
   refuseInboundBoxPosition,
   removeInboundBox,
   saveInboundBoxLine,
+  scanInboundBoxPiece,
   setInboundBoxState,
   startInboundBox,
   suggestInboundBoxPosition,
@@ -1235,5 +1236,30 @@ describe("a etiqueta impressa (recebimento com caixas, parte 6, decisão 29)", (
     });
     await assert.rejects(print(r, code, "A-02", key("label"), { customer_code: BETA }), { code: "permission-denied" });
     assert.equal((await events("warehouse.box_label_printed")).length, 0);
+  });
+});
+
+describe("leitor de volumes e peças na doca", () => {
+  it("registra primeiro o romaneio e incrementa uma peça por acionamento, mesmo com dois leitores e nova tentativa", async () => {
+    const r = await receipt();
+    const start = (supplier_box_code: string, expected_boxes?: number) => startInboundBox(db, {
+      receipt_id: r.id, customer_code: r.customer, supplier_box_code, expected_boxes, idempotency_key: key("volume"),
+    }, operacao) as Promise<Row>;
+    const a = (await start("FORN-01", 2)).box.code;
+    const scan = (barcode: string, idempotency_key: string) => scanInboundBoxPiece(db, {
+      receipt_id: r.id, customer_code: r.customer, box_code: a, barcode, idempotency_key,
+    }, operacao) as Promise<Row>;
+    assert.equal((await start("forn-01")).box.code, a);
+    await assert.rejects(scan("UNI-000001", key("scan")), /todas as caixas/);
+    await start("FORN-02");
+    await assert.rejects(start("FORN-03"), /Todos os volumes/);
+    await assert.rejects(scan("NÃO-CADASTRADO", key("scan")), /não consta/);
+    await db.collection("skus").doc("UNI-000001").update({ barcode: "7890000000017" });
+    const id = key("piece");
+    const results = await Promise.all([scan("]E07890000000017", id), scan("]E07890000000017", id), scan("UNI.POLO.XG", key("piece"))]);
+    assert.deepEqual(results[0], results[1]);
+    assert.equal((await boxOf(a)).draft_unit_count, 2);
+    assert.equal((await itemOf(r.items.XG)).boxed_qty, 2);
+    assert.equal(await sizeOf("inventory_balances"), 0);
   });
 });

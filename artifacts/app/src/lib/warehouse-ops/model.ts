@@ -32,6 +32,7 @@ export type TaskPriority = "low" | "normal" | "high" | "critical";
 export type AlertSeverity = "info" | "attention" | "critical";
 
 export type WarehouseTaskItem = {
+  photo_url?: string | null;
   id?: string | null;
   sku?: string | null;
   sku_code?: string | null;

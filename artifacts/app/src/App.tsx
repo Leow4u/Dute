@@ -89,6 +89,7 @@ const Pedidos = telaSobDemanda("pages/pedidos", () => import("./pages/pedidos"))
 const PedidosLista = telaSobDemanda("pages/pedidos-lista", () => import("./pages/pedidos-lista"));
 const PedidosRomaneio = telaSobDemanda("pages/pedidos-romaneio", () => import("./pages/pedidos-romaneio"));
 const PedidosSeparar = telaSobDemanda("pages/pedidos-separar", () => import("./pages/pedidos-separar"));
+const ReposicoesDeEstoque = telaSobDemanda("pages/reposicoes-de-estoque", () => import("./pages/reposicoes-de-estoque"));
 const GerenciarEstoques = telaSobDemanda("pages/gerenciar-estoques", () => import("./pages/gerenciar-estoques"));
 const Estoque = telaSobDemanda("pages/estoque", () => import("./pages/estoque"));
 const WmsReturnsPage = telaSobDemanda("pages/wms-returns", () => import("./pages/wms-returns"));
@@ -97,6 +98,18 @@ const ClienteAssistente = telaSobDemanda("pages/client/assistente", () =>
 );
 const ClienteDocumentos = telaSobDemanda("pages/client/documentos", () =>
   import("./pages/client/documentos").then((m) => ({ default: m.ClienteDocumentos })),
+);
+const ClienteSaldosPorLocal = telaSobDemanda("pages/client/deposito-local", () =>
+  import("./pages/client/deposito-local").then((m) => ({ default: m.ClienteSaldosPorLocal })),
+);
+const ClienteReposicoes = telaSobDemanda("pages/client/deposito-local", () =>
+  import("./pages/client/deposito-local").then((m) => ({ default: m.ClienteReposicoes })),
+);
+const ClienteRecebimentosLocais = telaSobDemanda("pages/client/deposito-local", () =>
+  import("./pages/client/deposito-local").then((m) => ({ default: m.ClienteRecebimentosLocais })),
+);
+const ClienteSaldoDaLoja = telaSobDemanda("pages/client/deposito-local", () =>
+  import("./pages/client/deposito-local").then((m) => ({ default: m.ClienteSaldoDaLoja })),
 );
 const ClienteEstoque = telaSobDemanda("pages/client/estoque", () =>
   import("./pages/client/estoque").then((m) => ({ default: m.ClienteEstoque })),
@@ -423,6 +436,7 @@ const PROTECTED_ROUTES: ProtectedRouteConfig[] = [
   protectedRoute("/estoque/mapa/mover", EstoqueMapaMover),
   protectedRoute("/estoque/mapa", WarehouseMapPage),
   protectedRoute("/estoque/gerenciar", GerenciarEstoques),
+  protectedRoute("/estoque/reposicoes", ReposicoesDeEstoque),
   protectedRoute("/estoque", Estoque),
   protectedRoute("/catalogo", Catalog),
   protectedRoute("/catalogo/saldos", Catalog),
@@ -453,6 +467,10 @@ const PROTECTED_ROUTES: ProtectedRouteConfig[] = [
   protectedRoute("/configuracoes/cliente", legacySettingsRedirect("/configuracoes/cliente")),
   protectedRoute("/configuracoes/sistema", SettingsSystem),
   protectedRoute("/portal", ClienteInicio),
+  protectedRoute("/portal/estoque/saldos", ClienteSaldosPorLocal),
+  protectedRoute("/portal/estoque/loja", ClienteSaldoDaLoja),
+  protectedRoute("/portal/reposicoes", ClienteReposicoes),
+  protectedRoute("/portal/recebimentos-locais", ClienteRecebimentosLocais),
   protectedRoute("/portal/estoque", ClienteEstoque),
   ...(EVENTOS_LIBERADO ? [
     protectedRoute("/portal/eventos", ClienteEventos),

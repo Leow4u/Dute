@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-export type PortalStock = { id: string; name: string };
+export type PortalStock = { id: string; name: string; localDepotEnabled?: boolean };
 const legacyStock: PortalStock = { id: "store", name: "STORE" };
 type Selection = {
   stocks: PortalStock[];
@@ -57,9 +57,10 @@ export async function fetchPortalStocks(): Promise<{
   return {
     managed: data.managed === true,
     stocks: data.stocks.map(
-      ({ stock_id, name }: { stock_id: string; name: string }) => ({
+      ({ stock_id, name, local_depot_enabled }: { stock_id: string; name: string; local_depot_enabled?: boolean }) => ({
         id: stock_id,
         name,
+        ...(local_depot_enabled === true && { localDepotEnabled: true }),
       }),
     ),
   };

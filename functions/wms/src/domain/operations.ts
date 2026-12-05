@@ -1,3 +1,4 @@
+import { createLocalShipment, replenishmentRef } from "./local-replenishment-shipping.js";
 import { assertStockAccess, DEFAULT_STOCK_ID, readCustomerStock, stockIdOf } from "./customer-stocks.js";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -4708,6 +4709,7 @@ export async function createCustomerRequestInTransaction(
   db: Firestore,
   pedido: CreateOperationalRequestInput,
   actor: OperationalActor,
+  localReplenishment = false,
 ) {
   const kind = requestType(pedido.type);
   // O pedido de saída não leva custo: o preço do SKU é a base do ad valorem
@@ -4720,8 +4722,9 @@ export async function createCustomerRequestInTransaction(
   const awaitsEventConfirmation = kind.outbound && !!input.event_edition_id && eventPeriodsEnabled();
   const reserveNow = kind.outbound && !awaitsEventConfirmation;
   const nonce = input.idempotency_key;
-  const requestId = `creq_${digest({ customer: input.customer_code, nonce })}`;
-  const operationId = `op_request_${digest({ customer: input.customer_code, nonce })}`;
+  const key = { customer: input.customer_code, nonce, ...(localReplenishment ? { local_depot: true } : {}) };
+  const requestId = `creq_${digest(key)}`;
+  const operationId = `op_request_${digest(key)}`;
   const inputHash = digest(pedido, 64);
   const operationRef = db.collection(collections.operations).doc(operationId);
   const requestRef = db.collection(collections.customerRequests).doc(requestId);
@@ -4908,6 +4911,7 @@ export async function createCustomerRequestInTransaction(
     compact({
       id: requestId,
       request_number: requestNumber.number,
+      local_replenishment: localReplenishment || undefined,
       customer_code: input.customer_code,
       ...stockFields,
       type: input.type,
@@ -4941,6 +4945,7 @@ export async function createCustomerRequestInTransaction(
     compact({
       id: requestId,
       request_number: requestNumber.number,
+      local_replenishment: localReplenishment || undefined,
       customer_code: input.customer_code,
       ...stockFields,
       type: input.type,
@@ -6997,6 +7002,12 @@ export async function decideCustomerRequestTransaction(
       );
       if (cancelada) events.push(cancelada);
     }
+    if (request.local_replenishment === true && nextStatus !== "closed") {
+      transaction.update(replenishmentRef(db, customerCode, stock.stock_id, requestId), compact({
+        status: nextStatus, order_id: created.order_id, order_number: created.order_number,
+        pick_task_id: created.pick_task_id, updated_at: FieldValue.serverTimestamp(),
+      }));
+    }
     const cancelledBeforeConfirmation = releasesRequest && request.stock_reservation_status === "awaiting_confirmation";
     transaction.update(
       requestRef,
@@ -7498,6 +7509,11 @@ export async function cancelWarehouseOrderTransaction(
       cancelled_by: actorPayload(actor),
       updated_at: FieldValue.serverTimestamp(),
     });
+    if (requestSnapshot?.get("local_replenishment") === true) {
+      transaction.update(replenishmentRef(db, customerCode, stockFields.stock_id, requestId), {
+        status: "cancelled", updated_at: FieldValue.serverTimestamp(),
+      });
+    }
     if (requestRef && requestSnapshot?.exists) {
       transaction.update(
         requestRef,
@@ -7843,6 +7859,7 @@ export async function advanceWarehouseTaskTransaction(
     let reservations: Row[] = [];
     let shipmentItems: Row[] = [];
     let packages: Row[] = [];
+    let localPackedContents: Row[] = [];
     let orderRow: Row | undefined;
     let requestRow: Row | undefined;
     const balanceStates = new Map<string, BalanceState>();
@@ -8416,7 +8433,12 @@ export async function advanceWarehouseTaskTransaction(
       }
     }
 
-    if (type === "shipping" && targetStatus === "delivered") {
+    const localReplenishment = requestRow?.data.local_replenishment === true;
+    const debitShipment = type === "shipping" && targetStatus === (localReplenishment ? "dispatched" : "delivered");
+    if (localReplenishment && type === "shipping" && targetStatus === "dispatched") {
+      localPackedContents = await readRows(transaction, db.collection(collections.packageItems).where("shipment_id", "==", id));
+    }
+    if (debitShipment) {
       // A reserva que a separação a menos soltou inteira não se consome (pergunta 59).
       reservations = (
         await readRows(
@@ -9545,6 +9567,9 @@ export async function advanceWarehouseTaskTransaction(
       // Os volumes da bancada viram um `packages` cada (parte 4a). Sem eles,
       // o pedido fecha no volume único de sempre, `_001`, com tudo dentro.
       const bench = Array.isArray(operation.volumes) ? operation.volumes : [];
+      if (localReplenishment && !bench.length && number(operation.package_count) > 1) {
+        throw new HttpsError("failed-precondition", "Distribua as peças nos volumes da bancada para que cada caixa da reposição tenha sua etiqueta.");
+      }
       const volumes = bench.length
         ? [...bench]
             .sort((left, right) => number(left.number) - number(right.number))
@@ -9789,6 +9814,10 @@ export async function advanceWarehouseTaskTransaction(
     }
 
     if (type === "shipping" && targetStatus === "dispatched") {
+      if (localReplenishment) {
+        createLocalShipment(transaction, db, { customerCode, stockId: stockFields.stock_id, orderId, requestId,
+          orderNumber: text(task.order_number || orderRow?.data.order_number) || orderId }, packages, localPackedContents);
+      }
       const carrier = text(operation.carrier || task.carrier);
       const driverName = text(operation.driver_name || task.driver_name);
       const vehiclePlate = text(operation.vehicle_plate || task.vehicle_plate);
@@ -9834,10 +9863,8 @@ export async function advanceWarehouseTaskTransaction(
       }
     }
 
-    if (type === "shipping" && targetStatus === "delivered") {
-      const proofReference = text(operation.proof_reference || task.proof_reference);
-      const hasEventCommitment = stockFields.stock_id === DEFAULT_STOCK_ID && eventPeriodsEnabled() && edicaoDoEvento !== null && requestRow?.data.stock_reservation_status === "picking";
-      const deliveryNotes = text(operation.delivery_notes || task.delivery_notes);
+    const hasEventCommitment = type === "shipping" && stockFields.stock_id === DEFAULT_STOCK_ID && eventPeriodsEnabled() && edicaoDoEvento !== null && requestRow?.data.stock_reservation_status === "picking";
+    if (debitShipment) {
       const reservationTotal = reservations.reduce(
         (sum, row) =>
           sum +
@@ -9986,6 +10013,35 @@ export async function advanceWarehouseTaskTransaction(
           },
         );
       }
+      effects.stock_consumed = consumedQty;
+      effects.movement_count = reservations.length;
+      events.push(
+        createEvent(
+          transaction,
+          db,
+          operationEventId(operationId, "inventory_shipped"),
+          {
+            type: "inventory.shipped",
+            title: "Estoque expedido e contabilizado",
+            description: `${consumedQty} unidade(s) baixada(s) na expedição ${id}.`,
+            severity: "info",
+            entity_type: "expedicao",
+            entity_id: id,
+            customer_code: customerCode,
+            ...stockFields,
+            payload: {
+              stock_consumed: consumedQty,
+              movement_count: reservations.length,
+            },
+          },
+          actor,
+        ),
+      );
+    }
+
+    if (type === "shipping" && targetStatus === "delivered") {
+      const proofReference = text(operation.proof_reference || task.proof_reference);
+      const deliveryNotes = text(operation.delivery_notes || task.delivery_notes);
       for (const row of shipmentItems) {
         transaction.update(row.ref, {
           status: "delivered",
@@ -10053,31 +10109,7 @@ export async function advanceWarehouseTaskTransaction(
         proof_reference: proofReference,
         delivery_notes: deliveryNotes || undefined,
       });
-      effects.stock_consumed = consumedQty;
-      effects.movement_count = reservations.length;
       effects.proof_reference = proofReference;
-      events.push(
-        createEvent(
-          transaction,
-          db,
-          operationEventId(operationId, "inventory_shipped"),
-          {
-            type: "inventory.shipped",
-            title: "Estoque expedido e contabilizado",
-            description: `${consumedQty} unidade(s) baixada(s) na entrega ${id}.`,
-            severity: "info",
-            entity_type: "expedicao",
-            entity_id: id,
-            customer_code: customerCode,
-            ...stockFields,
-            payload: {
-              stock_consumed: consumedQty,
-              movement_count: reservations.length,
-            },
-          },
-          actor,
-        ),
-      );
     }
 
     if (orderId) {

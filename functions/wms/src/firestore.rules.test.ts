@@ -1298,6 +1298,37 @@ describe("contratos do Comercial (parte 8)", () => {
 });
 
 describe("acesso por estoque e coleta de dados do portal", () => {
+  it("mantém saldos, recebimentos e comandos do depósito local acessíveis somente pelas callables", async () => {
+    const estoque = `client_access/${CUSTOMER_A}/stocks/store`;
+    const documentos = [
+      "local_settings/deposito",
+      "local_policies/SKU-1",
+      "local_balances/SKU-1",
+      "local_replenishments/pedido-1",
+      "local_receipts/pedido-1",
+      "local_receipts/pedido-1/volumes/volume-1",
+      "local_issues/saida-1",
+      "local_commands/comando-1",
+    ];
+    await testEnvironment.withSecurityRulesDisabled(async (context) => {
+      const database = context.firestore();
+      await setDoc(doc(database, estoque), { allowed_user_ids: ["client-a"] });
+      for (const caminho of documentos) {
+        await setDoc(doc(database, estoque, caminho), { quantidade: 3 });
+      }
+    });
+
+    for (const uid of ["client-a", "client-b", "wms-a"]) {
+      const database = signedAs(uid);
+      for (const caminho of documentos) {
+        const registro = doc(database, estoque, caminho);
+        await assertFails(getDoc(registro));
+        await assertFails(setDoc(registro, { quantidade: 5 }));
+      }
+      await assertFails(getDocs(collection(database, estoque, "local_balances")));
+    }
+  });
+
   it("ao materializar a ACL encerra consultas diretas ao estoque, pedidos, documentos, preços e conversas", async () => {
     const cliente = signedAs("client-a");
     const direto = [

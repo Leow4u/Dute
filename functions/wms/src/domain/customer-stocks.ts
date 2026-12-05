@@ -229,6 +229,10 @@ export async function listAuthorizedStocks(
 async function authorizeManagement(tx: Transaction, db: Firestore, uid: string, code: string) {
   const current = await actorProfile(tx, db, { uid });
   if (!MANAGERS.includes(current.role)) deny();
+  await assertManagedWarehouseCustomer(tx, db, code);
+}
+
+export async function assertManagedWarehouseCustomer(tx: Transaction, db: Firestore, code: string) {
   const projection = await tx.get(db.collection(CLIENT_ACCESS_COLLECTION).doc(code));
   if (projection.exists) {
     if (!contractedModulesFrom(projection.get("modules")).includes("wms")) {
