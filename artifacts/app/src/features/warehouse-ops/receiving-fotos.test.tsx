@@ -159,8 +159,8 @@ describe("as fotos da chegada avulsa", () => {
     expect(props.onOpenChange).not.toHaveBeenCalled();
     await soltar(0);
     await soltar(1);
-    // Com as fotos na linha, o Cancelar volta a fechar.
-    expect(cancelar().hasAttribute("aria-disabled")).toBe(false);
+    // O diálogo respeita a duração mínima do indicador antes de voltar a fechar.
+    await esperar(() => !cancelar().hasAttribute("aria-disabled"), "o Cancelar liberado");
     await act(async () => cancelar().click());
     expect(props.onOpenChange).toHaveBeenCalledWith(false);
   });
