@@ -359,6 +359,7 @@ function ConexaoBling({
   const announce = useAnuncio();
   useEffect(() => {
     if (message?.kind === "info") return announce(message.text);
+    return undefined;
   }, [announce, message]);
   const selectStyle =
     "min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-foco";
