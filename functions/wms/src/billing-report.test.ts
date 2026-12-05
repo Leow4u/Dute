@@ -30,7 +30,7 @@ const invoices = [
 ];
 
 const trackings = [
-  { id: "ord_a", order_number: "PED-0040", status: "delivered", delivered_at: "2026-08-20T15:00:00Z", destination: "BTG Rio", item_count: 3, quantity_total: 200 },
+  { id: "ord_a", order_number: "PED-0040", status: "delivered", delivered_at: "2026-08-20T15:00:00Z", destination: "Depósito regional", item_count: 3, quantity_total: 200 },
   { id: "ord_b", order_number: "PED-0042", status: "delivered", timeline: [{ status: "delivered", occurred_at: "2026-09-05T15:00:00Z" }], item_count: 1, quantity_total: 40 },
   { id: "ord_c", order_number: "PED-0043", status: "dispatched", delivered_at: "2026-09-06T15:00:00Z" },
 ];
@@ -44,7 +44,7 @@ describe("relatório de faturas", () => {
   });
 
   it("só faturas fechadas do período, serviço × mês e pedidos entregues", () => {
-    const report = buildBillingReport({ customerCode: "BTG Pactual", from: "2026-08", to: "2026-10", invoices, trackings });
+    const report = buildBillingReport({ customerCode: "Cliente Modelo", from: "2026-08", to: "2026-10", invoices, trackings });
     assert.deepEqual(report.invoices.map((item) => item.competencia), ["2026-08", "2026-09"]);
     assert.deepEqual(report.services, [
       { label: "Armazenamento", byMonth: [15000, 16000, 0], total: 31000 },
@@ -60,14 +60,24 @@ describe("relatório de faturas", () => {
   it("a entrega entra no mês do horário de Brasília, como a fatura conta as saídas", () => {
     // 22h30 de 31/10 em São Paulo é 01/11 01:30 em UTC: a fatura de outubro conta as peças.
     const tarde = [{ id: "ord_d", order_number: "PED-0050", status: "delivered", delivered_at: "2026-11-01T01:30:00.000Z", item_count: 1, quantity_total: 12 }];
-    const outubro = buildBillingReport({ customerCode: "BTG Pactual", from: "2026-10", to: "2026-10", invoices, trackings: tarde });
+    const outubro = buildBillingReport({ customerCode: "Cliente Modelo", from: "2026-10", to: "2026-10", invoices, trackings: tarde });
     assert.deepEqual(outubro.deliveries.map((item) => [item.competencia, item.number]), [["2026-10", "PED-0050"]]);
-    const novembro = buildBillingReport({ customerCode: "BTG Pactual", from: "2026-11", to: "2026-11", invoices, trackings: tarde });
+    const novembro = buildBillingReport({ customerCode: "Cliente Modelo", from: "2026-11", to: "2026-11", invoices, trackings: tarde });
     assert.deepEqual(novembro.deliveries, []);
   });
 
+  it("exporta histórico com pagamento confirmado e protege os rascunhos do importador", () => {
+    const linhas = [
+      { ...invoice("2026-07", "aberto", 1, 0), payment_status: "paid", published_at: "2026-08-01" },
+      { ...invoice("2026-08", "historico", 1, 0), payment_status: "unverified_history", published_at: "2026-09-01" },
+      { ...invoice("2026-09", "historico", 1, 0), payment_status: "paid" },
+    ];
+    const report = buildBillingReport({ customerCode: "Clientes de Exemplo", from: "2026-07", to: "2026-09", invoices: linhas, trackings: [] });
+    assert.deepEqual(report.invoices.map((linha) => linha.competencia), ["2026-09"]);
+  });
+
   it("gera a planilha com as cinco abas", async () => {
-    const report = buildBillingReport({ customerCode: "BTG Pactual", from: "2026-07", to: "2026-09", invoices, trackings });
+    const report = buildBillingReport({ customerCode: "Cliente Modelo", from: "2026-07", to: "2026-09", invoices, trackings });
     const buffer = await billingReportWorkbook(report, "Leonardo");
     const ExcelJS = (await import("exceljs")).default;
     const workbook = new ExcelJS.Workbook();

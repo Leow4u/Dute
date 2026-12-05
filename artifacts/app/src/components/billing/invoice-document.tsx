@@ -130,7 +130,9 @@ export function InvoiceDocument({
           </table>
         ) : (
           <p className="rounded-md border border-dashed p-6 text-center text-slate-500">
-            Nenhum serviço com quantidade nesta competência.
+            {view.total === 0
+              ? "Nenhum serviço com quantidade nesta competência."
+              : "O registro desta competência contém o total fechado. O detalhamento por serviço está indisponível."}
           </p>
         )}
 

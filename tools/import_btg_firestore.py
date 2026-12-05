@@ -1179,6 +1179,12 @@ def build_billing_writes(
                 database=database,
             )
         )
+        # A planilha também traz o mês em andamento e históricos sem emissão confirmada.
+        # O período administrativo é preservado; só publica comprovadamente emitidos ou pagos.
+        if period["status"] not in {"emitido", "emitida", "issued", "pago", "paga", "paid"} and not (
+            period["status"] == "historico" and period.get("payment_status") == "paid"
+        ):
+            continue
         writes.append(
             upsert(
                 "client_invoices",

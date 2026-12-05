@@ -3,7 +3,8 @@ import { before, beforeEach, describe, it } from "node:test";
 
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 
-import { competenciaFromDate, emissionAvailableFrom } from "./billing.js";
+import { competenciaFromDate, emissionAvailableFrom, type BillingSourceEvidence } from "./billing.js";
+import { customerBillingConfigId } from "./domain/billing-customer-policy.js";
 import { billingDocumentId } from "./domain/billing-scope.js";
 import {
   completeInboundBoxReceipt,
@@ -45,6 +46,9 @@ type Previa = {
   status: string;
   fatura_id: string | null;
   pago_em: string | null;
+  review_version: string | null;
+  evidence: Record<string, BillingSourceEvidence>;
+  review_items: Array<{ price_list_id: string | number; suggested_qty: number; override_qty: number | null; internal_note: string | null; pending_reason: string | null }>;
   emission: { can_emit: boolean; available_from: string };
   custo_estoque: number;
   ad_valorem_rate: number;
@@ -92,14 +96,19 @@ async function chamar<T>(
   return (await callable.run(request as never)) as T;
 }
 
-const previa = (data: Record<string, unknown>, uid = "fin") =>
+const previa = (data: Record<string, unknown>, uid = "adm") =>
   chamar<Previa>(wms.getBillingPreview, uid, data);
-const emitir = (data: Record<string, unknown>, uid = "fin") =>
-  chamar<Emissao>(wms.emitBillingInvoice, uid, data);
+async function withVersion(data: Record<string, unknown>, uid: string) {
+  if ("expected_review_version" in data) return data;
+  const { review_version } = await previa(data, uid);
+  return { ...data, ...(review_version ? { expected_review_version: review_version } : {}) };
+}
+const emitir = async (data: Record<string, unknown>, uid = "adm") =>
+  chamar<Emissao>(wms.emitBillingInvoice, uid, await withVersion(data, uid));
 const pagar = (data: Record<string, unknown>, uid = "fin") =>
   chamar<{ status: string; pago_em: string }>(wms.payBillingInvoice, uid, data);
-const salvarManual = (data: Record<string, unknown>, uid = "fin") =>
-  chamar<{ ok: boolean; status: string }>(wms.saveBillingManual, uid, data);
+const salvarManual = async (data: Record<string, unknown>, uid = "fin") =>
+  chamar<{ ok: boolean; status: string; review_version: string }>(wms.saveBillingManual, uid, await withVersion(data, uid));
 
 /** A competência de setembro aberta, com a hora extra (item 7) em 2,5. */
 const abrirSetembro = () =>
@@ -154,6 +163,7 @@ const TOTAL_BTG = 7508;
 async function semear() {
   const lote = db.batch();
   const pessoas: Record<string, Record<string, unknown>> = {
+    adm: { role: "admin", nome: "Administração" },
     fin: { role: "financeiro", nome: "Financeiro" },
     sup: { role: "suporte", nome: "Suporte" },
     arm: { role: "wms", nome: "Armazém" },
@@ -379,7 +389,7 @@ describe("a emissão", () => {
     const periodo = await db.collection("billing_periods").doc(ID_BTG).get();
     assert.equal(periodo.get("status"), "emitido");
     assert.equal(periodo.get("customer_code"), BTG);
-    assert.equal(periodo.get("created_by"), "fin");
+    assert.equal(periodo.get("created_by"), "adm");
     assert.equal(periodo.get("invoice_snapshot.total_cents"), TOTAL_BTG - 833);
     assert.equal((await db.collection("client_invoices").doc(ID_BTG).get()).get("status"), "emitido");
     const foto = await db.collection("billing_operational_snapshots").doc(ID_BTG).get();
@@ -422,8 +432,13 @@ describe("as quantidades manuais", () => {
       idempotency_key: "k1",
       items: [{ price_list_id: 7, qtde: 2.5, observacao: "Inventário" }],
     };
-    assert.deepEqual(await salvarManual(pedido), { competencia: SETEMBRO, status: "aberto", ok: true });
-    assert.deepEqual(await salvarManual(pedido), { competencia: SETEMBRO, status: "aberto", ok: true });
+    const primeiraVersao = (await previa(pedido)).review_version;
+    const primeiraGravacao = { ...pedido, expected_review_version: primeiraVersao };
+    const salvo = await salvarManual(primeiraGravacao);
+    assert.equal(salvo.ok, true);
+    assert.equal(salvo.status, "aberto");
+    assert.notEqual(salvo.review_version, primeiraVersao);
+    assert.deepEqual(await salvarManual(primeiraGravacao), salvo);
     assert.equal(await contar("operational_operations", "kind", "billing.manual_quantities"), 1);
     assert.equal(await contar("events", "type", "billing.manual_quantities_saved"), 1);
 
@@ -447,6 +462,83 @@ describe("as quantidades manuais", () => {
       "PERIOD_NOT_OPEN",
     );
     assert.equal((await db.collection("billing_manual").doc(ID_BTG).get()).get("items")[0].qtde, 4);
+  });
+});
+
+describe("revisão privada da competência", () => {
+  const pedido = { competencia: SETEMBRO, customer_code: BTG };
+  const privado = "Contagem confirmada pelo responsável do contrato";
+
+  it("mantém o total do período importado e as linhas históricas efetivamente gravadas", async () => {
+    await db.collection("billing_periods").doc(SETEMBRO).set({ competencia: SETEMBRO, status: "historico", total_planilha: 12.34 });
+    await db.collection("billing_price_list").doc("btg_2").update({ lpu_item_id: "preco-ausente" });
+    const historico = await previa(pedido);
+    assert.equal(historico.total_cents, 1234);
+    assert.equal(historico.review_version, null);
+    assert.deepEqual(historico.grupos, []);
+    await db.collection("client_invoices").doc(SETEMBRO).set({
+      competencia: SETEMBRO, status: "historico", lines: [{ price_list_id: 2, grupo: "Serviços", item: "Serviço antigo", qtde: 1, valor_unit: 12.34, total: 12.34 }],
+    });
+    assert.equal(linhas(await previa(pedido)).get("2")?.total_cents, 1234);
+    assert.equal((await db.collection("billing_operational_snapshots").get()).empty, true);
+  });
+
+  it("grava a quantidade automática, publica sua versão e mantém o papel de trabalho privado", async () => {
+    const antes = await previa(pedido);
+    const revisao = {
+      ...pedido, expected_review_version: antes.review_version,
+      review_items: [{ price_list_id: 2, override_qty: 4, internal_note: privado }],
+    };
+    const salvo = await salvarManual(revisao);
+    const depois = await previa(pedido);
+    assert.equal(depois.review_version, salvo.review_version);
+    assert.notEqual(depois.review_version, antes.review_version);
+    assert.deepEqual(depois.review_items.find((row) => row.price_list_id === 2), {
+      price_list_id: 2, suggested_qty: 27, override_qty: 4, internal_note: privado, pending_reason: null,
+    });
+    assert.equal(linhas(depois).get("2")?.total_cents, 500);
+    await recusa(emitir({ ...pedido, expected_review_version: antes.review_version }), "failed-precondition", "STALE_REVIEW");
+    assert.equal((await db.collection("client_invoices").get()).empty, true);
+    const emitida = await emitir({ ...pedido, expected_review_version: salvo.review_version });
+    const periodo = await db.collection("billing_periods").doc(ID_BTG).get();
+    const portal = await db.collection("client_invoices").doc(ID_BTG).get();
+    assert.equal(emitida.invoice.total_cents, depois.total_cents);
+    assert.equal(periodo.get("review_snapshot.validated_by"), "adm");
+    assert.equal(periodo.get("review_snapshot.validated_at"), emitida.invoice.issued_at);
+    assert.deepEqual((await previa(pedido)).review_items, depois.review_items);
+    for (const value of [portal.data(), periodo.get("invoice_snapshot"), emitida.invoice]) {
+      assert.doesNotMatch(JSON.stringify(value), /Contagem confirmada|internal_note|review_items|suggested_qty|override_qty|pending_reason/);
+    }
+    await db.collection("billing_price_list").doc("btg_2").update({ lpu_item_id: "preco-ausente" });
+    const repetida = await emitir({ ...pedido, expected_review_version: salvo.review_version });
+    assert.deepEqual(repetida.invoice, emitida.invoice);
+    assert.equal((await portal.ref.get()).updateTime!.isEqual(portal.updateTime!), true);
+  });
+
+  it("recusa gravações concorrentes e uma prévia desatualizada por alteração de preço", async () => {
+    const original = await previa(pedido);
+    await recusa(chamar(wms.saveBillingManual, "fin", { ...pedido, review_items: [] }), "failed-precondition", "STALE_REVIEW");
+    await recusa(chamar(wms.emitBillingInvoice, "adm", pedido), "failed-precondition", "STALE_REVIEW");
+    const results = await Promise.allSettled([1, 2].map((qtde) =>
+      salvarManual({ ...pedido, expected_review_version: original.review_version, review_items: [{ price_list_id: 7, override_qty: qtde, internal_note: null }] }),
+    ));
+    assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+    const recusado = results.find((r) => r.status === "rejected");
+    assert.equal(recusado?.reason.details.billing_code, "STALE_REVIEW");
+    const conferida = await previa(pedido);
+    await db.collection("billing_price_list").doc("btg_7").update({ valor_unit: 5 });
+    await recusa(emitir({ ...pedido, expected_review_version: conferida.review_version }), "failed-precondition", "STALE_REVIEW");
+    assert.equal((await db.collection("client_invoices").get()).empty, true);
+  });
+
+  it("permite salvar o rascunho, exige motivo para ajuste automático e aceita restabelecer a sugestão", async () => {
+    await salvarManual({ ...pedido, review_items: [{ price_list_id: 2, override_qty: 0, internal_note: null }] });
+    const rascunho = await previa(pedido);
+    assert.match(rascunho.review_items.find((r) => r.price_list_id === 2)!.pending_reason!, /motivo/);
+    await recusa(emitir(pedido), "failed-precondition", "INCOMPLETE_REVIEW");
+    await salvarManual({ ...pedido, review_items: [{ price_list_id: 2, override_qty: null, internal_note: null }] });
+    assert.equal(linhas(await previa(pedido)).get("2")?.qtde, 27);
+    assert.equal((await emitir(pedido)).invoice.total_cents, TOTAL_BTG - 833);
   });
 });
 
@@ -660,6 +752,10 @@ describe("a chegada por caixa de verdade (recebimento com caixas, parte 4)", () 
     const operacao = { uid: "arm", role: "wms", name: "Armazém" };
     const competencia = competenciaFromDate(new Date());
     const lote = db.batch();
+    lote.set(db.collection("billing_config").doc(customerBillingConfigId(CAIXAS)), {
+      customer_code: CAIXAS,
+      operational_policy: { sources: ["mov_entrada_pecas"] },
+    });
     lote.set(db.collection("customers").doc("cliente_das_caixas"), { code: CAIXAS, customer_code: CAIXAS, name: CAIXAS, sku_prefix: "CXA", status: "active", operation_template: "uniformes" });
     lote.set(db.collection("products").doc("CXA.POLO"), { id: "CXA.POLO", customer_code: CAIXAS, cod_cliente: "CXA.POLO", produto: "POLO", status: "active" });
     lote.set(db.collection("skus").doc("CXA-000001"), { id: "CXA-000001", customer_code: CAIXAS, cod_cliente: "CXA.POLO", cod_btg: "CXA-000001", sku_code: "CXA-000001", produto: "POLO", status: "active" });
@@ -705,6 +801,12 @@ describe("a chegada por caixa de verdade (recebimento com caixas, parte 4)", () 
     const depoisDaEntrada = await previa({ competencia, customer_code: CAIXAS });
     assert.deepEqual(["1", "2", "3"].map((id) => linhas(depoisDaEntrada).get(id)?.qtde ?? 0), [10, 0, 1]);
     assert.equal(depoisDaEntrada.total_cents, 1050);
+    const comprovante = depoisDaEntrada.evidence.mov_entrada_pecas;
+    assert.equal(comprovante?.status, "verified");
+    assert.equal(comprovante?.references?.length, 1);
+    const referencia = comprovante!.references![0]!;
+    assert.equal(referencia.quantity, 10);
+    assert.equal((await db.collection("movements").doc(referencia.id).get()).get("receipt_id"), receiptId);
 
     await storeInboundBox(db, { receipt_id: receiptId, box_code: caixa, location_id: "Z-01", expected_revision: await revisao(), idempotency_key: "regua-guardar" }, operacao);
     const depoisDaGuarda = await previa({ competencia, customer_code: CAIXAS });
@@ -738,6 +840,15 @@ describe("a chegada por caixa de verdade (recebimento com caixas, parte 4)", () 
     const depoisDoMover = await previa({ competencia, customer_code: CAIXAS });
     assert.deepEqual(["1", "2", "3"].map((id) => linhas(depoisDoMover).get(id)?.qtde ?? 0), [10, 0, 1]);
     assert.equal(depoisDoMover.total_cents, 1050);
+    // Um comprovante corrigido muda a versão, mesmo sem mudar a quantia cobrada.
+    const documento = db.collection("movements").doc(referencia.id);
+    await documento.update({ occurred_at: new Date(Date.parse(referencia.date!) + 1).toISOString() });
+    const corrigida = await previa({ competencia, customer_code: CAIXAS });
+    assert.equal(corrigida.total_cents, depoisDoMover.total_cents);
+    assert.notEqual(corrigida.review_version, depoisDoMover.review_version);
+    await recusa(salvarManual({
+      competencia, customer_code: CAIXAS, expected_review_version: depoisDoMover.review_version, review_items: [],
+    }), "failed-precondition", "STALE_REVIEW");
   });
 });
 
@@ -804,7 +915,9 @@ describe("quem fatura", () => {
       salvarManual({ competencia: SETEMBRO, idempotency_key: "sup", items: [] }, "sup"),
       "permission-denied",
     );
-    await recusa(emitir({ competencia: SETEMBRO }, "sup"), "permission-denied");
+    await recusa(chamar(wms.emitBillingInvoice, "sup", { competencia: SETEMBRO }), "permission-denied");
+    await recusa(chamar(wms.emitBillingInvoice, "fin", { competencia: SETEMBRO }), "permission-denied");
+    assert.equal((await previa({ competencia: SETEMBRO }, "fin")).emission.can_emit, false);
     await recusa(pagar({ competencia: SETEMBRO }, "sup"), "permission-denied");
 
     assert.equal((await db.collection("billing_periods").get()).size, 0);
@@ -925,3 +1038,30 @@ describe("o preço pela tabela do Comercial (parte 7.3a)", () => {
   });
 });
 
+
+
+describe("tabela de preços e taxa pelo cliente ativo", () => {
+  it("grava item e configuração no cliente escolhido e recusa alterar um item alheio", async () => {
+    const account = SAFRA;
+    const mutate = (resource: string, action: string, id: string, data: Record<string, unknown>) =>
+      chamar(wms.mutateManagedEntity, "fin", { resource, action, id, data, idempotency_key: [resource, action, id, JSON.stringify(data)].join("-") });
+    await mutate("billing_price_list", "create", "tarifa-piloto", {customer_code: account, item: "Manual", valor_unit: 19});
+    const row = db.doc("billing_price_list/tarifa-piloto");
+    assert.equal((await row.get()).get("customer_code"), account);
+    await recusa(mutate("billing_price_list", "update", "tarifa-piloto", {customer_code: BTG, valor_unit: 99}), "failed-precondition");
+    assert.equal((await row.get()).get("valor_unit"), 19);
+    const global = db.doc("billing_config/default");
+    const old = (await global.get()).data();
+    const scoped = db.doc("billing_config/" + customerBillingConfigId(account));
+    await scoped.set({customer_code: account, operational_policy: {insured_stock_ids: ["central"], max_supply_weight_kg: 22}});
+    const selectedPolicy = {sources: ["inventario_pecas"], vigente_de: "2026-09", vigente_ate: "2026-12"};
+    await mutate("billing_config", "update", "default", {customer_code: account, ad_valorem_rate: 0.016, operational_policy: selectedPolicy});
+    assert.deepEqual((await scoped.get()).get("operational_policy"), {...selectedPolicy, insured_stock_ids: ["central"], max_supply_weight_kg: 22});
+    await recusa(mutate("billing_config", "update", "default", {customer_code: account, operational_policy: {sources:["fonte_inexistente"]}}), "invalid-argument");
+    await recusa(mutate("billing_config", "update", "default", {customer_code: account, operational_policy: {sources:["inventario_pecas"], vigente_de: "2027-01", vigente_ate: "2026-12"}}), "invalid-argument");
+    assert.deepEqual((await global.get()).data(), old);
+    assert.equal((await db.doc("billing_config/" + customerBillingConfigId(account)).get()).get("ad_valorem_rate"), 0.016);
+    assert.equal((await previa({competencia: SETEMBRO, customer_code: account})).ad_valorem_rate, 0.016);
+    assert.equal((await previa({competencia: SETEMBRO, customer_code: BTG})).ad_valorem_rate, old?.ad_valorem_rate);
+  });
+});

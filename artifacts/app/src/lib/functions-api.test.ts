@@ -44,27 +44,37 @@ describe("rotas de faturamento", () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
+  it("envia a revisão que o administrador conferiu ao emitir no cliente ativo", async () => {
+    const path = "/api/billing/periods/2026-11/emit";
+    const route = functionRoute(path, "POST");
+    expect(await route?.payload(path, daTela("Empresa da tela", {
+      expected_review_version: "rev-conferida", customer_code: "Outra empresa", competencia: "2026-10",
+    }))).toEqual({
+      competencia: "2026-11", customer_code: "Empresa da tela", expected_review_version: "rev-conferida",
+    });
+  });
+
   it("prévia da competência vem do servidor, com o cálculo da emissão", async () => {
     const route = functionRoute("/api/billing/periods/2026-09", "GET");
     expect(route?.name).toBe("getBillingPreview");
-    expect(await route?.payload("/api/billing/periods/2026-09", daTela("BTG Pactual"))).toEqual({
+    expect(await route?.payload("/api/billing/periods/2026-09", daTela("Cliente Alfa"))).toEqual({
       competencia: "2026-09",
-      customer_code: "BTG Pactual",
+      customer_code: "Cliente Alfa",
     });
   });
 
   it("lê e grava no cliente que a tela disse, não no que outra aba guardou no aparelho", async () => {
-    // Outra aba trocou o cliente ativo guardado; esta aba continua no Itaú.
-    vi.stubGlobal("localStorage", { getItem: () => "BTG Pactual", setItem: () => undefined });
+    // Outra aba trocou o cliente ativo guardado; esta aba continua no Cliente Beta.
+    vi.stubGlobal("localStorage", { getItem: () => "Cliente Alfa", setItem: () => undefined });
     const chamadas: Array<[string, string, unknown?]> = [
       ["/api/billing/periods/2026-09", "GET"],
       ["/api/billing/periods/2026-09/emit", "POST"],
       ["/api/billing/periods/2026-09/pay", "POST"],
-      ["/api/billing/periods/2026-09/manual", "PUT", { items: [], customer_code: "BTG Pactual" }],
+      ["/api/billing/periods/2026-09/manual", "PUT", { items: [], customer_code: "Cliente Alfa" }],
     ];
     for (const [pathname, method, body] of chamadas) {
-      const payload = await functionRoute(pathname, method)?.payload(pathname, daTela("Itaú", body));
-      expect(payload, `${method} ${pathname}`).toMatchObject({ competencia: "2026-09", customer_code: "Itaú" });
+      const payload = await functionRoute(pathname, method)?.payload(pathname, daTela("Cliente Beta", body));
+      expect(payload, `${method} ${pathname}`).toMatchObject({ competencia: "2026-09", customer_code: "Cliente Beta" });
     }
   });
 

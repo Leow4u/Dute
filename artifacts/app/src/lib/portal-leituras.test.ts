@@ -31,6 +31,8 @@ vi.mock("firebase/firestore", async (original) => ({
   doc: (_db: unknown, nome: string, id: string) => ({ nome, id }),
   query: (alvo: { nome: string }) => alvo,
   where: () => ({}),
+  and: (...clauses: unknown[]) => ({ and: clauses }),
+  or: (...clauses: unknown[]) => ({ or: clauses }),
   orderBy: () => ({}),
   limit: () => ({}),
   getDoc: async () => ({ exists: () => true, id: "cliente-1", data: () => ({ role: "cliente", customer_code: "ACME" }) }),

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { billingPolicyFrom, effectiveBillingSource } from "./billing-customer-policy.js";
 
 import {
   billingMovementDirection,
@@ -107,4 +108,17 @@ describe("o lado de cada movimento na cobrança", () => {
     assert.equal(billingMovementDirection({ sinal: 1, tipo_mov: "ENTRADA" }, comFoto), null);
     assert.equal(billingMovementDirection({ sinal: -1, tipo_mov: "SAIDA" }, comFoto), null);
   });
+});
+
+
+it("aplica só as fontes vigentes do cliente e conserva o cálculo dos cadastros legados", () => {
+  const config = {operational_policy: {sources: ["inventario_pecas"], vigente_de:"2026-09", vigente_ate:"2026-10", insured_stock_ids:["store"]}};
+  const inside = billingPolicyFrom(config, "2026-09");
+  assert.deepEqual(inside, { sources: ["inventario_pecas"], insured_stock_ids: ["store"] });
+  assert.equal(effectiveBillingSource("inventario_pecas", true, inside), "inventario_pecas");
+  assert.equal(effectiveBillingSource("abastecimento_rj", true, inside), null);
+  const outside = billingPolicyFrom(config, "2026-11");
+  assert.equal(outside, null);
+  assert.equal(effectiveBillingSource("inventario_pecas", true, outside), null);
+  assert.equal(effectiveBillingSource("mov_entrada_pecas", false, null), "mov_entrada_pecas");
 });

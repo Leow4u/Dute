@@ -68,6 +68,7 @@ export async function localDepotSettings(
     enabled: doc.exists
       ? doc.get("enabled") === true
       : customer === LEGACY_CUSTOMER_CODE && stock === DEFAULT_STOCK_ID,
+    destination_state: typeof doc.get("destination_state") === "string" ? String(doc.get("destination_state")) : null,
     operator_ids: (Array.isArray(doc.get("operator_ids"))
       ? doc.get("operator_ids")
       : []) as string[],
@@ -165,7 +166,12 @@ export async function saveLocalDepotConfig(
   operators: unknown,
   connectionManagers?: unknown,
   expectedManagers?: unknown,
+  destinationState?: unknown,
 ) {
+  if (destinationState != null && (typeof destinationState !== "string" ||
+    !/^(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)$/.test(destinationState))) {
+    throw new HttpsError("invalid-argument", "Selecione uma UF válida para o depósito.");
+  }
   if (
     typeof enabled !== "boolean" ||
     !Array.isArray(operators) ||
@@ -241,6 +247,7 @@ export async function saveLocalDepotConfig(
       {
         enabled,
         operator_ids: ids,
+        ...(destinationState !== undefined ? { destination_state: destinationState } : {}),
         ...(managers !== undefined ? { connection_manager_ids: managers } : {}),
         updated_at: FieldValue.serverTimestamp(),
         updated_by: actor.uid,
@@ -251,6 +258,7 @@ export async function saveLocalDepotConfig(
       enabled,
       operator_ids: ids,
       stock_id: stock,
+      destination_state: destinationState === undefined ? current.destination_state : destinationState,
       ...(current.connection_manager_ids !== undefined
         ? { connection_manager_ids: managers ?? current.connection_manager_ids }
         : {}),

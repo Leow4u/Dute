@@ -1109,9 +1109,11 @@ function CatalogoDoEstoque({ stock, connectionNotice }: { stock: PortalStock; co
           // recarregar a tela, repete a chave do envio: o servidor devolve o
           // pedido que já gravou em vez de criar outro e reservar de novo.
           const anterior = guardado?.envio ?? envioDaVisita.current;
-          // Uma resposta perdida antes da divisão precisa repetir o conteúdo e a chave originais.
-          const pedido = stock.id === "store" && anterior?.conteudo === JSON.stringify(original)
-            ? original : { ...original, stock_id: stock.id };
+          // Reenvios feitos antes de existir a finalidade ou o estoque preservam o pedido original.
+          const comEstoque = { ...original, stock_id: stock.id };
+          let pedido: CreateClientRequestPayload = { ...comEstoque, order_purpose: "store_replenishment" };
+          if (anterior?.conteudo === JSON.stringify(comEstoque)) pedido = comEstoque;
+          if (stock.id === "store" && anterior?.conteudo === JSON.stringify(original)) pedido = original;
           const envio = envioDoPedido(
             anterior,
             JSON.stringify(pedido),
@@ -2944,7 +2946,7 @@ export function CartPanel({
           readOnly={isSubmitting}
           value={destination}
           onChange={(event) => setDestination(event.target.value)}
-          placeholder="Agência, prédio ou centro de custo"
+          placeholder="Agência ou prédio, cidade e UF"
           aria-required="true"
         />
       </div>

@@ -14,7 +14,12 @@ export const AUTO_LABELS: Record<string, string> = {
   mov_entrada_pecas: "Entradas (peças)",
   mov_saida_pecas: "Saídas (peças)",
   mov_count: "Nº de movimentações",
+  inventario_pecas: "Inventário (peças)",
+  abastecimento_sp: "Abastecimento SP (pedidos)",
+  abastecimento_rj: "Abastecimento RJ (pedidos)",
 };
+
+export const FONTES_OPERACIONAIS = ["ad_valorem", "mov_entrada_pecas", "inventario_pecas", "abastecimento_sp", "abastecimento_rj"] as const;
 
 export const STATUS_META: Record<string, { label: string; className: string }> = {
   aberto: { label: "Em aberto", className: "bg-warning-soft-border/50 text-warning-soft-foreground border-warning-soft-border" },

@@ -638,7 +638,9 @@ service cloud.firestore {
     }
 
     match /client_invoices/{invoiceId} {
-      allow read: if canReadBilling() || isOwnProjectionWith('financeiro');
+      allow read: if canReadBilling() || (isOwnProjectionWith('financeiro') &&
+        (resource.data.status in ['emitido', 'emitida', 'issued', 'pago', 'paga', 'paid'] ||
+         (resource.data.status == 'historico' && resource.data.payment_status == 'paid')));
       allow create, update, delete: if false;
     }
 

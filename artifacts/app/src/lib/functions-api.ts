@@ -853,7 +853,10 @@ export function functionRoute(pathname: string, method: string): FunctionRoute |
         name: "mutateManagedEntity",
         status: action === "create" ? 201 : 200,
         payload: async (_pathname, init) =>
-          mutationPayload(resource, action, await readJsonBody(init), id),
+          mutationPayload(resource, action, {
+            ...await readJsonBody(init),
+            ...(resource === "billing_price_list" && clienteDaChamada(init) ? { customer_code: clienteDaChamada(init) } : {}),
+          }, id),
       };
     }
   }
@@ -868,7 +871,7 @@ export function functionRoute(pathname: string, method: string): FunctionRoute |
         mutationPayload(
           "billing_config",
           "update",
-          await readJsonBody(init),
+          { ...await readJsonBody(init), ...(clienteDaChamada(init) ? { customer_code: clienteDaChamada(init) } : {}) },
           "default",
         ),
     };
@@ -996,6 +999,7 @@ export function functionRoute(pathname: string, method: string): FunctionRoute |
       return {
         name: "emitBillingInvoice",
         payload: async (_pathname, init) => ({
+          expected_review_version: (await readJsonBody(init)).expected_review_version,
           competencia,
           customer_code: billingCustomerCode(init),
         }),

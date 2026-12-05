@@ -11,6 +11,7 @@ import {
   getFirestore,
   FieldValue,
   type Transaction,
+  type DocumentData,
 } from "firebase-admin/firestore";
 import { getAuth } from "firebase-admin/auth";
 import { getStorage } from "firebase-admin/storage";
@@ -55,16 +56,22 @@ import {
   BillingDomainError,
   assertBillingStatusTransition,
   billingCustomerOf,
+  billingReviewLines,
   calculateBillingPeriod,
   competenciaOfInstant,
   createOpenBillingPeriod,
   emissionAvailableFrom,
-  emitInvoiceInTransaction,
+  historicalBillingGroups,
+  normalizeBillingReview,
+  prepareInvoiceEmission,
   isCompetenciaClosed,
   type BillingCalculationInput,
   type BillingManualQuantity,
+  type BillingSourceEvidence,
+  type BillingUsage,
   type LpuItem,
 } from "./billing.js";
+import { billingEvidence, readBillingOperationalSources } from "./domain/billing-operational-sources.js";
 import { MinimumStockError, normalizeMinimumStock } from "./catalog-minimum.js";
 import { accessChangeFromTo, assertAccessActorCurrent, setUserAccessFor } from "./domain/access.js";
 import { assertDirectoryPersonManageable, enableReinvitedLoginFor, readReinvitedUser, userDirectoryArchivePayload } from "./domain/user-directory.js";
@@ -119,10 +126,10 @@ import {
   precoNaTabela,
   tabelaDoComercialLida,
 } from "./domain/billing-price-tables.js";
+import { billingPolicyPatch, customerBillingConfigId, effectiveBillingSource, loadBillingCustomerSettings } from "./domain/billing-customer-policy.js";
 import {
   billingMovementDirection,
   billingPaidInFinanceiro,
-  freezeBillingUsage,
   readBillingPeriod,
   resolveBillingDocument,
   shouldFreezeCompetencia,
@@ -130,7 +137,7 @@ import {
 import {
   canSeeCatalogPrice,
   CATALOG_PRICES,
-  merchandiseValue,
+  merchandiseValuation,
   publishedMoneyDeletes,
   rememberCatalogPrice,
   splitCatalogPriceBatch,
@@ -454,6 +461,7 @@ const MAX_ITENS_DO_PEDIDO = 100;
 const MAX_ANEXOS_DO_PEDIDO = 8;
 
 const CreateCustomerRequestSchema = z.object({
+  order_purpose: z.literal("store_replenishment").optional(),
   stock_id: z.string().trim().min(1).max(200).optional(),
   type: z.string().default("solicitacao"),
   priority: z.string().default("normal"),
@@ -680,7 +688,11 @@ const BillingCompetenciaSchema = z.object({
   customer_code: z.string().trim().min(1).max(120).optional(),
 });
 
-const SaveBillingManualSchema = BillingCompetenciaSchema.extend({
+const BillingRevisionSchema = BillingCompetenciaSchema.extend({
+  expected_review_version: z.string().max(128).optional(),
+});
+
+const SaveBillingManualSchema = BillingRevisionSchema.extend({
   idempotency_key: z.string().trim().min(1).optional(),
   items: z
     .array(
@@ -690,8 +702,13 @@ const SaveBillingManualSchema = BillingCompetenciaSchema.extend({
         observacao: z.string().nullable().optional(),
       }),
     )
-    .max(200),
-});
+    .max(200).optional(),
+  review_items: z.array(z.object({
+    price_list_id: z.union([z.string().trim().min(1), z.number()]),
+    override_qty: z.number().finite().nonnegative().nullable(),
+    internal_note: z.string().trim().max(2000).nullable(),
+  })).max(200).optional(),
+}).refine((input) => input.items !== undefined || input.review_items !== undefined, "Informe os itens da revisão.");
 
 const ManagedEntityMutationSchema = z.object({
   resource: z.enum([
@@ -2520,10 +2537,10 @@ async function billingPreviewForAgent(competencia: string, customerCode: string)
   // O documento do próprio cliente; o id do mês sozinho é só da BTG.
   const period = await readBillingPeriod(db, collectionNames.periods, customerCode, competencia);
   const status = String(period.status ?? "aberto");
-  const frozen = period.invoice_snapshot as { total?: unknown; grupos?: Array<{ grupo?: unknown; total?: unknown }> } | undefined;
+  const frozen = (period.invoice_snapshot ?? period) as { total?: unknown; total_planilha?: unknown; grupos?: Array<{ grupo?: unknown; total?: unknown }> };
   const calculation =
-    status !== "aberto" && frozen
-      ? { total: Number(frozen.total ?? 0), grupos: (frozen.grupos ?? []).map((group) => ({ grupo: String(group.grupo ?? ""), total: Number(group.total ?? 0) })) }
+    status !== "aberto"
+      ? { total: Number(frozen.total ?? frozen.total_planilha ?? 0), grupos: (frozen.grupos ?? []).map((group) => ({ grupo: String(group.grupo ?? ""), total: Number(group.total ?? 0) })) }
       : calculateBillingPeriod(await loadBillingCalculation(competencia, customerCode));
   return {
     competencia,
@@ -3517,6 +3534,29 @@ function billingError(error: unknown): never {
   throw error;
 }
 
+function billingReview(customerCode: string, input: BillingCalculationInput) {
+  const calculation = calculateBillingPeriod(input);
+  const review_items = billingReviewLines(input);
+  const evidence = input.usage?.evidence ?? {};
+  const review_version = stableHash({
+    customerCode,
+    competencia: input.competencia,
+    sequence: input.reviewSequence ?? 0,
+    custo_estoque: calculation.custo_estoque,
+    ad_valorem_rate: calculation.ad_valorem_rate,
+    linhas: calculation.linhas,
+    review_items,
+    evidence,
+  });
+  return { calculation, review: { review_version, review_items, evidence } };
+}
+
+function requireBillingRevision(expected: string | undefined, current: string) {
+  if (expected !== current) {
+    throw new BillingDomainError("STALE_REVIEW", "Atualize a prévia e confira a versão atual do fechamento antes de prosseguir.");
+  }
+}
+
 async function loadBillingCalculation(
   competencia: string,
   customerCode: string,
@@ -3541,7 +3581,7 @@ async function loadBillingCalculation(
     transaction,
   );
   const manualRef = manualResolved.ref;
-  const configRef = db.collection(collectionNames.billingConfig).doc("default");
+  const customerBilling = await loadBillingCustomerSettings(db, customerCode, competencia, transaction);
   const operationalResolved = await resolveBillingDocument(
     db,
     collectionNames.billingOperationalSnapshots,
@@ -3564,15 +3604,13 @@ async function loadBillingCalculation(
   const manualSnapshot = transaction
     ? await transaction.get(manualRef)
     : await manualRef.get();
-  const configSnapshot = transaction
-    ? await transaction.get(configRef)
-    : await configRef.get();
   const operationalSnapshot = transaction
     ? await transaction.get(operationalSnapshotRef)
     : await operationalSnapshotRef.get();
   const operationalDataEarly = operationalSnapshot.data() ?? {};
   const snapshotModeEarly = String(operationalDataEarly.mode ?? "");
-  const usageAlreadyFrozen = snapshotModeEarly === "frozen";
+  const usageAlreadyFrozen = snapshotModeEarly === "frozen" || snapshotModeEarly === "replace";
+  const refreshReceipts = snapshotModeEarly === "frozen" && operationalDataEarly.operational_sources?.basis === "live" && customerBilling.policy?.sources.includes("mov_entrada_pecas");
   const inventoryControlSnapshot = usageAlreadyFrozen
     ? null
     : transaction
@@ -3591,8 +3629,8 @@ async function loadBillingCalculation(
     : transaction
       ? await transaction.get(catalogPriceQuery)
       : await catalogPriceQuery.get();
-  const movementsSnapshot = usageAlreadyFrozen
-    ? { docs: [] as Array<{ data: () => Record<string, unknown> }> }
+  const movementsSnapshot = usageAlreadyFrozen && !refreshReceipts
+    ? { docs: [] as Array<{ id: string; data: () => Record<string, unknown> }> }
     : transaction
       ? await transaction.get(movementsQuery)
       : await movementsQuery.get();
@@ -3611,8 +3649,7 @@ async function loadBillingCalculation(
       item: String(data.item ?? document.id),
       unidade: data.unidade == null ? null : String(data.unidade),
       valor_unit: Number(data.valor_unit ?? 0),
-      auto_source:
-        typeof data.auto_source === "string" ? data.auto_source : null,
+      auto_source: effectiveBillingSource(data.auto_source, customerBilling.scopedPolicy, customerBilling.policy),
       ordem: Number.isInteger(data.ordem) ? Number(data.ordem) : undefined,
       ativo: data.ativo !== false,
     };
@@ -3622,6 +3659,7 @@ async function loadBillingCalculation(
   const linkedIds = new Map(
     pricesSnapshot.docs.flatMap((document) => {
       const data = document.data();
+      if (billingCustomerOf(data.customer_code, DEFAULT_CUSTOMER) !== customerCode) return [];
       const lpuItemId =
         typeof data.lpu_item_id === "string" ? data.lpu_item_id.trim() : "";
       return lpuItemId ? [[String(data.id ?? document.id), lpuItemId] as const] : [];
@@ -3667,15 +3705,15 @@ async function loadBillingCalculation(
   const manualQuantities = (
     Array.isArray(manualData.items) ? manualData.items : []
   ) as BillingManualQuantity[];
-  const config = configSnapshot.data() ?? {};
-  const inventoryValue = merchandiseValue(
-    inventorySnapshot.docs.map((document) => document.data()),
-    catalogPriceSnapshot.docs.map((document) => document.data()),
-  );
+  const config = customerBilling.config;
+  const insured = customerBilling.policy?.insured_stock_ids;
+  const insuredRows = (docs: Array<{data(): Record<string, unknown>}>) => docs.map(doc => doc.data()).filter(row => !insured || insured.includes(String(row.stock_id ?? "store")));
+  const insuredInventory = insuredRows(inventorySnapshot.docs);
+  const valuation = merchandiseValuation(insuredInventory, insuredRows(catalogPriceSnapshot.docs));
+  const inventoryValue = valuation.total;
   // Virada do mês no horário de Brasília, não em UTC.
-  const allMovements = movementsSnapshot.docs
-    .map((document) => document.data())
-    .filter(
+  const ledger = movementsSnapshot.docs.map((document): DocumentData => ({...document.data(), id: document.id}));
+  const allMovements = ledger.filter(
       (movement) =>
         movement.billable !== false &&
         competenciaOfInstant(billingDate(movement.occurred_at ?? movement.data)) ===
@@ -3691,16 +3729,17 @@ async function loadBillingCalculation(
   // dentro não se cobra, com ou sem a foto da virada.
   const billedMovements = allMovements.flatMap((movement) => {
     const direction = billingMovementDirection(movement, {
-      snapshot: operationalSnapshot.exists,
+      snapshot: operationalSnapshot.exists && !refreshReceipts,
     });
-    return direction
-      ? [{ direction, pieces: Math.abs(Number(movement.qtde ?? movement.quantity ?? 0)) }]
-      : [];
+    const value = movement.qtde ?? movement.quantity;
+    const n = (typeof value === "number" || typeof value === "string" && value.trim()) ? Number(value) : NaN;
+    const pieces = Number.isFinite(n) ? Math.abs(n) : null;
+    return direction ? [{ direction, pieces, movement }] : [];
   });
   const billedPieces = (direction: "incoming" | "outgoing") =>
     billedMovements
       .filter((movement) => movement.direction === direction)
-      .reduce((sum, movement) => sum + movement.pieces, 0);
+      .reduce((sum, movement) => sum + (movement.pieces ?? 0), 0);
 
   const currentUsage = {
     custo_estoque: inventoryValue,
@@ -3712,11 +3751,11 @@ async function loadBillingCalculation(
   const openingInventoryInProgress =
     inventoryControl.opening_inventory_required === true ||
     inventoryControl.stock_initialized === false;
-  const usage =
+  const usage: BillingUsage =
     snapshotMode === "replace" || snapshotMode === "frozen"
       ? {
           custo_estoque: billingUsageNumber(snapshotUsage.custo_estoque),
-          entradas_pecas: billingUsageNumber(snapshotUsage.entradas_pecas),
+          entradas_pecas: refreshReceipts ? currentUsage.entradas_pecas : billingUsageNumber(snapshotUsage.entradas_pecas),
           saidas_pecas: billingUsageNumber(snapshotUsage.saidas_pecas),
           movimentacoes: billingUsageNumber(snapshotUsage.movimentacoes),
         }
@@ -3737,10 +3776,64 @@ async function loadBillingCalculation(
           }
         : currentUsage;
 
+
+  const sources = (customerBilling.policy?.sources ?? []).filter(source =>
+    priceList.some(item => item.ativo !== false && item.auto_source === source));
+  if (sources.length) {
+    const saved = (operationalData.operational_sources ?? {}) as {metrics?: Record<string, number>; evidence?: Record<string, BillingSourceEvidence>};
+    // Somente a base do seguro fica presa ao corte. Até a emissão,
+    // cancelamentos e correções do WMS devem invalidar a revisão anterior.
+    const missing = sources.filter(source => !saved.evidence?.[source] ||
+      source !== "ad_valorem" && (source !== "mov_entrada_pecas" || refreshReceipts));
+    const measured = await readBillingOperationalSources(
+      db, transaction, customerCode, competencia, missing, customerBilling.policy?.max_supply_weight_kg,
+    );
+    const historical = !!snapshotMode && operationalData.operational_sources?.basis !== "live";
+    for (const [name, evidence] of Object.entries(measured.evidence)) {
+      if (historical && !evidence.record_count) {
+        evidence.status = "unavailable";
+        evidence.description += " A foto anterior do período não registrou esta medição.";
+        delete measured.metrics[name];
+      }
+    }
+    if (missing.includes("ad_valorem")) {
+      const source = "Valor de custo dos estoques no WMS";
+      const description = "Saldo próprio do cliente valorizado pelo custo do catálogo ou pelo custo total legado.";
+      if ((snapshotMode === "frozen" || snapshotMode === "replace" || snapshotMode === "baseline" && openingInventoryInProgress)) {
+        const recorded = snapshotUsage.custo_estoque != null && Number.isFinite(Number(snapshotUsage.custo_estoque));
+        measured.evidence.ad_valorem = billingEvidence(source, "Base do seguro registrada na foto desta competência.", recorded ? 1 : 0, recorded ? 0 : 1);
+      } else {
+        const laterActivity=ledger.some(row=>(!insured || insured.includes(String(row.stock_id??"store"))) && (competenciaOfInstant(billingDate(row.occurred_at??row.data))??"")>competencia);
+        const detail=laterActivity ? description+" Há movimentação posterior ao mês e não havia foto de custo para confirmar a base histórica." : description;
+        measured.evidence.ad_valorem = billingEvidence(source, detail, valuation.known, valuation.missing + Number(laterActivity),
+          valuation.samples);
+      }
+    }
+    if (missing.includes("mov_entrada_pecas")) {
+      const receipts = billedMovements.filter(m => m.direction === "incoming");
+      const frozen = (snapshotMode === "frozen" || snapshotMode === "replace") && !refreshReceipts;
+      const snapshotHasValue = snapshotUsage.entradas_pecas != null && Number.isFinite(Number(snapshotUsage.entradas_pecas));
+      const unverified = receipts.filter(m => !m.movement.source || m.pieces === null).length;
+      measured.evidence.mov_entrada_pecas = billingEvidence("Entradas de mercadoria",
+        frozen ? "Peças de entrada registradas na foto da competência." : "Peças contabilizadas no recebimento. Guarda, devolução e ajuste interno ficam fora.",
+        frozen ? Number(snapshotHasValue) : receipts.filter(m=>m.pieces!==null).length,
+        frozen ? Number(!snapshotHasValue) : unverified + Number(snapshotMode === "baseline" && !snapshotHasValue),
+        receipts.map(({movement, pieces}) => ({id:String(movement.id),quantity:pieces,date:billingDate(movement.occurred_at??movement.data),stock_id:String(movement.stock_id??"store")})));
+    }
+    // Uma pendência nova pode retirar um subtotal antes comprovado.
+    usage.metrics = Object.fromEntries(sources.flatMap(source => {
+      const value = measured.evidence[source] ? measured.metrics[source] : saved.metrics?.[source];
+      return value === undefined ? [] : [[source, value]];
+    }));
+    usage.evidence = {...Object.fromEntries(sources.filter(k=>saved.evidence?.[k]).map(k=>[k,saved.evidence![k]!])),...measured.evidence};
+  }
+
   return {
     competencia,
     priceList,
     manualQuantities,
+    reviewItems: Array.isArray(manualData.review_items) ? manualData.review_items : [],
+    reviewSequence: Number.isSafeInteger(manualData.review_sequence) && manualData.review_sequence >= 0 ? manualData.review_sequence : 0,
     adValoremRate: Number(config.ad_valorem_rate ?? 0.005),
     usage,
   };
@@ -3750,44 +3843,30 @@ async function loadBillingCalculation(
  * Mês já terminou e ainda não há foto: grava custo, entradas, saídas e
  * movimentos uma vez. Prévia e emissão seguintes leem só essa foto.
  */
-async function ensureFrozenBillingUsage(
-  customerCode: string,
-  competencia: string,
-  now: Date,
-) {
+async function ensureFrozenBillingUsage(customerCode: string, competencia: string, now: Date) {
   if (!isCompetenciaClosed(competencia, now)) return;
-  const resolved = await resolveBillingDocument(
-    db,
-    collectionNames.billingOperationalSnapshots,
-    customerCode,
-    competencia,
-  );
-  const snap = await resolved.ref.get();
-  const mode = String(snap.data()?.mode ?? "");
-  if (!shouldFreezeCompetencia(mode, true)) return;
-  const calculation = await loadBillingCalculation(
-    competencia,
-    customerCode,
-    undefined,
-    { resolvePrices: false },
-  );
-  const frozenUsage = calculation.usage ?? {
-    custo_estoque: 0,
-    entradas_pecas: 0,
-    saidas_pecas: 0,
-    movimentacoes: 0,
-  };
-  await freezeBillingUsage(db, resolved.ref, {
-    mode: "frozen",
-    customer_code: customerCode,
-    competencia,
-    usage: {
-      custo_estoque: frozenUsage.custo_estoque,
-      entradas_pecas: frozenUsage.entradas_pecas,
-      saidas_pecas: frozenUsage.saidas_pecas,
-      movimentacoes: frozenUsage.movimentacoes,
-    },
-    frozen_at: FieldValue.serverTimestamp(),
+  await db.runTransaction(async tx => {
+    const resolved = await resolveBillingDocument(db, collectionNames.billingOperationalSnapshots, customerCode, competencia, tx);
+    const snap = await tx.get(resolved.ref);
+    const mode = String(snap.get("mode") ?? "");
+    if (!shouldFreezeCompetencia(mode, true)) {
+      const {policy} = await loadBillingCustomerSettings(db, customerCode, competencia, tx);
+      if (!policy || policy.sources.every(source=>snap.get("operational_sources.evidence")?.[source])) return;
+    }
+    const calculation = await loadBillingCalculation(competencia, customerCode, tx, { resolvePrices: false });
+    const usage = calculation.usage!;
+    const previous = snap.get("operational_sources.evidence") ?? {};
+    const added = Object.entries(usage.evidence ?? {}).filter(([source]) => !previous[source]);
+    const operational = added.length ? {operational_sources:{basis:snap.get("operational_sources.basis") ?? (snap.exists ? "historical" : "live"),metrics:usage.metrics ?? {}, evidence:Object.fromEntries(added)}} : {};
+    if (!shouldFreezeCompetencia(mode, true)) {
+      if (added.length && mode !== "baseline") tx.set(resolved.ref, operational, {merge:true});
+      return;
+    }
+    tx.set(resolved.ref,{
+      mode: "frozen", customer_code: customerCode, competencia,
+      usage: { custo_estoque:usage.custo_estoque,entradas_pecas:usage.entradas_pecas,saidas_pecas:usage.saidas_pecas,movimentacoes:usage.movimentacoes },
+      ...operational, frozen_at: FieldValue.serverTimestamp(),
+    },{merge:true});
   });
 }
 
@@ -4151,6 +4230,14 @@ async function assertManagedCatalogIdentityAvailable(
   return claims;
 }
 
+function billingMutationCustomer(value: unknown): string {
+  if (value === undefined) return DEFAULT_CUSTOMER;
+  if (typeof value !== "string" || !value.trim() || value.trim().length > 200) {
+    throw new HttpsError("invalid-argument", "Informe o cliente do faturamento.");
+  }
+  return value.trim();
+}
+
 function managedDocumentId(input: z.infer<typeof ManagedEntityMutationSchema>) {
   if (input.action === "create" && input.resource === "products") {
     const documentId = safeDocId(
@@ -4176,7 +4263,9 @@ function managedDocumentId(input: z.infer<typeof ManagedEntityMutationSchema>) {
     }
     return documentId;
   }
-  if (input.resource === "billing_config") return "default";
+  if (input.resource === "billing_config") {
+    return input.data.customer_code == null ? "default" : customerBillingConfigId(billingMutationCustomer(input.data.customer_code));
+  }
   if (input.resource === "invites" && input.action === "create") {
     // O id do convite é o token do link, que dá o convite a quem o tem: só
     // o token longo e aleatório da tela de Usuários (18 bytes em
@@ -4478,6 +4567,12 @@ function managedWritePayload(
 
   if (input.resource === "billing_price_list") {
     const data = allowedFields(input.data, BILLING_PRICE_WRITE_FIELDS);
+    if (data.auto_source === "") data.auto_source = null;
+    const customerCode = billingMutationCustomer(input.data.customer_code);
+    if (input.action !== "create" && input.data.customer_code !== undefined &&
+        billingCustomerOf(before.customer_code, DEFAULT_CUSTOMER) !== customerCode) {
+      throw new HttpsError("failed-precondition", "O serviço pertence a outro cliente.");
+    }
     if (input.action !== "archive") {
       if (!String(data.item ?? before.item ?? "").trim()) {
         throw new HttpsError(
@@ -4517,8 +4612,7 @@ function managedWritePayload(
       ...(input.action === "create"
         ? {
             id: publicManagedId(input.resource, documentId),
-            // Sem isto a emissão (que filtra por cliente) ignorava o item.
-            customer_code: DEFAULT_CUSTOMER,
+            customer_code: customerCode,
             created_by: profile.uid,
             created_at: FieldValue.serverTimestamp(),
           }
@@ -4529,13 +4623,20 @@ function managedWritePayload(
 
   if (input.resource === "billing_config") {
     const data = allowedFields(input.data, BILLING_CONFIG_WRITE_FIELDS);
+    if (input.data.operational_policy !== undefined) {
+      if (!input.data.customer_code) throw new HttpsError("invalid-argument", "Informe o cliente da configuração operacional.");
+      const policy = billingPolicyPatch.safeParse(input.data.operational_policy);
+      if (!policy.success) throw new HttpsError("invalid-argument", "Confira as fontes e a vigência informadas.");
+      data.operational_policy = policy.data;
+    }
     const rate = Number(data.ad_valorem_rate ?? before.ad_valorem_rate ?? 0);
     if (!Number.isFinite(rate) || rate < 0 || rate > 1) {
       throw new HttpsError("invalid-argument", "Taxa ad valorem inválida.");
     }
     return {
       ...data,
-      id: "default",
+      id: documentId,
+      ...(input.data.customer_code == null ? {} : { customer_code: billingMutationCustomer(input.data.customer_code) }),
       updated_by: profile.uid,
       updated_at: FieldValue.serverTimestamp(),
     };
@@ -7275,56 +7376,65 @@ export const getBillingPreview = onCall(async (request) => {
   const customerCode = requireCustomerScope(profile, input.customer_code);
   const now = new Date();
   try {
-    const periodResolved = await resolveBillingDocument(
-      db,
-      collectionNames.periods,
-      customerCode,
-      input.competencia,
-    );
-    const periodSnapshot = await periodResolved.ref.get();
-    const period = periodSnapshot.data() ?? {};
-    const status = String(period.status ?? "aberto");
-    const frozen = period.invoice_snapshot as Record<string, unknown> | undefined;
-    const faturamento = period.faturamento as { fatura_id?: unknown } | undefined;
-    const common = {
-      competencia: input.competencia,
-      status,
-      emitido_em: period.emitido_em ?? null,
-      pago_em: period.pago_em ?? null,
-      // A NF do Financeiro em que a competência está (parte 7.2a).
-      fatura_id: typeof faturamento?.fatura_id === "string" && faturamento.fatura_id ? faturamento.fatura_id : null,
-      emission: {
-        available_from: emissionAvailableFrom(input.competencia),
-        can_emit:
-          status === "aberto" && isCompetenciaClosed(input.competencia, now),
-      },
-    };
-    if (status !== "aberto" && frozen) {
+    if (isCompetenciaClosed(input.competencia, now)) {
+      const previous = await readBillingPeriod(db, collectionNames.periods, customerCode, input.competencia);
+      if ((previous.status ?? "aberto") === "aberto") {
+        await ensureFrozenBillingUsage(customerCode, input.competencia, now);
+      }
+    }
+    return await db.runTransaction(async (transaction) => {
+      const resolved = await resolveBillingDocument(db, collectionNames.periods, customerCode, input.competencia, transaction);
+      const period = (await transaction.get(resolved.ref)).data() ?? {};
+      const status = String(period.status ?? "aberto");
+      const faturamento = period.faturamento as { fatura_id?: unknown } | undefined;
+      const common = {
+        competencia: input.competencia,
+        status,
+        emitido_em: period.emitido_em ?? null,
+        pago_em: period.pago_em ?? null,
+        fatura_id: typeof faturamento?.fatura_id === "string" && faturamento.fatura_id ? faturamento.fatura_id : null,
+        emission: {
+          available_from: emissionAvailableFrom(input.competencia),
+          can_emit: ["owner", "admin"].includes(profile.role) && status === "aberto" && isCompetenciaClosed(input.competencia, now),
+        },
+      };
+      if (status !== "aberto") {
+        // As competências importadas da planilha guardavam o total diretamente
+        // no período. Aplicar a LPU atual a esse histórico alteraria o valor.
+        let frozen = period.invoice_snapshot as Record<string, unknown> | undefined;
+        if (!frozen) {
+          const publishedRef = await resolveBillingDocument(db, collectionNames.clientInvoices, customerCode, input.competencia, transaction);
+          const published = (await transaction.get(publishedRef.ref)).data();
+          const closedProjection = published && ["emitido", "pago", "historico", "emitida", "paga"].includes(published.status);
+          frozen = closedProjection ? { ...published, ...period } : period;
+        }
+        const total = Number(frozen.total ?? frozen.total_planilha ?? Number(frozen.total_cents ?? 0) / 100);
+        const record = period.review_snapshot ?? {};
+        return {
+          ...common,
+          review_version: record.review_version ?? null,
+          review_items: record.review_items ?? [],
+          evidence: record.evidence ?? {},
+          custo_estoque: Number(frozen.custo_estoque ?? 0),
+          ad_valorem_rate: Number(frozen.ad_valorem_rate ?? 0),
+          grupos: historicalBillingGroups(frozen),
+          total,
+          total_cents: Number(frozen.total_cents ?? Math.round(total * 100)),
+          calculated_at: frozen.issued_at ?? period.emitido_em ?? null,
+        };
+      }
+      const { calculation, review } = billingReview(customerCode, await loadBillingCalculation(input.competencia, customerCode, transaction));
       return {
         ...common,
-        custo_estoque: Number(frozen.custo_estoque ?? 0),
-        ad_valorem_rate: Number(frozen.ad_valorem_rate ?? 0),
-        grupos: frozen.grupos ?? [],
-        total: Number(frozen.total ?? 0),
-        total_cents: Number(frozen.total_cents ?? 0),
-        calculated_at: frozen.issued_at ?? null,
+        ...review,
+        custo_estoque: calculation.custo_estoque,
+        ad_valorem_rate: calculation.ad_valorem_rate,
+        grupos: calculation.grupos,
+        total: calculation.total,
+        total_cents: calculation.total_cents,
+        calculated_at: now.toISOString(),
       };
-    }
-    if (isCompetenciaClosed(input.competencia, now)) {
-      await ensureFrozenBillingUsage(customerCode, input.competencia, now);
-    }
-    const calculation = calculateBillingPeriod(
-      await loadBillingCalculation(input.competencia, customerCode),
-    );
-    return {
-      ...common,
-      custo_estoque: calculation.custo_estoque,
-      ad_valorem_rate: calculation.ad_valorem_rate,
-      grupos: calculation.grupos,
-      total: calculation.total,
-      total_cents: calculation.total_cents,
-      calculated_at: now.toISOString(),
-    };
+    }, { readOnly: true });
   } catch (error) {
     return billingError(error);
   }
@@ -7865,6 +7975,8 @@ export const saveBillingManual = onCall(async (request) => {
   const inputHash = stableHash({
     competencia: input.competencia,
     items: input.items,
+    review_items: input.review_items,
+    expected_review_version: input.expected_review_version,
   });
   const eventRef = db
     .collection(collectionNames.events)
@@ -7907,6 +8019,31 @@ export const saveBillingManual = onCall(async (request) => {
       );
       const manualRef = manualResolved.ref;
       const periodSnapshot = await transaction.get(periodRef);
+      if (periodSnapshot.exists && periodSnapshot.get("status") !== "aberto") {
+        throw new BillingDomainError("PERIOD_NOT_OPEN", `A competência ${input.competencia} não está aberta para edição.`);
+      }
+      const previous = await loadBillingCalculation(input.competencia, customerCode, transaction);
+      const current = billingReview(customerCode, previous);
+      requireBillingRevision(input.expected_review_version, current.review.review_version);
+      // A revisão completa salva somente os serviços ainda ativos. Isto permite
+      // corrigir também uma quantidade legada cujo serviço saiu da tabela.
+      const activeIds = new Set(previous.priceList.filter((row) => row.ativo !== false).map((row) => String(row.id)));
+      const manualQuantities = input.items ?? (previous.manualQuantities ?? []).filter((row) => activeIds.has(String(row.price_list_id)));
+      const nextSequence = (previous.reviewSequence ?? 0) + 1;
+      // A lista legada tinha um único campo de observação. Nas novas emissões
+      // ele só existe no papel de trabalho privado.
+      const legacyItems = new Map((input.items ?? []).map((row) => [String(row.price_list_id), row]));
+      const rows = input.review_items ?? current.review.review_items.map((row) => {
+        const legacy = legacyItems.get(String(row.price_list_id));
+        if (!legacy) return row;
+        return {
+          price_list_id: row.price_list_id,
+          override_qty: null,
+          internal_note: legacy.observacao === undefined ? row.internal_note : legacy.observacao,
+        };
+      });
+      const reviewItems = normalizeBillingReview(rows, previous.priceList);
+      const next = billingReview(customerCode, { ...previous, manualQuantities, reviewSequence: nextSequence, reviewItems });
       if (!periodSnapshot.exists) {
         transaction.create(periodRef, {
           ...createOpenBillingPeriod(input.competencia, {
@@ -7920,20 +8057,16 @@ export const saveBillingManual = onCall(async (request) => {
           updated_at: FieldValue.serverTimestamp(),
         });
       } else {
-        const period = periodSnapshot.data() ?? {};
-        if (period.status !== "aberto") {
-          throw new BillingDomainError(
-            "PERIOD_NOT_OPEN",
-            `A competência ${input.competencia} não está aberta para edição.`,
-          );
-        }
+        transaction.update(periodRef, { updated_at: FieldValue.serverTimestamp() });
       }
       transaction.set(
         manualRef,
         {
           competencia: input.competencia,
           customer_code: customerCode,
-          items: input.items,
+          items: manualQuantities,
+          review_items: reviewItems,
+          review_sequence: nextSequence,
           updated_by: profile.uid,
           updated_at: FieldValue.serverTimestamp(),
         },
@@ -7948,13 +8081,14 @@ export const saveBillingManual = onCall(async (request) => {
           competencia: input.competencia,
           customerCode,
           actor: profile,
-          payload: { items_count: input.items.length },
+          payload: { items_count: (input.review_items ?? input.items ?? []).length },
         }),
       );
       const result = {
         competencia: input.competencia,
         status: "aberto",
         ok: true,
+        review_version: next.review.review_version,
       };
       transaction.create(operationRef, {
         id: operationId,
@@ -7980,13 +8114,18 @@ export const saveBillingManual = onCall(async (request) => {
 
 export const emitBillingInvoice = onCall(async (request) => {
   const profile = await getProfile(request);
-  requireBillingWrite(profile);
-  const input = BillingCompetenciaSchema.parse(request.data ?? {});
+  if (!["owner", "admin"].includes(profile.role)) {
+    throw new HttpsError("permission-denied", "Somente a administração pode validar e publicar o fechamento.");
+  }
+  const input = BillingRevisionSchema.parse(request.data ?? {});
   const customerCode = requireCustomerScope(profile, input.customer_code);
   const issuedAt = new Date();
 
   try {
-    await ensureFrozenBillingUsage(customerCode, input.competencia, issuedAt);
+    const previous = await readBillingPeriod(db, collectionNames.periods, customerCode, input.competencia);
+    if ((previous.status ?? "aberto") === "aberto") {
+      await ensureFrozenBillingUsage(customerCode, input.competencia, issuedAt);
+    }
     const result = await db.runTransaction(async (transaction) => {
       const periodResolved = await resolveBillingDocument(
         db,
@@ -8008,33 +8147,37 @@ export const emitBillingInvoice = onCall(async (request) => {
         .collection(collectionNames.events)
         .doc(`evt_billing_emit_${safeDocId(periodRef.id)}`);
       const eventSnapshot = await transaction.get(eventRef);
-      // Read every billing source in the same transaction as the period. This
-      // prevents a movement, manual quantity, or price change from racing the
-      // immutable invoice snapshot.
-      const calculation = await loadBillingCalculation(
-        input.competencia,
-        customerCode,
-        transaction,
-      );
-      const snapshot = await emitInvoiceInTransaction(
-        transaction,
-        periodRef,
-        calculation,
-        {
-          issuedAt,
-          emittedBy: profile.email ?? profile.uid,
-          customerCode,
-          firestoreTimestamp: FieldValue.serverTimestamp(),
-          // Sem as quantidades manuais salvas, a competência não tem
-          // documento: nasce aqui, como a prévia a mostra, aberta.
-          openPeriod: () => ({
-            ...createOpenBillingPeriod(input.competencia, { now: issuedAt, customerCode }),
-            created_by: profile.uid,
-            created_at: FieldValue.serverTimestamp(),
-          }),
-        },
-      );
-      transaction.set(
+      const periodSnapshot = await transaction.get(periodRef);
+      const period = periodSnapshot.data();
+      const open = (period?.status ?? "aberto") === "aberto";
+      const timestamp = FieldValue.serverTimestamp();
+      const calculation = open
+        ? await loadBillingCalculation(input.competencia, customerCode, transaction)
+        : { competencia: input.competencia, priceList: [] };
+      const review = open ? billingReview(customerCode, calculation).review : null;
+      if (review) {
+        requireBillingRevision(input.expected_review_version, review.review_version);
+      } else if (period?.status === "emitido" && period.review_snapshot?.review_version && input.expected_review_version) {
+        requireBillingRevision(input.expected_review_version, period.review_snapshot.review_version);
+      }
+      const opened = period ?? {
+        ...createOpenBillingPeriod(input.competencia, { now: issuedAt, customerCode }),
+        created_by: profile.uid,
+        created_at: timestamp,
+      };
+      const prepared = prepareInvoiceEmission(opened, calculation, {
+        issuedAt, emittedBy: profile.email ?? profile.uid, customerCode, firestoreTimestamp: timestamp,
+      });
+      const snapshot = prepared.snapshot;
+      const published = await transaction.get(clientRef);
+      if (prepared.periodUpdate) {
+        transaction.set(periodRef, {
+          ...(period ? {} : opened),
+          ...prepared.periodUpdate,
+          review_snapshot: { ...review, validated_at: issuedAt.toISOString(), validated_by: profile.uid },
+        }, { merge: true });
+      }
+      if (!prepared.idempotent || !published.exists) transaction.set(
         clientRef,
         {
           id: input.competencia,

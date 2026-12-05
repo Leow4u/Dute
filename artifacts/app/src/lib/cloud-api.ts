@@ -23,6 +23,7 @@ import {
 } from "firebase/firestore";
 
 import { PAPEIS_DO_WMS, estagioDoCadastro, isPapel, livreParaOCliente, modulosContratados } from "@workspace/dominio";
+import { escopoDasFaturasPublicadas } from "./portal/faturas-publicadas";
 import { recordStockId } from "./wms/stock-scope";
 import { clienteDaChamada, LEGACY_CUSTOMER_CODE } from "./active-customer";
 import { periodBelongsToCustomer } from "./billing-scope";
@@ -1114,13 +1115,13 @@ async function getClientOverview(stockId?: string) {
           stockData?.then(data => data.orders) ?? nada(),
           nada(),
           stockData?.then(data => data.requests) ?? nada(),
-          leituras?.faturas
-            ? readOptionalWhereEqual(
-                collectionNames.clientInvoices,
-                "customer_code",
-                customerCode,
-                { maxDocs: PORTAL_READ_CAP, orderByField: "competencia" },
-              )
+          leituras?.faturas && firestore
+            ? getDocs(query(
+                collection(firestore, collectionNames.clientInvoices),
+                escopoDasFaturasPublicadas(customerCode),
+                orderBy("competencia", "desc"),
+                fsLimit(PORTAL_READ_CAP),
+              )).then((snapshot) => snapshot.docs.map(normalizeDoc))
             : nada(),
           Promise.resolve([]),
           stockData?.then(data => data.documents) ?? nada(),
@@ -2451,16 +2452,18 @@ async function getOperationalFoundation() {
   );
 }
 
-async function getBillingConfig() {
+async function getBillingConfig(customer: string) {
   if (!firestore) throw new Error("Firestore não configurado.");
-  const ref = doc(firestore, "billing_config", "default");
-  const snapshot = await getDoc(ref);
-  if (snapshot.exists()) return { id: 1, ...snapshot.data() };
+  const settings = collection(firestore, "billing_config");
+  const scoped = await getDoc(doc(settings, "customer_" + encodeURIComponent(customer)));
+  const current = scoped.data();
+  if (current && current.customer_code !== customer) throw new RouteError("A configuração financeira pertence a outro cliente.", 409);
+  const legacy = current?.ad_valorem_rate == null || customer === LEGACY_CUSTOMER_CODE
+    ? (await getDoc(doc(settings, "default"))).data() : undefined;
   return {
-    id: 1,
-    cliente_nome: LEGACY_CUSTOMER_CODE,
-    cliente_email: "",
-    ad_valorem_rate: 0.005,
+    id: 1, cliente_nome: customer, cliente_email: "",
+    ...(customer === LEGACY_CUSTOMER_CODE ? legacy : {}), ...current,
+    ad_valorem_rate: current?.ad_valorem_rate ?? legacy?.ad_valorem_rate ?? 0.005,
   };
 }
 
@@ -3037,14 +3040,6 @@ async function route(
       equalityFilterFields: ["customer_code", "entity_type"],
     },
     {
-      regex: /^\/api\/billing\/price-list$/,
-      name: collectionNames.priceList,
-      filters: [],
-      searchFields: ["item", "grupo"],
-      orderByField: "item",
-      hardCap: 500,
-    },
-    {
       regex: /^\/api\/billing\/users$/,
       name: collectionNames.users,
       filters: [],
@@ -3285,8 +3280,20 @@ async function route(
     });
   }
 
+  if (pathname === "/api/billing/price-list" && method === "GET") {
+    const customer = clienteDaChamada(init) ?? LEGACY_CUSTOMER_CODE;
+    if (!firestore) throw new Error("Firestore não configurado.");
+    const ref = collection(firestore, collectionNames.priceList);
+    // No cadastro legado os itens sem código pertencem ao primeiro cliente.
+    const rows = await getDocs(customer === LEGACY_CUSTOMER_CODE ? ref : query(ref, where("customer_code", "==", customer)));
+    const items = rows.docs.map(normalizeDoc)
+      .filter(item => (String(item.customer_code ?? "").trim() || LEGACY_CUSTOMER_CODE) === customer)
+      .sort((left, right) => String(left.item ?? "").localeCompare(String(right.item ?? ""), "pt-BR"));
+    return json({ items, total: items.length, has_more: false });
+  }
+
   if (pathname === "/api/billing/config" && method === "GET") {
-    return json(await getBillingConfig());
+    return json(await getBillingConfig(clienteDaChamada(init) ?? LEGACY_CUSTOMER_CODE));
   }
 
   if (pathname === "/api/billing/periods" && method === "GET") {

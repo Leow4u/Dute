@@ -213,10 +213,29 @@ const TEXTOS_LIDOS = [
   "Serviços e valores", "Novo item", /^Atualizado às \d{2}:\d{2}$/, "Serviço", "Grupo", "Unidade", "Valor unit.", "Quantidade", "Posição palete",
   "Etiquetagem", "Armazenamento", "Serviços de Valor Agregado", "posição", "peça", /^R\$/, "Manual", "Cobrança", "Taxa ad valorem (%)",
   "Aplicada sobre o valor total do estoque.", "Nome do cliente", "E-mail para envio da fatura", "Salvar cobrança", "Salvando…", "Cobrança salva",
-  "Cobrança não salva", "Conferir",
+  "Cobrança não salva", "Conferir", "Fontes de apuração", "Marque as fontes deste cliente e escolha a origem da quantidade em cada serviço.",
+  "% do estoque", "Entradas (peças)", "Inventário (peças)", "Abastecimento SP (pedidos)", "Abastecimento RJ (pedidos)",
 ];
 
 describe("a Tabela de preços depois da revisão (parte 13d)", () => {
+  it("apresenta uma linha por serviço com cabeçalhos acessíveis, rótulos de leitura no celular e um só menu de ações", async () => {
+    await montar();
+    await passar(350);
+    const tabela = container.querySelector<HTMLTableElement>('table[aria-label="Serviços e valores"]')!;
+    expect([...tabela.tHead!.rows[0].cells].map((c) => c.textContent || c.getAttribute("aria-label"))).toEqual([
+      "Serviço", "Grupo", "Unidade", "Valor unit.", "Quantidade", "Ações",
+    ]);
+    expect(tabela.tBodies[0].rows).toHaveLength(PRECOS.length);
+    for (const [i, linha] of [...tabela.tBodies[0].rows].entries()) {
+      expect(linha.querySelector('th[scope="row"]')?.textContent).toBe(PRECOS[i].item);
+      expect([...linha.querySelectorAll('td > span[aria-hidden="true"]')].map((rotulo) => rotulo.textContent)).toEqual([
+        "Grupo", "Unidade", "Valor unit.", "Quantidade",
+      ]);
+      expect(linha.querySelectorAll('button[aria-haspopup="menu"]')).toHaveLength(1);
+      expect(linha.querySelector("button")?.getAttribute("aria-label")).toBe(`Ações de ${PRECOS[i].item}`);
+    }
+  });
+
   it("a tabela que falhou e é relida sem a pessoa pedir mantém o aviso, nunca volta a \"Carregando\" nem diz \"Tentando de novo…\"", async () => {
     estado.falhas = new Set(["/api/billing/price-list"]);
     await montar();
@@ -309,4 +328,16 @@ describe("a Tabela de preços depois da revisão (parte 13d)", () => {
     expect(texto()).toContain("Etiquetagem");
     expect(container.querySelector("tbody[data-chegada]")).not.toBeNull();
   });
+});
+
+it("habilita uma fonte na cobrança atual sem copiar os preços de outro cliente", async () => {
+  await montar();
+  await passar(300);
+  const check = [...container.querySelectorAll("label")].find(el => el.textContent?.includes("Inventário (peças)"))?.querySelector("input");
+  expect(check?.checked).toBe(false);
+  await act(async () => { check?.click(); });
+  expect(container.querySelector("#billing-start")).toBeTruthy();
+  await act(async () => { botao("Salvar cobrança")?.click(); });
+  await passar(1_500);
+  expect(estado.configSalva?.operational_policy).toEqual({sources:["inventario_pecas"], vigente_de:null, vigente_ate:null, max_supply_weight_kg:null});
 });

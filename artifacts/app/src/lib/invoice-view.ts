@@ -45,7 +45,7 @@ function cents(value: number) {
   return Math.round(value * 100);
 }
 
-export function isAdValoremLine(line: AnyRecord, grupo = "") {
+export function isAdValoremLine(line: { auto_source?: unknown; item?: unknown }, grupo = "") {
   return (
     text(line.auto_source) === "ad_valorem" ||
     grupo === "ad_valorem" ||
@@ -104,8 +104,11 @@ export function buildInvoiceView(source: AnyRecord): InvoiceView {
         Number(right.lines.every((line) => line.adValorem)),
     );
 
-  return {
-    groups,
-    total: groups.reduce((sum, group) => sum + cents(group.total), 0) / 100,
-  };
+  // Algumas competências importadas guardaram o valor fechado sem as linhas.
+  const total = typeof source.total_cents === "number" && Number.isSafeInteger(source.total_cents)
+    ? source.total_cents / 100
+    : typeof source.total === "number" && Number.isFinite(source.total)
+      ? source.total
+      : groups.reduce((sum, group) => sum + cents(group.total), 0) / 100;
+  return { groups, total };
 }

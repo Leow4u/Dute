@@ -43,6 +43,8 @@ vi.mock("./operation-profile", () => ({
 }));
 vi.mock("firebase/firestore", () => ({
   collection: vi.fn((_store: unknown, path: string) => ({ path, filters: [] })),
+  and: vi.fn((...clauses: unknown[]) => ({ and: clauses })),
+  or: vi.fn((...clauses: unknown[]) => ({ or: clauses })),
   where: vi.fn((field: string, op: string, value: unknown) => ({ field, op, value })),
   orderBy: vi.fn((field: string, direction: string) => ({ orderBy: field, direction })),
   limit: vi.fn((count: number) => ({ limit: count })),

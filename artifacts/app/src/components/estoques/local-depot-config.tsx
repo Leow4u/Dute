@@ -17,6 +17,7 @@ import {
   type StockUser,
 } from "@/lib/wms/customer-stocks";
 import { useToast } from "@/hooks/use-toast";
+import { UFS } from "@/lib/comercial/clientes";
 
 type Props = {
   customerCode: string;
@@ -85,6 +86,7 @@ function ConfigForm({
     (user) => stock.legacy_open || stock.allowed_user_ids.includes(user.uid),
   );
   const [enabled, setEnabled] = useState(initial.enabled);
+  const [state, setState] = useState(initial.destination_state ?? "");
   const [operators, setOperators] = useState(new Set(initial.operator_ids));
   const [savedManagers] = useState(initial.connection_manager_ids);
   const [connectionManagers, setConnectionManagers] = useState(
@@ -101,6 +103,7 @@ function ConfigForm({
       setLocalDepotConfig(customerCode, {
         stock_id: stock.stock_id,
         enabled,
+        ...(state !== (initial.destination_state ?? "") ? { destination_state: state || null } : {}),
         operator_ids: permitted
           .filter((u) => operators.has(u.uid))
           .map((u) => u.uid),
@@ -150,6 +153,18 @@ function ConfigForm({
           onChange={(e) => setEnabled(e.target.checked)}
         />
         Habilitar depósito local neste estoque
+      </label>
+      <label className="block space-y-1 text-sm font-medium">
+        <span>UF de destino das reposições</span>
+        <select
+          className="block min-h-11 rounded-md border bg-background px-3"
+          value={state}
+          onChange={(event) => setState(event.target.value)}
+          disabled={save.isPending || !enabled}
+        >
+          <option value="">Ainda não informada</option>
+          {UFS.map((uf) => <option key={uf} value={uf}>{uf}</option>)}
+        </select>
       </label>
       <UserGrants
         title="Operadores do depósito local"

@@ -34,7 +34,7 @@ export function localDepotHandlers(
     async config(request: CallableRequest<Record<string, unknown>>) {
       const { actor, scope } = await context(request);
       return db.runTransaction(async (tx) => {
-        const { stock_id, enabled, operator_ids, connection_manager_ids } =
+        const { stock_id, enabled, operator_ids, connection_manager_ids, destination_state } =
           await assertLocalDepot(
             tx,
             db,
@@ -47,6 +47,7 @@ export function localDepotHandlers(
           stock_id,
           enabled,
           operator_ids,
+          destination_state,
           ...(connection_manager_ids !== undefined
             ? { connection_manager_ids }
             : {}),
@@ -64,6 +65,7 @@ export function localDepotHandlers(
         data.operator_ids,
         data.connection_manager_ids,
         data.expected_connection_manager_ids,
+        data.destination_state,
       );
     },
     async policy(request: CallableRequest<Record<string, unknown>>) {
