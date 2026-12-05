@@ -33,7 +33,7 @@ vi.mock("@/lib/warehouse-ops/model", async (importOriginal) => {
         if (estado.falhaDaSessao) throw new Error("Falha no servidor");
         return estado.sessao;
       }
-      if (pathname === "/api/skus" || pathname === "/api/products") return { items: [] };
+      if (pathname === "/api/skus" || pathname === "/api/products") return { items: [], has_more: false };
       if (pathname === "/api/warehouse/boxes") return { items: [], has_more: false };
       if (pathname === "/api/warehouse/positions") return { items: [], has_more: false };
       throw new Error(`Chamada inesperada: ${init?.method ?? "GET"} ${url}`);

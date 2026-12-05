@@ -45,10 +45,10 @@ const TOALHA_U: WarehouseTaskItem = {
   location: "C-02-4",
 };
 
-function lista(items: WarehouseTaskItem[], cliente = new QueryClient(), dono?: string) {
+function lista(items: WarehouseTaskItem[], cliente = new QueryClient(), dono?: string, stockId?: string) {
   return renderToStaticMarkup(
     <QueryClientProvider client={cliente}>
-      <ItemList items={items} cliente={dono} />
+      <ItemList items={items} cliente={dono} stockId={stockId} />
     </QueryClientProvider>,
   );
 }
@@ -59,6 +59,34 @@ function caixa(code: string, location: string, skus: string[], guardadaEm: strin
 }
 
 describe("os itens do pedido em Pedidos", () => {
+  it("a foto do item usa o estoque do pedido quando o código do cliente se repete", () => {
+    const cliente = new QueryClient();
+    cliente.setQueryData(["estoque", "skus"], { items: [
+      { customer_code: "BTG", cod_btg: "SKU-1", cod_cliente: "COD-1", primary_photo_url: "https://fotos.exemplo/loja.jpg" },
+      { customer_code: "BTG", stock_id: "institucional", cod_btg: "SKU-2", cod_cliente: "COD-1", primary_photo_url: "https://fotos.exemplo/inst.jpg" },
+    ] });
+    const item = { id: "linha", client_item_code: "COD-1", quantity: 1 };
+    const institucional = lista([item], cliente, "BTG", "institucional");
+    const loja = lista([item], cliente, "BTG");
+    expect(institucional).toContain("https://fotos.exemplo/inst.jpg");
+    expect(institucional).not.toContain("https://fotos.exemplo/loja.jpg");
+    expect(loja).toContain("https://fotos.exemplo/loja.jpg");
+    expect(loja).not.toContain("https://fotos.exemplo/inst.jpg");
+  });
+
+  it("só sugere as caixas do estoque do pedido quando as etiquetas e a prateleira coincidem", () => {
+    const cliente = new QueryClient();
+    const caixaStore = caixa("CX-000014", "B-02", ["BTG-000125"], "2026-10-20T10:00:00.000Z");
+    const caixaInstitucional = { ...caixaStore, code: "CX-000015", stock_id: "institucional" };
+    cliente.setQueryData(["warehouse-boxes", "BTG", "all-pages"], [caixaStore, caixaInstitucional]);
+    const institucional = lista([POLO_GG], cliente, "BTG", "institucional");
+    expect(institucional).toContain("CX-000015");
+    expect(institucional).not.toContain("CX-000014");
+    const store = lista([POLO_GG], cliente, "BTG");
+    expect(store).toContain("CX-000014");
+    expect(store).not.toContain("CX-000015");
+  });
+
   it("a prateleira no cabeçalho, com os itens e as unidades; na linha, o nome com o tamanho, os códigos e a quantidade", () => {
     expect(textosDaTela(lista([POLO_GG, CALCA_42]))).toEqual([
       "A-05",

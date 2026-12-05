@@ -1,3 +1,4 @@
+import { ehFaltaDeConexao } from "@/lib/conexao";
 import { prazoDoPedidoEmIso, problemaDoPrazoDoPedido } from "@/lib/portal/data-do-campo";
 import { CampoData } from "@/components/portal/campo-data";
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref, type RefObject } from "react";
@@ -58,7 +59,8 @@ import { useAnuncio } from "@/lib/carregando/anunciador";
 import { relerDoZero } from "@/lib/carregando/reler-do-zero";
 import { useAcaoNaLinha, type AcaoNaLinha } from "@/lib/carregando/use-acao-na-linha";
 import { useLeituraComFalha } from "@/lib/carregando/use-leitura-com-falha";
-import { cartFromDraft, dueAtFromDraft, takeDraft } from "@/lib/agent-draft";
+import { cartFromDraft, draftScope, dueAtFromDraft, takeDraft } from "@/lib/agent-draft";
+import { PortalStoreEventBoundary, usePortalStock, type PortalStock } from "@/lib/portal/stock-context";
 import { useAppUser } from "@/lib/auth";
 import {
   browserCartStorage,
@@ -106,6 +108,8 @@ import { groupInventoryProducts, type StockProduct } from "./produtos-do-estoque
 
 import {
   ClientDataBoundary,
+  ClientModuleLoading,
+  ClientModuleError,
   useClientOverview,
   ClientModuleShell,
   EmptyModuleState,
@@ -219,9 +223,25 @@ const stockSortOptions: Array<{
 const AcoesDosProdutos = createContext<AcaoNaLinha<string> | null>(null);
 
 export function ClienteEstoque() {
-  const overviewQuery = useClientOverview();
+  const search = useSearch();
+  return <PortalStoreEventBoundary active={Boolean(EVENTOS_LIBERADO && eventoDaBusca(search))}><EstoqueSelecionado /></PortalStoreEventBoundary>;
+}
+
+function EstoqueSelecionado() {
+  const selection = usePortalStock();
+  if (selection.loading) return <ClientModuleLoading titulo="Estoque" rotulo="Consultando os estoques liberados…" />;
+  if (selection.error) return <ClientModuleError semConexao={ehFaltaDeConexao(selection.error)} tentando={false} onTentar={selection.retry} />;
+  if (!selection.stock) return <ClientModuleShell title="Estoque" overview={{}} icon={Box}>
+    <EmptyModuleState icon={PackageOpen} title="Nenhum estoque liberado" description="Entre em contato com o responsável pelo seu acesso para solicitar a liberação de um estoque." />
+  </ClientModuleShell>;
+  return <CatalogoDoEstoque key={selection.stock.id} stock={selection.stock} />;
+}
+
+function CatalogoDoEstoque({ stock }: { stock: PortalStock }) {
+  const { accessKey, managed } = usePortalStock();
+  const overviewQuery = useClientOverview(stock.id);
   const { user } = useAppUser();
-  const cartKey = cartStorageKey(overviewQuery.data?.customer?.code || "", user?.uid || "");
+  const cartKey = cartStorageKey(overviewQuery.data?.customer?.code || "", user?.uid || "", stock.id);
   const [searchTerm, setSearchTerm] = useState("");
   const [viewMode, setViewMode] = useState<StockViewMode>("cards");
   const [stockFilter, setStockFilter] = useState<StockFilter>("todos");
@@ -318,11 +338,11 @@ export function ClienteEstoque() {
       const cliente = overviewQuery.data?.customer?.code;
       const provisoria = pedidoEmEnvio(pedido);
       await queryClient.cancelQueries({ queryKey: clientOverviewQueryKey });
-      atualizarHistorico(queryClient, cliente, (pedidos) => [provisoria, ...pedidos.filter((p) => p.id !== provisoria.id)]);
+      atualizarHistorico(queryClient, cliente, (pedidos) => [provisoria, ...pedidos.filter((p) => p.id !== provisoria.id)], accessKey, stock.id);
       return { provisoria, cliente };
     },
     onSuccess: (resposta, { enviado }, contexto) => {
-      if (contexto) atualizarHistorico(queryClient, contexto.cliente, (pedidos) => confirmarEnvio(pedidos, contexto.provisoria, resposta));
+      if (contexto) atualizarHistorico(queryClient, contexto.cliente, (pedidos) => confirmarEnvio(pedidos, contexto.provisoria, resposta), accessKey, stock.id);
       void invalidateClientData(queryClient);
       const restante = consumirEnvioGuardado(browserCartStorage(), cartKey, enviado);
       if (!montado.current || chaveDaTela.current !== cartKey) return;
@@ -337,7 +357,7 @@ export function ClienteEstoque() {
       }
     },
     onError: (error, _payload, contexto) => {
-      if (contexto) atualizarHistorico(queryClient, contexto.cliente, (pedidos) => pedidos.filter((p) => p.id !== contexto.provisoria.id));
+      if (contexto) atualizarHistorico(queryClient, contexto.cliente, (pedidos) => pedidos.filter((p) => p.id !== contexto.provisoria.id), accessKey, stock.id);
       void queryClient.invalidateQueries({ queryKey: clientOverviewQueryKey });
       toast({
         title: "Não foi possível enviar o pedido",
@@ -552,7 +572,7 @@ export function ClienteEstoque() {
   /** Rascunho do Agent Dute: preenche o pedido; quem envia é a pessoa. */
   function applyDraft(products: StockProduct[]) {
     navigate("/portal/estoque", { replace: true });
-    const draft = takeDraft("pedido");
+    const draft = takeDraft("pedido", undefined, draftScope(accessKey, stock.id));
     if (!draft) return;
     const { cart: draftCart, missing } = cartFromDraft(products, draft);
     const next = {
@@ -580,7 +600,7 @@ export function ClienteEstoque() {
   const productActionMutation = useMutation({
     mutationFn: async (command: ProductActionCommand) => {
       if (command.action === "restock") {
-        const aviso = buildReplenishmentRequest(command.product);
+        const aviso = { ...buildReplenishmentRequest(command.product), stock_id: stock.id };
         const envio = envioDoPedido(
           reposicoesNaVisita.current.get(command.product.key),
           JSON.stringify(aviso),
@@ -594,7 +614,7 @@ export function ClienteEstoque() {
       // Arquivar é do servidor (setClientItemArchived): valida saldo zero e
       // o cliente, grava quem arquivou e registra o evento.
       for (const id of archiveIds(command.product)) {
-        await setItemArchived(id, command.action === "archive");
+        await setItemArchived(id, command.action === "archive", stock.id);
       }
       return command;
     },
@@ -631,7 +651,7 @@ export function ClienteEstoque() {
 
   return (
     <AcoesDosProdutos.Provider value={acoesDosProdutos}>
-    <ClientDataBoundary titulo="Estoque">
+    <ClientDataBoundary titulo="Estoque" stockId={stock.id}>
       {(overview) => {
         const rawItems = getInventoryItems(overview);
         const products = groupInventoryProducts(rawItems);
@@ -1065,7 +1085,7 @@ export function ClienteEstoque() {
           // servidor o cria uma vez só por mensagem e marca o cartão enviado.
           const guardado = cartKey ? readStoredCart(browserCartStorage(), cartKey) : null;
           const mensagemDoAgente = guardado?.mensagemDoAgente;
-          const pedido: CreateClientRequestPayload = {
+          const original: CreateClientRequestPayload = {
             ...(mensagemDoAgente ? { agent_message_id: mensagemDoAgente } : {}),
             type: "retirada",
             priority: "normal",
@@ -1084,8 +1104,12 @@ export function ClienteEstoque() {
           // A nova tentativa do mesmo pedido, depois da resposta perdida ou de
           // recarregar a tela, repete a chave do envio: o servidor devolve o
           // pedido que já gravou em vez de criar outro e reservar de novo.
+          const anterior = guardado?.envio ?? envioDaVisita.current;
+          // Uma resposta perdida antes da divisão precisa repetir o conteúdo e a chave originais.
+          const pedido = stock.id === "store" && anterior?.conteudo === JSON.stringify(original)
+            ? original : { ...original, stock_id: stock.id };
           const envio = envioDoPedido(
-            guardado?.envio ?? envioDaVisita.current,
+            anterior,
             JSON.stringify(pedido),
             () => crypto.randomUUID(),
           );
@@ -1219,7 +1243,9 @@ export function ClienteEstoque() {
                     />
                   )
                 ) : (
-                  <OpeningInventoryState
+                  <EmptyStockState
+                    opening={overview.inventory?.outbound_blocked === true}
+                    stockName={stock.name}
                     onNotifyDelivery={() => navigate("/portal/recebimentos")}
                   />
                 )}
@@ -1302,7 +1328,7 @@ export function ClienteEstoque() {
         return (
           <ClientModuleShell
             overview={overview}
-            title="Estoque"
+            title={managed ? `Estoque · ${stock.name}` : "Estoque"}
             description={products.length ? overviewLine(summary, !modoEvento) : undefined}
             icon={Box}
             headerAction={
@@ -1393,6 +1419,7 @@ export function ClienteEstoque() {
                 focoAoFechar={() => document.querySelector<HTMLElement>("main h1")}
               >
                 <CartPanel
+                  stockName={managed ? stock.name : undefined}
                   cartKey={cartKey}
                   seed={cartSeed}
                   expanded={cartExpanded}
@@ -1613,9 +1640,13 @@ function ColunaDoEvento({
   );
 }
 
-function OpeningInventoryState({
+export function EmptyStockState({
+  opening,
+  stockName,
   onNotifyDelivery,
 }: {
+  opening: boolean;
+  stockName: string;
   onNotifyDelivery: () => void;
 }) {
   return (
@@ -1624,10 +1655,12 @@ function OpeningInventoryState({
         <Package className="h-6 w-6" aria-hidden="true" />
       </span>
       <h2 className="mt-5 text-lg font-semibold text-foreground">
-        Inventário inicial em andamento
+        {opening ? "Inventário inicial em andamento" : `O estoque ${stockName} ainda está vazio`}
       </h2>
       <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
-        A Dutelog está contando e cadastrando os produtos. Os saldos aparecerão aqui somente depois da conferência física.
+        {opening
+          ? "A Dutelog está contando e cadastrando os produtos. Os saldos aparecerão aqui somente depois da conferência física."
+          : "Os itens aparecerão aqui conforme a Dutelog confirmar os recebimentos deste estoque."}
       </p>
       <Button
         type="button"
@@ -2737,6 +2770,7 @@ export function problemaDoTamanhoDoPedido(itens: number): string | null {
  * duas colunas, itens à esquerda e dados do pedido à direita.
  */
 export function CartPanel({
+  stockName,
   cartKey,
   seed,
   lines,
@@ -2752,6 +2786,7 @@ export function CartPanel({
   onRemove,
   onSubmit,
 }: {
+  stockName?: string;
   cartKey: string;
   seed: number;
   lines: CartLine[];
@@ -2969,6 +3004,7 @@ export function CartPanel({
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-4 py-3">
         <div>
           <h2 ref={tituloDoPedido} tabIndex={-1} className="font-semibold">Seu pedido</h2>
+          {stockName && <p className="text-xs text-muted-foreground">Estoque de origem · <b>{stockName}</b></p>}
           {cartKey && hydratedKey === cartKey && !isSubmitting && !submitError ? (
             savedOnDevice ? (
               <p className="text-xs font-semibold text-success-soft-foreground">Salvo neste aparelho</p>
@@ -3065,10 +3101,12 @@ type ProductDetailProps = {
  */
 function ProductDetailWithDates(props: ProductDetailProps) {
   const queryClient = useQueryClient();
-  const chave = ["client-stock-dates", props.product.sku] as const;
+  const { stock, accessKey } = usePortalStock();
+  const chave = accessKey ? ["client-stock-dates", accessKey, stock?.id, props.product.sku] as const : ["client-stock-dates", props.product.sku] as const;
   const leitura = useQuery({
     queryKey: chave,
-    queryFn: () => buscarDatasDeEntrada(props.product.sku),
+    enabled: Boolean(stock),
+    queryFn: () => buscarDatasDeEntrada(props.product.sku, stock!.id),
     staleTime: 60_000,
   });
   // A nova tentativa sem dado fica na falha, com "Tentando de novo…" e o foco no botão.
@@ -3944,11 +3982,11 @@ function archiveIds(product: StockProduct) {
   return [...new Set(product.sources.map((source) => String(source.id ?? "")).filter(Boolean))];
 }
 
-async function setItemArchived(inventoryId: string, archived: boolean) {
+async function setItemArchived(inventoryId: string, archived: boolean, stockId: string) {
   const response = await fetch(`/api/client/inventory/${encodeURIComponent(inventoryId)}/archive`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ archived }),
+    body: JSON.stringify({ archived, stock_id: stockId }),
   });
   if (!response.ok) {
     const payload = (await response.json().catch(() => ({}))) as { message?: string };

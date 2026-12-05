@@ -4,6 +4,7 @@ import { FieldValue, type Firestore, type Transaction } from "firebase-admin/fir
 import { HttpsError } from "firebase-functions/https";
 import { z } from "genkit";
 
+import { DEFAULT_STOCK_ID, readCustomerStock, stockIdOf } from "./customer-stocks.js";
 import { LEGACY_CUSTOMER_CODE, recordOwner } from "./customer-scope.js";
 import { nomeComTamanho } from "./nome-do-produto.js";
 import { createEvent, readRows, resolveCatalogAggregateTargets, type OperationalActor, type OperationalEventSummary } from "./operations.js";
@@ -57,6 +58,7 @@ const Sku = z
 export const StartCountRoundSchema = z
   .object({
     customer_code: z.string().trim().min(1).max(160),
+    stock_id: z.string().trim().min(1).max(128).optional(),
     scope: z.enum(["general", "aisle", "item"]),
     /** A rua, no alcance por rua: "A". */
     aisle: z
@@ -80,6 +82,7 @@ export type EntradaDoInicio = z.output<typeof StartCountRoundSchema>;
 export const CompleteCountRoundSchema = z
   .object({
     customer_code: z.string().trim().min(1).max(160),
+    stock_id: z.string().trim().min(1).max(128).optional(),
     round_id: z.string().trim().min(1).max(200),
     idempotency_key: z.string().trim().min(8).max(200),
   })
@@ -381,7 +384,7 @@ function recusa(code: "failed-precondition" | "not-found" | "permission-denied",
 }
 
 /** O item do alcance por item: tem de existir e ser do cliente; o nome vai ao título e ao documento. */
-async function lerItem(transaction: Transaction, db: Firestore, customerCode: string, skuCode: string): Promise<NomeDoItem> {
+async function lerItem(transaction: Transaction, db: Firestore, customerCode: string, skuCode: string, stockId: string): Promise<NomeDoItem> {
   const alvo = await resolveCatalogAggregateTargets(transaction, db, skuCode);
   const snapshot = alvo.skuRef ? await transaction.get(alvo.skuRef) : undefined;
   if (!alvo.skuRef || !snapshot?.exists) {
@@ -391,6 +394,7 @@ async function lerItem(transaction: Transaction, db: Firestore, customerCode: st
   if (recordOwner(sku) !== customerCode) {
     recusa("failed-precondition", `O produto ${skuCode} é do cadastro de ${recordOwner(sku)}, não de ${customerCode}: confira o cliente ativo.`, "CATALOG_OWNED_BY_OTHER_CUSTOMER", { owner: recordOwner(sku) });
   }
+  if (stockIdOf(sku) !== stockId) throw new HttpsError("failed-precondition", "O produto pertence a outro estoque.");
   return clean({
     client_item_code: text(sku.cod_cliente || sku.client_item_code) || undefined,
     product_name: text(sku.produto || sku.product_name) || undefined,
@@ -423,7 +427,7 @@ export type ResultadoDoInicio = {
 };
 
 /**
- * Inicia a rodada do cliente: uma aberta por cliente de cada vez (a
+ * Inicia a rodada do cliente: uma aberta por estoque do cliente de cada vez (a
  * recontagem geral de 17/11 sem documento conta como aberta), com o alvo do
  * alcance conferido (a rua em Posições, o item no cadastro do cliente), o
  * título do servidor, o recibo e o evento. Não é escrita de saldo: não
@@ -447,15 +451,17 @@ export async function startCountRoundTransaction(db: Firestore, input: EntradaDo
       }
       return previous.get("result") as ResultadoDoInicio;
     }
+    const stock = await readCustomerStock(transaction, db, customerCode, input.stock_id);
+    const stockFields = { stock_id: stock.stock_id, stock_name: stock.name };
     const startedAt = new Date().toISOString();
 
     const abertas = await readRows(transaction, db.collection(COUNT_ROUNDS_COLLECTION).where("customer_code", "==", customerCode).where("status", "==", "open"));
-    if (abertas.length) {
-      const aberta = abertas[0]!;
+    const aberta = abertas.find(row => stockIdOf(row.data) === stock.stock_id);
+    if (aberta) {
       recusa("failed-precondition", `A contagem «${text(aberta.data.title)}» está em andamento: conclua-a antes de iniciar outra.`, "COUNT_ROUND_ALREADY_OPEN", { round_id: aberta.id });
     }
     // A recontagem geral de 17/11 sem documento: as recontagens do cliente legado com o id fixo valem como a rodada aberta.
-    const legada = customerCode === LEGACY_CUSTOMER_CODE ? await transaction.get(db.collection(COUNT_ROUNDS_COLLECTION).doc(LEGACY_ROUND_ID)) : null;
+    const legada = customerCode === LEGACY_CUSTOMER_CODE && stock.stock_id === DEFAULT_STOCK_ID ? await transaction.get(db.collection(COUNT_ROUNDS_COLLECTION).doc(LEGACY_ROUND_ID)) : null;
     if (legada && !legada.exists) {
       const recontagens = await readRows(transaction, db.collection(CYCLE_COUNTS_COLLECTION).where("customer_code", "==", customerCode).where("round_id", "==", LEGACY_ROUND_ID).limit(1));
       if (recontagens.length) {
@@ -467,10 +473,10 @@ export async function startCountRoundTransaction(db: Firestore, input: EntradaDo
       const posicoes = await readRows(transaction, db.collection(WAREHOUSE_POSITIONS_COLLECTION).where("aisle", "==", alcance.aisle).limit(1));
       if (!posicoes.length) recusa("failed-precondition", `A rua ${alcance.aisle} não está no cadastro de Posições.`, "COUNT_ROUND_AISLE_NOT_FOUND", { aisle: alcance.aisle });
     }
-    if (alcance.scope === "item") item = await lerItem(transaction, db, customerCode, alcance.sku_code);
+    if (alcance.scope === "item") item = await lerItem(transaction, db, customerCode, alcance.sku_code, stock.stock_id);
     // O alcance tem de ter caixa guardada do cliente: sem ela, a rodada nasceria sem prateleira para contar.
     const guardadas = await readRows(transaction, db.collection(WAREHOUSE_BOXES_COLLECTION).where("customer_code", "==", customerCode).where("status", "==", "stored"));
-    if (!alcanceTemCaixa(alcance, guardadas.map((row) => caixaDaRodada(row.id, row.data)))) {
+    if (!alcanceTemCaixa(alcance, guardadas.filter(row => stockIdOf(row.data) === stock.stock_id).map((row) => caixaDaRodada(row.id, row.data)))) {
       recusa("failed-precondition", alcanceVazio(alcance, item), "COUNT_ROUND_EMPTY_SCOPE", { scope: alcance.scope });
     }
     const title = tituloDaRodada(alcance, item, startedAt);
@@ -482,6 +488,7 @@ export async function startCountRoundTransaction(db: Firestore, input: EntradaDo
       clean({
         id: roundId,
         customer_code: customerCode,
+        ...stockFields,
         title,
         scope: alcance.scope,
         aisle,
@@ -508,6 +515,7 @@ export async function startCountRoundTransaction(db: Firestore, input: EntradaDo
           entity_type: "count_round",
           entity_id: roundId,
           customer_code: customerCode,
+          ...stockFields,
           occurred_at: startedAt,
           source: EVENT_SOURCE,
           payload: clean({ round_id: roundId, title, scope: alcance.scope, aisle, sku_code: skuCode }),
@@ -521,6 +529,7 @@ export async function startCountRoundTransaction(db: Firestore, input: EntradaDo
       kind: "inventory.count_round.start",
       target_id: roundId,
       customer_code: customerCode,
+      ...stockFields,
       input_hash: inputHash,
       status: "completed",
       actor: by,
@@ -643,6 +652,9 @@ export async function completeCountRoundTransaction(db: Firestore, input: Entrad
 
     const snapshot = await transaction.get(roundRef);
     const existente = snapshot.exists ? (snapshot.data() ?? {}) : null;
+    const stock = await readCustomerStock(transaction, db, customerCode, input.stock_id);
+    const stockFields = { stock_id: stock.stock_id, stock_name: stock.name };
+    if (stockIdOf(existente) !== stock.stock_id) throw new HttpsError("failed-precondition", "A contagem pertence a outro estoque.");
     if (existente) {
       if (text(existente.customer_code) !== customerCode) throw new HttpsError("permission-denied", "A contagem é de outro cliente.");
       if (text(existente.status) !== "open") recusa("failed-precondition", `A contagem «${text(existente.title)}» já foi concluída.`, "COUNT_ROUND_NOT_OPEN", { round_id: roundId });
@@ -655,9 +667,9 @@ export async function completeCountRoundTransaction(db: Firestore, input: Entrad
       readRows(transaction, db.collection(CYCLE_COUNTS_COLLECTION).where("customer_code", "==", customerCode).where("round_id", "==", roundId)),
       readRows(transaction, db.collection(WAREHOUSE_BOXES_COLLECTION).where("customer_code", "==", customerCode)),
     ]);
-    const caixas = lidas.map((row) => caixaDaRodada(row.id, row.data));
+    const caixas = lidas.filter(row => stockIdOf(row.data) === stock.stock_id).map((row) => caixaDaRodada(row.id, row.data));
     const { primeira, ...numeros } = numerosDaRodada(
-      linhas.flatMap((row) => linhaDaRodada(row.data) ?? []),
+      linhas.filter(row => stockIdOf(row.data) === stock.stock_id).flatMap((row) => linhaDaRodada(row.data) ?? []),
       caixas,
       alcance,
       roundId,
@@ -671,13 +683,14 @@ export async function completeCountRoundTransaction(db: Firestore, input: Entrad
     const skuCode = alcance.scope === "item" ? alcance.sku_code : undefined;
 
     // Onde estava cada caixa da rodada fica só no documento dela: a resposta, o recibo e o evento levam os números.
-    const fechamento = { status: "closed" as const, closed_at: closedAt, closed_by: by, ...numeros, boxes_at_close: caixasDoFechamento(caixas, alcance, roundId), updated_at: FieldValue.serverTimestamp() };
+    const fechamento = { ...stockFields, status: "closed" as const, closed_at: closedAt, closed_by: by, ...numeros, boxes_at_close: caixasDoFechamento(caixas, alcance, roundId), updated_at: FieldValue.serverTimestamp() };
     if (existente) {
       transaction.update(roundRef, fechamento);
     } else {
       transaction.create(roundRef, {
         id: roundId,
         customer_code: customerCode,
+        ...stockFields,
         title,
         scope: "general",
         started_at: startedAt,
@@ -701,6 +714,7 @@ export async function completeCountRoundTransaction(db: Firestore, input: Entrad
           entity_type: "count_round",
           entity_id: roundId,
           customer_code: customerCode,
+          ...stockFields,
           occurred_at: closedAt,
           source: EVENT_SOURCE,
           payload: clean({ round_id: roundId, title, scope: alcance.scope, aisle, sku_code: skuCode, started_at: startedAt, ...numeros }),
@@ -714,6 +728,7 @@ export async function completeCountRoundTransaction(db: Firestore, input: Entrad
       kind: "inventory.count_round.complete",
       target_id: roundId,
       customer_code: customerCode,
+      ...stockFields,
       input_hash: inputHash,
       status: "completed",
       actor: by,
@@ -727,7 +742,7 @@ export async function completeCountRoundTransaction(db: Firestore, input: Entrad
 
 // ------------------------------------------------ a recontagem na rodada
 
-export type RodadaLida = { id: string; customer_code: string; title: string; status: string; alcance: AlcanceDaRodada };
+export type RodadaLida = { stock_id?: string; id: string; customer_code: string; title: string; status: string; alcance: AlcanceDaRodada };
 
 /**
  * A rodada aberta do cliente, no que o mover de caixa confere
@@ -735,11 +750,11 @@ export type RodadaLida = { id: string; customer_code: string; title: string; sta
  * nenhuma. A recontagem geral de 17/11 do cliente legado, sem documento e com
  * recontagem gravada, conta como a geral aberta, como em iniciar. Só lê.
  */
-export async function lerRodadaAberta(transaction: Transaction, db: Firestore, customerCode: string): Promise<RodadaLida | null> {
+export async function lerRodadaAberta(transaction: Transaction, db: Firestore, customerCode: string, stockId = DEFAULT_STOCK_ID): Promise<RodadaLida | null> {
   const abertas = await readRows(transaction, db.collection(COUNT_ROUNDS_COLLECTION).where("customer_code", "==", customerCode).where("status", "==", "open"));
-  const aberta = abertas[0];
-  if (aberta) return { id: aberta.id, customer_code: customerCode, title: text(aberta.data.title), status: "open", alcance: alcanceDoDocumento(aberta.data) };
-  if (customerCode !== LEGACY_CUSTOMER_CODE) return null;
+  const aberta = abertas.find(row => stockIdOf(row.data) === stockId);
+  if (aberta) return { stock_id: stockId, id: aberta.id, customer_code: customerCode, title: text(aberta.data.title), status: "open", alcance: alcanceDoDocumento(aberta.data) };
+  if (customerCode !== LEGACY_CUSTOMER_CODE || stockId !== DEFAULT_STOCK_ID) return null;
   const legada = await transaction.get(db.collection(COUNT_ROUNDS_COLLECTION).doc(LEGACY_ROUND_ID));
   if (legada.exists) return null;
   const recontagens = await readRows(transaction, db.collection(CYCLE_COUNTS_COLLECTION).where("customer_code", "==", customerCode).where("round_id", "==", LEGACY_ROUND_ID).limit(1));
@@ -751,7 +766,7 @@ export async function lerRodada(transaction: Transaction, db: Firestore, roundId
   const snapshot = await transaction.get(db.collection(COUNT_ROUNDS_COLLECTION).doc(roundId));
   if (!snapshot.exists) return null;
   const data = snapshot.data() ?? {};
-  return { id: snapshot.id, customer_code: text(data.customer_code), title: text(data.title), status: text(data.status), alcance: alcanceDoDocumento(data) };
+  return { stock_id: stockIdOf(data), id: snapshot.id, customer_code: text(data.customer_code), title: text(data.title), status: text(data.status), alcance: alcanceDoDocumento(data) };
 }
 
 /**
@@ -759,13 +774,14 @@ export async function lerRodada(transaction: Transaction, db: Firestore, roundId
  * dela (box-recount.ts). Sem `round_id`, nada a conferir. O id fixo da
  * recontagem geral passa enquanto o documento dela não existe.
  */
-export function conferirRodadaDaRecontagem(rodada: RodadaLida | null, roundId: string | undefined, customerCode: string, locationId: string, caixasDaPrateleira: readonly CaixaDaRodada[]): void {
+export function conferirRodadaDaRecontagem(rodada: RodadaLida | null, roundId: string | undefined, customerCode: string, locationId: string, caixasDaPrateleira: readonly CaixaDaRodada[], stockId = DEFAULT_STOCK_ID): void {
   if (!roundId) return;
   if (!rodada) {
-    if (roundId === LEGACY_ROUND_ID && customerCode === LEGACY_CUSTOMER_CODE) return;
+    if (roundId === LEGACY_ROUND_ID && customerCode === LEGACY_CUSTOMER_CODE && stockId === DEFAULT_STOCK_ID) return;
     recusa("failed-precondition", "A contagem não existe mais: abra a Contagem e inicie uma.", "BOX_RECOUNT_ROUND_NOT_FOUND", { round_id: roundId });
   }
   if (rodada.customer_code !== customerCode) throw new HttpsError("permission-denied", "A contagem é de outro cliente.");
+  if (stockIdOf(rodada) !== stockId) throw new HttpsError("failed-precondition", "A contagem pertence a outro estoque.");
   if (rodada.status !== "open") {
     recusa("failed-precondition", `A contagem «${rodada.title}» já foi concluída: abra a Contagem e inicie outra.`, "BOX_RECOUNT_ROUND_CLOSED", { round_id: roundId });
   }

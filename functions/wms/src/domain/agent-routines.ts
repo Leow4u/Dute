@@ -1,3 +1,4 @@
+import { stockIdOf } from "./customer-stocks.js";
 import { createHash, randomUUID } from "node:crypto";
 
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
@@ -55,6 +56,7 @@ export const RoutineInputSchema = z
     day_of_month: z.number().int().min(1).max(28).nullish(),
     time: z.string().regex(TIME, "Use um horário de 15 em 15 minutos (ex.: 08:00, 08:15)."),
     active: z.boolean().nullish(),
+    stock_id: z.string().trim().min(1).max(128).optional(),
     // Criada pelo cartão do chat: a mensagem que trouxe a sugestão.
     agent_message_id: z.string().trim().min(1).max(160).nullish(),
   })
@@ -145,7 +147,7 @@ export function buildRoutineSuggestion(input: RoutineSuggestionInput) {
 
 // ---------------------------------------------------------------- gravação
 
-type Owner = { uid: string; customerCode: string; role: string; name?: string };
+type Owner = { stockId?: string; uid: string; customerCode: string; role: string; name?: string };
 
 function routineId(seed: string) {
   return `rot_${createHash("sha256").update(seed).digest("hex").slice(0, 20)}`;
@@ -162,7 +164,7 @@ export async function saveRoutine(db: Firestore, owner: Owner, input: RoutineInp
     const existing = await transaction.get(ref);
     if (existing.exists) {
       const data = existing.data() ?? {};
-      if (data.user_id !== owner.uid || data.customer_code !== owner.customerCode) {
+      if (data.user_id !== owner.uid || data.customer_code !== owner.customerCode || (owner.stockId && stockIdOf(data) !== owner.stockId)) {
         throw new HttpsError("permission-denied", "Esta rotina é de outra pessoa.");
       }
     } else {
@@ -179,6 +181,7 @@ export async function saveRoutine(db: Firestore, owner: Owner, input: RoutineInp
       ref,
       {
         id,
+        ...(owner.stockId ? { stock_id: owner.stockId } : {}),
         user_id: owner.uid,
         user_name: owner.name ?? null,
         customer_code: owner.customerCode,
@@ -203,7 +206,7 @@ export async function deleteRoutine(db: Firestore, owner: Owner, id: string) {
   const ref = db.collection(ROUTINES_COLLECTION).doc(id);
   const data = (await ref.get()).data();
   if (!data) throw new HttpsError("not-found", "Rotina não encontrada.");
-  if (data.user_id !== owner.uid || data.customer_code !== owner.customerCode) {
+  if (data.user_id !== owner.uid || data.customer_code !== owner.customerCode || (owner.stockId && stockIdOf(data) !== owner.stockId)) {
     throw new HttpsError("permission-denied", "Esta rotina é de outra pessoa.");
   }
   await ref.delete();
@@ -229,7 +232,7 @@ export async function listRoutines(db: Firestore, owner: Owner): Promise<Routine
     .where("customer_code", "==", owner.customerCode)
     .limit(20)
     .get();
-  return snapshot.docs
+  return snapshot.docs.filter(doc => !owner.stockId || stockIdOf(doc.data()) === owner.stockId)
     .map((doc) => {
       const data = doc.data();
       return {
@@ -251,6 +254,7 @@ export async function listRoutines(db: Firestore, owner: Owner): Promise<Routine
 // ---------------------------------------------------------------- execução
 
 export type DueRoutine = {
+  stock_id?: string;
   id: string;
   user_id: string;
   customer_code: string;
@@ -265,11 +269,12 @@ export type DueRoutine = {
  * por rotina: duas execuções da tarefa ao mesmo tempo não rodam a mesma
  * rotina duas vezes. Pausada fica com next_run_at nulo e não entra.
  */
-export async function claimDueRoutines(db: Firestore, now: Date, limit = 20): Promise<DueRoutine[]> {
+export async function claimDueRoutines(db: Firestore, now: Date, limit = 20, handles?: (uid: string, customerCode: string) => Promise<boolean>): Promise<DueRoutine[]> {
   const nowIso = now.toISOString();
   const snapshot = await db.collection(ROUTINES_COLLECTION).where("next_run_at", "<=", nowIso).limit(limit).get();
   const claimed: DueRoutine[] = [];
   for (const doc of snapshot.docs) {
+    if (handles && !await handles(String(doc.get("user_id")), String(doc.get("customer_code")))) continue;
     const routine = await db.runTransaction(async (transaction) => {
       const fresh = await transaction.get(doc.ref);
       const data = fresh.data();
@@ -280,6 +285,7 @@ export async function claimDueRoutines(db: Firestore, now: Date, limit = 20): Pr
         id: doc.id,
         user_id: String(data.user_id),
         customer_code: String(data.customer_code),
+        ...(data.stock_id ? { stock_id: String(data.stock_id) } : {}),
         name: String(data.name ?? ""),
         prompt: String(data.prompt ?? ""),
         conversation_id: String(data.conversation_id ?? `routine_${doc.id}`),

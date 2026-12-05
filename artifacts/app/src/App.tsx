@@ -10,6 +10,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ChunkErrorBoundary } from "@/components/chunk-error-boundary";
+import { PortalStoreEventBoundary } from "@/lib/portal/stock-context";
 import { CarregandoTela } from "@/components/ui/carregando-tela";
 import PortalDesligadoPage from "@/pages/portal-desligado";
 import SignInPage from "@/pages/entrar";
@@ -88,6 +89,7 @@ const Pedidos = telaSobDemanda("pages/pedidos", () => import("./pages/pedidos"))
 const PedidosLista = telaSobDemanda("pages/pedidos-lista", () => import("./pages/pedidos-lista"));
 const PedidosRomaneio = telaSobDemanda("pages/pedidos-romaneio", () => import("./pages/pedidos-romaneio"));
 const PedidosSeparar = telaSobDemanda("pages/pedidos-separar", () => import("./pages/pedidos-separar"));
+const GerenciarEstoques = telaSobDemanda("pages/gerenciar-estoques", () => import("./pages/gerenciar-estoques"));
 const Estoque = telaSobDemanda("pages/estoque", () => import("./pages/estoque"));
 const WmsReturnsPage = telaSobDemanda("pages/wms-returns", () => import("./pages/wms-returns"));
 const ClienteAssistente = telaSobDemanda("pages/client/assistente", () =>
@@ -420,6 +422,7 @@ const PROTECTED_ROUTES: ProtectedRouteConfig[] = [
   ...(MEMORIA_LIBERADA ? [protectedRoute("/estoque/alertas", EstoqueAlertas)] : []),
   protectedRoute("/estoque/mapa/mover", EstoqueMapaMover),
   protectedRoute("/estoque/mapa", WarehouseMapPage),
+  protectedRoute("/estoque/gerenciar", GerenciarEstoques),
   protectedRoute("/estoque", Estoque),
   protectedRoute("/catalogo", Catalog),
   protectedRoute("/catalogo/saldos", Catalog),
@@ -557,7 +560,9 @@ function ProtectedRoute({
               <Layout>
                 <ChunkErrorBoundary titulo={titulo}>
                   <Suspense fallback={<CarregandoTela titulo={titulo} />}>
-                    <Component params={params} />
+                    {rest.path === "/portal/eventos" || rest.path.startsWith("/portal/eventos/") ? (
+                      <PortalStoreEventBoundary><Component params={params} /></PortalStoreEventBoundary>
+                    ) : <Component params={params} />}
                   </Suspense>
                 </ChunkErrorBoundary>
               </Layout>

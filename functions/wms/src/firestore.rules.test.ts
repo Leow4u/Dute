@@ -1296,3 +1296,51 @@ describe("contratos do Comercial (parte 8)", () => {
     }
   });
 });
+
+describe("acesso por estoque e coleta de dados do portal", () => {
+  it("ao materializar a ACL encerra consultas diretas ao estoque, pedidos, documentos, preços e conversas", async () => {
+    const cliente = signedAs("client-a");
+    const direto = [
+      ["client_inventory", "inventory-a"],
+      ["client_order_tracking", "order-a"],
+      ["client_request_status", "request-a"],
+      ["client_documents", "doc-visivel"],
+      ["catalog_prices", "price-a"],
+      ["operational_notifications", "aviso-a"],
+      ["agent_conversations", "conv-a"],
+      ["agent_messages", "msg-a"],
+    ] as const;
+    await testEnvironment.withSecurityRulesDisabled(async ctx => {
+      await setDoc(doc(ctx.firestore(), "catalog_prices", "price-a"), { customer_code: CUSTOMER_A, preco_unit: 10 });
+      await setDoc(doc(ctx.firestore(), "operational_notifications", "aviso-a"), {
+        customer_code: CUSTOMER_A, audience: "client", status: "approved",
+      });
+    });
+    const consultas = direto.map(([nome]) => {
+      const filtros = [where("customer_code", "==", CUSTOMER_A)];
+      if (nome === "client_documents") filtros.push(where("customer_visible", "==", true));
+      if (nome === "agent_messages" || nome === "agent_conversations") filtros.push(where("user_id", "==", "client-a"));
+      if (nome === "operational_notifications") filtros.push(where("audience", "==", "client"), where("status", "==", "approved"));
+      return query(collection(cliente, nome), ...filtros);
+    });
+    for (const [nome, id] of direto) await assertSucceeds(getDoc(doc(cliente, nome, id)));
+    for (const consulta of consultas) await assertSucceeds(getDocs(consulta));
+
+    // A pessoa continua autorizada ao STORE. Mesmo nesse caso, a leitura
+    // passa pela callable para que o servidor aplique a ACL à consulta.
+    await testEnvironment.withSecurityRulesDisabled(async ctx => {
+      await setDoc(doc(ctx.firestore(), "client_access", CUSTOMER_A, "stocks", "store"), {
+        customer_code: CUSTOMER_A, stock_id: "store", name: "STORE", allowed_user_ids: ["client-a"],
+      });
+    });
+    for (const [nome, id] of direto) await assertFails(getDoc(doc(cliente, nome, id)));
+    for (const consulta of consultas) await assertFails(getDocs(consulta));
+    await assertFails(getDoc(doc(cliente, "client_access", CUSTOMER_A, "stocks", "store")));
+    await assertFails(setDoc(doc(cliente, "client_access", CUSTOMER_A, "stocks", "store"), { allowed_user_ids: ["client-a"] }));
+    // Sinal de invalidação e faturas seguem os contratos próprios.
+    await assertSucceeds(getDoc(doc(cliente, "client_portal_status", CUSTOMER_A)));
+    await assertSucceeds(getDoc(doc(cliente, "client_invoices", "invoice-a")));
+    await assertSucceeds(getDoc(doc(signedAs("client-b"), "client_inventory", "inventory-b")));
+    await assertSucceeds(getDoc(doc(signedAs("ops-a"), "client_inventory", "inventory-a")));
+  });
+});

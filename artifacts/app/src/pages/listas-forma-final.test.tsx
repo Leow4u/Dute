@@ -50,6 +50,10 @@ vi.mock("@/lib/active-customer-context", async () => {
     },
   };
 });
+vi.mock("@/lib/wms/customer-stocks", async (original) => ({
+  ...(await original<typeof import("@/lib/wms/customer-stocks")>()),
+  useCustomerStocks: () => ({ data: { stocks: [{ stock_id: "store", name: "STORE" }] } }),
+}));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: () => undefined }) }));
 vi.mock("@/hooks/use-desktop", () => ({ useIsDesktop: () => true }));
 vi.mock("@/lib/liberacao", async (original) => ({ ...(await original<typeof import("@/lib/liberacao")>()), MEMORIA_LIBERADA: true }));
@@ -102,9 +106,9 @@ function dados(caminho: string): unknown {
     case "/api/customer-requests":
       return { items: [solicitacao("1042", 12), solicitacao("1043", 40), solicitacao("1045", 120)] };
     case "/api/skus":
-      return { items: [{ sku_code: "BTG-000001", cod_cliente: "A.01.0806.005.GG", produto: "Polo Masculino Piquet Preto", tamanho: "GG", estoque_atual: 12, customer_code: "BTG" }] };
+      return { has_more: false, items: [{ sku_code: "BTG-000001", cod_cliente: "A.01.0806.005.GG", produto: "Polo Masculino Piquet Preto", tamanho: "GG", estoque_atual: 12, customer_code: "BTG" }] };
     case "/api/stock-balances":
-      return { items: [{ sku_code: "BTG-000001", location_id: "B-02", qty_on_hand: 12, customer_code: "BTG" }] };
+      return { has_more: false, items: [{ sku_code: "BTG-000001", location_id: "B-02", qty_on_hand: 12, customer_code: "BTG" }] };
     case "/api/stock-alerts":
       return {
         items: [
@@ -117,6 +121,9 @@ function dados(caminho: string): unknown {
           },
         ],
       };
+    case "/api/products":
+    case "/api/warehouse/boxes":
+      return { items: [], has_more: false };
     default:
       return { items: [] };
   }

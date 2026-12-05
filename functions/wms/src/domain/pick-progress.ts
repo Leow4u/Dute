@@ -10,6 +10,7 @@ import {
   createEvent,
   type OperationalActor,
 } from "./operations.js";
+import { stockIdOf } from "./customer-stocks.js";
 import { BOX_STATUS_EMPTIED, BOX_STATUS_STORED, ajustesDaCaixa, caixasComOItem, lerCaixasDaPrateleira, retiradoDaCaixa } from "./box-balance.js";
 import {
   caixaViraVolume,
@@ -431,7 +432,7 @@ function pesoDoVolume(peso: number | undefined): number | undefined {
 }
 
 /** De qual pedido é o volume que fechou. */
-type PedidoDoVolume = { pickTaskId: string; orderId: string; orderNumber: string; customerCode: string; occurredAt: string };
+type PedidoDoVolume = { stockId: string; pickTaskId: string; orderId: string; orderNumber: string; customerCode: string; occurredAt: string };
 
 /** `picking.volume_closed`: o mesmo evento no "Fechar volume" e em cada volume que a divisão fecha. */
 function eventoDoVolumeFechado(
@@ -456,6 +457,7 @@ function eventoDoVolumeFechado(
       entity_type: PICK_TASKS_COLLECTION,
       entity_id: pedido.pickTaskId,
       customer_code: pedido.customerCode,
+      stock_id: pedido.stockId,
       occurred_at: pedido.occurredAt,
       payload: clean({
         order_id: pedido.orderId || undefined,
@@ -613,6 +615,7 @@ function dividirALinhaSeparada(transaction: Transaction, db: Firestore, linha: L
           entity_type: PICK_TASKS_COLLECTION,
           entity_id: input.pick_task_id,
           customer_code: customerCode,
+          stock_id: stockIdOf(task),
           occurred_at: occurredAt,
           payload: clean({
             order_id: orderId || undefined,
@@ -630,7 +633,7 @@ function dividirALinhaSeparada(transaction: Transaction, db: Firestore, linha: L
         actor,
       ),
     );
-    const doPedido: PedidoDoVolume = { pickTaskId: input.pick_task_id, orderId, orderNumber: pedidoNumero, customerCode, occurredAt };
+    const doPedido: PedidoDoVolume = { pickTaskId: input.pick_task_id, orderId, orderNumber: pedidoNumero, customerCode, stockId: stockIdOf(task), occurredAt };
     for (const volume of fechados) {
       events.push(eventoDoVolumeFechado(transaction, db, `evt_${digest({ operationId: refs.op.id, suffix: "volume_closed", volume: volume.id })}`, volume, doPedido, actor));
     }
@@ -659,6 +662,7 @@ function dividirALinhaSeparada(transaction: Transaction, db: Firestore, linha: L
     kind: "picking.line.divide",
     target_id: input.pick_line_id,
     customer_code: customerCode,
+    stock_id: stockIdOf(task),
     input_hash: linha.inputHash,
     status: "completed",
     actor: actorFields(actor),
@@ -717,6 +721,9 @@ export async function setPickLineSeparated(db: Firestore, raw: unknown, actor: O
     if (!lineSnapshot.exists || text(line.pick_task_id) !== input.pick_task_id) {
       throw new HttpsError("not-found", "Linha da separação não encontrada.");
     }
+    if (stockIdOf(task) !== stockIdOf(line) || (task.customer_code && line.customer_code && task.customer_code !== line.customer_code)) {
+      throw new HttpsError("failed-precondition", "A linha pertence a outro estoque ou cliente.");
+    }
     if (text(line.status) !== "open") {
       throw new HttpsError("failed-precondition", "A linha já foi concluída.");
     }
@@ -770,7 +777,7 @@ export async function setPickLineSeparated(db: Firestore, raw: unknown, actor: O
     const retirados = new Map<string, LinhaDaCaixa[]>();
     const tocadas = new Map<string, { ref: DocumentReference<DocumentData>; data: Row }>();
     if ((mudouALinha || informou) && naPrateleira && (tira > 0 || anteriores.length || informadas?.length)) {
-      const prateleira = await lerCaixasDaPrateleira(transaction, db, { customerCode, locationId, skuCode });
+      const prateleira = await lerCaixasDaPrateleira(transaction, db, { customerCode, locationId, skuCode, stockId: stockIdOf(task) });
       const tirar = (codigo: string, qty: number) => {
         const box = prateleira.porCodigo.get(codigo);
         // A caixa que saiu do cadastro não tem mais o que devolver.
@@ -847,6 +854,9 @@ export async function setPickLineSeparated(db: Firestore, raw: unknown, actor: O
         }),
       )
     ).filter(({ snapshot }) => snapshot.exists);
+    if (caixasRenumeradas.some(({ snapshot }) => stockIdOf(snapshot.data()) !== stockIdOf(task) || snapshot.get("customer_code") !== customerCode)) {
+      throw new HttpsError("failed-precondition", "Uma caixa dos volumes pertence a outro estoque ou cliente.");
+    }
 
     const events: unknown[] = [];
     if (changed) {
@@ -918,6 +928,7 @@ export async function setPickLineSeparated(db: Firestore, raw: unknown, actor: O
                 entity_type: "warehouse_boxes",
                 entity_id: codigo,
                 customer_code: customerCode,
+                stock_id: stockIdOf(task),
                 occurred_at: occurredAt,
                 payload: clean({ box_code: codigo, location_id: locationId, ...pedidoDaCaixa, pick_line_id: input.pick_line_id, whole: vazia ? inteira : undefined }),
                 source: EVENT_SOURCE,
@@ -980,6 +991,7 @@ export async function setPickLineSeparated(db: Firestore, raw: unknown, actor: O
             entity_type: PICK_TASKS_COLLECTION,
             entity_id: input.pick_task_id,
             customer_code: customerCode,
+            stock_id: stockIdOf(task),
             occurred_at: occurredAt,
             payload: clean({
               order_id: text(task.order_id) || text(line.order_id) || undefined,
@@ -1017,6 +1029,7 @@ export async function setPickLineSeparated(db: Firestore, raw: unknown, actor: O
           orderId: text(task.order_id) || text(line.order_id),
           orderNumber: pedidoNumero,
           customerCode,
+          stockId: stockIdOf(task),
           occurredAt,
         };
         for (const volume of divisao.fechados) {
@@ -1054,6 +1067,7 @@ export async function setPickLineSeparated(db: Firestore, raw: unknown, actor: O
       kind: input.separated ? "picking.line.separate" : "picking.line.unseparate",
       target_id: input.pick_line_id,
       customer_code: customerCode,
+      stock_id: stockIdOf(task),
       input_hash: inputHash,
       status: "completed",
       actor: actorFields(actor),
@@ -1104,7 +1118,7 @@ export async function closeOrderVolume(db: Firestore, raw: unknown, actor: Opera
       db,
       `evt_${digest({ operationId: opRef.id, suffix: "volume_closed" })}`,
       volume,
-      { pickTaskId: input.pick_task_id, orderId: text(task.order_id), orderNumber: text(task.order_number), customerCode, occurredAt },
+      { pickTaskId: input.pick_task_id, orderId: text(task.order_id), orderNumber: text(task.order_number), customerCode, stockId: stockIdOf(task), occurredAt },
       actor,
     );
     const result = clean({
@@ -1122,6 +1136,7 @@ export async function closeOrderVolume(db: Firestore, raw: unknown, actor: Opera
       kind: "picking.volume.close",
       target_id: input.pick_task_id,
       customer_code: customerCode,
+      stock_id: stockIdOf(task),
       input_hash: inputHash,
       status: "completed",
       actor: actorFields(actor),

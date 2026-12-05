@@ -156,6 +156,10 @@ export function leitorDoAgente(db: Firestore, escopo: { customerCode: string; au
   if (!customerCode) throw erroDoLeitor("escopo sem cliente.");
   const audiencia = escopo.audiencia;
   const leValor = escopo.leValor === true;
+  // O agente legado do portal pode estar em andamento quando o primeiro estoque é criado.
+  const pertenceAoEscopo = (dados: Record<string, unknown>) =>
+    dados.customer_code === customerCode &&
+    (audiencia === "equipe" || String(dados.stock_id ?? "").trim() === "" || dados.stock_id === "store");
   const conferirValor = (colecao: string) => {
     if (!leValor && (COLECOES_COM_VALOR as readonly string[]).includes(colecao)) throw new HttpsError("permission-denied", "Seu perfil não lê valor.");
   };
@@ -169,7 +173,7 @@ export function leitorDoAgente(db: Firestore, escopo: { customerCode: string; au
       conferirConsulta(consulta);
       const lidos = await montar(db.collection(colecao).where("customer_code", "==", customerCode), consulta).get();
       // A consulta já leva o cliente; a conferência de novo é a segunda trava.
-      return lidos.docs.filter((doc) => doc.get("customer_code") === customerCode).map((doc) => registro(doc.id, doc.data()));
+      return lidos.docs.filter((doc) => pertenceAoEscopo(doc.data())).map((doc) => registro(doc.id, doc.data()));
     },
     async documento(colecao, id) {
       if (!(COLECOES_DO_CLIENTE as readonly string[]).includes(colecao)) throw erroDoLeitor(`coleção fora da lista (${colecao}).`);
@@ -177,8 +181,9 @@ export function leitorDoAgente(db: Firestore, escopo: { customerCode: string; au
       const chave = typeof id === "string" ? id.trim() : "";
       if (!chave || chave.length > 200 || chave.includes("/")) return null;
       const lido = await db.collection(colecao).doc(chave).get();
-      if (!lido.exists || lido.get("customer_code") !== customerCode) return null;
-      return registro(lido.id, lido.data() ?? {});
+      const dados = lido.data();
+      if (!dados || !pertenceAoEscopo(dados)) return null;
+      return registro(lido.id, dados);
     },
     async geral(colecao, consulta) {
       if (audiencia !== "equipe") throw new HttpsError("permission-denied", "O cliente não lê o que é geral.");

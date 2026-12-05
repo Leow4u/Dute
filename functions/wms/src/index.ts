@@ -1,4 +1,6 @@
+import { assertStockAccess as authorizeCustomerStock } from "./domain/customer-stocks.js";
 import { armazenagemApi } from "./api/module.js";
+import { customerStockHandlers } from "./customer-stock-callables.js";
 import { createModuleHandler, httpModuleHandler } from "./api/shared/handler.js";
 import { applicationDefault, initializeApp } from "firebase-admin/app";
 import {
@@ -209,6 +211,7 @@ import {
   setEventEditionPriceTransaction,
 } from "./domain/eventos/preco.js";
 import { AdotarPedidoSchema, adoptOrderIntoEditionTransaction } from "./domain/eventos/adocao.js";
+import { readPortalNotificationsFor, readPortalStockDataFor } from "./domain/portal-stock-data.js";
 import { assignMissingRequestNumbers } from "./domain/request-numbers.js";
 import { billingReportWorkbook, buildBillingReport } from "./domain/billing-report.js";
 import {
@@ -242,7 +245,8 @@ import {
   recentEvents,
   warehouseTasks,
 } from "./domain/agent-team.js";
-import { searchPastConversations } from "./domain/agent-history.js";
+import { assertStockAccess as authorizeAgentStock, authorizedStockRegistry as agentStockRegistry, stockIdOf as agentStockId } from "./domain/customer-stocks.js";
+import { portalStockChatHistory, searchPastConversations } from "./domain/agent-history.js";
 import { erroQuantidadeDeEnvio, MAX_PECAS_POR_ITEM } from "./api/shared/aviso-de-envio.js";
 import { buildOrderDraft, buildShipmentDraft, draftFromToolResponses, sendAgentDraft } from "./domain/agent-drafts.js";
 import { AgentAttachmentSchema, attachmentsForDraft, invoiceContext, READABLE_INVOICE_TYPES, type AgentAttachment } from "./domain/agent-attachments.js";
@@ -390,6 +394,7 @@ const RequestItemSchema = z.preprocess(
       : value,
   z.object({
   line_number: z.number().optional(),
+  stock_id: z.string().trim().min(1).max(200).optional(),
   sku_code: z.string().optional(),
   client_item_code: z.string().optional(),
   product_name: z.string().optional(),
@@ -443,6 +448,7 @@ const MAX_ITENS_DO_PEDIDO = 100;
 const MAX_ANEXOS_DO_PEDIDO = 8;
 
 const CreateCustomerRequestSchema = z.object({
+  stock_id: z.string().trim().min(1).max(200).optional(),
   type: z.string().default("solicitacao"),
   priority: z.string().default("normal"),
   title: z.string().optional(),
@@ -534,6 +540,7 @@ const AdvanceWarehouseTaskSchema = z.object({
 });
 
 const CreateInboundReceiptSchema = z.object({
+  stock_id: z.string().trim().min(1).max(128).optional(),
   customer_code: z.string().trim().optional(),
   supplier: z.string().trim().optional(),
   invoice_number: z.string().trim().optional(),
@@ -564,6 +571,7 @@ const UpdateInboundReceiptConferenceSchema = z.object({
 });
 
 const InventoryMovementSchema = z.object({
+  stock_id: z.string().trim().min(1).max(128).optional(),
   data: z.string().optional(),
   tipo_mov: z.string().trim().min(1),
   cod_sku: z.string().trim().min(1),
@@ -606,6 +614,7 @@ const MoveOpeningInventoryLineSchema = RemoveOpeningInventoryLineSchema.extend({
 });
 
 const CreateReturnReceiptSchema = z.object({
+  stock_id: z.string().trim().min(1).max(128).optional(),
   customer_code: z.string().trim().optional(),
   source: z.string().trim().optional(),
   reference: z.string().trim().optional(),
@@ -653,6 +662,7 @@ const DailyBriefingSchema = z.object({
 });
 
 const AgentChatSchema = z.object({
+  stock_id: z.string().trim().min(1).max(128).optional(),
   message: z.string().trim().min(1).max(4000),
   conversation_id: z.string().optional(),
   // NF anexada no chat (portal do cliente), já no Storage do cliente.
@@ -697,6 +707,7 @@ const ManagedEntityMutationSchema = z.object({
 });
 
 const CreateDocumentUploadTargetSchema = z.object({
+  stock_id: z.string().trim().min(1).max(128).optional(),
   customer_code: z.string().trim().optional(),
   file_name: z.string().trim().min(1).max(240),
   content_type: z.string().trim().min(1).max(120),
@@ -2166,6 +2177,7 @@ function agentDuteSystemPrompt(input: {
   audience: KnowledgeAudience;
   role: string;
   customerCode: string;
+  stockName?: string;
   userName?: string;
   now: Date;
   notes?: string[];
@@ -2182,6 +2194,7 @@ function agentDuteSystemPrompt(input: {
   return `
 Você é o Agent Dute, o assistente do sistema Dute da Dutelog.
 ${who}
+${input.stockName ? `Estoque escolhido pela pessoa nesta conversa: ${JSON.stringify(input.stockName)}.` : ""}
 Hoje é ${today} (${isoToday}), horário de São Paulo.
 
 Como trabalhar:
@@ -2222,6 +2235,10 @@ function agentDuteTools(
   contractedModules?: readonly string[],
 ) {
   const allowed = new Set<string>(agentToolsForRole(role, contractedModules));
+  if (scope.managedStocks && scope.audience === "customer") {
+    // Estes dados são do contrato inteiro e não têm granularidade de estoque.
+    for (const name of ["faturas", "consultar_playbook", "sugerir_anotacao"]) allowed.delete(name);
+  }
   return [
     tool(
       {
@@ -2331,6 +2348,7 @@ function agentDuteTools(
           customerCode: scope.customerCode,
           userId: asker.userId,
           currentConversationId: asker.conversationId,
+          stockId: scope.stockId,
           query: texto,
         }),
     ),
@@ -2408,7 +2426,16 @@ function agentDuteTools(
           texto: z.string().optional().describe("Assunto ou palavras para procurar"),
         }),
       },
-      async ({ texto }) => documents(db, scope, texto),
+      async ({ texto }) => {
+        if (!scope.managedStocks || scope.audience !== "customer") return documents(db, scope, texto);
+        const actor = { uid: asker.userId, role, customer_code: scope.customerCode };
+        const result = await readPortalStockDataFor(db, actor, scope.customerCode, scope.stockId);
+        const query = String(texto || "").trim().toLocaleLowerCase("pt-BR");
+        return { documentos: result.documents.map(row => ({
+          titulo: String(row.title || row.file_name || ""),
+          tipo: String(row.document_type || ""),
+        })).filter(row => (row.titulo + " " + row.tipo).toLocaleLowerCase("pt-BR").includes(query)).slice(0, 20), trechos: [] };
+      },
     ),
     // ---- só equipe Dutelog (liberadas por agentToolsForRole)
     tool(
@@ -2551,7 +2578,7 @@ async function generateAgentDuteReply(input: {
   onChunk?: (chunk: AgentDuteChunk) => void;
 }) {
   const who = input.scope.audience === "customer" ? "customer" : "internal";
-  const [notes, playbooks] = await Promise.all([
+  const [notes, playbooks] = input.scope.managedStocks && who === "customer" ? [[], []] : await Promise.all([
     activeNotesForPrompt(db, input.scope.customerCode, who).catch(() => [] as string[]),
     activePlaybooksForPrompt(db, input.scope.customerCode, who).catch(() => []),
   ]);
@@ -2559,6 +2586,7 @@ async function generateAgentDuteReply(input: {
     audience: input.scope.audience,
     role: input.role,
     customerCode: input.scope.customerCode,
+    stockName: input.scope.stockName,
     userName: input.userName,
     now: new Date(),
     notes,
@@ -3226,6 +3254,8 @@ const chatWithAgentDuteFlow = ai.defineFlow(
   {
     name: "chatWithAgentDute",
     inputSchema: AgentChatSchema.extend({
+      managed_stocks: z.boolean().optional(),
+      stock_name: z.string().optional(),
       actor_uid: z.string(),
       actor_email: z.string().optional(),
       actor_name: z.string().optional(),
@@ -3238,10 +3268,13 @@ const chatWithAgentDuteFlow = ai.defineFlow(
   async (input, { sendChunk }) => {
     const conversationId = input.conversation_id
       ? safeDocId(input.conversation_id)
-      : safeDocId(`chat_${input.customer_code}_${input.actor_uid}`);
+      : safeDocId(`chat_${input.customer_code}_${input.actor_uid}${input.stock_id && input.stock_id !== "store" ? "_"+input.stock_id : ""}`);
     const askedAt = new Date().toISOString();
     const scope: AgentScope = {
       customerCode: input.customer_code,
+      stockId: input.stock_id,
+      stockName: input.stock_name,
+      managedStocks: input.managed_stocks,
       audience: knowledgeAudienceForRole(input.actor_role),
     };
 
@@ -3253,7 +3286,7 @@ const chatWithAgentDuteFlow = ai.defineFlow(
       const conversation = conversationSnapshot.data() ?? {};
       if (
         conversation.user_id !== input.actor_uid ||
-        conversation.customer_code !== input.customer_code
+        conversation.customer_code !== input.customer_code || (input.stock_id && agentStockId(conversation) !== input.stock_id)
       ) {
         throw new HttpsError(
           "permission-denied",
@@ -3262,7 +3295,7 @@ const chatWithAgentDuteFlow = ai.defineFlow(
       }
     }
 
-    const historyScope = { conversationId, customerCode: input.customer_code, userId: input.actor_uid };
+    const historyScope = { conversationId, customerCode: input.customer_code, userId: input.actor_uid, stockId: input.stock_id };
     const attachments = input.attachments ?? [];
     const readable = attachments.find((attachment) => READABLE_INVOICE_TYPES.includes(attachment.content_type.toLowerCase()));
     const [history, summary, context] = await Promise.all([
@@ -3275,6 +3308,7 @@ const chatWithAgentDuteFlow = ai.defineFlow(
             readable.storage_path,
             readable.content_type,
             "leitura_nota_chat",
+            input.stock_id,
           )
             .then((reading) => invoiceContext(readable.file_name, reading))
             .catch(() => invoiceContext(readable.file_name, null))
@@ -3305,78 +3339,87 @@ const chatWithAgentDuteFlow = ai.defineFlow(
     const userMessageId = newDocId("msg_user");
     const assistantMessageId = newDocId("msg_agent");
     const source = scope.audience === "customer" ? "portal_cliente" : "painel_interno";
-    const batch = db.batch();
-    batch.set(
-      conversationRef,
-      compactPayload({
-        id: conversationId,
-        customer_code: input.customer_code,
-        user_id: input.actor_uid,
-        user_email: input.actor_email,
-        user_name: input.actor_name,
-        // O título é a primeira pergunta; não muda a cada mensagem.
-        title: conversationSnapshot.exists ? undefined : input.message.slice(0, 90),
-        status: "active",
-        last_message_at: answeredAt,
-        updated_at: FieldValue.serverTimestamp(),
-        created_at: conversationSnapshot.exists ? undefined : FieldValue.serverTimestamp(),
-      }),
-      { merge: true },
-    );
+    await db.runTransaction(async batch => {
+      const current = (await batch.get(conversationRef)).data();
+      if (current && (current.user_id !== input.actor_uid || current.customer_code !== input.customer_code || (input.stock_id && agentStockId(current) !== input.stock_id))) {
+        throw new HttpsError("permission-denied", "Esta conversa não está disponível.");
+      }
+      if (input.actor_role === "cliente") await authorizeAgentStock(batch, db, { uid: input.actor_uid, role: input.actor_role }, input.customer_code, input.stock_id);
+      batch.set(
+        conversationRef,
+        compactPayload({
+          id: conversationId,
+          customer_code: input.customer_code,
+          ...(input.stock_id ? { stock_id: input.stock_id } : {}),
+          user_id: input.actor_uid,
+          user_email: input.actor_email,
+          user_name: input.actor_name,
+          // O título é a primeira pergunta; não muda a cada mensagem.
+          title: current ? undefined : input.message.slice(0, 90),
+          status: "active",
+          last_message_at: answeredAt,
+          updated_at: FieldValue.serverTimestamp(),
+          created_at: current ? undefined : FieldValue.serverTimestamp(),
+        }),
+        { merge: true },
+      );
 
-    batch.set(db.collection(collectionNames.agentMessages).doc(userMessageId), {
-      id: userMessageId,
-      conversation_id: conversationId,
-      customer_code: input.customer_code,
-      user_id: input.actor_uid,
-      role: "user",
-      content: input.message,
-      ...(attachments.length ? { attachments } : {}),
-      // Leitura da nota: só o modelo lê, nas próximas mensagens da conversa.
-      ...(context ? { context } : {}),
-      created_at_iso: askedAt,
-      created_at: FieldValue.serverTimestamp(),
-      source,
+      batch.set(db.collection(collectionNames.agentMessages).doc(userMessageId), {
+        id: userMessageId,
+        conversation_id: conversationId,
+        customer_code: input.customer_code,
+        ...(input.stock_id ? { stock_id: input.stock_id } : {}),
+        user_id: input.actor_uid,
+        role: "user",
+        content: input.message,
+        ...(attachments.length ? { attachments } : {}),
+        // Leitura da nota: só o modelo lê, nas próximas mensagens da conversa.
+        ...(context ? { context } : {}),
+        created_at_iso: askedAt,
+        created_at: FieldValue.serverTimestamp(),
+        source,
+      });
+      batch.set(
+        db.collection(collectionNames.agentMessages).doc(assistantMessageId),
+        compactPayload({
+          id: assistantMessageId,
+          conversation_id: conversationId,
+          customer_code: input.customer_code,
+          ...(input.stock_id ? { stock_id: input.stock_id } : {}),
+          user_id: input.actor_uid,
+          role: "assistant",
+          content: answer.text,
+          tools_used: answer.tools_used,
+          draft: answer.draft,
+          created_at_iso: answeredAt,
+          created_at: FieldValue.serverTimestamp(),
+          source: answer.source,
+        }),
+      );
+      // Medição de uso (fase antes dos créditos): só o backend lê e grava.
+      batch.set(
+        db.collection(collectionNames.agentUsage).doc(assistantMessageId),
+        compactPayload({
+          id: assistantMessageId,
+          conversation_id: conversationId,
+          customer_code: input.customer_code,
+          ...(input.stock_id ? { stock_id: input.stock_id } : {}),
+          user_id: input.actor_uid,
+          role: input.actor_role,
+          model: answer.model,
+          source: answer.source,
+          tools_used: answer.tools_used,
+          tool_calls: answer.tools_used.length,
+          input_tokens: answer.input_tokens,
+          output_tokens: answer.output_tokens,
+          latency_ms: answer.latency_ms,
+          error: answer.error,
+          created_at_iso: answeredAt,
+          created_at: FieldValue.serverTimestamp(),
+        }),
+      );
+
     });
-    batch.set(
-      db.collection(collectionNames.agentMessages).doc(assistantMessageId),
-      compactPayload({
-        id: assistantMessageId,
-        conversation_id: conversationId,
-        customer_code: input.customer_code,
-        user_id: input.actor_uid,
-        role: "assistant",
-        content: answer.text,
-        tools_used: answer.tools_used,
-        draft: answer.draft,
-        created_at_iso: answeredAt,
-        created_at: FieldValue.serverTimestamp(),
-        source: answer.source,
-      }),
-    );
-    // Medição de uso (fase antes dos créditos): só o backend lê e grava.
-    batch.set(
-      db.collection(collectionNames.agentUsage).doc(assistantMessageId),
-      compactPayload({
-        id: assistantMessageId,
-        conversation_id: conversationId,
-        customer_code: input.customer_code,
-        user_id: input.actor_uid,
-        role: input.actor_role,
-        model: answer.model,
-        source: answer.source,
-        tools_used: answer.tools_used,
-        tool_calls: answer.tools_used.length,
-        input_tokens: answer.input_tokens,
-        output_tokens: answer.output_tokens,
-        latency_ms: answer.latency_ms,
-        error: answer.error,
-        created_at_iso: answeredAt,
-        created_at: FieldValue.serverTimestamp(),
-      }),
-    );
-
-    await batch.commit();
 
     // Conversa longa: o que sai da janela de mensagens vira resumo. Falha
     // aqui nunca derruba a resposta, que já foi gravada.
@@ -3389,7 +3432,7 @@ const chatWithAgentDuteFlow = ai.defineFlow(
       {
         type: "customer.message_sent",
         title: "Mensagem enviada ao Agent Dute",
-        description: input.message.slice(0, 180),
+        description: "Mensagem enviada ao Agent Dute",
         severity: "info",
         entity_type: "agent_conversation",
         entity_id: conversationId,
@@ -4866,6 +4909,7 @@ function clientDocumentProjection(
     id: documentId,
     document_id: documentId,
     customer_code: customerCode,
+    stock_id: payload.stock_id ?? before.stock_id,
     title,
     file_name: fileName,
     document_type: documentType,
@@ -5131,12 +5175,15 @@ export const mutateManagedEntity = onCall(async (request) => {
         (input.data as Record<string, unknown> | undefined)?.preco_unit,
       );
       const written = payload as Record<string, unknown>;
+      const stockId = agentStockId({ stock_id: written.stock_id ?? before.stock_id });
+      const itemCode = String(written.cod_cliente ?? before.cod_cliente ?? documentId);
       rememberCatalogPrice(transaction, db, {
         customerCode: String(
           written.customer_code ?? before.customer_code ?? DEFAULT_CUSTOMER,
         ),
-        skuCode: String(written.cod_cliente ?? documentId),
-        itemCode: String(written.cod_cliente ?? documentId),
+        stockId,
+        skuCode: stockId === "store" ? itemCode : String(written.sku_code ?? before.sku_code ?? written.cod_btg ?? before.cod_btg ?? documentId),
+        itemCode,
         unitCost: requested,
       });
     }
@@ -5488,6 +5535,9 @@ export const createDocumentUploadTarget = onCall(async (request) => {
   }
 
   const customerCode = requireCustomerScope(profile, input.customer_code);
+  const stock = isClientReceiptUpload
+    ? await db.runTransaction(tx => authorizeCustomerStock(tx, db, profile, customerCode, input.stock_id))
+    : undefined;
   const contentType = input.content_type.toLowerCase();
   const allowed = isClientReceiptUpload
     ? contentType === "application/pdf" ||
@@ -5511,8 +5561,9 @@ export const createDocumentUploadTarget = onCall(async (request) => {
   const objectPath = [
     "operational-documents",
     safeDocId(customerCode),
+    ...(stock && stock.stock_id !== "store" ? ["stocks", stock.stock_id] : []),
     new Date().toISOString().slice(0, 7),
-    `${Date.now()}-${safeFileName(input.file_name)}`,
+    `${randomUUID()}-${safeFileName(input.file_name)}`,
   ].join("/");
   const result = await createSignedWriteUploadTarget({
     objectPath,
@@ -6661,11 +6712,11 @@ export const createCustomerRequest = onCall(async (request) => {
   // O event_edition_id vindo do navegador já foi recusado acima e nunca passa daqui.
   const { agent_message_id, event_edition_id: _doEvento, ...input } = parsed.data;
   const customer_code = requireCustomerScope(profile, input.customer_code);
+  for (const attachment of input.attachments) assertOwnInvoicePath(attachment.storage_path, customer_code, input.stock_id);
   if (agent_message_id) {
+    const stock = await portalAgentScope(profile, input.stock_id);
     const tipo = input.type === "recebimento" ? "envio" : "pedido";
-    // A nota anexada no chat precisa estar na pasta do próprio cliente.
-    for (const attachment of input.attachments) assertOwnInvoicePath(attachment.storage_path, customer_code);
-    return sendAgentDraft(db, { messageId: agent_message_id, uid: profile.uid, customerCode: customer_code, tipo }, (idempotency_key) =>
+    return sendAgentDraft(db, { messageId: agent_message_id, uid: profile.uid, customerCode: customer_code, stockId: stock.stockId, tipo }, (idempotency_key) =>
       createCustomerRequestFlow({ ...input, idempotency_key, customer_code }, profile),
     );
   }
@@ -6821,6 +6872,7 @@ export const createInventoryMovement = onCall(async (request) => {
     db,
     {
       type,
+      stock_id: input.stock_id,
       quantity: input.qtde,
       customer_code,
       sku_code: input.cod_sku,
@@ -6843,6 +6895,7 @@ export const createInventoryMovement = onCall(async (request) => {
 // local (canReadOperations nas Firestore Rules) recebe também as de cada
 // prateleira. Só lê: nada é gravado.
 const StockDatesInput = z.object({
+  stock_id: z.string().trim().min(1).max(128).optional(),
   customer_code: z.string().trim().min(1).max(160).optional(),
   sku_code: z.string().trim().min(1).max(160),
 });
@@ -6855,7 +6908,10 @@ export const getStockDates = onCall(async (request) => {
   const parsed = StockDatesInput.safeParse(request.data ?? {});
   if (!parsed.success) throw new HttpsError("invalid-argument", "Informe o SKU do item.");
   const customerCode = requireCustomerScope(profile, parsed.data.customer_code);
-  const { datas, locais } = await lerDatasDoEstoque(db, customerCode, parsed.data.sku_code);
+  const stockId = profile.role === "cliente"
+    ? (await db.runTransaction(tx => authorizeCustomerStock(tx, db, profile, customerCode, parsed.data.stock_id))).stock_id
+    : parsed.data.stock_id;
+  const { datas, locais } = await lerDatasDoEstoque(db, customerCode, parsed.data.sku_code, stockId);
   return profile.role === "cliente" ? { datas } : { datas, locais };
 });
 
@@ -7287,6 +7343,7 @@ export const setUserAccess = onCall(async (request) => {
 });
 
 const SetClientItemArchivedSchema = z.object({
+  stock_id: z.string().trim().min(1).max(128).optional(),
   inventory_id: z.string().trim().min(1).max(300),
   archived: z.boolean(),
 });
@@ -7299,6 +7356,16 @@ export const setClientItemArchived = onCall(async (request) => {
 });
 
 // Eventos (docs/superpowers/specs/2026-11-26-eventos-design.md)
+
+const PortalStockDataSchema = z.object({ customer_code: z.string().optional(), stock_id: z.string().trim().min(1).max(128).optional() });
+
+export const readPortalStockData = onCall(async (request) => {
+  const profile = await getProfile(request);
+  const input = PortalStockDataSchema.extend({ view: z.literal("notifications").optional() }).parse(request.data ?? {});
+  const customerCode = requireCustomerScope(profile, input.customer_code);
+  if (input.view === "notifications") return readPortalNotificationsFor(db, profile, customerCode);
+  return readPortalStockDataFor(db, profile, customerCode, input.stock_id);
+});
 
 /** Portal › Eventos: sem id, a edição nasce em rascunho (e o evento, quando novo); com id, o patch pelo CAS. */
 export const saveEventEdition = onCall(async (request) => {
@@ -7320,7 +7387,7 @@ export const previewEventReservation = onCall(async (request) => {
   if (!eventPeriodsEnabled(PROJECT_ID)) throw new HttpsError("failed-precondition", "Reserva por período disponível na homologação.");
   const parsed = PreviewEventReservationSchema.safeParse(request.data);
   if (!parsed.success) throw new HttpsError("invalid-argument", "Confira a edição, as datas e as quantidades da reserva.");
-  return previewEditionReservation(db, requireCustomerScope(profile, parsed.data.customer_code), parsed.data);
+  return previewEditionReservation(db, requireCustomerScope(profile, parsed.data.customer_code), parsed.data, profile);
 });
 
 /** Envia o rascunho à Dutelog (rascunho → enviado); com itens, a solicitação nasce na mesma transação. Recibo e evento. */
@@ -7464,6 +7531,7 @@ export const cancelShipmentNotice = onCall(async (request) => {
 });
 
 const UploadShipmentAttachmentSchema = z.object({
+  stock_id: z.string().trim().min(1).max(128).optional(),
   file_name: z.string().trim().min(1).max(240),
   content_type: z.string().trim().min(1).max(120),
   // 15 MB em base64 dão 20.971.520 caracteres (ver SHIPMENT_ATTACHMENT_MAX_BYTES).
@@ -7483,13 +7551,15 @@ export const uploadShipmentAttachment = onCall({ timeoutSeconds: 60 }, async (re
   }
   const input = UploadShipmentAttachmentSchema.parse(request.data ?? {});
   const customerCode = requireCustomerScope(profile);
+  const stock = await db.runTransaction(tx => authorizeCustomerStock(tx, db, profile, customerCode, input.stock_id));
   const { contentType, buffer } = decodeShipmentAttachment(input);
   const bucketName = documentBucketName();
   const objectPath = [
     "operational-documents",
     safeDocId(customerCode),
+    ...(stock.stock_id === "store" ? [] : ["stocks", stock.stock_id]),
     new Date().toISOString().slice(0, 7),
-    `${Date.now()}-${safeFileName(input.file_name)}`,
+    `${randomUUID()}-${safeFileName(input.file_name)}`,
   ].join("/");
   const token = randomUUID();
   try {
@@ -7650,6 +7720,7 @@ export const assignRequestNumbers = onCall({ timeoutSeconds: 300 }, async (reque
 });
 
 const ReadShipmentInvoiceSchema = z.object({
+  stock_id: z.string().trim().min(1).max(128).optional(),
   storage_path: z.string().trim().min(1).max(900),
   content_type: z.string().trim().min(1).max(120),
 });
@@ -7684,7 +7755,8 @@ export const readShipmentInvoice = onCall({ timeoutSeconds: 120 }, async (reques
   }
   const input = ReadShipmentInvoiceSchema.parse(request.data ?? {});
   const customerCode = requireCustomerScope(profile);
-  return readInvoiceForCustomer(profile, customerCode, input.storage_path, input.content_type, "leitura_nota");
+  const scope = await portalAgentScope(profile, input.stock_id);
+  return readInvoiceForCustomer(profile, customerCode, input.storage_path, input.content_type, "leitura_nota", scope.stockId);
 });
 
 /** Lê a NF do Storage do cliente e casa os itens com o estoque (Envios e chat do Agent Dute). */
@@ -7694,8 +7766,9 @@ async function readInvoiceForCustomer(
   rawStoragePath: string,
   rawContentType: string,
   source: "leitura_nota" | "leitura_nota_chat",
+  stockId?: string,
 ) {
-  const storagePath = assertOwnInvoicePath(rawStoragePath, customerCode);
+  const storagePath = assertOwnInvoicePath(rawStoragePath, customerCode, stockId);
   const contentType = rawContentType.toLowerCase();
   if (!READABLE_INVOICE_TYPES.includes(contentType)) {
     throw new HttpsError("invalid-argument", "Use a nota em PDF ou foto.");
@@ -7733,7 +7806,7 @@ async function readInvoiceForCustomer(
         .collection(collectionNames.clientInventory)
         .where("customer_code", "==", customerCode)
         .get();
-      const catalog = inventory.docs.map((doc) => {
+      const catalog = inventory.docs.filter(doc => !stockId || agentStockId(doc.data()) === stockId).map((doc) => {
         const data = doc.data();
         return {
           client_item_code: String(data.client_item_code ?? ""),
@@ -8159,18 +8232,40 @@ export const seedAgentPlaybooks = onCall(async (request) => {
 // Uma resposta pode encadear várias consultas; 60 s (padrão) era curto.
 // Com httpsCallable(...).stream() a tela recebe a resposta aos pedaços;
 // chamada comum continua recebendo só o resultado final.
+async function portalAgentScope(profile: Profile, stockId?: unknown) {
+  if (profile.role !== "cliente") return { stockId: undefined, stockName: undefined, managedStocks: false };
+  const code = requireCustomerScope(profile);
+  return db.runTransaction(async tx => {
+    const registry = await agentStockRegistry(tx, db, profile, code);
+    const id = agentStockId({ stock_id: stockId });
+    const stock = registry.stocks.find(s => s.stock_id === id);
+    if (!stock) throw new HttpsError("permission-denied", "Você não tem acesso a este estoque.");
+    return { stockId: id, stockName: stock.name, managedStocks: registry.managed };
+  });
+}
+
+export const getPortalStockChatHistory = onCall(async request => {
+  const profile = await getProfile(request);
+  const input = z.object({ conversation_id: z.string().trim().min(1).max(200).refine(id => !id.includes("/")).optional(), stock_id: z.string().max(128).optional() }).parse(request.data ?? {});
+  return portalStockChatHistory(db, profile, input.conversation_id, input.stock_id);
+});
+
 export const chatWithAgentDute = onCall({ timeoutSeconds: 180 }, async (request, response) => {
   const profile = await getProfile(request);
   const input = AgentChatSchema.parse(request.data ?? {});
   const customer_code = requireCustomerScope(profile);
+  const scope = await portalAgentScope(profile, request.data?.stock_id);
   if (input.attachments?.length) {
     if (profile.role !== "cliente") {
       throw new HttpsError("permission-denied", "Anexar nota no chat é do portal do cliente.");
     }
-    for (const attachment of input.attachments) assertOwnInvoicePath(attachment.storage_path, customer_code);
+    for (const attachment of input.attachments) assertOwnInvoicePath(attachment.storage_path, customer_code, scope.stockId);
   }
   const { stream, output } = chatWithAgentDuteFlow.stream({
     ...input,
+    stock_id: scope.stockId,
+    managed_stocks: scope.managedStocks,
+    stock_name: scope.stockName,
     attachments: input.attachments ?? undefined,
     customer_code,
     actor_uid: profile.uid,
@@ -8190,13 +8285,14 @@ export const chatWithAgentDute = onCall({ timeoutSeconds: 180 }, async (request,
 
 // ------------------------------------------------- rotinas do Agent Dute
 
-function routineOwner(profile: Profile) {
-  return { uid: profile.uid, customerCode: requireCustomerScope(profile), role: profile.role, name: profile.name };
+async function routineOwner(profile: Profile, stockId?: unknown) {
+  const scope = await portalAgentScope(profile, stockId);
+  return { stockId: scope.stockId, uid: profile.uid, customerCode: requireCustomerScope(profile), role: profile.role, name: profile.name };
 }
 
 export const listAgentRoutines = onCall(async (request) => {
   const profile = await getProfile(request);
-  return { routines: await listRoutines(db, routineOwner(profile)) };
+  return { routines: await listRoutines(db, await routineOwner(profile, request.data?.stock_id)) };
 });
 
 /** Cria ou altera uma rotina. Pelo cartão do chat, a mesma mensagem não cria duas. */
@@ -8206,10 +8302,10 @@ export const saveAgentRoutine = onCall(async (request) => {
   if (!parsed.success) {
     throw new HttpsError("invalid-argument", parsed.error.issues[0]?.message ?? "Rotina inválida.");
   }
-  const owner = routineOwner(profile);
+  const owner = await routineOwner(profile, request.data?.stock_id);
   const { agent_message_id, ...input } = parsed.data;
   if (agent_message_id && !input.id) {
-    return sendAgentDraft(db, { messageId: agent_message_id, uid: owner.uid, customerCode: owner.customerCode, tipo: "rotina" }, async (key) => {
+    return sendAgentDraft(db, { messageId: agent_message_id, uid: owner.uid, customerCode: owner.customerCode, stockId: owner.stockId, tipo: "rotina" }, async (key) => {
       const saved = await saveRoutine(db, owner, input, new Date(), key);
       return { id: saved.id, request_number: saved.name };
     });
@@ -8220,18 +8316,18 @@ export const saveAgentRoutine = onCall(async (request) => {
 export const deleteAgentRoutine = onCall(async (request) => {
   const profile = await getProfile(request);
   const input = z.object({ id: z.string().trim().min(1).max(120) }).parse(request.data ?? {});
-  return deleteRoutine(db, routineOwner(profile), input.id);
+  return deleteRoutine(db, await routineOwner(profile, request.data?.stock_id), input.id);
 });
 
 /** "Rodar agora" no editor: roda já, sem mexer na agenda. No máximo uma vez a cada 5 minutos. */
 export const runAgentRoutineNow = onCall({ timeoutSeconds: 180 }, async (request) => {
   const profile = await getProfile(request);
-  const owner = routineOwner(profile);
+  const owner = await routineOwner(profile, request.data?.stock_id);
   const input = z.object({ id: z.string().trim().min(1).max(120) }).parse(request.data ?? {});
   const ref = db.collection(ROUTINES_COLLECTION).doc(input.id);
   const data = (await ref.get()).data();
   if (!data) throw new HttpsError("not-found", "Rotina não encontrada.");
-  if (data.user_id !== owner.uid || data.customer_code !== owner.customerCode) {
+  if (data.user_id !== owner.uid || data.customer_code !== owner.customerCode || (owner.stockId && agentStockId(data) !== owner.stockId)) {
     throw new HttpsError("permission-denied", "Esta rotina é de outra pessoa.");
   }
   if (typeof data.last_run_at === "string" && Date.now() - Date.parse(data.last_run_at) < 5 * 60_000) {
@@ -8241,6 +8337,7 @@ export const runAgentRoutineNow = onCall({ timeoutSeconds: 180 }, async (request
     id: input.id,
     user_id: owner.uid,
     customer_code: owner.customerCode,
+    stock_id: owner.stockId,
     name: String(data.name ?? ""),
     prompt: String(data.prompt ?? ""),
     conversation_id: String(data.conversation_id ?? `routine_${input.id}`),
@@ -8255,9 +8352,15 @@ export const runAgentRoutines = onSchedule(
   { schedule: "every 15 minutes", timeZone: "America/Sao_Paulo", timeoutSeconds: 540, memory: "512MiB" },
   async () => {
     // Onde o agente do núcleo está liberado, as rotinas rodam lá (runDuteRoutines).
-    if (routinesRunInCore(PROJECT_ID)) return;
     const started = Date.now();
-    const due = await claimDueRoutines(db, new Date());
+    const scopedPortalRoutine = async (uid: string, code: string) => {
+      const [user, registry] = await Promise.all([
+        db.collection("users").doc(uid).get(),
+        db.collection("client_access").doc(code).collection("stocks").limit(1).get(),
+      ]);
+      return user.get("role") === "cliente" && !registry.empty;
+    };
+    const due = await claimDueRoutines(db, new Date(), 20, routinesRunInCore(PROJECT_ID) ? scopedPortalRoutine : undefined);
     for (const routine of due) {
       // Deixa folga para não estourar o tempo da tarefa; o que sobrar vai na próxima.
       if (Date.now() - started > 420_000) {
@@ -8304,11 +8407,13 @@ export const runAccountRetention = onSchedule(
  */
 async function runRoutine(routine: DueRoutine) {
   let profile: Profile;
+  let stockScope: Awaited<ReturnType<typeof portalAgentScope>>;
   try {
     profile = await loadProfile(routine.user_id);
     // A mesma barreira das callables: papel que o WMS não atende ou cliente
     // sem armazenagem pausa a rotina.
     await assertWmsAccess(profile);
+    stockScope = await portalAgentScope(profile, routine.stock_id);
   } catch {
     await recordRoutineRun(db, routine, { status: "no_access" });
     return;
@@ -8321,7 +8426,7 @@ async function runRoutine(routine: DueRoutine) {
   try {
     const now = new Date();
     const askedAt = now.toISOString();
-    const scope: AgentScope = { customerCode, audience: knowledgeAudienceForRole(profile.role) };
+    const scope: AgentScope = { ...stockScope, customerCode, audience: knowledgeAudienceForRole(profile.role) };
     const question = routinePrompt(routine, now);
     const answer = await generateAgentDuteReply({
       message: question,
@@ -8335,71 +8440,80 @@ async function runRoutine(routine: DueRoutine) {
     const conversationRef = db.collection(collectionNames.agentConversations).doc(routine.conversation_id);
     const userMessageId = newDocId("msg_user");
     const assistantMessageId = newDocId("msg_agent");
-    const batch = db.batch();
-    batch.set(
-      conversationRef,
-      compactPayload({
-        id: routine.conversation_id,
-        customer_code: customerCode,
-        user_id: profile.uid,
-        user_email: profile.email,
-        user_name: profile.name,
-        title: `Rotina: ${routine.name}`.slice(0, 90),
-        routine_id: routine.id,
-        status: "active",
-        last_message_at: answeredAt,
-        updated_at: FieldValue.serverTimestamp(),
-      }),
-      { merge: true },
-    );
-    batch.set(db.collection(collectionNames.agentMessages).doc(userMessageId), {
-      id: userMessageId,
-      conversation_id: routine.conversation_id,
-      customer_code: customerCode,
-      user_id: profile.uid,
-      role: "user",
-      content: routine.prompt,
-      created_at_iso: askedAt,
-      created_at: FieldValue.serverTimestamp(),
-      source: "rotina",
-    });
-    batch.set(
-      db.collection(collectionNames.agentMessages).doc(assistantMessageId),
-      compactPayload({
-        id: assistantMessageId,
+    await db.runTransaction(async batch => {
+      const current = (await batch.get(conversationRef)).data();
+      if (current && (current.user_id !== profile.uid || current.customer_code !== customerCode || (stockScope.stockId && agentStockId(current) !== stockScope.stockId))) {
+        throw new HttpsError("permission-denied", "Esta conversa não está disponível.");
+      }
+      if (profile.role === "cliente") await authorizeAgentStock(batch, db, profile, customerCode, stockScope.stockId);
+      batch.set(
+        conversationRef,
+        compactPayload({
+          id: routine.conversation_id,
+          customer_code: customerCode,
+          ...(stockScope.stockId ? { stock_id: stockScope.stockId } : {}),
+          user_id: profile.uid,
+          user_email: profile.email,
+          user_name: profile.name,
+          title: `Rotina: ${routine.name}`.slice(0, 90),
+          routine_id: routine.id,
+          status: "active",
+          last_message_at: answeredAt,
+          updated_at: FieldValue.serverTimestamp(),
+        }),
+        { merge: true },
+      );
+      batch.set(db.collection(collectionNames.agentMessages).doc(userMessageId), {
+        id: userMessageId,
         conversation_id: routine.conversation_id,
         customer_code: customerCode,
+        ...(stockScope.stockId ? { stock_id: stockScope.stockId } : {}),
         user_id: profile.uid,
-        role: "assistant",
-        content: answer.text,
-        tools_used: answer.tools_used,
-        draft: answer.draft,
-        created_at_iso: answeredAt,
+        role: "user",
+        content: routine.prompt,
+        created_at_iso: askedAt,
         created_at: FieldValue.serverTimestamp(),
-        source: answer.source,
-      }),
-    );
-    batch.set(
-      db.collection(collectionNames.agentUsage).doc(assistantMessageId),
-      compactPayload({
-        id: assistantMessageId,
-        conversation_id: routine.conversation_id,
-        customer_code: customerCode,
-        user_id: profile.uid,
-        role: profile.role,
-        model: answer.model,
         source: "rotina",
-        tools_used: answer.tools_used,
-        tool_calls: answer.tools_used.length,
-        input_tokens: answer.input_tokens,
-        output_tokens: answer.output_tokens,
-        latency_ms: answer.latency_ms,
-        error: answer.error,
-        created_at_iso: answeredAt,
-        created_at: FieldValue.serverTimestamp(),
-      }),
-    );
-    await batch.commit();
+      });
+      batch.set(
+        db.collection(collectionNames.agentMessages).doc(assistantMessageId),
+        compactPayload({
+          id: assistantMessageId,
+          conversation_id: routine.conversation_id,
+          customer_code: customerCode,
+          ...(stockScope.stockId ? { stock_id: stockScope.stockId } : {}),
+          user_id: profile.uid,
+          role: "assistant",
+          content: answer.text,
+          tools_used: answer.tools_used,
+          draft: answer.draft,
+          created_at_iso: answeredAt,
+          created_at: FieldValue.serverTimestamp(),
+          source: answer.source,
+        }),
+      );
+      batch.set(
+        db.collection(collectionNames.agentUsage).doc(assistantMessageId),
+        compactPayload({
+          id: assistantMessageId,
+          conversation_id: routine.conversation_id,
+          customer_code: customerCode,
+          ...(stockScope.stockId ? { stock_id: stockScope.stockId } : {}),
+          user_id: profile.uid,
+          role: profile.role,
+          model: answer.model,
+          source: "rotina",
+          tools_used: answer.tools_used,
+          tool_calls: answer.tools_used.length,
+          input_tokens: answer.input_tokens,
+          output_tokens: answer.output_tokens,
+          latency_ms: answer.latency_ms,
+          error: answer.error,
+          created_at_iso: answeredAt,
+          created_at: FieldValue.serverTimestamp(),
+        }),
+      );
+    });
     await recordRoutineRun(db, routine, { status: "ok" });
   } catch (error) {
     await recordRoutineRun(db, routine, { status: "failed", error: error instanceof Error ? error.message : String(error) });
@@ -8693,3 +8807,9 @@ export const openAreaPutaway = onCall(async (request) => {
 
 /** Adaptador externo autenticado; só o gateway é documentado para consumidores. */
 export const duteArmazenagemApi = onRequest({ cors: false, invoker: "public", timeoutSeconds: 60 }, httpModuleHandler(createModuleHandler(db, PROJECT_ID, (token) => getAuth().verifyIdToken(token, true), armazenagemApi)));
+
+const customerStocks = customerStockHandlers(db, getProfile, requireAccessWrite);
+export const listCustomerStocks = onCall(customerStocks.list);
+export const getCustomerStockManagement = onCall(customerStocks.management);
+export const createCustomerStock = onCall(customerStocks.create);
+export const setCustomerStockAccess = onCall(customerStocks.setAccess);

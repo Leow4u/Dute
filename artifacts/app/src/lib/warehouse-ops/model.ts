@@ -104,6 +104,8 @@ export type WarehouseTask = {
   sku_code?: string | null;
   customer?: string | null;
   customer_code?: string | null;
+  stock_id?: string | null;
+  stock_name?: string | null;
   supplier?: string | null;
   cancellation_reason?: "duplicate" | "mistake" | "other" | null;
   cancellation_note?: string | null;

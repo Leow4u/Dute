@@ -19,6 +19,7 @@ import { relerDoZero } from "@/lib/carregando/reler-do-zero";
 import { useEspera } from "@/lib/carregando/use-espera";
 import { useLeituraComFalha } from "@/lib/carregando/use-leitura-com-falha";
 import { ehFaltaDeConexao } from "@/lib/conexao";
+import { usePortalStock } from "@/lib/portal/stock-context";
 import { cn } from "@/lib/utils";
 
 type Numberish = number | string | null | undefined;
@@ -92,6 +93,7 @@ export type InventoryCategory = {
 };
 
 export type InventoryItem = {
+  stock_id?: string;
   id?: string;
   sku_code?: string;
   sku?: string;
@@ -222,6 +224,7 @@ export type ClientRequestItemObject = {
 export type ClientRequestItem = string | ClientRequestItemObject;
 
 export type ClientRequest = {
+  stock_id?: string;
   destination?: string;
   due_at?: string;
   cancelamento_pendente?: boolean;
@@ -430,24 +433,26 @@ export function comSaldoDoPedido(overview: ClientOverview): ClientOverview {
   const alterados = overview.request_history?.filter((pedido) => pedido.reserva_no_cache);
   if (!alterados?.length) return overview;
   const itensDoEstoque = getInventoryItems(overview);
-  const skuPorCodigo = new Map(itensDoEstoque.map((item) => [inventoryItemClientCode(item), inventoryItemSku(item)]));
+  const chave = (estoque: string | undefined, codigo: string) => JSON.stringify([estoque || "store", codigo]);
+  const skuPorCodigo = new Map(itensDoEstoque.map((item) => [chave(item.stock_id, inventoryItemClientCode(item)), inventoryItemSku(item)]));
   const ajustes = new Map<string, number>();
   for (const pedido of alterados) {
     const sinal = pedido.reserva_no_cache === "reservar" ? 1 : -1;
     for (const item of pedido.items ?? []) {
       if (typeof item === "string") continue;
-      const codigo = item.sku_code ?? skuPorCodigo.get(item.client_item_code ?? "") ?? item.client_item_code;
+      const codigo = item.sku_code ?? skuPorCodigo.get(chave(pedido.stock_id, item.client_item_code ?? "")) ?? item.client_item_code;
       if (!codigo) continue;
       const quantidade = Number(item.quantity);
       if (quantidade > 0 && Number.isFinite(quantidade)) {
-        ajustes.set(codigo, (ajustes.get(codigo) ?? 0) + sinal * quantidade);
+        const saldo = chave(pedido.stock_id, codigo);
+        ajustes.set(saldo, (ajustes.get(saldo) ?? 0) + sinal * quantidade);
       }
     }
   }
   if (!ajustes.size) return overview;
   let alteracao = 0;
   const items = itensDoEstoque.map((item) => {
-    const codigo = inventoryItemSku(item);
+    const codigo = chave(item.stock_id, inventoryItemSku(item));
     const ajuste = ajustes.get(codigo) ?? 0;
     if (!ajuste) return item;
     const disponivel = inventoryItemAvailable(item);
@@ -468,18 +473,27 @@ export function comSaldoDoPedido(overview: ClientOverview): ClientOverview {
   };
 }
 
-export function useClientOverview() {
+export function overviewKey(accessKey?: string, stockId?: string) {
+  const base = accessKey ? [...clientOverviewQueryKey, accessKey] : clientOverviewQueryKey;
+  return stockId && accessKey ? [...base, stockId] : base;
+}
+
+export function useClientOverview(stockId?: string) {
+  const { accessKey, loading, managed, error } = usePortalStock();
+  const key = overviewKey(accessKey, stockId);
   const client = useQueryClient();
   return useQuery<ClientOverview, Error>({
-    queryKey: clientOverviewQueryKey,
+    queryKey: key,
     queryFn: ({ signal }) => {
       // Uma releitura em outra aba do portal ou ao voltar à janela não apaga as operações ainda em voo.
       // Cada uma invalida a consulta ao terminar. A última busca as projeções já gravadas.
-      const atual = client.getQueryData<ClientOverview>(clientOverviewQueryKey);
+      const atual = client.getQueryData<ClientOverview>(key);
       if (atual?.request_history?.some((p) => p.status === "enviando" || p.cancelamento_pendente)) return atual;
-      return fetchJson<ClientOverview>("/api/client/overview", { signal });
+      return fetchJson<ClientOverview>(stockId && accessKey ? `/api/client/overview?stock_id=${encodeURIComponent(stockId)}` : "/api/client/overview", { signal });
     },
     select: comSaldoDoPedido,
+    enabled: !loading && !error,
+    refetchInterval: managed ? 30_000 : false,
     staleTime: 60_000,
   });
 }
@@ -509,6 +523,7 @@ export type ClientRequestAttachment = {
 };
 
 export type CreateClientRequestPayload = {
+  stock_id?: string;
   type: "retirada" | "recebimento" | "ajuste" | "suporte";
   priority?: string;
   title?: string;
@@ -539,6 +554,7 @@ export async function createClientRequest(payload: CreateClientRequestPayload) {
 }
 
 type ClientDataBoundaryProps = {
+  stockId?: string;
   children: (overview: ClientOverview) => ReactNode;
   /** O título da tela, à vista enquanto o portal lê: a tela nasce com o título dela (carregamento v2). */
   titulo?: string;
@@ -561,14 +577,16 @@ type ClientDataBoundaryProps = {
  * falar, com "Tentar de novo". A estrutura em volta da tela é sempre a mesma,
  * para a faixa entrar e sair sem montar a tela de novo.
  */
-export function ClientDataBoundary({ children, titulo, largura }: ClientDataBoundaryProps) {
-  const leitura = useClientOverview();
+export function ClientDataBoundary({ children, titulo, largura, stockId }: ClientDataBoundaryProps) {
+  const selection = usePortalStock();
+  const leitura = useClientOverview(stockId);
   const overview = useLeituraComFalha(leitura);
   // A nova tentativa no relógio da espera: "Tentando de novo…" só aos 300 ms, e pelo menos 500 ms. Só a da falha
   // na tela: a primeira leitura não conta, senão o aviso nasceria dizendo "Tentando de novo…".
   const tentando = useTentandoNoRelogio(leitura.isFetching && overview.isError && !overview.data);
 
-  if (overview.isLoading) {
+  if (selection.error) return <ClientModuleError semConexao={ehFaltaDeConexao(selection.error)} tentando={selection.loading} onTentar={selection.retry} />;
+  if (selection.loading || overview.isLoading) {
     return <ClientModuleLoading titulo={titulo} largura={largura} />;
   }
 
@@ -742,7 +760,7 @@ type ClientModuleErrorProps = {
  * tem 44 px, e, ocupado, fica `aria-disabled`, nunca `disabled`. A nova
  * tentativa que falha de novo antes de 300 ms não pisca o botão.
  */
-function ClientModuleError({ semConexao, tentando, onTentar }: ClientModuleErrorProps) {
+export function ClientModuleError({ semConexao, tentando, onTentar }: ClientModuleErrorProps) {
   return (
     <main className="flex h-full min-h-0 w-full items-center justify-center overflow-hidden bg-background px-4 py-5 sm:px-6 lg:px-8">
       <div className="mx-auto w-full max-w-3xl">

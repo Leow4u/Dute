@@ -72,6 +72,7 @@ async function servir(entrada: RequestInfo | URL) {
     const presos = estado.saldosPresos;
     if (presos) await new Promise<void>((soltar) => presos.push(soltar));
     return resposta({
+      has_more: false,
       items: ["BTG-000001", "BTG-000002", "BTG-000003"].map((sku) => ({ sku_code: sku, customer_code: "BTG Pactual", location_id: "A-01", qty_available: estado.disponivel })),
     });
   }
@@ -220,7 +221,7 @@ describe("Para aprovar enquanto os saldos são lidos", () => {
         "Para aprovar",
         /^\d+$/,
         /^Pedido 104[235]$/,
-        /^Retirada · BTG Pactual · \d+ itens · \d+ un\.$/,
+        /^Retirada · BTG Pactual · Origem · STORE · \d+ itens · \d+ un\.$/,
         "há 25 min",
         /^· há \d+ min$/,
         "·",
@@ -284,7 +285,7 @@ describe("a espera do saldo sem salto, sem piscar e com o foco", () => {
     const celula = espera!.parentElement!;
     expect(celula.className).toContain("grid");
     const resumo = Array.from(celula.children).find((filho) => filho !== espera) as HTMLElement | undefined;
-    expect(resumo?.textContent).toMatch(/^Retirada · BTG Pactual · 3 itens · 12 un\./);
+    expect(resumo?.textContent).toMatch(/^Retirada · BTG Pactual · Origem · STORE · 3 itens · 12 un\./);
     expect(resumo!.className).toContain("invisible");
     expect(resumo!.getAttribute("aria-hidden")).toBe("true");
     for (const filho of [espera!, resumo!]) {

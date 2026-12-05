@@ -1,0 +1,54 @@
+import { useQuery } from "@tanstack/react-query";
+import { httpsCallable } from "firebase/functions";
+
+import { fetchWarehouseRows } from "@/lib/warehouse-rows";
+import { firebaseApp } from "@/lib/firebase";
+import { functionsDoApp } from "@/lib/firebase-functions";
+import { SEM_CONEXAO, callableSemResposta } from "@/lib/conexao";
+import { mensagemDoErro } from "@/lib/operacao/api";
+
+export type CustomerStock = { stock_id: string; name: string };
+export type ManagedStock = CustomerStock & { allowed_user_ids: string[]; legacy_open: boolean };
+export type StockUser = { uid: string; name: string; email: string };
+type Management = { stocks: ManagedStock[]; users: StockUser[] };
+
+async function callStock<T>(name: string, data: Record<string, unknown>) {
+  if (!firebaseApp) throw new Error("Firebase não configurado.");
+  try {
+    return (await httpsCallable<Record<string, unknown>, T>(functionsDoApp(firebaseApp), name)(data)).data;
+  } catch (error) {
+    throw new Error(callableSemResposta(error) ? SEM_CONEXAO : mensagemDoErro(error));
+  }
+}
+
+export function useCustomerStocks(customerCode: string, enabled = true) {
+  return useQuery({
+    queryKey: ["customer-stocks", customerCode],
+    queryFn: () => callStock<{ stocks: CustomerStock[] }>("listCustomerStocks", { customer_code: customerCode }),
+    staleTime: 60_000,
+    enabled: Boolean(customerCode && enabled),
+  });
+}
+
+export function useStockManagement(customerCode: string) {
+  return useQuery({
+    queryKey: ["stock-management", customerCode],
+    queryFn: () => callStock<Management>("getCustomerStockManagement", { customer_code: customerCode }),
+  });
+}
+
+export function saveStock(customerCode: string, name: string, allowed: string[], stockId?: string) {
+  const scope = { customer_code: customerCode, allowed_user_ids: allowed };
+  return stockId
+    ? callStock<ManagedStock>("setCustomerStockAccess", { ...scope, stock_id: stockId })
+    : callStock<ManagedStock>("createCustomerStock", { ...scope, name });
+}
+
+export function useStockSkus(enabled = true) {
+  return useQuery({
+    queryKey: ["estoque", "skus", "all-pages"],
+    enabled,
+    queryFn: async () => ({ items: await fetchWarehouseRows<Record<string, unknown>>("/api/skus?limit=2000") }),
+    refetchInterval: 120_000,
+  });
+}

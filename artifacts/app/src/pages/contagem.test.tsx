@@ -35,6 +35,7 @@ type Rodadas = {
 };
 
 const estado = vi.hoisted(() => ({
+  busca: "",
   sessao: { data: undefined, isLoading: true, isError: false, error: null } as Sessao,
   rodadas: { aberta: null, anteriores: [], registradas: [], carregando: false, falhou: false } as Rodadas,
   navegar: vi.fn(),
@@ -78,7 +79,7 @@ vi.mock("@/lib/warehouse-ops/use-rodadas", () => ({
   useRodadasDaContagem: () => ({ ...estado.rodadas, leitura: { tentando: false, tentar: () => undefined, falta: estado.rodadas.falhou ? "servidor" : null, lidaEm: estado.rodadas.falhou ? null : 1 } }),
 }));
 vi.mock("@/lib/wms/rodadas", () => ({ iniciarContagem, concluirContagem }));
-vi.mock("wouter", async (original) => ({ ...(await original<typeof import("wouter")>()), useLocation: () => ["/wms/contagem", estado.navegar] }));
+vi.mock("wouter", async (original) => ({ ...(await original<typeof import("wouter")>()), useSearch: () => estado.busca, useLocation: () => ["/wms/contagem", estado.navegar] }));
 
 import { RODADA_DA_RECONTAGEM_GERAL } from "@/lib/warehouse-ops/recontagem-por-caixa";
 
@@ -145,6 +146,7 @@ async function clicar(rotulo: string) {
 }
 
 beforeEach(() => {
+  estado.busca = "";
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   estado.navegar.mockReset();
@@ -166,6 +168,22 @@ afterEach(() => {
 });
 
 describe("Estoque › Contagem, a page da entrada", () => {
+  it("inicia a rodada no INSTITUCIONAL sem redirecionar para a abertura do STORE", async () => {
+    estado.busca = "customer_code=BTG+Pactual&stock_id=institucional";
+    estado.sessao = { data: undefined, isLoading: true, isError: false, error: null };
+    iniciarContagem.mockResolvedValue({ round_id: "rodada-inst", title: "Contagem institucional" });
+    await montar();
+    await esperar(() => Boolean(botaoPeloRotulo(document.body, "Iniciar contagem")), "a contagem do institucional");
+    const folha = document.body.querySelector<HTMLAnchorElement>('a[href*="/estoque/contagem/folha"]')!;
+    expect(new URL(folha.href).searchParams.get("stock_id")).toBe("institucional");
+    await clicar("Iniciar contagem");
+    await esperar(() => naTela().includes("Alcance"), "o diálogo");
+    await clicar("Iniciar contagem");
+    await esperar(() => iniciarContagem.mock.calls.length > 0, "a chamada");
+    expect(iniciarContagem.mock.calls[0]![0]).toMatchObject({ customer_code: "BTG Pactual", stock_id: "institucional", scope: "general" });
+    expect(estado.navegar).not.toHaveBeenCalled();
+  });
+
   it("a sessão concluída sem rodada aberta: a entrada com Iniciar contagem e a abertura em Anteriores, sem redirecionar", async () => {
     estado.sessao = { data: CONCLUIDA, isLoading: false, isError: false, error: null };
     await montar();
@@ -230,9 +248,9 @@ describe("Estoque › Contagem, a page da entrada", () => {
     await clicar("Iniciar contagem");
     await esperar(() => iniciarContagem.mock.calls.length > 0, "a chamada");
     const corpo = iniciarContagem.mock.calls[0]![0] as Record<string, unknown>;
-    expect(corpo).toMatchObject({ customer_code: "BTG Pactual", scope: "general" });
+    expect(corpo).toMatchObject({ customer_code: "BTG Pactual", stock_id: "store", scope: "general" });
     expect(typeof corpo.idempotency_key).toBe("string");
-    expect(Object.keys(corpo).sort()).toEqual(["customer_code", "idempotency_key", "scope"]);
+    expect(Object.keys(corpo).sort()).toEqual(["customer_code", "idempotency_key", "scope", "stock_id"]);
     await esperar(() => estado.toast.length > 0, "o aviso");
     expect(estado.toast[0]).toEqual({ title: "Contagem iniciada", description: "Contagem geral · 19/11/2026" });
     await esperar(() => !naTela().includes("Alcance"), "o diálogo fechado");

@@ -367,6 +367,47 @@ def has_stage(document: dict[str, Any]) -> bool:
     return STAGE_FIELD in document.get("fields", {})
 
 
+def stock_access_customer(name: str) -> str | None:
+    path = document_path(name).split("/")
+    if len(path) == 4 and path[0] == "client_access" and path[2] == "stocks":
+        return path[1]
+    return None
+
+
+def stock_access_blockers(
+    to_delete: list[str], *, project_id: str, database: str, token: str
+) -> list[str]:
+    if not {"customers", "client_access"}.intersection(to_delete):
+        return []
+    # O grupo alcança inclusive um cadastro cujo documento pai não existe.
+    # Basta o nome do documento: o reset nunca lê a lista de usuários.
+    url = f"https://firestore.googleapis.com/v1/projects/{project_id}/databases/{database}/documents:runQuery"
+    result = request_json(
+        url, project_id=project_id, token=token, method="POST",
+        payload={"structuredQuery": {
+            "from": [{"collectionId": "stocks", "allDescendants": True}],
+            "select": {"fields": [{"fieldPath": "__name__"}]},
+        }},
+    )
+    if not isinstance(result, list):
+        raise RuntimeError("Resposta inesperada ao consultar os estoques cadastrados.")
+    customers = set()
+    for entry in result:
+        if "document" in entry:
+            customer = stock_access_customer(entry["document"]["name"])
+            if customer is not None:
+                customers.add(customer)
+    return sorted(customers)
+
+
+def stock_access_message(customers: list[str]) -> str:
+    return (
+        f"Há estoques com acesso configurado para {', '.join(customers)}. "
+        "Apagar o cliente ou seu contrato deixaria esses acessos sem cadastro. "
+        "Mantenha a estrutura com --keep customers --keep client_profiles --keep client_access."
+    )
+
+
 def customers_blocking(
     snapshot: dict[str, list[dict[str, Any]]],
     to_delete: list[str],
@@ -458,6 +499,8 @@ def delete_writes(
             if not removable(collection, document, control_name=control_name):
                 continue
             name = str(document["name"])
+            if stock_access_customer(name) is not None:
+                raise RuntimeError("A zeragem preserva o cadastro e os acessos de estoque: " + document_path(name))
             if comercial_path(name):
                 raise RuntimeError(
                     "A zeragem não apaga dado do Comercial: " + document_path(name)
@@ -913,7 +956,16 @@ def main(argv: list[str] | None = None) -> int:
         control=control,
         control_name=control_name,
     )
+    stock_blockers = stock_access_blockers(
+        to_delete, project_id=args.project_id, database=args.database, token=token,
+    )
+    plan["customer_stock_access"] = {
+        "preserve_path": "client_access/{customer}/stocks/{stock}",
+        "blocks_setup_deletion_for": stock_blockers,
+    }
     print(json.dumps(plan, ensure_ascii=False, indent=2))
+    if stock_blockers:
+        raise SystemExit(stock_access_message(stock_blockers) + " Nada foi alterado.")
     # Prospect e cliente do Comercial moram em customers: com --include-setup a
     # zeragem os apagaria e deixaria contratos, demandas e orçamentos sem
     # cliente. Para aqui, no dry-run e no apply, antes de qualquer escrita.
@@ -990,6 +1042,19 @@ def main(argv: list[str] | None = None) -> int:
         database=args.database,
         token=token,
     )
+    # Uma permissão pode ter sido criada após o plano. A gestão de estoques
+    # verifica o congelamento na mesma transação que grava os acessos.
+    try:
+        stock_blockers = stock_access_blockers(
+            to_delete, project_id=args.project_id, database=args.database, token=token,
+        )
+    except RuntimeError as error:
+        stop_after_freeze(str(error), control_raw, project_id=args.project_id, database=args.database, token=token)
+    if stock_blockers:
+        stop_after_freeze(
+            stock_access_message(stock_blockers), control_raw,
+            project_id=args.project_id, database=args.database, token=token,
+        )
     # O Comercial não para durante a zeragem: um prospect pode ter nascido
     # depois do plano. O que sai é este snapshot, então a conferência é nele.
     blocking = customers_blocking(frozen_snapshot, to_delete)

@@ -172,11 +172,16 @@ service firebase.storage {
     // Os arquivos da edição do evento (docs/superpowers/specs/2026-11-26-eventos-design.md,
     // "Fotos e documentos"): o espelho de clienteComOperacao com a armazenagem.
     function clienteComArmazenagem(code) {
+      let contrato = /databases/(default)/documents/client_access/$(code);
       return hasProfile()
+        && firestore.get(userDoc()).data.get('directory_hidden', false) != true
         && profileRole() == 'cliente'
         && firestore.get(userDoc()).data.get('customer_code', '') == code
         && 'wms' in modulosDoCliente(code)
-        && portalDoClienteAtivo(code);
+        && portalDoClienteAtivo(code)
+        && (!firestore.exists(contrato)
+          || !('event_store_user_ids' in firestore.get(contrato).data)
+          || request.auth.uid in firestore.get(contrato).data.event_store_user_ids);
     }
 
     // Quem lê valores: a mesma lista de canReadPrices do firestore.rules.

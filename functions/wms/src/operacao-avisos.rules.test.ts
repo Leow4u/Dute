@@ -79,6 +79,19 @@ function firestore(uid: string) {
 }
 
 describe("client_notifications", () => {
+  it("com estoques gerenciados, o navegador só consulta os modelos gerais do próprio cliente", async () => {
+    await testEnvironment.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "client_access/ITAU/stocks/store"), { allowed_user_ids: ["client-itau"] });
+      await setDoc(doc(context.firestore(), "client_notifications/wms"), { customer_code: "ITAU", modelo: "estoque_disponivel" });
+    });
+    const database = firestore("client-itau");
+    const avisos = collection(database, "client_notifications");
+    const cliente = where("customer_code", "==", "ITAU");
+    await assertFails(getDocs(query(avisos, cliente)));
+    await assertFails(getDoc(doc(avisos, "wms")));
+    await assertSucceeds(getDocs(query(avisos, cliente, where("modelo", "in", ["os_agendada", "nf_emitida"]))));
+  });
+
   it("o cliente lê só os próprios avisos, pela consulta do próprio código", async () => {
     await assertSucceeds(getDoc(doc(firestore("client-itau"), "client_notifications", AVISO_ITAU)));
     await assertSucceeds(getDocs(query(collection(firestore("client-itau"), "client_notifications"), where("customer_code", "==", "ITAU"))));

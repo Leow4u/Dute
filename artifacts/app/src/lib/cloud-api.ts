@@ -23,6 +23,7 @@ import {
 } from "firebase/firestore";
 
 import { PAPEIS_DO_WMS, estagioDoCadastro, isPapel, livreParaOCliente, modulosContratados } from "@workspace/dominio";
+import { recordStockId } from "./wms/stock-scope";
 import { clienteDaChamada, LEGACY_CUSTOMER_CODE } from "./active-customer";
 import { periodBelongsToCustomer } from "./billing-scope";
 import { firestoreRespondeu, firestoreSoNoCache, ouvirRespostasDoFirestore } from "./carregando/respostas-do-firestore";
@@ -134,6 +135,10 @@ function stripPublishedMoney(row: AnyRecord): AnyRecord {
 
 type CatalogPricePoint = { unit?: number; total?: number };
 
+function scopedPriceKey(customer: unknown, stock: unknown, kind: "sku" | "item", code: string) {
+  return JSON.stringify([customer ?? LEGACY_CUSTOMER_CODE, stock ?? "store", kind, code]);
+}
+
 async function readCatalogPriceIndex(customerCode?: string) {
   const index = new Map<string, CatalogPricePoint>();
   if (!firestore) return index;
@@ -152,9 +157,8 @@ async function readCatalogPriceIndex(customerCode?: string) {
       if (Number.isFinite(unit)) point.unit = unit;
       if (Number.isFinite(total)) point.total = total;
       if (point.unit === undefined && point.total === undefined) continue;
-      const store = (key: string) => index.set(key, point);
-      if (typeof data.sku_code === "string" && data.sku_code) store(`sku:${data.sku_code}`);
-      if (typeof data.item_code === "string" && data.item_code) store(`item:${data.item_code}`);
+      if (typeof data.sku_code === "string" && data.sku_code) index.set(scopedPriceKey(data.customer_code, data.stock_id, "sku", data.sku_code), point);
+      if (typeof data.item_code === "string" && data.item_code) index.set(scopedPriceKey(data.customer_code, data.stock_id, "item", data.item_code), point);
     }
   } catch (error) {
     // Sem conexão, o índice vazio tiraria os valores da tela sem aviso.
@@ -168,20 +172,24 @@ function pricePoint(
   index: Map<string, CatalogPricePoint>,
   skuCode: unknown,
   itemCode: unknown,
+  customer: unknown,
+  stock: unknown,
 ) {
   if (typeof skuCode === "string") {
-    const sku = index.get(`sku:${skuCode}`);
+    const sku = index.get(scopedPriceKey(customer, stock, "sku", skuCode));
     if (sku) return sku;
   }
-  return typeof itemCode === "string" ? index.get(`item:${itemCode}`) : undefined;
+  return typeof itemCode === "string" ? index.get(scopedPriceKey(customer, stock, "item", itemCode)) : undefined;
 }
 
 function unitFromPriceIndex(
   index: Map<string, CatalogPricePoint>,
   skuCode: unknown,
   itemCode: unknown,
+  customer: unknown,
+  stock: unknown,
 ) {
-  return pricePoint(index, skuCode, itemCode)?.unit;
+  return pricePoint(index, skuCode, itemCode, customer, stock)?.unit;
 }
 
 const DEFAULT_LIST_LIMIT = 50;
@@ -1060,7 +1068,19 @@ export function quantidadesDoPortal(item: AnyRecord, options: { saldoPorLocal: b
   };
 }
 
-async function getClientOverview() {
+async function readPortalStockData(stockId?: string): Promise<{
+  inventory: AnyRecord[]; orders: AnyRecord[]; requests: AnyRecord[]; documents: AnyRecord[];
+}> {
+  const response = await callFunctionsApi("/api/client/stock-data", "POST", {
+    body: JSON.stringify(stockId ? { stock_id: stockId } : {}),
+  });
+  if (!response) throw new RouteError("Consulta de estoque indisponível.", 503);
+  const data = await response.json();
+  if (!response.ok) throw new RouteError(data.message || "Não foi possível consultar os estoques liberados.", response.status);
+  return data;
+}
+
+async function getClientOverview(stockId?: string) {
   const profile = await getCurrentProfile();
   const customerCode = String(profile.customer_code || DEFAULT_CUSTOMER.code);
   const isClient = profile.role === "cliente";
@@ -1073,6 +1093,7 @@ async function getClientOverview() {
         ),
       )
     : null;
+  const stockData = leituras?.estoque ? readPortalStockData(stockId) : null;
   const nada = () => Promise.resolve([] as AnyRecord[]);
   const [
     products,
@@ -1089,33 +1110,10 @@ async function getClientOverview() {
       ? [
           Promise.resolve([]),
           Promise.resolve([]),
-          // readOptional*: um índice ainda em construção não pode derrubar
-          // as cinco seções do portal.
-          leituras?.estoque
-            ? readOptionalWhereEqual(
-                collectionNames.clientInventory,
-                "customer_code",
-                customerCode,
-                { maxDocs: CATALOG_READ_CAP, orderByField: "sku_code", direction: "asc" },
-              )
-            : nada(),
-          leituras?.pedidos
-            ? readOptionalWhereEqual(
-                collectionNames.clientOrderTracking,
-                "customer_code",
-                customerCode,
-                { maxDocs: PORTAL_READ_CAP, orderByField: "updated_at" },
-              )
-            : nada(),
-          Promise.resolve([]),
-          leituras?.solicitacoes
-            ? readOptionalWhereEqual(
-                collectionNames.clientRequestStatus,
-                "customer_code",
-                customerCode,
-                { maxDocs: PORTAL_READ_CAP, orderByField: "updated_at" },
-              )
-            : nada(),
+          stockData?.then(data => data.inventory) ?? nada(),
+          stockData?.then(data => data.orders) ?? nada(),
+          nada(),
+          stockData?.then(data => data.requests) ?? nada(),
           leituras?.faturas
             ? readOptionalWhereEqual(
                 collectionNames.clientInvoices,
@@ -1125,20 +1123,7 @@ async function getClientOverview() {
               )
             : nada(),
           Promise.resolve([]),
-          leituras?.documentos
-            ? readOptionalWhereEqual(
-                collectionNames.clientDocuments,
-                "customer_code",
-                customerCode,
-                {
-                  maxDocs: PORTAL_READ_CAP,
-                  orderByField: "created_at",
-                  // A regra exige customer_visible == true; a consulta precisa
-                  // declarar isso ou o Firestore nega a lista inteira.
-                  extraEquals: [{ field: "customer_visible", value: true }],
-                },
-              )
-            : nada(),
+          stockData?.then(data => data.documents) ?? nada(),
         ]
       : [
           readLimited(collectionNames.products, CATALOG_READ_CAP),
@@ -1169,15 +1154,15 @@ async function getClientOverview() {
   const balancesSource: AnyRecord[] = savedBalances.length
     ? savedBalances
     : buildDerivedStockBalances(skus);
-  const balances: AnyRecord[] = balancesSource.filter((item) =>
-    matchesCustomer(item, customerCode),
-  );
+  const inStock = (row: AnyRecord) => !stockId || (row.stock_id || "store") === stockId;
+  const balances: AnyRecord[] = balancesSource.filter(item => matchesCustomer(item, customerCode) && inStock(item));
   const customerOrders = orders.filter((order) => {
+    if (!inStock(order)) return false;
     if (order.customer_code) return matchesCustomer(order, customerCode);
     return String(order.cod_cliente ?? DEFAULT_CUSTOMER.code) === customerCode;
   });
   const customerRequests = requests.filter((request) =>
-    matchesCustomer(request, customerCode),
+    matchesCustomer(request, customerCode) && inStock(request),
   );
   const customerAlerts = inbox.filter((item) =>
     matchesCustomer(item, customerCode),
@@ -1195,7 +1180,7 @@ async function getClientOverview() {
   );
   const showMerchandise = canSeeMerchandiseValue(String(profile.role));
   // O valor da mercadoria é do estoque: sem armazenagem no contrato, nada a ler.
-  const priceIndex = showMerchandise && (leituras?.estoque ?? true)
+  const priceIndex = !isClient && showMerchandise
     ? await readCatalogPriceIndex(customerCode)
     : new Map<string, CatalogPricePoint>();
   const lineValue = (item: AnyRecord) => {
@@ -1205,12 +1190,13 @@ async function getClientOverview() {
       priceIndex,
       item.sku_code,
       item.client_item_code ?? item.cod_cliente,
+      customerCode, item.stock_id,
     );
     // A conta da fatura (merchandiseValue, nas Functions): o saldo vezes o
     // preço unitário; o total gravado só para o SKU sem preço unitário.
     if (point?.unit !== undefined && point.unit > 0) return qty * point.unit;
     if (point?.total !== undefined) return point.total;
-    return Number(item.total_cost ?? 0);
+    return Number(item.total_cost ?? Number(item.unit_cost ?? 0) * qty);
   };
   const inventoryValueFromBalances = balances.reduce<number>(
     (sum, item) => sum + lineValue(item),
@@ -1218,10 +1204,10 @@ async function getClientOverview() {
   );
   const inventoryValue =
     inventoryValueFromBalances ||
-    products.reduce<number>(
+    (isClient || stockId ? 0 : products.reduce<number>(
       (sum, product) => sum + Number(product.custo_total ?? 0),
       0,
-    );
+    ));
   const byCategory = new Map<string, AnyRecord>();
   for (const balance of balances) {
     const category = String(balance.category ?? "Sem categoria");
@@ -1243,6 +1229,7 @@ async function getClientOverview() {
     .sort((a, b) => Number(b.total_cost ?? 0) - Number(a.total_cost ?? 0))
     .map((item) => ({
       id: item.id,
+      stock_id: item.stock_id ?? "store",
       sku: item.sku_code,
       sku_code: item.sku_code,
       cod_sku: item.sku_code,
@@ -1260,6 +1247,7 @@ async function getClientOverview() {
             priceIndex,
             item.sku_code,
             item.client_item_code ?? item.cod_cliente,
+            customerCode, item.stock_id,
           ) ?? Number(item.unit_cost ?? 0))
         : undefined,
       // Fotos tiradas pelo operador na entrada/contagem — a projeção já as
@@ -1322,7 +1310,7 @@ async function getClientOverview() {
   const alertItems = sortByDateDesc(customerAlerts, "created_at").slice(0, 6);
 
   let outboundBlocked = false;
-  if (firestore) {
+  if (firestore && (!stockId || stockId === "store")) {
     try {
       const portalStatus = await getDoc(doc(firestore, collectionNames.clientPortalStatus, customerCode));
       outboundBlocked = portalStatus.exists() && portalStatus.data()?.outbound_blocked === true;
@@ -1576,6 +1564,8 @@ function laneTask(input: {
   subtitle?: string;
   status: string;
   customer_code?: string;
+  stock_id?: string;
+  stock_name?: string;
   units?: number;
   priority?: string;
   source?: string;
@@ -1628,6 +1618,8 @@ function laneTask(input: {
     subtitle: input.subtitle ?? "",
     status: input.status,
     customer_code: input.customer_code ?? DEFAULT_CUSTOMER.code,
+    stock_id: input.stock_id,
+    stock_name: input.stock_name,
     units: Number(input.units ?? 0),
     priority: input.priority ?? "normal",
     source: input.source ?? "firestore",
@@ -1731,7 +1723,9 @@ async function getWarehouseOps() {
         )
         .map((order) => ({
           id: `ship_${safeDocId(String(order.id ?? order.num_pedido))}`,
-          customer_code: DEFAULT_CUSTOMER.code,
+          customer_code: order.customer_code || DEFAULT_CUSTOMER.code,
+          stock_id: order.stock_id,
+          stock_name: order.stock_name,
           order_id: String(order.id),
           order_number: String(order.num_pedido ?? order.id),
           status:
@@ -2009,6 +2003,8 @@ async function getWarehouseOps() {
           subtitle: `${receiptItems.length || Number(receipt.item_count ?? 0)} linha(s) · ${expectedUnits} un. esperadas`,
           status: laneStatus("receiving", receipt),
           customer_code: receipt.customer_code,
+          stock_id: receipt.stock_id,
+          stock_name: receipt.stock_name,
           units: expectedUnits || receivedUnits,
           source: receipt.source,
           updated_at: receipt.updated_at ?? receipt.received_at,
@@ -2064,6 +2060,8 @@ async function getWarehouseOps() {
           ),
           status: laneStatus("putaway", task),
           customer_code: task.customer_code,
+          stock_id: task.stock_id,
+          stock_name: task.stock_name,
           units: quantity,
           source: task.source,
           updated_at: task.updated_at,
@@ -2130,6 +2128,8 @@ async function getWarehouseOps() {
           subtitle: `${pickedUnits} / ${totalUnits} un. · ${taskItems.length || Number(task.total_lines ?? 0)} linha(s)`,
           status: laneStatus("picking", task),
           customer_code: task.customer_code,
+          stock_id: task.stock_id,
+          stock_name: task.stock_name,
           units: totalUnits,
           priority: task.priority,
           source: task.source,
@@ -2163,6 +2163,8 @@ async function getWarehouseOps() {
           subtitle: `${Number(task.packed_units ?? 0)} un. separadas`,
           status: laneStatus("packing", task),
           customer_code: task.customer_code,
+          stock_id: task.stock_id,
+          stock_name: task.stock_name,
           units: Number(task.packed_units ?? 0),
           source: task.source,
           updated_at: task.updated_at,
@@ -2202,6 +2204,8 @@ async function getWarehouseOps() {
           subtitle: String(task.destination ?? "Destino a confirmar"),
           status: laneStatus("shipping", task),
           customer_code: task.customer_code,
+          stock_id: task.stock_id,
+          stock_name: task.stock_name,
           units: Number(task.total_units ?? 0),
           source: task.source,
           updated_at: task.updated_at,
@@ -2257,6 +2261,8 @@ async function getWarehouseOps() {
           reference: task.id,
           sku: task.items[0]?.sku ?? task.subtitle,
           customer: task.customer_code,
+          stock_id: task.stock_id,
+          stock_name: task.stock_name,
           customer_code: task.type === "receiving" ? task.receipt_customer_code : task.customer_code,
           created_at: task.created_at,
           location:
@@ -2779,7 +2785,7 @@ async function route(
     return json(await getOperationalFoundation());
   }
   if (pathname === "/api/client/overview" && method === "GET") {
-    return json(await getClientOverview());
+    return json(await getClientOverview(searchParams.get("stock_id") || undefined));
   }
   if (pathname === "/api/client/profile" && method === "GET") {
     return json(await getClientProfile());
@@ -2931,7 +2937,7 @@ async function route(
     {
       regex: /^\/api\/movements$/,
       name: collectionNames.movements,
-      filters: ["cod_sku", "tipo_mov", "responsavel"],
+      filters: ["cod_sku", "tipo_mov", "responsavel", "customer_code", "stock_id"],
       searchFields: ["cod_sku", "produto", "doc_nf"],
       orderByField: "data",
       equalityFilterFields: ["cod_sku", "tipo_mov"],
@@ -3089,7 +3095,14 @@ async function route(
         for (const field of routeConfig.filters) {
           if (preferredFilters.some((f) => f.field === field)) continue;
           const value = searchParams.get(field);
-          if (value) kept = kept.filter((row) => includes(row[field], value));
+          if (!value) continue;
+          if (routeConfig.name === collectionNames.movements && field === "stock_id") {
+            kept = kept.filter(row => recordStockId(row) === value);
+          } else if (routeConfig.name === collectionNames.movements && field === "customer_code") {
+            kept = kept.filter(row => (row.customer_code || row.cod_cliente || LEGACY_CUSTOMER_CODE) === value);
+          } else {
+            kept = kept.filter((row) => includes(row[field], value));
+          }
         }
         // "Excluir" arquiva o registro (mutateManagedEntity action=archive);
         // sem esconder aqui, o item continua aparecendo na lista para sempre.
@@ -3108,6 +3121,22 @@ async function route(
 
       let result = await readRoute(searchParams);
       let items = applyMemoryFilters(result.items);
+
+      if (routeConfig.name === collectionNames.movements && searchParams.has("stock_id")) {
+        const wanted = Math.max(1, Math.min(
+          Number(searchParams.get("limit")) || DEFAULT_LIST_LIMIT,
+          routeConfig.hardCap ?? HARD_LIST_CAP,
+        ));
+        const next = new URLSearchParams(searchParams);
+        next.delete("offset");
+        while (items.length < wanted && result.has_more && result.next_cursor) {
+          next.set("limit", String(wanted - items.length));
+          next.set("cursor", result.next_cursor);
+          result = await readRoute(next);
+          items.push(...applyMemoryFilters(result.items));
+        }
+        result.total = (Number(searchParams.get("offset")) || 0) + items.length + (result.has_more ? 1 : 0);
+      }
 
       if (hideProspects) {
         // Os filtros acima rodam depois do limite da página: com centenas de
@@ -3183,7 +3212,7 @@ async function route(
           items = items.map((product) => {
             const code = String(product.cod_cliente ?? "");
             const unit =
-              unitFromPriceIndex(prices, code, code) ??
+              unitFromPriceIndex(prices, product.sku_code ?? product.cod_btg ?? code, code, product.customer_code, product.stock_id) ??
               (product.preco_unit as number | undefined);
             const numeric = Number(unit);
             const qty = Number(product.estoque_btg ?? 0);

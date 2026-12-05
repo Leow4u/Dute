@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
 
 import { INTERVALO_DO_TOQUE_MS } from "@/lib/campo/toque-unico";
+import { PortalStoreEventBoundary, PortalStockProvider, usePortalStock } from "@/lib/portal/stock-context";
 import { cartStorageKey } from "@/lib/client-cart";
 
 /**
@@ -152,6 +153,81 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("o estoque escolhido acompanha o carrinho e o pedido", () => {
+  it("só monta a tela do evento no STORE liberado e retira o conteúdo quando o acesso é revogado", async () => {
+    const institucional = { stock_id: "inst", name: "INSTITUCIONAL" };
+    let stocks = [institucional, { stock_id: "store", name: "STORE" }];
+    const selecoes: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async () => json({ managed: true, stocks })));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    window.sessionStorage.setItem('dute.portal.estoque.["BTG","ana"]', "inst");
+    function Evento() {
+      const { stock } = usePortalStock();
+      selecoes.push(stock!.id);
+      return <p>Itens do evento em {stock!.name}</p>;
+    }
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    raiz = createRoot(container);
+    await act(async () => raiz!.render(<QueryClientProvider client={client}>
+      <PortalStockProvider uid="ana" customer="BTG" enabled><PortalStoreEventBoundary><Evento /></PortalStoreEventBoundary></PortalStockProvider>
+    </QueryClientProvider>));
+    await esperar(() => container!.textContent!.includes("Itens do evento em STORE"), "a seleção de STORE");
+    expect(new Set(selecoes)).toEqual(new Set(["store"]));
+    stocks = [institucional];
+    await act(async () => { await client.invalidateQueries({ queryKey: ["portal-stock-access"] }); });
+    await esperar(() => container!.textContent!.includes("acesso ao estoque STORE"), "a restrição do evento");
+    expect(container!.textContent).not.toContain("Itens do evento");
+    client.clear();
+  });
+
+  it("trocar de estoque mantém separado um mesmo SKU e revogar esconde o catálogo já carregado", async () => {
+    const institutionKey = cartStorageKey("BTG Pactual", "uid-ana", "inst");
+    const draft = JSON.parse(window.localStorage.getItem(CHAVE_DO_PEDIDO)!);
+    window.localStorage.setItem(institutionKey, JSON.stringify({ ...draft, cart: { [PRODUTO!.key]: 5 } }));
+    const sent: Array<Record<string, unknown>> = [];
+    vi.stubGlobal("fetch", vi.fn(async (url, init?: RequestInit) => {
+      const path = new URL(String(url), window.location.origin);
+      if (path.pathname === "/api/client/stocks") return json({ managed: true, stocks: [{ stock_id: "store", name: "STORE" }, { stock_id: "inst", name: "INSTITUCIONAL" }] });
+      if (path.pathname === "/api/client/overview") {
+        if (!["inst","store"].includes(path.searchParams.get("stock_id") ?? "")) throw new Error("O catálogo precisa escolher um estoque.");
+        return json(VISAO);
+      }
+      if (path.pathname === "/api/client/requests") {
+        sent.push(JSON.parse(String(init?.body)));
+        return json({ id: "creq_1" }, 201);
+      }
+      return json({});
+    }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    function Escolha() {
+      const { select } = usePortalStock();
+      return <><button onClick={() => select("inst")}>Abrir institucional</button><ClienteEstoque /></>;
+    }
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    raiz = createRoot(container);
+    await act(async () => raiz!.render(<QueryClientProvider client={client}><Router ssrPath="/portal/estoque">
+      <PortalStockProvider uid="uid-ana" customer="BTG Pactual" enabled><Escolha /></PortalStockProvider>
+    </Router></QueryClientProvider>));
+    await esperar(() => Boolean(botao("Pedido · 1 item · 2")), "o carrinho do STORE");
+    await act(async () => botao("Abrir institucional")!.click());
+    await esperar(() => Boolean(botao("Pedido · 1 item · 5")), "o outro carrinho do mesmo SKU");
+    await act(async () => botao("Pedido · 1 item · 5")!.click());
+    await esperar(() => Boolean(botao("Enviar pedido para a Dutelog")), "o carrinho institucional");
+    expect(document.body.textContent).toContain("Estoque de origem · INSTITUCIONAL");
+    await act(async () => botao("Enviar pedido para a Dutelog")!.click());
+    await esperar(() => sent.length === 1, "o pedido institucional");
+    expect(sent[0]).toMatchObject({ stock_id: "inst", items: [expect.objectContaining({ quantity: 5 })] });
+    expect(JSON.parse(window.localStorage.getItem(CHAVE_DO_PEDIDO)!).cart).toEqual({ [PRODUTO!.key]: 2 });
+    await act(async () => { client.setQueryData(["portal-stock-access","BTG Pactual","uid-ana"], { managed: true, stocks: [] }); });
+    await esperar(() => Boolean(document.body.textContent?.includes("Nenhum estoque liberado")), "a revogação na tela aberta");
+    expect(botao("Ver pedido")).toBeNull();
+    expect(document.body.textContent).not.toContain(ITEM.product_name);
+    window.sessionStorage.clear();
+  });
+});
+
 describe("o pedido do portal enviado de novo", () => {
   it("preserva o horário de São Paulo de um rascunho de carrinho ao enviar", async () => {
     guardarPedido(2, "2096-03-02T10:00");
@@ -168,6 +244,7 @@ describe("o pedido do portal enviado de novo", () => {
     expect(document.body.textContent).not.toContain("Salvo neste aparelho");
     const segundo = await enviar();
 
+    expect(primeiro.stock_id).toBe("store");
     expect(typeof primeiro.idempotency_key).toBe("string");
     expect(String(primeiro.idempotency_key).length).toBeGreaterThan(0);
     expect(segundo.idempotency_key).toBe(primeiro.idempotency_key);

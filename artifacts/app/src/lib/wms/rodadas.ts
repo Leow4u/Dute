@@ -45,6 +45,6 @@ export function iniciarContagem(entrada: EntradaDoInicio & { idempotency_key: st
   return chamar<RespostaDoInicio>("startCountRound", entrada);
 }
 
-export function concluirContagem(entrada: { customer_code: string; round_id: string; idempotency_key: string }): Promise<RespostaDaConclusao> {
+export function concluirContagem(entrada: { customer_code: string; stock_id?: string; round_id: string; idempotency_key: string }): Promise<RespostaDaConclusao> {
   return chamar<RespostaDaConclusao>("completeCountRound", entrada);
 }

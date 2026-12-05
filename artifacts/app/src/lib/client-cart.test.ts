@@ -43,6 +43,17 @@ describe("pedido do portal neste aparelho", () => {
     expect(readStoredCart(storage, cartStorageKey("outro", "uid-ana"))).toEqual(emptyStoredCart());
   });
 
+  it("o pedido anterior pertence ao STORE, e os outros estoques guardam rascunhos independentes", () => {
+    const storage = memory();
+    writeStoredCart(storage, cartStorageKey("BTG", "ana"), draft);
+    expect(readStoredCart(storage, cartStorageKey("BTG", "ana", "store"))).toEqual(draft);
+    const key = cartStorageKey("BTG", "ana", "institucional");
+    expect(readStoredCart(storage, key)).toEqual(emptyStoredCart());
+    writeStoredCart(storage, key, { ...draft, cart: { "sku-1": 7 } });
+    expect(readStoredCart(storage, cartStorageKey("BTG", "ana", "store")).cart).toEqual({ "sku-1": 2 });
+    expect(readStoredCart(storage, cartStorageKey("BTG", "bruno", "institucional"))).toEqual(emptyStoredCart());
+  });
+
   it("outra pessoa do mesmo cliente não abre o pedido de quem usou antes", () => {
     const storage = memory();
     writeStoredCart(storage, cartStorageKey("BTG Pactual", "uid-ana"), draft);

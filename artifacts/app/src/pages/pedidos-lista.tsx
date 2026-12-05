@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { doc } from "firebase/firestore";
 import { useSearch } from "wouter";
 
+import { recordStockId, stockDisplayName } from "@/lib/wms/stock-scope";
 import { useActiveCustomer } from "@/lib/active-customer-context";
 import { useAppUser } from "@/lib/auth";
 import { relerDoZero } from "@/lib/carregando/reler-do-zero";
@@ -45,7 +46,7 @@ export default function PaginaPedidosLista() {
   const itens = tarefa?.items ?? SEM_ITENS;
   const codigoDoCliente = tarefa?.customer_code ?? null;
   // A caixa só entra na folha do pedido que ainda está para separar: depois, o item já saiu dela.
-  const lista = useLeituraDaLista(itens, pedido?.stage === "separar" ? codigoDoCliente : null);
+  const lista = useLeituraDaLista(itens, pedido?.stage === "separar" ? codigoDoCliente : null, recordStockId(tarefa));
   const solicitacaoId = pedido?.requestId ?? null;
   const solicitacao = useDocumento(
     solicitacaoId ? `customer_requests/${solicitacaoId}` : null,
@@ -71,7 +72,7 @@ export default function PaginaPedidosLista() {
     estado === "pronto" && pedido
       ? folhaDaLista({
           numero: pedido.orderNumber,
-          cliente: clientes.find((cliente) => cliente.code === codigoDoCliente)?.name || codigoDoCliente,
+          cliente: [clientes.find((cliente) => cliente.code === codigoDoCliente)?.name || codigoDoCliente, stockDisplayName(tarefa ?? {})].filter(Boolean).join(" · "),
           destino: solicitacao.item?.destino,
           paraQuando: solicitacao.item?.paraQuando,
           // O destino e o prazo que não chegaram: o papel diz, nos campos, em vez do traço (parte 13m).

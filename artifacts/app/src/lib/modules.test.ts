@@ -59,6 +59,7 @@ const ROUTE_ACCESS: Array<[string, ProfileRole[]]> = [
   ["/products", ["owner", "admin", "interno", "wms", "suporte"]],
   ["/skus", ["owner", "admin", "interno", "wms", "suporte"]],
   ["/estoque", ["owner", "admin", "interno", "wms", "suporte"]],
+  ["/estoque/gerenciar", ["owner", "admin"]],
   ["/estoque/etiquetas", ["owner", "admin", "interno", "wms", "suporte"]],
   // A folha de contagem e o relatório "Caixas × saldo", só leitura: os mesmos papéis da Contagem.
   ["/estoque/contagem/folha", ["owner", "admin", "interno", "wms", "suporte"]],
@@ -250,7 +251,7 @@ describe("menu interno", () => {
         { label: "Início", routes: ["Início"] },
         { label: "Agent Dute", routes: ["Agent Dute"] },
         { label: "Pedidos", routes: ["Pedidos"] },
-        { label: "Estoque", routes: ["Itens", "Receber", "Contagem", "Mapa", "Posições"] },
+        { label: "Estoque", routes: ["Itens", "Gerenciar estoques", "Receber", "Contagem", "Mapa", "Posições"] },
         { label: "Faturamento", routes: ["Faturamento"] },
         { label: "Relatórios", routes: ["Relatórios"] },
         { label: "Documentos", routes: ["Documentos"] },
@@ -507,6 +508,7 @@ describe("barra inferior do celular", () => {
   it("coordenação: Início, Pedidos, Estoque e Agent Dute; o resto em Mais", () => {
     expect(bar("owner")).toEqual(["Início", "Pedidos", "Estoque", "Agent Dute"]);
     expect(more("owner")).toEqual([
+      "Estoque · Gerenciar estoques",
       "Estoque · Receber",
       "Estoque · Contagem",
       "Estoque · Mapa",

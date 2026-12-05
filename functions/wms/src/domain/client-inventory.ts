@@ -1,3 +1,4 @@
+import { assertStockAccess, stockIdOf } from "./customer-stocks.js";
 import {
   FieldValue,
   type DocumentReference,
@@ -29,6 +30,7 @@ export type ClientInventoryActor = {
 export type SetClientItemArchivedInput = {
   inventory_id: string;
   archived: boolean;
+  stock_id?: string;
 };
 
 export type SetClientItemArchivedResult = {
@@ -69,6 +71,10 @@ export async function setClientItemArchivedTransaction(
     const customerCode = String(item.customer_code ?? "");
     if (isClient && (!actor.customer_code || actor.customer_code !== customerCode)) {
       throw new HttpsError("permission-denied", "Item de outro cliente.");
+    }
+    if (isClient) {
+      const stock = await assertStockAccess(transaction, db, actor, customerCode, input.stock_id);
+      if (stockIdOf(item) !== stock.stock_id) throw new HttpsError("permission-denied", "Item de outro estoque.");
     }
     if (input.archived && (num(item.qty_on_hand) > 0 || num(item.qty_reserved) > 0)) {
       throw new HttpsError(

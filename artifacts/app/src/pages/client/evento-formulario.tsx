@@ -1088,7 +1088,7 @@ function FormularioComProdutos({ id, eventoId, produtos }: { id: string | null; 
 /** O formulário da edição: o novo com `id` null; o rascunho com o id dele. */
 export function ClienteEventoFormulario({ id, eventoId = null }: { id: string | null; eventoId?: string | null }) {
   return (
-    <ClientDataBoundary titulo={TITULO}>
+    <ClientDataBoundary titulo={TITULO} stockId="store">
       {(overview) => (
         <main className="h-full min-h-0 w-full overflow-y-auto">
           <FormularioComProdutos id={id} eventoId={eventoId} produtos={produtosDoPortal(overview)} />

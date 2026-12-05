@@ -14,7 +14,10 @@ import {
   Archive,
   X,
 } from "lucide-react";
-import { Link } from "wouter";
+import { Link, useSearch } from "wouter";
+import { StockSelect } from "@/components/estoques/stock-select";
+import { useCustomerStocks, useStockSkus } from "@/lib/wms/customer-stocks";
+import { ORIGINAL_STOCK_ID, rowsInStock, stockFromSearch, stockHref } from "@/lib/wms/stock-scope";
 
 import { Button } from "@/components/ui/button";
 import { Chip as FilterChip } from "@/components/ui/chip";
@@ -67,7 +70,6 @@ import Movements, { MovementModal } from "./movements";
 import { DeleteSkuButton, SkuModal } from "./skus";
 import { areaDePassagem, regraDoModelo, rotuloDaEtiqueta } from "@workspace/dominio";
 
-import { customerRows } from "@/lib/active-customer";
 import { desdeEmTexto, locaisValidos, type LocalComDatas } from "@/lib/datas-de-entrada";
 import { useActiveCustomer } from "@/lib/active-customer-context";
 import { MEMORIA_LIBERADA } from "@/lib/liberacao";
@@ -130,6 +132,12 @@ const FILTERS: Array<{ value: StockFilter; label: string }> = [
 const ID_DA_LINHA = "estoque-linha-de-estado";
 
 export default function Estoque() {
+  const { code } = useActiveCustomer();
+  const linkedStock = stockFromSearch(useSearch(), code);
+  return <EstoqueDoCliente key={code + ":" + linkedStock} initialStockId={linkedStock || ORIGINAL_STOCK_ID}/>;
+}
+
+function EstoqueDoCliente({ initialStockId }: { initialStockId: string }) {
   const queryClient = useQueryClient();
   const { user } = useAppUser();
   const role = user?.publicMetadata.role;
@@ -139,6 +147,8 @@ export default function Estoque() {
   const desktop = useIsDesktop();
   // A lista é do cliente ativo; registro sem customer_code é da BTG.
   const { code: customerCode, active: activeCustomer } = useActiveCustomer();
+  const [stockId, setStockId] = useState(initialStockId);
+  const stocks = useCustomerStocks(customerCode);
   const [tab, setTab] = useState<"items" | "history">("items");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<StockFilter>(() => {
@@ -150,20 +160,15 @@ export default function Estoque() {
   });
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
 
-  const skus = useQuery({
-    queryKey: ["estoque", "skus"],
-    queryFn: () => fetchJson<{ items: AnyRecord[] }>("/api/skus?limit=2000"),
-    refetchInterval: 120_000,
-  });
+  const skus = useStockSkus();
   const balances = useQuery({
-    queryKey: ["stock-balances", "estoque"],
-    queryFn: () =>
-      fetchJson<{ items: AnyRecord[] }>("/api/stock-balances?limit=2000"),
+    queryKey: ["stock-balances", "estoque", "all-pages"],
+    queryFn: async () => ({ items: await fetchWarehouseRows<AnyRecord>("/api/stock-balances?limit=2000") }),
     refetchInterval: 120_000,
   });
   const products = useQuery({
-    queryKey: ["estoque", "products"],
-    queryFn: () => fetchJson<{ items: AnyRecord[] }>("/api/products?limit=2000"),
+    queryKey: ["estoque", "products", "all-pages"],
+    queryFn: async () => ({ items: await fetchWarehouseRows<AnyRecord>("/api/products?limit=2000") }),
     refetchInterval: 300_000,
   });
   // Os dias parado do cliente ativo: o item que a rotina do núcleo grava e as
@@ -225,11 +230,11 @@ export default function Estoque() {
   const items = useMemo(
     () =>
       buildStockItems({
-        skus: customerRows(skus.data?.items, customerCode),
-        balances: customerRows(balances.data?.items, customerCode),
-        products: customerRows(products.data?.items, customerCode),
+        skus: rowsInStock(skus.data?.items, customerCode, stockId),
+        balances: rowsInStock(balances.data?.items, customerCode, stockId),
+        products: rowsInStock(products.data?.items, customerCode, stockId),
       }).map((item) => ({ ...item, giro: giro.get(item.skuCode) })),
-    [balances.data?.items, customerCode, giro, products.data?.items, skus.data?.items],
+    [balances.data?.items, customerCode, giro, products.data?.items, skus.data?.items, stockId],
   );
   const counts = useMemo(() => {
     const result = {} as Record<StockFilter, number>;
@@ -291,7 +296,7 @@ export default function Estoque() {
           <>
             {warehouseWriter ? (
               <Button asChild variant="outline">
-                <Link href="/wms/contagem">
+                <Link href={stockHref("/wms/contagem", customerCode, stockId)}>
                   <ClipboardCheck className="size-4" />
                   Contagem
                 </Link>
@@ -299,6 +304,7 @@ export default function Estoque() {
             ) : null}
             {tab === "history" && warehouseWriter ? (
               <MovementModal
+                stockId={stockId}
                 trigger={
                   <Button>
                     <Plus className="size-4" />
@@ -320,6 +326,9 @@ export default function Estoque() {
           </>
         }
       >
+        <StockSelect stocks={stocks.data?.stocks || []} stockId={stockId} disabled={fichaTravada} onChange={id => { setStockId(id); setSelectedKey(null); }}/>
+        {stocks.error && <div role="alert" className="flex items-center gap-2 text-sm">{stocks.error.message}
+          <Button variant="outline" size="sm" onClick={() => void stocks.refetch()}>Recarregar estoques</Button></div>}
         <Tabs value={tab} onValueChange={(value) => setTab(value as "items" | "history")}>
           <TabsList>
             <TabsTrigger value="items">
@@ -331,7 +340,7 @@ export default function Estoque() {
       </PageHeader>
 
       <OpeningInventoryNotice
-        session={openingSession.data}
+        session={stockId === ORIGINAL_STOCK_ID ? openingSession.data : undefined}
         actions={
           warehouseWriter ? (
             <Button asChild variant="outline" size="sm">
@@ -347,7 +356,7 @@ export default function Estoque() {
       />
 
       {tab === "history" ? (
-        <Movements embedded />
+        <Movements key={stockId} embedded stockId={stockId} />
       ) : (
         <>
           <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
@@ -412,7 +421,7 @@ export default function Estoque() {
               {desktop && panelItem ? (
                 <section className="relative overflow-hidden rounded-lg border border-border bg-card lg:sticky lg:top-0 lg:max-h-[calc(100dvh-160px)] lg:overflow-y-auto">
                   <BotaoRecolherFicha travado={fichaTravada} onRecolher={recolher} />
-                  <ItemCard key={panelItem.key} item={panelItem} caixas={caixasDoItem(panelItem)} rotuloDaCaixaParada={rotuloDaCaixaParada} onOcupar={aoOcupar} />
+                  <ItemCard stockId={stockId} key={panelItem.key} item={panelItem} caixas={caixasDoItem(panelItem)} rotuloDaCaixaParada={rotuloDaCaixaParada} onOcupar={aoOcupar} />
                 </section>
               ) : null}
             </div>
@@ -425,7 +434,7 @@ export default function Estoque() {
                   <SheetTitle>{selected?.name ?? "Item"}</SheetTitle>
                   <SheetDescription>Ficha do item</SheetDescription>
                 </SheetHeader>
-                {selected ? <ItemCard key={selected.key} item={selected} caixas={caixasDoItem(selected)} rotuloDaCaixaParada={rotuloDaCaixaParada} onOcupar={aoOcupar} /> : null}
+                {selected ? <ItemCard stockId={stockId} key={selected.key} item={selected} caixas={caixasDoItem(selected)} rotuloDaCaixaParada={rotuloDaCaixaParada} onOcupar={aoOcupar} /> : null}
               </SheetContent>
             </Sheet>
           ) : null}
@@ -766,11 +775,13 @@ export function BotaoRecolherFicha({ travado, onRecolher }: { travado: boolean; 
 }
 
 export function ItemCard({
+  stockId = ORIGINAL_STOCK_ID,
   item,
   caixas,
   rotuloDaCaixaParada,
   onOcupar,
 }: {
+  stockId?: string;
   item: StockItem;
   caixas: CaixaParada[];
   rotuloDaCaixaParada: string;
@@ -804,17 +815,17 @@ export function ItemCard({
   // As datas de entrada por prateleira (FIFO por data, parte 6): enquanto não
   // chegam, ou se a leitura falha, "Onde está" mostra só as quantidades.
   const datas = useQuery({
-    queryKey: ["stock-dates", customerCode, item.skuCode],
-    queryFn: () => buscarDatasDaFicha(customerCode, item.skuCode),
+    queryKey: ["stock-dates", customerCode, stockId, item.skuCode],
+    queryFn: () => buscarDatasDaFicha(customerCode, item.skuCode, stockId),
     enabled: Boolean(customerCode && item.skuCode),
     staleTime: 60_000,
   });
 
   const movements = useQuery({
-    queryKey: ["movements", "item", item.skuCode],
+    queryKey: ["movements", "item", customerCode, stockId, item.skuCode],
     queryFn: () =>
       fetchJson<{ items: MovementRow[] }>(
-        `/api/movements?cod_sku=${encodeURIComponent(item.skuCode)}&limit=5`,
+        `/api/movements?${new URLSearchParams({cod_sku:item.skuCode,customer_code:customerCode,stock_id:stockId,limit:"5"})}`,
       ),
     enabled: Boolean(item.skuCode),
   });
@@ -1061,7 +1072,7 @@ export function ItemCard({
       {warehouseWriter ? (
         <div className="mt-auto flex flex-wrap gap-2 border-t border-border/60 bg-muted/20 p-4">
           <Button asChild className={cn(!catalogWriter && "w-full")}>
-            <Link href={contar.href}>
+            <Link href={stockHref(contar.href, customerCode, stockId)}>
               <ClipboardCheck className="size-4" />
               {contar.rotulo}
             </Link>
@@ -1079,6 +1090,7 @@ export function ItemCard({
               />
               {!emCaixa ? (
                 <MovementModal
+                  stockId={stockId}
                   defaultSku={item.skuCode}
                   trigger={
                     <Button type="button" variant="outline">
@@ -1110,9 +1122,10 @@ export function ItemCard({
 
 /** O giro do item e as caixas dele, com os dias parado de cada uma (parte 5.4c). */
 /** As datas de entrada por prateleira do item do cliente ativo, pelo getStockDates. */
-export async function buscarDatasDaFicha(customerCode: string, skuCode: string): Promise<LocalComDatas[]> {
+export async function buscarDatasDaFicha(customerCode: string, skuCode: string, stockId?: string): Promise<LocalComDatas[]> {
   const resposta = await fetch(
     `/api/warehouse/stock-dates/${encodeURIComponent(customerCode)}/${encodeURIComponent(skuCode)}`,
+    stockId ? { headers: { "x-stock-id": stockId } } : undefined,
   );
   if (!resposta.ok) throw new Error("Não consegui carregar as datas de entrada.");
   const corpo = (await resposta.json()) as { locais?: unknown };

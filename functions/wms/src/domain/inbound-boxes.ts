@@ -1,3 +1,4 @@
+import { stockIdOf } from "./customer-stocks.js";
 import { createHash } from "node:crypto";
 
 import { FieldValue, type DocumentReference, type DocumentSnapshot, type Firestore, type Transaction } from "firebase-admin/firestore";
@@ -536,6 +537,8 @@ export async function startInboundBox(db: Firestore, raw: unknown, actor: Operat
       id: code,
       code,
       customer_code: owner,
+      stock_id: stockIdOf(receipt),
+      ...(receipt.stock_name ? { stock_name: receipt.stock_name } : {}),
       status: "counting",
       // No topo, para a tela listar as caixas da chegada (parte 5).
       receipt_id: input.receipt_id,
@@ -1459,6 +1462,8 @@ export async function storeInboundBox(db: Firestore, raw: unknown, actor: Operat
         updated_at: FieldValue.serverTimestamp(),
       });
       const destinationPayload: Row = {
+        stock_id: stockIdOf(receipt),
+        ...(receipt.stock_name ? { stock_name: receipt.stock_name } : {}),
         customer_code: owner,
         sku_code: sku.skuCode,
         ...(sku.clientItemCode ? { client_item_code: sku.clientItemCode } : {}),
@@ -1487,6 +1492,7 @@ export async function storeInboundBox(db: Firestore, raw: unknown, actor: Operat
         type: "SAIDA",
         quantity: sku.quantity,
         customerCode: owner,
+        stockId: stockIdOf(receipt),
         skuCode: sku.skuCode,
         clientItemCode: sku.clientItemCode,
         productName: sku.productName,
@@ -1501,6 +1507,7 @@ export async function storeInboundBox(db: Firestore, raw: unknown, actor: Operat
         type: "ENTRADA",
         quantity: sku.quantity,
         customerCode: owner,
+        stockId: stockIdOf(receipt),
         skuCode: sku.skuCode,
         clientItemCode: sku.clientItemCode,
         productName: sku.productName,

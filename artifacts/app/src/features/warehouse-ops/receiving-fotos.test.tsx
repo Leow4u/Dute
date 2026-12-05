@@ -21,7 +21,7 @@ vi.mock("@/lib/warehouse-ops/model", async (importOriginal) => {
     ...original,
     fetchJson: async (url: string) => {
       const { pathname } = new URL(url, "http://dute.local");
-      if (pathname === "/api/skus" || pathname === "/api/products") return { items: [] };
+      if (pathname === "/api/skus" || pathname === "/api/products") return { items: [], has_more: false };
       throw new Error(`Chamada inesperada: ${url}`);
     },
   };
@@ -113,7 +113,7 @@ beforeEach(async () => {
   document.body.appendChild(container);
   raiz = createRoot(container);
   await act(async () => raiz!.render(<QueryClientProvider client={client}><UnplannedReceiptDialog {...props} /></QueryClientProvider>));
-  await esperar(() => client.getQueryData(["receiving-product-lookup", "BTG Pactual"]) !== undefined, "o catálogo");
+  await esperar(() => client.getQueryData(["receiving-product-lookup", "BTG Pactual", "store"]) !== undefined, "o catálogo");
 });
 
 afterEach(() => {
@@ -159,8 +159,8 @@ describe("as fotos da chegada avulsa", () => {
     expect(props.onOpenChange).not.toHaveBeenCalled();
     await soltar(0);
     await soltar(1);
-    // Com as fotos na linha, o Cancelar volta a fechar.
-    expect(cancelar().hasAttribute("aria-disabled")).toBe(false);
+    // O diálogo respeita a duração mínima do indicador antes de voltar a fechar.
+    await esperar(() => !cancelar().hasAttribute("aria-disabled"), "o Cancelar liberado");
     await act(async () => cancelar().click());
     expect(props.onOpenChange).toHaveBeenCalledWith(false);
   });

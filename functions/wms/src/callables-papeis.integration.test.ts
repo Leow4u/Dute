@@ -80,6 +80,12 @@ const DOCUMENTO_RECUSADO = { file_name: "programa.exe", content_type: "applicati
 const MATRIZ: Record<string, Linha> = {
   // Só o login: quem aceita o convite ainda não tem perfil, e o e-mail confirmado é a conferência (callables-auth.integration.test.ts).
   acceptInvite: { passam: TODOS },
+  listCustomerStocks: { passam: ["owner", "admin", "interno", "wms", "suporte", "cliente"], recusa: "Você não tem acesso a este estoque." },
+  getPortalStockChatHistory: { passam: CLIENTE, recusa: "Histórico do portal indisponível." },
+  readPortalStockData: { passam: CLIENTE, recusa: "Esta consulta é exclusiva do portal do cliente." },
+  createCustomerStock: { passam: ACESSO, recusa: SO_ACESSO },
+  getCustomerStockManagement: { passam: ACESSO, recusa: SO_ACESSO },
+  setCustomerStockAccess: { passam: ACESSO, recusa: SO_ACESSO },
   addCatalogPhotos: { passam: ARMAZEM, recusa: SO_ARMAZEM },
   advanceWarehouseTask: { passam: ARMAZEM, recusa: SO_ARMAZEM },
   analyzeEvent: { passam: INTERNOS, recusa: SO_OPERACAO },

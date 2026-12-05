@@ -59,7 +59,7 @@ async function servir(entrada: RequestInfo | URL, init?: RequestInit) {
   const url = new URL(String(entrada), "http://localhost");
   const metodo = (init?.method ?? "GET").toUpperCase();
   if (url.pathname === "/api/warehouse/ops") return resposta(estado.ops);
-  if (url.pathname === "/api/stock-balances") return resposta({ items: [] });
+  if (url.pathname === "/api/stock-balances") return resposta({ items: [], has_more: false });
   if (url.pathname === "/api/customer-requests") return resposta({ items: [] });
   const cancelar = url.pathname.match(/^\/api\/orders\/([^/]+)\/cancel$/);
   if (cancelar && metodo === "POST") {

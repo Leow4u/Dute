@@ -161,6 +161,7 @@ beforeEach(async () => {
   const host = process.env.FIRESTORE_EMULATOR_HOST;
   if (!host) throw new Error("FIRESTORE_EMULATOR_HOST não definido.");
   await fetch(`http://${host}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, { method: "DELETE" });
+  for (const pessoa of [cristiane, outraCliente, colegaDaBtg]) await db.collection("users").doc(pessoa.uid).set(pessoa);
 });
 
 after(async () => {

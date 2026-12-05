@@ -1,3 +1,4 @@
+import { stockIdOf } from "./customer-stocks.js";
 import { randomUUID } from "node:crypto";
 
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
@@ -138,6 +139,7 @@ export async function linkInboundNoticeTransaction(
     if (requestId) {
       if (!requestSnap?.exists) throw new HttpsError("not-found", "Aviso não encontrado.");
       request = requestSnap.data() ?? {};
+      if (stockIdOf(receipt) !== stockIdOf(request)) throw new HttpsError("failed-precondition", "O aviso e a chegada devem pertencer ao mesmo estoque.");
       const noticeProblem = shipmentNoticeProblem(request, customerCode);
       if (noticeProblem) throw new HttpsError("failed-precondition", noticeProblem);
       const other = linkedSnap?.docs.find(

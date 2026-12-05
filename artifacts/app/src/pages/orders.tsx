@@ -15,6 +15,7 @@ import { Boxes, CheckCircle2, ClipboardList, PackageCheck, Truck } from "lucide-
 import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
+import { stockDisplayName } from "@/lib/wms/stock-scope";
 import {
   formatStockNumber,
   StockFilterChip,
@@ -25,6 +26,12 @@ import {
   StockTablePagination,
   StockToolbar,
 } from "@/components/stock/stock-workbench";
+
+type WarehouseOrder = Order & {
+  customer_code?: string;
+  stock_id?: string;
+  stock_name?: string;
+};
 
 export default function Orders() {
   const [search, setSearch] = useState("");
@@ -52,7 +59,7 @@ export default function Orders() {
   const troca = useListaEmTroca(lista.trocando);
   const idDaLinha = useId();
 
-  const orders = data?.items ?? [];
+  const orders: WarehouseOrder[] = data?.items ?? [];
   // Antes da primeira leitura, o bloco no lugar de cada número; com ela falhando, "—": nunca zero antes de ler, e a
   // leitura não se confunde com a falha (carregamento v2, parte 13c; momento 2 e o diagnóstico, necessidade 3).
   const lido = data !== undefined && !lista.falhou;
@@ -149,6 +156,7 @@ export default function Orders() {
                   <th className="px-5 py-4 font-medium">Nº Pedido</th>
                   <th className="px-4 py-3 font-medium">Data</th>
                   <th className="px-4 py-3 font-medium">Cliente / Canal</th>
+                  <th className="px-4 py-3 font-medium">Estoque de origem</th>
                   <th className="px-4 py-3 font-medium">Produto</th>
                   <th className="px-4 py-3 font-medium text-center">Progresso</th>
                   <th className="px-4 py-3 font-medium text-center">Status</th>
@@ -172,6 +180,7 @@ export default function Orders() {
                             <Esqueleto forma="texto" className={cn("h-2.5 w-16", brilho)} />
                           </span>
                         </td>
+                        <td className="px-4 py-3"><span className={celula}><Esqueleto forma="texto" className={cn("w-20", brilho)} /></span></td>
                         <td className="px-4 py-3"><span className={celula}><Esqueleto forma="texto" className={cn("w-36", brilho)} /></span></td>
                         <td className="px-4 py-3"><span className={cn(celula, "justify-center")}><Esqueleto forma="texto" className={cn("w-24", brilho)} /></span></td>
                         <td className="px-4 py-3"><span className={cn(celula, "justify-center")}><Esqueleto forma="texto" className={cn("w-16", brilho)} /></span></td>
@@ -181,10 +190,10 @@ export default function Orders() {
                   })
                 ) : data?.items?.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">Nenhum pedido encontrado.</td>
+                    <td colSpan={8} className="px-4 py-8 text-center text-muted-foreground">Nenhum pedido encontrado.</td>
                   </tr>
                 ) : (
-                  orders.map((order: Order) => {
+                  orders.map((order) => {
                     const progress = order.qtd_solic > 0 ? ((order.qtd_sep || 0) / order.qtd_solic) * 100 : 0;
                     return (
                       <tr key={order.id} className="hover:bg-muted/80 transition-colors">
@@ -196,6 +205,7 @@ export default function Orders() {
                           <div className="font-medium">{order.cod_cliente}</div>
                           <div className="text-xs text-muted-foreground">{order.canal || "Manual"}</div>
                         </td>
+                        <td className="px-4 py-3">{stockDisplayName(order)}</td>
                         <td className="px-4 py-3 max-w-[200px] truncate" title={order.produto}>{order.produto}</td>
                         <td className="px-4 py-3">
                           <div className="flex flex-col gap-1 w-full max-w-[120px] mx-auto">

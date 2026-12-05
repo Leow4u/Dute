@@ -114,6 +114,7 @@ export async function receiveOrderReturnFlow(
     db,
     {
       customer_code: customerCode,
+      ...(dados.stock_id ? { stock_id: String(dados.stock_id) } : {}),
       source: RETORNO_FONTE,
       reference: [numero, retorno.os ? `OS ${retorno.os}` : null].filter(Boolean).join(" · "),
       notes: pedido.notes,

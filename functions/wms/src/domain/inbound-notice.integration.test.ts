@@ -81,6 +81,7 @@ async function notice(
   extra: { customer_code?: string; supplier?: string; invoice_number?: string } = {},
 ) {
   const customer = extra.customer_code ?? BTG;
+  await db.doc("users/cli-1").set({ role: "cliente", customer_code: customer });
   const created = await createCustomerRequestTransaction(
     db,
     {
@@ -140,6 +141,7 @@ beforeEach(async () => {
   const response = await fetch(`http://${host}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, {
     method: "DELETE",
   });
+  await db.doc("users/cli-1").set({ role: "cliente", customer_code: BTG });
   assert.equal(response.ok, true, await response.text());
   await seed();
 });
@@ -301,6 +303,17 @@ describe("linha existente do aviso", () => {
 });
 
 describe("aviso de envio vinculado à chegada avulsa", () => {
+  it("recusa um aviso do mesmo cliente emitido para outro estoque", async () => {
+    const receiptId = await arrival("chegada-store");
+    const requestId = await notice("aviso-institucional");
+    const request = db.collection("customer_requests").doc(requestId);
+    await request.update({ stock_id: "institucional" });
+
+    await assert.rejects(link(receiptId, requestId), /mesmo estoque/);
+    assert.ok(!(await db.collection("inbound_receipts").doc(receiptId).get()).get("customer_request_id"));
+    assert.ok(!(await request.get()).get("linked_inbound_receipt_id"));
+  });
+
   it("a aprovação usa a chegada vinculada: um recebimento só, sem linhas nem SKU novos", async () => {
     const receiptId = await arrival("avulsa-1", { supplier: "Fornecedor da portaria" });
     const requestId = await notice("env-1");

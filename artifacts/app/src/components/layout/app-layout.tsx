@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen, WifiOff } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, PackageSearch, PanelLeftClose, PanelLeftOpen, Warehouse, WifiOff } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import {
@@ -35,6 +35,8 @@ import { useAtalhoDoAgente } from "@/hooks/use-atalho-do-agente";
 import { isAgentScreen } from "@/lib/agent-chat";
 import { useAppAuth, useAppUser } from "@/lib/auth";
 import { sinoDisponivelNoPortal } from "@/lib/portal/avisos";
+import { PortalStockProvider, usePortalStock } from "@/lib/portal/stock-context";
+import { portalModulesFor } from "@/lib/operations";
 import { useOperationProfile } from "@/lib/operation-profile";
 import { useConexao } from "@/lib/carregando/estado-da-conexao";
 import { rememberReturnPath } from "@/lib/settings-nav";
@@ -275,6 +277,135 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 }
 
 function LayoutDoPortal({ children }: { children: ReactNode }) {
+  const { user } = useAppUser();
+  const operation = useOperationProfile();
+  const customer = String(user?.publicMetadata.customer_code ?? "");
+  const modules = portalModulesFor(operation.profile);
+  return (
+    <PortalStockProvider
+      key={JSON.stringify([user?.uid, customer])}
+      uid={user?.uid ?? ""}
+      customer={customer}
+      enabled={
+        user?.publicMetadata.role === "cliente" &&
+        !operation.isLoading &&
+        (!modules || modules.includes("inventory"))
+      }
+    >
+      <PortalPanels>{children}</PortalPanels>
+    </PortalStockProvider>
+  );
+}
+
+function StockNavigation({
+  active,
+  collapsed = false,
+  mobile = false,
+}: {
+  active: boolean;
+  collapsed?: boolean;
+  mobile?: boolean;
+}) {
+  const { stocks, stock, select } = usePortalStock();
+  const [, navigate] = useLocation();
+  const [open, setOpen] = useState(active);
+  useEffect(() => {
+    if (active) setOpen(true);
+  }, [active]);
+  function choose(id: string) {
+    select(id);
+    navigate("/portal/estoque");
+  }
+  const base = cn(
+    "flex min-h-11 w-full items-center gap-3 rounded-2xl px-3 text-sm font-medium",
+    active ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-sidebar-foreground/70 hover:bg-card",
+  );
+  if (!stocks.length)
+    return mobile ? null : (
+      <Link
+        href="/portal/estoque"
+        className={cn(base, collapsed && "h-11 w-11 justify-center px-0")}
+        aria-label="Estoque"
+      >
+        <PackageSearch className="h-5 w-5" />
+        {!collapsed && "Estoque"}
+      </Link>
+    );
+  if (collapsed || mobile)
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          aria-label="Selecionar estoque"
+          className={cn(
+            base,
+            collapsed && "h-11 w-11 justify-center px-0",
+            mobile && "max-w-[13rem] rounded-lg border px-2 text-xs",
+          )}
+        >
+          <PackageSearch className="h-5 w-5 shrink-0" />
+          {mobile && (
+            <>
+              <span className="truncate">{stock?.name}</span>
+              <ChevronDown className="h-4 w-4" />
+            </>
+          )}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side={mobile ? "bottom" : "right"} align="start">
+          <DropdownMenuLabel>Estoques</DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          {stocks.map((s) => (
+            <DropdownMenuItem key={s.id} onSelect={() => choose(s.id)}>
+              <Warehouse className="mr-2 h-4 w-4" />
+              {s.name}
+              {stock?.id === s.id && <Check className="ml-auto h-4 w-4" />}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  return (
+    <div className="space-y-1">
+      <button
+        type="button"
+        className={base}
+        aria-expanded={open}
+        onClick={() => {
+          if (!active) {
+            setOpen(true);
+            navigate("/portal/estoque");
+          } else setOpen(!open);
+        }}
+      >
+        <PackageSearch className="h-5 w-5" />
+        <span className="flex-1 text-left">Estoque</span>
+        {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+      </button>
+      {open && (
+        <div className="ml-5 space-y-1 border-l border-sidebar-border pl-3">
+          {stocks.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => choose(s.id)}
+              aria-current={active && s.id === stock?.id ? "page" : undefined}
+              className={cn(
+                "flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold hover:bg-card",
+                active && s.id === stock?.id
+                  ? "bg-sidebar-accent text-sidebar-accent-foreground"
+                  : "text-sidebar-foreground/65",
+              )}
+            >
+              <Warehouse className="h-4 w-4 shrink-0" />
+              <span className="break-words">{s.name}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PortalPanels({ children }: { children: ReactNode }) {
   const [location] = useLocation();
   const { user } = useAppUser();
   const { signOut } = useAppAuth();
@@ -283,7 +414,10 @@ function LayoutDoPortal({ children }: { children: ReactNode }) {
   const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
   // No portal, o modelo de operação do cliente decide quais módulos existem.
   const operation = useOperationProfile();
-  const modules = getNavigationForProfileRole(user?.publicMetadata.role, operation.profile);
+  const { stocks } = usePortalStock();
+  const hasEventStock = stocks.some(stock => stock.id === "store");
+  const modules = getNavigationForProfileRole(user?.publicMetadata.role, operation.profile)
+    .filter(module => module.id !== "client-events" || hasEventStock);
   const activeModule = getActiveModule(modules, location);
   // Na tela da conta nenhum item do menu fica aceso.
   const activeId = isAccountPath(location) ? null : activeModule.id;
@@ -397,7 +531,7 @@ function LayoutDoPortal({ children }: { children: ReactNode }) {
           )}
         >
           {modules.map((module) =>
-            collapsed ? (
+            module.id === "client-inventory" ? <StockNavigation key={module.id} active={activeId === module.id} collapsed={collapsed} /> : collapsed ? (
               <CollapsedModuleItem
                 key={module.id}
                 module={module}
@@ -450,6 +584,7 @@ function LayoutDoPortal({ children }: { children: ReactNode }) {
             className="hidden h-8 w-auto min-w-0 max-w-[168px] shrink object-contain dark:block"
           />
           <div className="flex min-w-0 items-center gap-2">
+            {activeId === "client-inventory" && <StockNavigation active mobile />}
             {showSino ? <SinoDoPortal lado="bottom" /> : null}
             <AccountMenu basePath={basePath} compact cabecalho signOut={signOut} user={user} />
           </div>

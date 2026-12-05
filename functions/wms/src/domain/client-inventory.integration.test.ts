@@ -18,6 +18,7 @@ let app: ReturnType<typeof initializeApp>;
 const cristiane = { uid: "cli-1", role: "cliente", customer_code: "BTG Pactual", name: "Cristiane" };
 
 async function seed() {
+  await db.collection("users").doc(cristiane.uid).set({ role: "cliente", customer_code: cristiane.customer_code });
   const inventory = db.collection("client_inventory");
   await inventory.doc("zerado").set({
     customer_code: "BTG Pactual",

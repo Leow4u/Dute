@@ -126,6 +126,31 @@ after(async () => {
 });
 
 describe("estoque", () => {
+  it("a consulta do agente e o pedido por ID ficam no estoque escolhido", async () => {
+    await db.doc("client_inventory/caderno").set({ customer_code: BTG, stock_id: "evento", sku_code: "S1", product_name: "Caderno", qty_on_hand: 3 });
+    const scope = { ...cliente, stockId: "evento" };
+    assert.equal((await stockSummary(db, scope)).pecas_em_estoque, 3);
+    assert.equal((await searchItems(db, scope, "polo")).encontrados, 0);
+    assert.deepEqual(await orderDetails(db, scope, "req-faria"), { encontrado: false });
+    assert.equal((await stockSummary(db, { ...cliente, stockId: "store" })).pecas_em_estoque, 114);
+  });
+
+  it("um acompanhamento de outro estoque não altera a etapa do pedido no resumo nem no detalhe", async () => {
+    const scope = { ...cliente, stockId: "store" };
+    await db.doc("client_order_tracking/ord_req-faria").set({
+      customer_code: BTG, stock_id: "evento", customer_request_id: "req-faria",
+      status: "delivered", updated_at: at("2026-10-02T12:00:00Z"),
+    });
+    const list = await listOrders(db, scope);
+    assert.equal(list.pedidos.find(pedido => pedido.id === "req-faria")?.etapa, "Em separação");
+    assert.equal((await orderDetails(db, scope, "req-faria")).pedido?.etapa, "Em separação");
+    await db.doc("client_order_tracking/remessa-correta").set({
+      customer_code: BTG, stock_id: "store", customer_request_id: "req-faria",
+      status: "dispatched", updated_at: at("2026-10-03T12:00:00Z"),
+    });
+    assert.equal((await orderDetails(db, scope, "req-faria")).pedido?.etapa, "Saiu para entrega");
+  });
+
   it("resumo só do próprio cliente, sem arquivados, com itens abaixo do mínimo", async () => {
     const summary = await stockSummary(db, cliente);
     assert.equal(summary.itens, 2);
