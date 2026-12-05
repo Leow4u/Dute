@@ -560,6 +560,9 @@ describe("o retorno da edição do evento ao estoque", () => {
     );
     const chaves = async (colecao: string, campo: string, valor: unknown) =>
       new Set((await db.collection(colecao).where(campo, "==", valor).get()).docs.flatMap((documento) => Object.keys(documento.data())));
+    const retorno = await db.collection("returns").doc(String(resultado.return_id)).get();
+    assert.equal(retorno.get("stock_id"), "store");
+    assert.equal(retorno.get("stock_name"), "STORE");
     const doEvento = await chaves("returns", "id", resultado.return_id);
     const daAvulsa = await chaves("returns", "id", avulsa.return_id);
     assert.deepEqual([...daAvulsa].filter((chave) => !doEvento.has(chave)), []);

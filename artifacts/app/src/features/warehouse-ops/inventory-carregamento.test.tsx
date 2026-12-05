@@ -144,7 +144,7 @@ async function montar(tela: ReactNode) {
 
 /** O botão ocupado pela ação: sem disabled, aria-busy aos 300 ms, o gerúndio e o foco nele. */
 async function conferirOcupado(alvo: HTMLButtonElement, gerundio: string) {
-  await pausa(350);
+  await esperar(() => alvo.getAttribute("aria-busy") === "true", "o estado ocupado da ação");
   expect(alvo.hasAttribute("disabled"), "nunca disabled").toBe(false);
   expect(alvo.getAttribute("aria-disabled")).toBe("true");
   expect(alvo.getAttribute("aria-busy")).toBe("true");
