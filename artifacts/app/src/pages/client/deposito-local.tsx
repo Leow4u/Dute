@@ -20,8 +20,10 @@ import {
   type OperationKind,
 } from "@/components/estoque-local/itens-da-operacao";
 import { Badge } from "@/components/ui/badge";
+import { BotaoDeAcao } from "@/components/ui/botao-de-acao";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { CarregandoNaRegiao } from "@/components/ui/carregando-na-regiao";
 import { Input } from "@/components/ui/input";
 import {
   Table,
@@ -32,6 +34,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useAppUser } from "@/lib/auth";
+import { relerDoZero } from "@/lib/carregando/reler-do-zero";
 import { ehFaltaDeConexao } from "@/lib/conexao";
 import {
   getLocalDepot,
@@ -326,16 +329,16 @@ function ShopStatus({
   snapshot,
   error,
   pending,
+  onRetry,
 }: {
   snapshot?: LocalShopBalances;
   error: boolean;
   pending: boolean;
+  onRetry: () => Promise<void>;
 }) {
   if (pending && !snapshot)
     return (
-      <p role="status" className="text-sm text-muted-foreground">
-        Consultando o saldo no Bling…
-      </p>
+      <CarregandoNaRegiao rotulo="Consultando o saldo no Bling…" onTentar={onRetry} />
     );
   if (error)
     return (
@@ -352,7 +355,7 @@ function ShopStatus({
   return (
     <div className="space-y-1 text-sm text-muted-foreground">
       {snapshot?.status === "refreshing" && (
-        <p role="status">Atualizando a consulta ao Bling…</p>
+        <CarregandoNaRegiao rotulo="Atualizando a consulta ao Bling…" onTentar={onRetry} />
       )}
       {snapshot?.status === "unavailable" && (
         <p>
@@ -383,8 +386,9 @@ function DepotContent({
     page === "receipts" || page === "requests" ? params.get("receber") : null;
   const hasShop = depot.has_shop_mirror === true;
   const shopEnabled = hasShop && (page === "shop" || page === "balances");
+  const shopKey = ["local-shop-balances", customer, stock.id, uid, grants];
   const shop = useQuery({
-    queryKey: ["local-shop-balances", customer, stock.id, uid, grants],
+    queryKey: shopKey,
     queryFn: () => getLocalShopBalances(customer, stock.id),
     enabled: shopEnabled,
     staleTime: 60_000,
@@ -393,6 +397,7 @@ function DepotContent({
       query.state.data?.status === "refreshing" ? 5_000 : false,
   });
   const snapshot = shopEnabled && !shop.isError ? shop.data : undefined;
+  const regionShowsWait = shop.isPending || snapshot?.status === "refreshing";
   const hasRead =
     !!snapshot?.last_read_at &&
     Number.isFinite(Date.parse(snapshot.last_read_at));
@@ -459,6 +464,7 @@ function DepotContent({
       snapshot={snapshot}
       pending={shop.isPending}
       error={shop.isError}
+      onRetry={() => relerDoZero(queryClient, [shopKey])}
     />
   );
   if (page === "shop" && !hasShop)
@@ -476,14 +482,15 @@ function DepotContent({
         page={page}
         stock={stock.name}
         actions={
-          <Button
+          <BotaoDeAcao
             variant="outline"
-            disabled={shop.isFetching}
+            estado={shop.isFetching && !regionShowsWait ? "andamento" : "repouso"}
+            bloqueado={shop.isFetching && regionShowsWait}
+            icone={<RefreshCw />}
+            rotulo="Atualizar consulta"
+            andamento="Atualizando a consulta…"
             onClick={() => void shop.refetch()}
-          >
-            <RefreshCw />
-            Atualizar consulta
-          </Button>
+          />
         }
       >
         <Section title="Depósito da loja no Bling">
