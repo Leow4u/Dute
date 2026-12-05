@@ -352,7 +352,7 @@ async function main() {
         }, users.viewer.token);
       } catch (error) {
         if (error.remoteStatus === "FAILED_PRECONDITION")
-          return "O catálogo DEMO não mostrou a ação Conectar e a função publicada recusou o espelho para esse cliente.";
+          return "O catálogo DEMO manteve a busca e os produtos sem oferecer Conexões da loja. A função publicada recusou o espelho para esse cliente.";
         throw error;
       }
       throw new FalhaDoEnsaio("O conector da loja ficou disponível para o cliente sintético não habilitado.");

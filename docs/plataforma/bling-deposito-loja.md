@@ -8,7 +8,7 @@ na Dutelog e independe da disponibilidade do Bling.
 ## Conectar pelo STORE em homologação
 
 1. Em **Estoque → Gerenciar estoques**, a administração abre **Depósito local** do STORE do BTG, habilita o depósito e escolhe quem pode gerenciar a conexão. A pessoa precisa ter acesso ao STORE. Ver saldos, fazer pedidos e operar o depósito continuam com suas permissões próprias.
-2. No portal do cliente, essa pessoa abre **Estoque → STORE → Conexões da loja → Bling → Conectar**. O navegador abre a página oficial do Bling. O responsável pela conta da loja autoriza o aplicativo a consultar produtos, depósitos e estoques.
+2. No portal do cliente, essa pessoa abre **Estoque → STORE** e toca em **Conexões**, ao lado do título. No painel, seleciona **Bling → Conectar**. O navegador abre a página oficial do Bling. O responsável pela conta da loja autoriza o aplicativo a consultar produtos, depósitos e estoques.
 3. O Bling devolve a pessoa ao STORE na mesma guia. O servidor confere a autorização e a permissão atual. Escolha o depósito da **loja física** e um produto com o mesmo código comercial e variação nos dois sistemas. Teste a leitura e confirme o vínculo. O teste aceita um saldo real igual a zero.
 4. As pessoas liberadas para consultar o STORE passam a ver o saldo. Quem gerencia a conexão pode desconectá-la ou autorizar a conta novamente. Para validar com a loja, compare um SKU e tamanho com o mesmo depósito no ERP e confira a data da leitura após uma venda ou estorno já registrado.
 

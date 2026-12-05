@@ -625,6 +625,7 @@ type ClientModuleShellProps = {
   overview: ClientOverview;
   eyebrow?: string;
   title: string;
+  titleAction?: ReactNode;
   description?: string;
   icon: LucideIcon;
   headerAction?: ReactNode;
@@ -636,12 +637,14 @@ export function ClientModuleShell({
   overview,
   eyebrow,
   title,
+  titleAction,
   description,
   headerAction,
   children,
   className,
 }: ClientModuleShellProps) {
   const headerLabel = firstText(eyebrow, title) ?? "Modulo";
+  const heading = <h1 className="text-2xl font-semibold tracking-tight text-foreground">{title}</h1>;
 
   // No celular a área inteira rola, com o título: preso, ele e a barra da
   // tela deixavam um terço da tela para a lista. No desktop o título fica e só
@@ -661,7 +664,12 @@ export function ClientModuleShell({
           className="shrink-0 flex flex-col gap-4 border-b border-border/60 pb-5 pt-5 md:flex-row md:items-start md:justify-between md:pt-0"
         >
           <div className="min-w-0 space-y-1">
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground">{title}</h1>
+            {titleAction ? (
+              <div className="flex flex-wrap items-center justify-between gap-x-2 md:justify-start">
+                {heading}
+                {titleAction}
+              </div>
+            ) : heading}
             {description ? <p className="max-w-3xl text-sm text-muted-foreground">{description}</p> : null}
           </div>
           {headerAction}
