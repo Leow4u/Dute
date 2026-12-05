@@ -13,7 +13,7 @@ jobs:
   navegador:
     name: Validar estoque no portal publicado
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-24.04' }}
     timeout-minutes: 25
     permissions:
       contents: read
