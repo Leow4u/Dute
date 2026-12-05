@@ -60,6 +60,13 @@ type FormState = {
 
 const EMPTY: FormState = { grupo: "armazenamento", item: "", unidade: "", valor_unit: "0", auto_source: "", ordem: "0", ativo: true };
 
+// A tabela também pode ocupar uma coluna estreita num monitor grande.
+const linhaDoPreco = "relative grid grid-cols-2 gap-x-3 gap-y-2 border-b border-border/40 px-4 py-3 last:border-0 @2xl:table-row @2xl:p-0";
+const celulaDoPreco = "min-w-0 [overflow-wrap:anywhere] @2xl:table-cell @2xl:px-3 @2xl:py-3";
+const rotuloNoCelular = "block text-xs font-medium text-muted-foreground @2xl:hidden";
+const tituloDoPreco = "col-span-2 flex min-h-9 min-w-0 items-center pr-12 text-left @2xl:table-cell @2xl:px-5 @2xl:py-3";
+const acoesDoPreco = "absolute right-3 top-2 text-right @2xl:static @2xl:table-cell @2xl:px-2 @2xl:py-2";
+
 export default function PriceList() {
   const customer = useActiveCustomer();
   if (customer.falhou) return <FalhaDoClienteAtivo />;
@@ -224,11 +231,11 @@ function TabelaDoCliente({ customer }: { customer: string }) {
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-      <section className="overflow-hidden rounded-lg border border-border bg-card">
+      <section className="@container min-w-0 overflow-hidden rounded-lg border border-border bg-card">
         <div className="border-b border-border/60 px-5 py-3">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-sm font-semibold">Serviços e valores</h2>
-            <Button size="sm" onClick={openNew}>
+            <Button size="sm" className="min-h-11" onClick={openNew}>
               <Plus className="h-4 w-4" />
               Novo item
             </Button>
@@ -241,48 +248,46 @@ function TabelaDoCliente({ customer }: { customer: string }) {
         </div>
         {/* Lendo, a faixa do brilho anda além do corpo da tabela (o tbody não recorta): quem recorta é a caixa, sem abrir a
             rolagem lateral. */}
-        <div className={lendoATabela ? "overflow-hidden" : "overflow-x-auto"}>
-          <table className="w-full min-w-[640px] text-sm">
-            <thead>
-              <tr className="border-b border-border/70 text-left text-xs uppercase tracking-wide text-foreground/50">
-                <th className="px-5 py-2.5 font-semibold">Serviço</th>
-                <th className="px-3 py-2.5 font-semibold">Grupo</th>
-                <th className="px-3 py-2.5 font-semibold">Unidade</th>
-                <th className="whitespace-nowrap px-3 py-2.5 text-right font-semibold">Valor unit.</th>
-                <th className="px-3 py-2.5 font-semibold">Quantidade</th>
-                <th className="w-12 px-3 py-2.5" />
+        <div className="min-w-0 overflow-hidden">
+          <table role="table" aria-label="Serviços e valores" className="block w-full text-sm @2xl:table">
+            <thead role="rowgroup" className="sr-only @2xl:not-sr-only">
+              <tr role="row" className="border-b border-border/70 text-left text-xs uppercase tracking-wide text-foreground/50">
+                <th scope="col" className="px-5 py-2.5 font-semibold">Serviço</th>
+                <th scope="col" className="px-3 py-2.5 font-semibold">Grupo</th>
+                <th scope="col" className="px-3 py-2.5 font-semibold">Unidade</th>
+                <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-right font-semibold">Valor unit.</th>
+                <th scope="col" className="px-3 py-2.5 font-semibold">Quantidade</th>
+                <th scope="col" className="w-12 px-2 py-2.5" aria-label="Ações" />
               </tr>
             </thead>
-            <tbody
+            <tbody role="rowgroup"
               // Um brilho por cartão (seção 5.2): o corpo das linhas-fantasma inteiro, nunca cada bloco.
-              className={lendoATabela && fantasmas.visivel ? "carregando-com-brilho" : undefined}
+              className={cn("block @2xl:table-row-group", lendoATabela && fantasmas.visivel && "carregando-com-brilho")}
               {...(lendoATabela ? { "aria-busy": true, "aria-describedby": idDaLinha } : {})}
               {...(chegando ? { "data-chegada": "" } : {})}
             >
               {tabela.isError && data === undefined ? (
-                <tr>
-                  <td colSpan={6} className="p-3">
+                <tr role="row" className="block @2xl:table-row">
+                  <td role="cell" colSpan={6} className="block p-3 @2xl:table-cell">
                     <FalhaNaLeitura leitura={lista} erro={tabela.error} mensagem="Não consegui carregar a tabela." focoAoSair={idDaLinha} />
                   </td>
                 </tr>
               ) : data === undefined ? (
                 // As linhas-fantasma da primeira leitura, com a altura da linha real; quem diz é a linha de estado.
                 Array.from({ length: contagem.linhas("linhas") }, (_, ordem) => {
-                  const celula = "flex h-10 items-center";
                   return (
-                    <tr key={ordem} aria-hidden="true" data-fantasmas="" data-visivel={fantasmas.visivel ? "" : undefined} className="border-b border-border/40 last:border-0">
-                      <td className="px-5 py-3"><span className={celula}><Esqueleto forma="texto" className="w-36" /></span></td>
-                      <td className="px-3 py-3"><span className={celula}><Esqueleto forma="texto" className="w-24" /></span></td>
-                      <td className="px-3 py-3"><span className={celula}><Esqueleto forma="texto" className="w-14" /></span></td>
-                      <td className="px-3 py-3"><span className={cn(celula, "justify-end")}><Esqueleto forma="texto" className="w-16" /></span></td>
-                      <td className="px-3 py-3"><span className={celula}><Esqueleto forma="texto" className="w-16" /></span></td>
-                      <td className="px-3 py-3"><span className={cn(celula, "justify-end")}><Esqueleto forma="bloco" className="size-8" /></span></td>
+                    <tr key={ordem} role="row" aria-hidden="true" data-fantasmas="" data-visivel={fantasmas.visivel ? "" : undefined} className={linhaDoPreco}>
+                      <td className={tituloDoPreco}><Esqueleto forma="texto" className="w-36 max-w-full" /></td>
+                      {["w-24", "w-14", "w-16", "w-16"].map((largura, i) => (
+                        <td key={i} className={celulaDoPreco}><Esqueleto forma="texto" className={cn("my-2 max-w-full", largura)} /></td>
+                      ))}
+                      <td className={acoesDoPreco}><Esqueleto forma="bloco" className="size-10" /></td>
                     </tr>
                   );
                 })
               ) : items.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-5 py-6 text-sm text-muted-foreground">
+                <tr role="row" className="block @2xl:table-row">
+                  <td role="cell" colSpan={6} className="block px-5 py-6 text-sm text-muted-foreground @2xl:table-cell">
                     Nenhum serviço na tabela. Adicione o primeiro em "Novo item".
                   </td>
                 </tr>
@@ -290,33 +295,42 @@ function TabelaDoCliente({ customer }: { customer: string }) {
               {items.map((it) => (
                 <tr
                   key={it._docId ?? it.id}
-                  className={cn("border-b border-border/40 last:border-0", !it.ativo && "text-muted-foreground")}
+                  role="row"
+                  className={cn(linhaDoPreco, !it.ativo && "text-muted-foreground")}
                 >
-                  <td className="px-5 py-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium text-foreground">{it.item}</span>
+                  <th scope="row" role="rowheader" className={tituloDoPreco}>
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <span className="min-w-0 font-medium text-foreground [overflow-wrap:anywhere]">{it.item}</span>
                       {!it.ativo ? <Badge variant="secondary">Inativo</Badge> : null}
                     </div>
+                  </th>
+                  <td role="cell" className={celulaDoPreco}>
+                    <span aria-hidden="true" className={rotuloNoCelular}>Grupo</span>
+                    {GRUPOS[it.grupo]?.label ?? it.grupo}
                   </td>
-                  <td className="whitespace-nowrap px-3 py-3">{GRUPOS[it.grupo]?.label ?? it.grupo}</td>
-                  <td className="whitespace-nowrap px-3 py-3 text-muted-foreground">{it.unidade}</td>
-                  <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
+                  <td role="cell" className={cn(celulaDoPreco, "text-muted-foreground")}>
+                    <span aria-hidden="true" className={rotuloNoCelular}>Unidade</span>
+                    {it.unidade || "—"}
+                  </td>
+                  <td role="cell" className={cn(celulaDoPreco, "tabular-nums @2xl:text-right")}>
+                    <span aria-hidden="true" className={rotuloNoCelular}>Valor unit.</span>
                     {(() => {
                       const fonte = fonteDoPreco(it as PriceListItem & { lpu_item_id?: unknown });
                       return fonte.tipo === "comercial" ? <span className="text-muted-foreground">{ROTULO_DO_COMERCIAL}</span> : fmtBRL(fonte.valor);
                     })()}
                   </td>
-                  <td className="whitespace-nowrap px-3 py-3">
+                  <td role="cell" className={celulaDoPreco}>
+                    <span aria-hidden="true" className={rotuloNoCelular}>Quantidade</span>
                     {it.auto_source ? (
-                      <Badge variant="default">{AUTO_LABELS[it.auto_source] || it.auto_source}</Badge>
+                      <Badge variant="default" className="max-w-full whitespace-normal [overflow-wrap:anywhere]">{AUTO_LABELS[it.auto_source] || it.auto_source}</Badge>
                     ) : (
                       <span className="text-muted-foreground">Manual</span>
                     )}
                   </td>
-                  <td className="px-3 py-3 text-right">
+                  <td role="cell" className={acoesDoPreco}>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon" aria-label={`Ações de ${it.item}`}>
+                        <Button variant="ghost" size="icon" className="size-11" aria-label={`Ações de ${it.item}`}>
                           <MoreHorizontal className="h-4 w-4" />
                         </Button>
                       </DropdownMenuTrigger>
@@ -385,7 +399,7 @@ function TabelaDoCliente({ customer }: { customer: string }) {
                 {AUTO_LABELS[source]}
               </label>
             ))}
-            {policy.sources.length > 0 && <div className="grid grid-cols-2 gap-2">
+            {policy.sources.length > 0 && <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-2">
               <div><Label htmlFor="billing-start">Vigente de</Label><Input id="billing-start" type="month" value={policy.vigente_de ?? ""} onChange={e => setPolicy({...policy, vigente_de: e.target.value || null})} /></div>
               <div><Label htmlFor="billing-end">Vigente até</Label><Input id="billing-end" type="month" value={policy.vigente_ate ?? ""} onChange={e => setPolicy({...policy, vigente_ate: e.target.value || null})} /></div>
             </div>}
@@ -413,9 +427,9 @@ function TabelaDoCliente({ customer }: { customer: string }) {
           <DialogHeader><DialogTitle>{editId != null ? "Editar item" : "Novo item"}</DialogTitle></DialogHeader>
           <div className="grid grid-cols-2 gap-4 py-2">
             <div className="space-y-1.5 col-span-2">
-              <Label>Grupo</Label>
+              <Label htmlFor="price-list-grupo">Grupo</Label>
               <Select value={form.grupo} onValueChange={(v) => setForm((s) => ({ ...s, grupo: v }))}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger id="price-list-grupo"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {Object.entries(GRUPOS).map(([k, v]) => (
                     <SelectItem key={k} value={k}>{v.label}</SelectItem>
@@ -424,12 +438,12 @@ function TabelaDoCliente({ customer }: { customer: string }) {
               </Select>
             </div>
             <div className="space-y-1.5 col-span-2">
-              <Label>Serviço / Item</Label>
-              <Input value={form.item} onChange={(e) => setForm((s) => ({ ...s, item: e.target.value }))} />
+              <Label htmlFor="price-list-item">Serviço / Item</Label>
+              <Input id="price-list-item" value={form.item} onChange={(e) => setForm((s) => ({ ...s, item: e.target.value }))} />
             </div>
             <div className="space-y-1.5">
-              <Label>Unidade</Label>
-              <Input value={form.unidade} onChange={(e) => setForm((s) => ({ ...s, unidade: e.target.value }))} placeholder="palete, caixa…" />
+              <Label htmlFor="price-list-unidade">Unidade</Label>
+              <Input id="price-list-unidade" value={form.unidade} onChange={(e) => setForm((s) => ({ ...s, unidade: e.target.value }))} placeholder="palete, caixa…" />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="price-list-valor">Valor unitário (R$)</Label>
@@ -440,9 +454,9 @@ function TabelaDoCliente({ customer }: { customer: string }) {
               )}
             </div>
             <div className="space-y-1.5">
-              <Label>Origem da quantidade</Label>
+              <Label htmlFor="price-list-fonte">Origem da quantidade</Label>
               <Select value={form.auto_source || "manual"} onValueChange={(v) => setForm((s) => ({ ...s, auto_source: v === "manual" ? "" : v }))}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger id="price-list-fonte" className="min-w-0 [&>span]:truncate"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="manual">Manual (digitada)</SelectItem>
                   <SelectItem value="ad_valorem">Ad Valorem (% estoque)</SelectItem>
@@ -456,12 +470,12 @@ function TabelaDoCliente({ customer }: { customer: string }) {
               </Select>
             </div>
             <div className="space-y-1.5">
-              <Label>Ordem</Label>
-              <Input type="number" value={form.ordem} onChange={(e) => setForm((s) => ({ ...s, ordem: e.target.value }))} />
+              <Label htmlFor="price-list-ordem">Ordem</Label>
+              <Input id="price-list-ordem" type="number" value={form.ordem} onChange={(e) => setForm((s) => ({ ...s, ordem: e.target.value }))} />
             </div>
             <div className="flex items-center gap-2 col-span-2">
-              <Switch checked={form.ativo} onCheckedChange={(v) => setForm((s) => ({ ...s, ativo: v }))} />
-              <Label>Ativo</Label>
+              <Switch id="price-list-ativo" checked={form.ativo} onCheckedChange={(v) => setForm((s) => ({ ...s, ativo: v }))} />
+              <Label htmlFor="price-list-ativo">Ativo</Label>
             </div>
           </div>
           <DialogFooter>

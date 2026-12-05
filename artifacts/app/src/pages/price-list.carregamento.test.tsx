@@ -218,6 +218,24 @@ const TEXTOS_LIDOS = [
 ];
 
 describe("a Tabela de preços depois da revisão (parte 13d)", () => {
+  it("apresenta uma linha por serviço com cabeçalhos acessíveis, rótulos de leitura no celular e um só menu de ações", async () => {
+    await montar();
+    await passar(350);
+    const tabela = container.querySelector<HTMLTableElement>('table[aria-label="Serviços e valores"]')!;
+    expect([...tabela.tHead!.rows[0].cells].map((c) => c.textContent || c.getAttribute("aria-label"))).toEqual([
+      "Serviço", "Grupo", "Unidade", "Valor unit.", "Quantidade", "Ações",
+    ]);
+    expect(tabela.tBodies[0].rows).toHaveLength(PRECOS.length);
+    for (const [i, linha] of [...tabela.tBodies[0].rows].entries()) {
+      expect(linha.querySelector('th[scope="row"]')?.textContent).toBe(PRECOS[i].item);
+      expect([...linha.querySelectorAll('td > span[aria-hidden="true"]')].map((rotulo) => rotulo.textContent)).toEqual([
+        "Grupo", "Unidade", "Valor unit.", "Quantidade",
+      ]);
+      expect(linha.querySelectorAll('button[aria-haspopup="menu"]')).toHaveLength(1);
+      expect(linha.querySelector("button")?.getAttribute("aria-label")).toBe(`Ações de ${PRECOS[i].item}`);
+    }
+  });
+
   it("a tabela que falhou e é relida sem a pessoa pedir mantém o aviso, nunca volta a \"Carregando\" nem diz \"Tentando de novo…\"", async () => {
     estado.falhas = new Set(["/api/billing/price-list"]);
     await montar();

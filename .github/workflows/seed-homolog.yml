@@ -13,6 +13,7 @@ on:
           - popular
           - apagar
           - usuarios
+          - verificar-previa-demo
           - simular-tarifas-btg
           - aplicar-tarifas-btg
       vinculos_tarifas:
@@ -48,19 +49,30 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm test:seed-homolog
+      - if: inputs.acao != 'verificar-previa-demo'
+        run: pnpm test:seed-homolog
 
       - name: Simular carga DEMO
         if: inputs.acao == 'simular'
         run: pnpm seed:homolog --confirmo-homolog
 
+      - name: Testar a verificação de leitura da prévia
+        if: inputs.acao == 'verificar-previa-demo'
+        run: node --test tools/faturamento-homolog/smoke-previa-demo.test.cjs
+
       # Mesma identidade federada usada por banco-rh.yml na homologação.
       - uses: google-github-actions/auth@v2
-        if: inputs.acao == 'popular' || inputs.acao == 'apagar' || inputs.acao == 'usuarios'
+        if: inputs.acao == 'popular' || inputs.acao == 'apagar' || inputs.acao == 'usuarios' || inputs.acao == 'verificar-previa-demo'
         with:
           project_id: dute-homolog
           workload_identity_provider: projects/368642218894/locations/global/workloadIdentityPools/github-pool/providers/github-provider
           service_account: github-actions-functions@dute-homolog.iam.gserviceaccount.com
+
+      - name: Conferir a prévia do cliente de demonstração em homologação
+        if: inputs.acao == 'verificar-previa-demo'
+        env:
+          GOOGLE_CLOUD_PROJECT: dute-homolog
+        run: node tools/faturamento-homolog/smoke-previa-demo.cjs
 
       - name: Popular dados DEMO
         if: inputs.acao == 'popular'
