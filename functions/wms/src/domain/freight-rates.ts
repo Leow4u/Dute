@@ -1,5 +1,4 @@
 import {
-  BRAZIL_STATES,
   explicitDestination,
   isOrderPurpose,
 } from "../api/shared/order-destination.js";
@@ -12,6 +11,7 @@ import {
   freightMonth,
   freightPriceReads,
   isStoreReplenishment,
+  supplyDestinationState,
   supplyRoute,
   wmsFreightCoverage,
 } from "../api/shared/freight-supply.js";
@@ -153,14 +153,6 @@ export function freightDestination(
     .map(clean)
     .filter(Boolean);
   const parsed = addresses.map(explicitDestination);
-  const states = [
-    request?.destination_state,
-    order.destination_state,
-    order.destination_address?.state,
-    order.entrega?.uf,
-  ]
-    .map(clean)
-    .filter(Boolean);
   const postals = [
     request?.destination_postal_code,
     request?.destination_zip,
@@ -174,37 +166,7 @@ export function freightDestination(
   ]
     .map(clean)
     .filter(Boolean);
-  let state = states.length
-    ? uniqueDestination(
-        states.map(
-          (v) => BRAZIL_STATES.find((uf) => uf === v.toUpperCase()) ?? null,
-        ),
-      )
-    : uniqueDestination(parsed.map((address) => address.state));
-  // No legado, lojas pelo nome da cidade eram destinos válidos às tarifas de abastecimento.
-  // Só aceite o nome de loja/cidade inteiro. Ruas e bairros homônimos não identificam uma UF.
-  if (
-    !state &&
-    !states.length &&
-    !parsed.some((a) => a.state) &&
-    !isOrderPurpose(order.order_purpose) &&
-    !isOrderPurpose(request?.order_purpose)
-  ) {
-    const names = addresses
-      .map(normalized)
-      .filter((v) =>
-        /^(?:(?:loja|agencia|filial|unidade)\s*(?:[-·:]\s*)?)?(sao paulo|rio de janeiro)$/.test(
-          v,
-        ),
-      );
-    const legacy = supplyRoute(names);
-    state =
-      legacy === "abastecimento_sp"
-        ? "SP"
-        : legacy === "abastecimento_rj"
-          ? "RJ"
-          : null;
-  }
+  const state = supplyDestinationState([order], request);
   const postal = postals.length
     ? uniqueDestination(
         postals.map((v) =>
@@ -317,7 +279,9 @@ async function quoteSupply(
   const month = freightMonth(
     request?.created_at ?? order.created_at ?? order.data_solic,
   );
-  const route = supplyRoute([freightDestination(order, request).state]);
+  const state = supplyDestinationState([order], request);
+  if (!state) return { ...base, status: "missing_destination" };
+  const route = supplyRoute([state]);
   if (!route || !month) return base;
   const periods = db.collection("billing_periods");
   let period = (

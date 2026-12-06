@@ -265,6 +265,42 @@ describe("frete único do pedido e revisão", () => {
     });
     assert.equal((await get(fin)).finance?.covered_by_wms, true);
   });
+  it("UF fora de SP e RJ fica fora da tarifa da armazenagem; endereço sem UF fica pendente e o legado inequívoco continua válido", async () => {
+    const sources = ["abastecimento_sp","abastecimento_rj"];
+    for (const source of sources) await db.doc("billing_price_list/" + source).set({
+      customer_code: customer, auto_source: source, item: source, ativo: true, valor_unit: 1,
+    });
+    const read = () => readBillingOperationalSources(db, undefined, customer, "2026-03", sources);
+    const order = ref();
+    await order.update({ source:"wms", order_purpose:"store_replenishment", destination_state:"AM", destination:"Rua São Paulo, 4" });
+    assert.equal((await get(fin)).finance?.covered_by_wms, false);
+    const outside = await read();
+    for (const route of sources) {
+      assert.equal(outside.metrics[route], 0);
+      assert.equal(outside.evidence[route].unresolved_count, 0);
+    }
+    await order.update({ destination_state:null });
+    assert.equal((await get(fin)).finance?.quote?.status, "missing_destination");
+    const pending = await read();
+    for (const route of sources) {
+      assert.equal(pending.metrics[route], undefined);
+      assert.equal(pending.evidence[route].unresolved_count, 1);
+    }
+    await order.update({ "entrega.uf":"MG" });
+    assert.equal((await get(fin)).finance?.covered_by_wms, false);
+    assert.equal((await read()).evidence.abastecimento_sp.unresolved_count, 0);
+    await order.update({ "entrega.uf":null, destination:"Rua São Paulo, 4, Manaus/AM" });
+    assert.equal((await get(fin)).finance?.covered_by_wms, false);
+    await order.update({ destination:"Loja de São Paulo", order_purpose:null, canal:"Abastecimento" });
+    assert.equal((await get(fin)).finance?.covered_by_wms, true);
+    assert.equal((await read()).metrics.abastecimento_sp, 1);
+    await order.update({ destination:"Rua São Paulo, 4", order_purpose:"online_sale", destination_state:"SP" });
+    assert.equal((await get(fin)).finance?.covered_by_wms, false);
+    await order.update({ order_purpose:"other_delivery" });
+    assert.equal((await get(fin)).finance?.covered_by_wms, false);
+    assert.equal((await read()).metrics.abastecimento_sp, 0);
+  });
+
   it("exclui o frete já faturado pela OS, sinaliza a tarifa incerta e libera após estorno registrado", async () => {
     const number = "10630",
       invoice = db.doc("faturas/teste-frete"),
