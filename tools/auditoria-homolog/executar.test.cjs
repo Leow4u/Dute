@@ -190,6 +190,7 @@ test("seleção de módulos aceita apenas valores conhecidos e aplica os sete po
   assert.deepEqual(parseSuites(""), parseSuites(undefined));
   assert.deepEqual(parseSuites().slice(-2), ["campo", "fechamento"]);
   assert.equal(parseSuites().length, 7);
+  assert.deepEqual(parseSuites("reservas-eventos"), ["reservas-eventos"]);
   assert.deepEqual(parseSuites(" fechamento, campo "), ["fechamento", "campo"]);
   for (const raw of [
     "telas,,apoio",
