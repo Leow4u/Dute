@@ -582,9 +582,9 @@ export default function WarehousePositionsPage() {
                       <TableCell data-rotulo="Código" data-destaque="titulo" className="font-semibold">{position.code}</TableCell>
                       <TableCell data-rotulo="Rua">{position.aisle}</TableCell>
                       <TableCell data-rotulo="Prateleira">{position.shelf}</TableCell>
-                      <TableCell data-rotulo="Comprimento">{formatMeters(position.length_m)}</TableCell>
-                      <TableCell data-rotulo="Largura">{formatMeters(position.depth_m)}</TableCell>
-                      <TableCell data-rotulo="Altura">{formatMeters(position.height_m)}</TableCell>
+                      <TableCell data-rotulo="Comprimento" className="whitespace-nowrap">{formatMeters(position.length_m)}</TableCell>
+                      <TableCell data-rotulo="Largura" className="whitespace-nowrap">{formatMeters(position.depth_m)}</TableCell>
+                      <TableCell data-rotulo="Altura" className="whitespace-nowrap">{formatMeters(position.height_m)}</TableCell>
                       <TableCell data-rotulo="Peso máximo">{formatKilos(position.max_weight_kg)}</TableCell>
                       <TableCell data-rotulo="Sequência">{position.sequence ?? "—"}</TableCell>
                       <TableCell data-rotulo="Zona" className={cn("wrap-anywhere", !position.customer_code && "text-muted-foreground")}>

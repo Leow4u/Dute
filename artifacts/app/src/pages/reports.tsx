@@ -619,7 +619,7 @@ export default function Reports() {
                             data-destaque={column.key === "name" || column.key === "description" ? "titulo" : column.key === "missing" ? "resumo" : undefined}
                             className={cn(
                               "max-w-[280px] wrap-anywhere px-2 py-2.5 @min-[60rem]/previa-relatorio:px-4",
-                              column.kind && column.kind !== "date" && column.kind !== "day" && "text-right tabular-nums",
+                              column.kind && column.kind !== "date" && column.kind !== "day" && "text-right whitespace-nowrap tabular-nums",
                               column.key === "kind" && value === "Entrada" && "font-semibold text-success-soft-foreground",
                               column.key === "kind" && value === "Saída" && "font-semibold text-destructive-soft-foreground",
                               column.key === "kind" && value === "Ajuste" && "font-semibold text-warning-soft-foreground",
