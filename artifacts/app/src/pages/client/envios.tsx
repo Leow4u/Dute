@@ -629,7 +629,7 @@ function ShipmentForm({ stock, overview, initial, onClose }: { stock: PortalStoc
           <section className="rounded-lg border border-border bg-card p-5">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-semibold">Itens</h2>
-              <div className="flex gap-2">
+              <div className="flex min-w-0 flex-wrap gap-2">
                 <Button type="button" variant="outline" size="sm" className="rounded-lg" onClick={() => setPasting(true)}>
                   <ClipboardPaste className="h-4 w-4" />
                   Colar da planilha

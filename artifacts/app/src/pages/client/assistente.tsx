@@ -3,12 +3,10 @@ import { useMemo } from "react";
 
 import { AgentScreen } from "@/components/agent/agent-screen";
 import { AGENT_PATH, daySuggestions, type Suggestion } from "@/lib/agent-chat";
-import { CLIENTE_DO_WMS, clienteDoEstoque, clienteDoNucleo } from "@/lib/agente/cliente";
+import { useAgenteDoPortal } from "@/lib/portal/use-agente-do-portal";
 import { ProvedorDoAgente } from "@/lib/agente/contexto";
-import { abreAgenteDoNucleo } from "@/lib/agente/navegacao";
 import { useAgoraDoPortal } from "@/lib/portal/use-agora";
 import { ehFaltaDeConexao } from "@/lib/conexao";
-import { useAppUser } from "@/lib/auth";
 import { invoiceLines } from "@/lib/client-home";
 import { splitOrders } from "@/lib/orders";
 
@@ -61,13 +59,9 @@ export function ClienteAssistente() {
 function ClientAgent({ overview }: { overview: ClientOverview }) {
   const now = useAgoraDoPortal();
   const suggestions = useMemo(() => suggestionsFor(overview, now), [overview, now]);
-  const { user } = useAppUser();
-  const customerCode = user?.publicMetadata.customer_code?.trim() ?? "";
-  const { managed, stock, accessKey } = usePortalStock();
-  const agente = useMemo(() => {
-    if (managed && stock && accessKey) return clienteDoEstoque(stock.id, accessKey);
-    return customerCode && abreAgenteDoNucleo(user?.publicMetadata.role) ? clienteDoNucleo("wms", customerCode) : CLIENTE_DO_WMS;
-  }, [managed, stock?.id, accessKey, customerCode, user?.publicMetadata.role]);
+  const { managed, stock } = usePortalStock();
+  const agente = useAgenteDoPortal();
+  if (!agente) return <ClientModuleLoading titulo="Agent Dute" />;
   const tela = (
     <AgentScreen
       key={JSON.stringify(agente.chave)}

@@ -223,6 +223,50 @@ async function semear() {
   await lote.commit();
 }
 
+describe("frete separado na fatura de armazenagem", () => {
+  it("fecha cada pedido uma vez, preserva o valor emitido e publica só a parcela ao cliente", async () => {
+    const customer = "DEMO-FRETE-MENSAL";
+    const competencia = SETEMBRO, req = { customer_code: customer, competencia };
+    const periodId = billingDocumentId(customer, competencia);
+    const sample = async (id: string, order: Record<string, unknown> = {}, finance: Record<string, unknown> = {}) => {
+      await db.doc(`orders/${id}`).set({ customer_code: customer, stock_id: "privado",
+        created_at: competencia + "-12", freight: { mode: "carrier" }, status: "shipped", order_number: `ROM-${id}`, ...order });
+      await db.doc(`order_freight_finance/${id}`).set({ order_id: id, customer_code: customer, stock_id: "privado",
+        review_status: "approved", billing_basis: "separate", reviewed_at: competencia + "-27", coverage_checked: true, billing_competencia: competencia,
+        actual_cost_cents: 8567, customer_charge_cents: 317, ...finance });
+    };
+    await sample("sintetico-a");
+    await sample("sintetico-b", {}, { customer_charge_cents: 39 });
+    await sample("ordem-operacional", { entrega: { demanda: "10009" } });
+    await sample("legado");
+    await db.doc("demands/10010").set({ customer_code: customer, pedido_wms: { order_id: "legado" } });
+    await sample("cancelado", { status: "cancelled" });
+    await sample("retirada", { freight: { mode: "pickup" } });
+    await sample("em-revisao", {}, { review_status: "pending" });
+    await sample("sem-cobranca", {}, { billing_basis: "no_charge" });
+    const p = await previa(req);
+    assert.equal(p.total_cents, 356);
+    assert.equal(linhas(p).get("order_freight:sintetico-a")?.valor_unit, 3.17);
+    assert.equal(p.review_items.length, 0);
+    await db.doc("order_freight_finance/sintetico-b").update({customer_charge_cents: 49});
+    await recusa(emitir({...req, expected_review_version: p.review_version}), "failed-precondition", "STALE_REVIEW");
+    const last = await previa(req);
+    assert.equal(last.total_cents, 366);
+    const invoice = await emitir({...req, expected_review_version: last.review_version});
+    assert.equal(invoice.invoice.total_cents, 366);
+    for (const id of ["sintetico-a","sintetico-b"]) assert.equal((await db.doc(`order_freight_finance/${id}`).get()).get("wms_invoice_id"), periodId);
+    assert.equal((await db.doc("order_freight_finance/legado").get()).get("wms_invoice_id"), undefined);
+    const publicDoc = await db.doc(`client_invoices/${periodId}`).get();
+    assert.equal(publicDoc.get("total_cents"), 366);
+    assert.doesNotMatch(JSON.stringify(publicDoc.data()), /sintetico|ROM-|privado|actual_cost|quoted_cost|8567/);
+    assert.deepEqual(publicDoc.get("lines").map((line: Linha) => line.total_cents), [317,49]);
+    await db.doc("orders/sintetico-a").update({ status: "cancelled" });
+    assert.equal((await previa(req)).total_cents, 366);
+    assert.deepEqual((await emitir({...req, expected_review_version: last.review_version})).invoice, invoice.invoice);
+    assert.ok((await publicDoc.ref.get()).updateTime?.isEqual(publicDoc.updateTime!));
+  });
+});
+
 describe("a prévia do mês fechado", () => {
   it("soma as linhas da LPU com o uso do mês no horário de São Paulo", async () => {
     await abrirSetembro();

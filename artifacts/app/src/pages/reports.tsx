@@ -584,11 +584,12 @@ export default function Reports() {
             />
           ) : report && report.rows.length ? (
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table aria-label="Prévia do relatório" className="tabela-registros w-full text-sm">
                 <thead>
                   <tr className="bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
                     {columns.map((column) => (
                       <th
+                        scope="col"
                         key={column.key}
                         className={cn(
                           "whitespace-nowrap px-4 py-2.5 font-semibold",
@@ -614,6 +615,8 @@ export default function Reports() {
                         return (
                           <td
                             key={column.key}
+                            data-rotulo={column.label}
+                            data-destaque={column.key === "name" || column.key === "description" ? "titulo" : column.key === "missing" ? "resumo" : undefined}
                             className={cn(
                               "max-w-[280px] truncate whitespace-nowrap px-4 py-2.5",
                               column.kind && column.kind !== "date" && column.kind !== "day" && "text-right tabular-nums",

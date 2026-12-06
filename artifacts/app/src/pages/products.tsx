@@ -1,6 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { type Product, useListProducts, useCreateProduct, useUpdateProduct, useDeleteProduct, getListProductsQueryKey } from "@workspace/api-client-react";
-import { tamanhoDoCodigo } from "@workspace/dominio";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { type Product, useListProducts, useUpdateProduct, useDeleteProduct, getListProductsQueryKey } from "@workspace/api-client-react";
 import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { FalhaNaLeitura } from "@/components/ui/erro-na-leitura";
@@ -12,13 +11,14 @@ import { useEspera } from "@/lib/carregando/use-espera";
 import { ConteudoEmTroca, useListaComFiltro, useListaEmTroca } from "@/lib/carregando/use-lista-em-troca";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { AlertTriangle, Boxes, CircleDollarSign, Edit, PackageSearch, Plus, Tags, Trash2 } from "lucide-react";
+import { AlertTriangle, Boxes, CircleDollarSign, Edit, PackageSearch, Tags, Trash2 } from "lucide-react";
 import { BotaoDeAcao } from "@/components/ui/botao-de-acao";
 import { Dialog, DialogCancelar, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { useForm } from "react-hook-form";
+import { CatalogIntakeActions } from "@/features/warehouse-ops/catalog-intake-actions";
 import { useAppUser } from "@/lib/auth";
-import { canSeeCatalogPrice, canWriteCatalog, humanApiError } from "@/lib/permissions";
+import { canOperateWarehouse, canSeeCatalogPrice, canWriteCatalog, humanApiError } from "@/lib/permissions";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { useToast } from "@/hooks/use-toast";
@@ -40,7 +40,7 @@ import {
   corpoDaTabela,
   type ColunaFantasma,
 } from "@/components/stock/stock-workbench";
-import { atributosDoProblema, problemaDoNomeNoCadastro, seguirSugestao } from "@/features/warehouse-ops/product-identity";
+import { atributosDoProblema, problemaDoNomeNoCadastro } from "@/features/warehouse-ops/product-identity";
 
 const productSchema = z.object({
   cod_cliente: z.string().min(1, "Obrigatório"),
@@ -68,9 +68,6 @@ function productSchemaFor(product?: { produto?: unknown; tamanho?: unknown }) {
 }
 
 export default function Products() {
-  // Espelho do requireCatalogWrite do servidor: quem não pode criar/editar
-  // não vê o botão — antes o wms preenchia o formulário inteiro para
-  // receber um "Erro ao criar produto" sem explicação.
   const { user } = useAppUser();
   const catalogWriter = canWriteCatalog(user?.publicMetadata.role);
   const showPrice = canSeeCatalogPrice(user?.publicMetadata.role);
@@ -143,7 +140,7 @@ export default function Products() {
     <StockPageShell
       title="Produtos"
       icon={<PackageSearch className="h-6 w-6" />}
-      actions={catalogWriter ? <ProductModal showPrice={showPrice} /> : undefined}
+      actions={canOperateWarehouse(user?.publicMetadata.role) ? <CatalogIntakeActions /> : undefined}
       // A casa do estado da lista, sob o título: "Carregando produtos…" na primeira leitura, com as linhas-fantasma no
       // lugar da tabela; "Atualizado às", a troca que passa de 5 s, a releitura que falha e a falta de conexão, sem
       // empurrar a lista (carregamento v2, parte 13d).
@@ -219,18 +216,18 @@ export default function Products() {
             {...troca.props}
           >
             <ConteudoEmTroca trocando={lista.trocando}>
-            <table className="w-full text-sm text-left">
+            <table aria-label="Cadastro de produtos" className="tabela-registros w-full text-sm text-left">
               <thead className="text-xs text-muted-foreground uppercase border-b border-border/80 bg-card">
                 <tr>
-                  <th className="px-5 py-4 font-medium">Cod. cliente</th>
-                  <th className="px-5 py-4 font-medium">Produto</th>
-                  <th className="px-4 py-3 font-medium">Gênero</th>
-                  <th className="px-4 py-3 font-medium">Categoria / Grupo</th>
-                  <th className="px-4 py-3 font-medium">Cor / Tamanho</th>
-                  {showPrice ? <th className="px-4 py-3 font-medium text-right">Preço Unit.</th> : null}
-                  <th className="px-4 py-3 font-medium text-right">Saldo físico</th>
-                  {showPrice ? <th className="px-4 py-3 font-medium text-right">Custo Total</th> : null}
-                  <th className="px-4 py-3 font-medium text-center">Ações</th>
+                  <th scope="col" className="px-5 py-4 font-medium">Cod. cliente</th>
+                  <th scope="col" className="px-5 py-4 font-medium">Produto</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Gênero</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Categoria / Grupo</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Cor / Tamanho</th>
+                  {showPrice ? <th scope="col" className="px-4 py-3 font-medium text-right">Preço Unit.</th> : null}
+                  <th scope="col" className="px-4 py-3 font-medium text-right">Saldo físico</th>
+                  {showPrice ? <th scope="col" className="px-4 py-3 font-medium text-right">Custo Total</th> : null}
+                  <th scope="col" className="px-4 py-3 font-medium text-center">Ações</th>
                 </tr>
               </thead>
               <tbody {...corpoDaTabela({ lendo: isLoading, visivel: fantasmas.visivel, chegando, idDaLinha, className: "divide-y divide-border" })}>
@@ -246,9 +243,9 @@ export default function Products() {
                 ) : (
                   filteredProducts.map((product: Product) => (
                     <tr key={product.id} className="hover:bg-card transition-colors">
-                      <td className="px-5 py-3 font-mono text-xs text-primary font-semibold">{product.cod_cliente}</td>
-                      <td className="px-5 py-3 font-medium max-w-[280px] truncate" title={product.produto}>{product.produto}</td>
-                      <td className="px-4 py-2">
+                      <td data-rotulo="Código do cliente" className="px-5 py-3 font-mono text-xs text-primary font-semibold">{product.cod_cliente}</td>
+                      <td data-rotulo="Produto" data-destaque="titulo" className="px-5 py-3 font-medium max-w-[280px] truncate" title={product.produto}>{product.produto}</td>
+                      <td data-rotulo="Gênero" className="px-4 py-2">
                         <Badge
                           variant="outline"
                           className={`font-normal ${catalogGeneroBadgeClass(product.genero)}`}
@@ -256,21 +253,21 @@ export default function Products() {
                           {formatCatalogGenero(product.genero)}
                         </Badge>
                       </td>
-                      <td className="px-4 py-2 text-xs">
+                      <td data-rotulo="Categoria / Grupo" className="px-4 py-2 text-xs">
                         {product.categoria && <Badge variant="secondary" className="mr-1 mb-1 font-normal bg-primary/10 text-primary-texto">{product.categoria}</Badge>}
                         {product.grupo && <Badge variant="outline" className="font-normal text-muted-foreground">{product.grupo}</Badge>}
                       </td>
-                      <td className="px-4 py-2 text-xs text-muted-foreground">
+                      <td data-rotulo="Cor / Tamanho" className="px-4 py-2 text-xs text-muted-foreground">
                         {product.cor || "-"} / {product.tamanho || "-"}
                       </td>
                       {showPrice ? (
-                        <td className="px-4 py-2 text-right text-muted-foreground">{formatStockMoney(product.preco_unit)}</td>
+                        <td data-rotulo="Preço unitário" className="px-4 py-2 text-right text-muted-foreground">{formatStockMoney(product.preco_unit)}</td>
                       ) : null}
-                      <td className="px-4 py-2 text-right font-medium">{formatStockNumber(product.estoque_btg)}</td>
+                      <td data-rotulo="Saldo físico" data-destaque="resumo" className="px-4 py-2 text-right font-medium">{formatStockNumber(product.estoque_btg)}</td>
                       {showPrice ? (
-                        <td className="px-4 py-2 text-right font-medium text-foreground">{formatStockMoney(product.custo_total)}</td>
+                        <td data-rotulo="Custo total" className="px-4 py-2 text-right font-medium text-foreground">{formatStockMoney(product.custo_total)}</td>
                       ) : null}
-                      <td className="px-4 py-2 text-center">
+                      <td data-rotulo="Ações" data-destaque="acoes" className="px-4 py-2 text-center">
                         {catalogWriter ? (
                           <div className="flex items-center justify-center gap-2">
                             <ProductModal product={product} showPrice={showPrice} />
@@ -307,49 +304,29 @@ export default function Products() {
   );
 }
 
-export function ProductModal({ product, showPrice = false }: { product?: any; showPrice?: boolean }) {
+export function ProductModal({ product, showPrice = false }: { product: any; showPrice?: boolean }) {
   const [open, setOpen] = useState(false);
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const createProduct = useCreateProduct();
   const updateProduct = useUpdateProduct();
 
-  const isEdit = !!product;
   const schema = useMemo(() => productSchemaFor(product), [product]);
-  // O Tamanho que o código pôs sozinho no produto novo (seguirSugestao).
-  const tamanhoPosto = useRef("");
 
-  const { register, handleSubmit, formState: { errors, isSubmitted }, reset, getValues, setValue, trigger } = useForm<ProductFormValues>({
+  const { register, handleSubmit, formState: { errors, isSubmitted }, trigger } = useForm<ProductFormValues>({
     resolver: zodResolver(schema),
     // Campo nulo no cadastro vira vazio: o schema só aceita texto.
-    defaultValues: product ? {
+    defaultValues: {
       ...product,
       genero: product.genero ?? "",
       categoria: product.categoria ?? "",
       grupo: product.grupo ?? "",
       cor: product.cor ?? "",
       tamanho: product.tamanho ?? "",
-    } : {
-      cod_cliente: "",
-      produto: "",
-      genero: "",
-      categoria: "",
-      grupo: "",
-      cor: "",
-      tamanho: "",
-      preco_unit: 0,
-    }
+    },
   });
 
-  // No produto novo, o fim do código preenche o Tamanho (A.01.0806.005.XG → XG).
   const codCliente = register("cod_cliente", {
-    onChange: (event) => {
-      if (!isEdit) {
-        const atual = getValues("tamanho") ?? "";
-        const sugestao = seguirSugestao(atual, tamanhoPosto.current, tamanhoDoCodigo(event.target.value) ?? "");
-        tamanhoPosto.current = sugestao.posto;
-        if (sugestao.valor !== atual) setValue("tamanho", sugestao.valor);
-      }
+    onChange: () => {
       // A recusa do nome depende do código: depois de tentar salvar, ela acompanha.
       if (isSubmitted) void trigger(["produto", "tamanho"]);
     },
@@ -357,63 +334,35 @@ export function ProductModal({ product, showPrice = false }: { product?: any; sh
 
   const onSubmit = (data: ProductFormValues) => {
     const payload = showPrice ? data : { ...data, preco_unit: undefined };
-    if (isEdit) {
-      updateProduct.mutate(
-        { id: product.id, data: payload },
-        {
-          onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: getListProductsQueryKey() });
-            toast({ title: "Produto atualizado com sucesso" });
-            setOpen(false);
-          },
-          onError: (error) => {
-            toast({
-              title: "Erro ao atualizar produto",
-              description: humanApiError(error, "Tente novamente em instantes."),
-              variant: "destructive",
-            });
-          }
+    updateProduct.mutate(
+      { id: product.id, data: payload },
+      {
+        onSuccess: () => {
+          queryClient.invalidateQueries({ queryKey: getListProductsQueryKey() });
+          toast({ title: "Produto atualizado com sucesso" });
+          setOpen(false);
+        },
+        onError: (error) => {
+          toast({
+            title: "Erro ao atualizar produto",
+            description: humanApiError(error, "Tente novamente em instantes."),
+            variant: "destructive",
+          });
         }
-      );
-    } else {
-      createProduct.mutate(
-        { data: payload },
-        {
-          onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: getListProductsQueryKey() });
-            toast({ title: "Produto criado com sucesso" });
-            setOpen(false);
-            reset();
-            tamanhoPosto.current = "";
-          },
-          onError: (error) => {
-            toast({
-              title: "Erro ao criar produto",
-              description: humanApiError(error, "Tente novamente em instantes."),
-              variant: "destructive",
-            });
-          }
-        }
-      );
-    }
+      }
+    );
   };
 
   return (
-    <Dialog open={open} ocupado={createProduct.isPending || updateProduct.isPending} onOpenChange={setOpen}>
+    <Dialog open={open} ocupado={updateProduct.isPending} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        {isEdit ? (
-          <Button variant="ghost" size="icon" aria-label={`Editar ${product.cod_cliente}`} className="h-8 w-8 text-info-soft-foreground hover:text-info-soft-foreground hover:bg-info-soft">
+        <Button variant="ghost" size="icon" aria-label={`Editar ${product.cod_cliente}`} className="h-8 w-8 text-info-soft-foreground hover:text-info-soft-foreground hover:bg-info-soft">
             <Edit className="h-4 w-4" aria-hidden="true" />
-          </Button>
-        ) : (
-          <Button>
-            <Plus className="mr-2 h-4 w-4" /> Adicionar Produto
-          </Button>
-        )}
+        </Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-[500px]">
         <DialogHeader>
-          <DialogTitle>{isEdit ? "Editar Produto" : "Novo Produto"}</DialogTitle>
+          <DialogTitle>Editar Produto</DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 py-4">
           <div className="grid grid-cols-2 gap-4">
@@ -459,7 +408,7 @@ export function ProductModal({ product, showPrice = false }: { product?: any; sh
           </div>
           <DialogFooter className="pt-4">
             <DialogCancelar />
-            <BotaoDeAcao type="submit" estado={createProduct.isPending || updateProduct.isPending ? "andamento" : "repouso"} rotulo="Salvar Produto" andamento="Salvando…" />
+            <BotaoDeAcao type="submit" estado={updateProduct.isPending ? "andamento" : "repouso"} rotulo="Salvar Produto" andamento="Salvando…" />
           </DialogFooter>
         </form>
       </DialogContent>

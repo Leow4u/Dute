@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import type {
   BillingEvidence,
   BillingReviewItem,
@@ -111,13 +111,15 @@ export function revisarLinha(
 }
 
 const colunas =
-  "grid min-w-0 grid-cols-3 gap-x-3 gap-y-2 md:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.1fr)]";
+  "grid min-w-0 grid-cols-2 gap-x-3 gap-y-2 md:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.1fr)]";
 
 function LinhaDoServico({
   item,
   editavel,
   alterar,
+  fichaDoFrete,
 }: {
+  fichaDoFrete?: ReactNode;
   item: LinhaDaRevisao;
   editavel: boolean;
   alterar: (edicao: EdicaoDeLinha) => void;
@@ -174,7 +176,7 @@ function LinhaDoServico({
       aria-label={nome}
     >
       <div className={colunas}>
-        <h3 className="col-span-3 min-w-0 break-words font-semibold md:col-span-1">
+        <h3 className="col-span-2 min-w-0 break-words font-semibold md:col-span-1">
           {nome}
         </h3>
         <dl className="contents text-sm tabular-nums">
@@ -183,7 +185,7 @@ function LinhaDoServico({
             ["Tarifa", tarifa],
             ["Subtotal", fmtBRL(linha.total)],
           ].map(([titulo, valor]) => (
-            <div key={titulo} className="min-w-0 md:text-right">
+            <div key={titulo} className={titulo === "Tarifa" ? "hidden min-w-0 md:block md:text-right" : "min-w-0 last:text-right md:text-right"}>
               <dt className="text-xs text-muted-foreground md:sr-only">
                 {titulo}
               </dt>
@@ -211,19 +213,16 @@ function LinhaDoServico({
               })}
         </p>
       )}
-      <p className="mt-1 break-words text-sm">
-        {linha.auto ? "Apuração automática" : "Lançamento manual"}
-        {origem && origem.status !== "verified" && (
-          <strong className="ml-2 text-warning-soft-foreground">
-            {origem.status === "partial" ? "Apuração parcial" : "Sem evidência"}
-          </strong>
-        )}
-        {ajustada && (
-          <span className="ml-2 font-medium">
-            {linha.auto ? "Ajustada" : "Lançada"}
-          </span>
-        )}
-      </p>
+      {(ajustada || (origem && origem.status !== "verified")) && (
+        <div className="mt-1 flex flex-wrap gap-x-2 text-sm">
+          {origem && origem.status !== "verified" && (
+            <strong className="text-warning-soft-foreground">
+              {origem.status === "partial" ? "Apuração parcial" : "Sem evidência"}
+            </strong>
+          )}
+          {ajustada && <span className="font-medium">{linha.auto ? "Ajustada" : "Lançada"}</span>}
+        </div>
+      )}
       <div className="relative mt-1">
         {editavel && (
           <Button
@@ -244,13 +243,17 @@ function LinhaDoServico({
             Ver origem
           </summary>
           <div className="mb-1 space-y-1 border-l-2 border-border pl-3 text-muted-foreground">
+            <dl className="flex items-baseline gap-2 md:hidden">
+              <dt>Tarifa</dt><dd className="tabular-nums text-foreground">{tarifa}</dd>
+            </dl>
             <p>
-              {linha.auto
+              {linha.auto_source === "order_freight" ? "Valor ao cliente aprovado na conferência financeira do pedido." : linha.auto
                 ? origem?.description ||
                   (linha.auto_source && AUTO_LABELS[linha.auto_source]) ||
                   "Apuração automática da competência."
                 : "Quantidade lançada pela equipe de faturamento."}
             </p>
+            {fichaDoFrete}
             {origem && (
               <p>
                 {origem.source} · {origem.record_count}{" "}
@@ -407,11 +410,12 @@ function LinhaDoServico({
 export function RevisaoDosServicos({
   itens,
   editavel,
-  alterar,
+  alterar, fichaDoFrete,
   somenteExcecoes,
   filtrar,
 }: {
   itens: LinhaDaRevisao[];
+  fichaDoFrete?: (pedidoId: string) => ReactNode;
   editavel: boolean;
   alterar: (id: string, edicao: EdicaoDeLinha) => void;
   somenteExcecoes: boolean;
@@ -451,7 +455,9 @@ export function RevisaoDosServicos({
         <LinhaDoServico
           key={item.linha.price_list_id ?? item.linha.item}
           item={item}
-          editavel={editavel && item.revisao != null}
+          fichaDoFrete={item.linha.auto_source === "order_freight" && String(item.linha.price_list_id).startsWith("order_freight:")
+            ? fichaDoFrete?.(String(item.linha.price_list_id).slice("order_freight:".length)) : undefined}
+          editavel={editavel && item.revisao != null && item.linha.auto_source !== "order_freight"}
           alterar={(edicao) =>
             alterar(String(item.linha.price_list_id), edicao)
           }

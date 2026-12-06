@@ -1,7 +1,7 @@
 import { FieldValue, type DocumentReference, type Firestore } from "firebase-admin/firestore";
 
 import { destinatariosDoModelo } from "./avisos.js";
-import { modeloDeEstoque, origemDoAvisoDeEstoque, restringirDestinatariosDeEstoque } from "./avisos-estoque.js";
+import { modeloDeEstoque, modeloDeOs, origemDoAvisoDaOs, origemDoAvisoDeEstoque, restringirDestinatariosDeEstoque } from "./avisos-estoque.js";
 
 function idDocumento(valor: unknown): valor is string {
   return typeof valor === "string" && valor.trim() !== "" && !valor.includes("/");
@@ -13,11 +13,21 @@ export async function emailDeEstoquePendente(db: Firestore, ref: DocumentReferen
     const fila = (await tx.get(ref)).data();
     if (!fila || fila.status !== "pending") return null;
     const modelo = fila.modelo;
-    if (!modeloDeEstoque(modelo)) return null;
+    if (!modeloDeEstoque(modelo) && !modeloDeOs(modelo)) return null;
 
     const cliente = fila.customer_code;
     let estoque = idDocumento(fila.stock_id) ? fila.stock_id : null;
-    if (idDocumento(cliente) && fila.stock_id == null && idDocumento(fila.aviso_id)) {
+    if (modeloDeOs(modelo) && idDocumento(cliente) && idDocumento(fila.aviso_id)) {
+      const aviso = (await tx.get(db.collection("client_notifications").doc(fila.aviso_id))).data();
+      const numero = aviso?.entidade;
+      const os = aviso?.modelo === modelo && aviso.customer_code === cliente && idDocumento(numero)
+        ? (await tx.get(db.collection("service_orders").doc(numero))).data() : null;
+      const origem = os ? await origemDoAvisoDaOs(tx,db,cliente,numero,os) : null;
+      if (origem && !origem.estoque && fila.stock_id == null) {
+        return {to: (Array.isArray(fila.to) ? fila.to : []).filter((item): item is string => typeof item === "string"), subject:String(fila.subject ?? ""), text:String(fila.text ?? "")};
+      }
+      estoque = origem && (fila.stock_id == null || fila.stock_id === origem.estoque) ? origem.estoque : null;
+    } else if (modeloDeEstoque(modelo) && idDocumento(cliente) && fila.stock_id == null && idDocumento(fila.aviso_id)) {
       const aviso = (await tx.get(db.collection("client_notifications").doc(fila.aviso_id))).data();
       if (aviso?.modelo === modelo && aviso.customer_code === cliente && idDocumento(aviso.entidade)) {
         const colecao = modelo === "estoque_disponivel" ? "inbound_receipts" : "ai_stock_alerts";

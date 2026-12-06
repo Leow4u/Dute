@@ -1,3 +1,4 @@
+import { assertFreightChargeLines, isFreightChargeLine, readOrderFreightCharge } from "../api/shared/order-freight-charge.js";
 import { FieldValue, type DocumentReference, type DocumentSnapshot, type Firestore, type Transaction } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/https";
 import { z } from "zod";
@@ -12,7 +13,7 @@ import {
 import { LPU_ITEMS_COLLECTION } from "./catalogo.js";
 import { dataValida } from "./contratos-datas.js";
 import { CONTRACTS_COLLECTION } from "./contratos.js";
-import { cadastroArquivado } from "./customer-identity.js";
+import { cadastroArquivado, LEGACY_CUSTOMER_CODE } from "./customer-identity.js";
 import {
   CANAIS_DEMANDA,
   DEMAND_COUNTERS_COLLECTION,
@@ -1228,6 +1229,8 @@ async function atualizar(db: Firestore, caller: ComercialProfile, input: Atualiz
 
       // Conta. O item da linha que já estava gravada com ele vale, mesmo inativo depois no catálogo.
       const precificado = precificar(entradas, tabela, itens, operationId, linhasAntes);
+      const freight = await readOrderFreightCharge(transaction, db, numero, demanda, LEGACY_CUSTOMER_CODE);
+      assertFreightChargeLines(freight, precificado.linhas, precificado.total_cents);
       // A marca da duplicação fica enquanto a linha mantém o preço.
       const anteriores = new Map(linhasAntes.map((linha) => [linha.id, linha]));
       for (const linha of precificado.linhas) {
@@ -1367,6 +1370,10 @@ async function duplicar(db: Firestore, caller: ComercialProfile, input: Duplicar
       }
       const origem = demandaSnap.data() ?? {};
       const origemQuote = quoteSnap.data() ?? {};
+      const freight = await readOrderFreightCharge(transaction, db, origemNumero, origem, LEGACY_CUSTOMER_CODE);
+      if (freight && linhasGravadas(origemQuote.linhas).some((line) => line.total_cents > 0 && isFreightChargeLine(freight, line))) {
+        throw new HttpsError("failed-precondition", "O frete pertence ao pedido de origem. Orce o transporte pela demanda do novo pedido.");
+      }
       const numero = await reservarNumero(transaction, db);
       const code = texto(origem.customer_code);
       const cadastro = await cadastroPeloCodigo(transaction, db, code);
@@ -1564,8 +1571,21 @@ async function orcarExecucaoDaOperacao(db: Firestore, caller: ComercialProfile, 
 
       // Conta.
       const tabela = escolherTabela(tabelas, { customer_code: code, contrato_id: contrato?.id ?? null, variante, data_base: hoje });
-      const { entradas, fora } = separarPelaTabela(executadas, tabela?.precos ?? null, itens);
+      const freight = await readOrderFreightCharge(transaction, db, numero, demanda, LEGACY_CUSTOMER_CODE);
+      const servicos = freight ? executadas.filter((line) => !isFreightChargeLine(freight, line)) : executadas;
+      const { entradas, fora } = separarPelaTabela(servicos, tabela?.precos ?? null, itens);
+      if (freight && servicos.length < executadas.length) {
+        if (freight.approvedCents !== null) {
+          entradas.push({
+            origem: "avulso", item: "Frete do pedido", descricao: "Frete do pedido", servico: "transporte",
+            unidade: "pedido", quantidade: "1", preco: (freight.approvedCents / 100).toFixed(2), motivo: "Valor aprovado na revisão do frete",
+          });
+        } else if (!servicos.length) {
+          throw new HttpsError("failed-precondition", freight.blockedReason);
+        }
+      }
       const precificado = precificar(entradas, tabela, itens, operationId);
+      assertFreightChargeLines(freight, precificado.linhas, precificado.total_cents);
       const marcas = marcasDoOrcamento({ linhas: precificado.linhas, tabela, data_base: hoje, numero_legado: null });
 
       // Escritas.
@@ -2142,6 +2162,10 @@ export async function advanceQuoteFor(
       if (problema) throw new HttpsError(problema.codigo, problema.mensagem);
       if (acao === "return" && !input.nota && quote.autor_uid !== caller.uid) {
         throw new HttpsError("invalid-argument", "Devolver pede uma nota para quem montou o orçamento.");
+      }
+      if (["submit", "approve", "send", "approve_and_send"].includes(acao)) {
+        const freight = await readOrderFreightCharge(transaction, db, numero, demanda, LEGACY_CUSTOMER_CODE);
+        assertFreightChargeLines(freight, quote.linhas, quote.total_cents);
       }
       const contexto: ContextoDoPasso = { transaction, db, operationId, actor, caller, numero, demanda, quote, instante, iso };
       if (acao === "revise") {

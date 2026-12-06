@@ -261,10 +261,12 @@ function Lines({
   );
 }
 function CatalogTable({
+  title,
   items,
   head,
   values,
 }: {
+  title: string;
   items: LocalDepotItem[];
   head: string[];
   values: (item: LocalDepotItem) => ReactNode[];
@@ -283,12 +285,12 @@ function CatalogTable({
         }}
         placeholder="Buscar por nome, código ou variação"
       />
-      <Table>
+      <Table aria-label={title} className="tabela-registros">
         <TableHeader>
           <TableRow>
-            <TableHead>Item</TableHead>
+            <TableHead scope="col">Item</TableHead>
             {head.map((label) => (
-              <TableHead key={label} className="text-right">
+              <TableHead scope="col" key={label} className="text-right">
                 {label}
               </TableHead>
             ))}
@@ -297,11 +299,11 @@ function CatalogTable({
         <TableBody>
           {shown.slice(0, limit).map((item) => (
             <TableRow key={item.sku_code}>
-              <TableCell className="min-w-44">
+              <TableCell data-destaque="titulo" className="min-w-44">
                 <ItemDoDeposito item={item} />
               </TableCell>
               {values(item).map((value, i) => (
-                <TableCell className="text-right tabular-nums" key={head[i]}>
+                <TableCell data-rotulo={head[i]} data-destaque={head[i] === "Pedir" ? "resumo" : undefined} className="text-right tabular-nums" key={head[i]}>
                   {value}
                 </TableCell>
               ))}
@@ -497,6 +499,7 @@ function DepotContent({
           {status}
           {hasRead && (
             <CatalogTable
+              title="Saldo da loja no Bling"
               items={depot.items}
               head={["Saldo no Bling"]}
               values={(item) => [
@@ -536,6 +539,7 @@ function DepotContent({
           }
         >
           <CatalogTable
+            title="Saldos por item"
             items={depot.items}
             head={[
               "Central disponível",
@@ -657,6 +661,7 @@ function DepotContent({
           </p>
           {suggestions.length ? (
             <CatalogTable
+              title="Sugestões de reposição"
               items={suggestions}
               head={[
                 "Local",

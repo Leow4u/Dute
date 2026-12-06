@@ -1909,7 +1909,7 @@ async function getWarehouseOps() {
       location: item.location_id,
       // A chegada por caixa (parte 5): o que está nas caixas e a falta marcada.
       line_number: item.line_number === undefined ? undefined : Number(item.line_number),
-      photo_url: item.photo_url ?? item.image_url ?? undefined,
+      photo_url: item.primary_photo_url || (Array.isArray(item.photo_urls) && item.photo_urls[0]) || item.photo_url || item.image_url || undefined,
       barcode: item.barcode ? String(item.barcode) : undefined,
       boxed_qty: item.boxed_qty === undefined ? undefined : Number(item.boxed_qty),
       box_codes: Array.isArray(item.box_codes) ? item.box_codes.map(String) : undefined,

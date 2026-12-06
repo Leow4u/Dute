@@ -154,26 +154,33 @@ export function tipoDoFormulario(form: FormularioDaDemanda): { calculado: TipoDa
 }
 
 /** O que falta ou está errado, na ordem do formulário; vazio quando pode mandar. */
-export function problemasDoFormulario(form: FormularioDaDemanda, agora: Date): string[] {
-  const problemas: string[] = [];
-  if (!form.customerCode) problemas.push("Escolha o cliente.");
-  if (form.titulo.trim().length < 2) problemas.push("Informe o título da demanda.");
+export type ProblemaDoCampo = { campo: string; mensagem: string };
+
+export function problemasPorCampo(form: FormularioDaDemanda, agora: Date): ProblemaDoCampo[] {
+  const problemas: ProblemaDoCampo[] = [];
+  const indicar = (campo: string, mensagem: string) => problemas.push({ campo, mensagem });
+  if (!form.customerCode) indicar("demanda-cliente", "Escolha o cliente.");
+  if (form.titulo.trim().length < 2) indicar("demanda-titulo", "Informe o título da demanda.");
   if (form.pedidoPorTelefone.trim() && !/^\+?\d{8,15}$/.test(form.pedidoPorTelefone.replace(/[\s().-]/g, ""))) {
-    problemas.push("Telefone de quem pediu inválido: use DDD e número.");
+    indicar("demanda-telefone", "Telefone de quem pediu inválido: use DDD e número.");
   }
   const recebida = instanteDeSaoPaulo(form.recebidaData, form.recebidaHora);
   const prazo = instanteDeSaoPaulo(form.executarData, form.executarHora);
-  if (!recebida) problemas.push("Informe quando o pedido foi recebido.");
-  else if (Date.parse(recebida) > agora.getTime() + 5 * 60_000) problemas.push("Recebida em não pode ser depois de agora.");
-  if (!prazo) problemas.push("Informe até quando executar.");
-  else if (recebida && Date.parse(prazo) <= Date.parse(recebida)) problemas.push("Executar até vem depois de quando o pedido foi recebido.");
-  if (!form.linhas.length) problemas.push("Inclua ao menos um item.");
+  if (!recebida) indicar(form.recebidaData ? "demanda-recebida-hora" : "demanda-recebida-data", "Informe quando o pedido foi recebido.");
+  else if (Date.parse(recebida) > agora.getTime() + 5 * 60_000) indicar("demanda-recebida-data", "Recebida em não pode ser depois de agora.");
+  if (!prazo) indicar(form.executarData ? "demanda-executar-hora" : "demanda-executar-data", "Informe até quando executar.");
+  else if (recebida && Date.parse(prazo) <= Date.parse(recebida)) indicar("demanda-executar-data", "Executar até vem depois de quando o pedido foi recebido.");
+  if (!form.linhas.length) indicar("demanda-busca", "Inclua ao menos um item.");
   for (const linha of form.linhas) {
     const quantidade = quantidadeDigitada(linha.quantidade);
-    if (!QUANTIDADE.test(quantidade) || Number(quantidade) <= 0) problemas.push(`${linha.item || "Item avulso"}: informe a quantidade.`);
-    if (!linha.lpuItemId && (!linha.item.trim() || !linha.unidade.trim())) problemas.push("Item avulso: informe o nome e a unidade.");
+    if (!QUANTIDADE.test(quantidade) || Number(quantidade) <= 0) indicar(`item-${linha.chave}-quantidade`, `${linha.item || "Item avulso"}: informe a quantidade.`);
+    if (!linha.lpuItemId && (!linha.item.trim() || !linha.unidade.trim())) indicar(`item-${linha.chave}-${linha.item.trim() ? "unidade" : "nome"}`, "Item avulso: informe o nome e a unidade.");
   }
   return problemas;
+}
+
+export function problemasDoFormulario(form: FormularioDaDemanda, agora: Date): string[] {
+  return problemasPorCampo(form, agora).map(({ mensagem }) => mensagem);
 }
 
 function local(localId: string, complemento: string) {

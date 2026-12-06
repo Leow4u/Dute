@@ -62,3 +62,27 @@ export async function restringirDestinatariosDeEstoque(
   ).map(doc => String(doc.get("email") ?? "").trim().toLowerCase()));
   return emails.filter(email => permitidos.has(email.trim().toLowerCase()));
 }
+
+export function modeloDeOs(modelo: unknown) {
+  return modelo === "os_agendada" || modelo === "os_iniciada" || modelo === "os_concluida";
+}
+
+/** Os fretes antigos registravam o pedido na demanda. Em uma conta com estoques
+ * gerenciados, uma origem sem identificação nunca libera destinatários gerais. */
+export async function origemDoAvisoDaOs(tx:Transaction, db:Firestore, cliente:string, numero:string, os:Record<string,any>) {
+  if(os.customer_code!==cliente) return null;
+  const demandId=typeof os.demanda==="string" ? os.demanda : numero.split("-")[0];
+  const parent=!os.portal_origin && /^\d{5,8}$/.test(demandId) ? (await tx.get(db.collection("demands").doc(demandId))).data() : undefined;
+  const wms=os.portal_origin==="wms" || os.pedido_wms || os.retorno_ao_armazem || parent?.canal==="wms" || parent?.pedido_wms;
+  if(!wms) {
+    if(os.portal_origin==="operacao" || parent?.customer_code===cliente) return {estoque:null};
+    const managed=await tx.get(db.collection(CLIENT_ACCESS_COLLECTION).doc(cliente).collection("stocks").limit(1));
+    return managed.empty ? {estoque:null} : null;
+  }
+  const orderId=os.pedido_wms?.order_id ?? os.retorno_ao_armazem?.order_id ?? parent?.pedido_wms?.order_id;
+  if(typeof orderId!=="string" || !orderId || orderId.includes("/")) return null;
+  const pedido=(await tx.get(db.collection("orders").doc(orderId))).data();
+  if(pedido?.customer_code!==cliente) return null;
+  const estoque=stockId(pedido.stock_id ?? STORE);
+  return estoque && (os.stock_id==null || os.stock_id===estoque) ? {estoque} : null;
+}

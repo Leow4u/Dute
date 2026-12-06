@@ -9,6 +9,7 @@ import {
 } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/https";
 
+import { authorizedPortalServices, portalServiceModules } from "./portal-service-orders.js";
 import { CATALOG_PRICES } from "./catalog-prices.js";
 import {
   DEFAULT_STOCK_ID,
@@ -190,17 +191,32 @@ export async function readPortalNotificationsFor(db: Firestore, actor: StockActo
   if (actor.role !== "cliente" || actor.customer_code !== customer)
     throw new HttpsError("permission-denied", "Esta consulta é exclusiva do portal do cliente.");
   return db.runTransaction(async (tx) => {
-    const { stocks, managed } = await authorizedStockRegistry(tx, db, actor, customer);
-    const names = new Map(stocks.map((s) => [s.stock_id, s.name]));
-    const isWarehouse = (row: Row) =>
-      row.modelo === "estoque_disponivel" || row.modelo === "estoque_parado" || row.stock_id != null;
-    const query = db.collection("client_notifications").where("customer_code", "==", customer).orderBy("created_at", "desc");
-    const notices = await rowsMatching(tx, query, (row) => {
-      // Alertas antigos de estoque parado podem somar vários SKUs sem informar a origem.
-      if (managed && row.modelo === "estoque_parado" && row.stock_id == null) return false;
-      return !isWarehouse(row) || names.has(stockIdOf(row));
-    }, 20);
-    return { notifications: notices.map((row) => serialized(isWarehouse(row) ? scoped(row, names) : row)) };
+    const modules = await portalServiceModules(tx, db, actor, customer);
+    const { stocks, managed } = modules.includes("wms") ? await authorizedStockRegistry(tx, db, actor, customer) : {stocks: [], managed: false};
+    const names = new Map(stocks.map(s => [s.stock_id,s.name]));
+    const notices: Row[] = [];
+    const query = db.collection("client_notifications").where("customer_code","==",customer).orderBy("created_at","desc");
+    let cursor: QueryDocumentSnapshot<DocumentData> | undefined;
+    while(notices.length < 20) {
+      const page: QuerySnapshot = await tx.get((cursor ? query.startAfter(cursor) : query).limit(40));
+      if(page.empty) break;
+      const isOs = (r: Row) => ["os_agendada", "os_iniciada", "os_concluida"].includes(string(r.modelo));
+      const osIds = [...new Set(page.docs.map(doc=>doc.data()).filter(isOs).map(r=>string(r.entidade)).filter(id=>/^\d{5,8}-\d{2}$/.test(id)))];
+      const os = modules.includes("operacao") && osIds.length ? await tx.getAll(...osIds.map(id=>db.collection("service_orders").doc(id))) : [];
+      const visibleServiceIds = new Set((await authorizedPortalServices(tx,db,actor,customer,modules,os)).map(item=>item.doc.id));
+      for(const doc of page.docs) {
+        const r=doc.data();
+        if(isOs(r) && !visibleServiceIds.has(string(r.entidade))) continue;
+        const warehouse = r.modelo === "estoque_disponivel" || r.modelo === "estoque_parado" || r.stock_id != null;
+        if(warehouse && (!names.has(stockIdOf(r)) || (managed && r.modelo === "estoque_parado" && r.stock_id == null))) continue;
+        const row={...r,id:doc.id};
+        notices.push(warehouse ? scoped(row,names) : row);
+        if(notices.length === 20) break;
+      }
+      if(page.size < 40) break;
+      cursor=page.docs.at(-1);
+    }
+    return {notifications:notices.map(serialized)};
   }, { readOnly: true });
 }
 

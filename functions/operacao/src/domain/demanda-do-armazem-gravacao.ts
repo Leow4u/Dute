@@ -88,6 +88,8 @@ export async function openStorageDemandFor(
       const entrega = entregaDoPedido(doWms);
       if (typeof entrega === "string") throw new HttpsError("failed-precondition", entrega);
       const code = doWms.customerCode;
+      const stockId = pedidoSnap.get("stock_id") ?? "store";
+      const origem = { portal_origin: "wms", pedido_wms: { order_id: doWms.id, order_number: doWms.numero }, stock_id: stockId };
 
       const contadorRef = db.collection(DEMAND_COUNTERS_COLLECTION).doc(DEMAND_COUNTER_ID);
       const contador = await transaction.get(contadorRef);
@@ -170,6 +172,7 @@ export async function openStorageDemandFor(
       transaction.set(contadorRef, { ultimo: Number(numero), updated_at: FieldValue.serverTimestamp() }, { merge: true });
       transaction.create(demandaRef, {
         ...documento,
+        ...origem,
         os_numeros: osNumeros,
         operation_id: operationId,
         created_at: FieldValue.serverTimestamp(),
@@ -181,6 +184,7 @@ export async function openStorageDemandFor(
       for (const os of ordens) {
         transaction.create(db.collection(SERVICE_ORDERS_COLLECTION).doc(os.numero), {
           ...os,
+          ...origem,
           id: os.numero,
           atualizado_por: { uid: caller.uid, role: caller.role },
           updated_at: FieldValue.serverTimestamp(),

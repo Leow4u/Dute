@@ -168,6 +168,22 @@ describe("depósito local do estoque selecionado no portal", () => {
     expect(btn("Revisar sugestão")).toBeUndefined();
     expect(btn("Solicitar reposição manual")).toBeUndefined();
   });
+  it("mantém cada quantidade com o rótulo do seu local e mostra o pedido sugerido no mesmo item", async () => {
+    await mount(ClienteSaldosPorLocal);
+    await until(() => container.textContent!.includes("Última leitura"));
+    const saldo = container.querySelector('table[aria-label="Saldos por item"] tbody tr')!;
+    expect(saldo.querySelector('[data-rotulo="Central disponível"]')?.textContent).toBe("40");
+    expect(saldo.querySelector('[data-rotulo="Depósito local"]')?.textContent).toBe("3");
+    expect(saldo.querySelector('[data-rotulo="Em trânsito"]')?.textContent).toBe("1");
+    expect(saldo.querySelector('[data-rotulo="Loja · Bling"]')?.textContent).toBe("6");
+
+    await mount(ClienteReposicoes);
+    await until(() => !!container.querySelector('table[aria-label="Sugestões de reposição"]'));
+    const sugestao = container.querySelector('table[aria-label="Sugestões de reposição"] tbody tr')!;
+    expect(sugestao.querySelector('[data-rotulo="Pedir"]')?.textContent).toBe("10");
+    expect(sugestao.querySelector('[data-destaque="titulo"]')?.textContent).toContain("P-001");
+  });
+
   it("a aprovação repete a chave após uma resposta perdida e evita duplo envio", async () => {
     const url = "/api/client/local-replenishments";
     const defaultFetch = fetchMock.getMockImplementation()!;

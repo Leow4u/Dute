@@ -63,7 +63,7 @@ async function semente(status: string, extra: Record<string, unknown> = {}) {
     for (const [uid, role] of Object.entries(PAPEIS)) {
       await setDoc(doc(database, "users", uid), { nome: uid, role, ...(role === "cliente" ? { customer_code: uid === "client-b" ? "SAFRA" : "ITAU" } : {}) });
     }
-    await setDoc(doc(database, "service_orders", OS), { demanda: "10045", customer_code: "ITAU", status, equipe_uids: ["campo-a"], edicao: 1, ...extra });
+    await setDoc(doc(database, "service_orders", OS), { portal_origin: "operacao", demanda: "10045", customer_code: "ITAU", status, equipe_uids: ["campo-a"], edicao: 1, ...extra });
   });
 }
 
@@ -220,6 +220,12 @@ describe("o comprovante do cliente no Storage (parte 4.3c)", () => {
       await assertFails(ler("client-a", foto(DA_CARGA)));
       await assertFails(ler("client-b", foto(DO_FINAL)));
       await assertFails(ler("client-b", assinatura));
+      await concluida(status, {portal_origin:"wms",stock_id:"institucional",pedido_wms:{order_id:"ord-institucional"}});
+      await assertFails(ler("client-a", foto(DO_FINAL)));
+      await assertFails(ler("client-a", assinatura));
+      await concluida(status, {portal_origin:null});
+      await assertFails(ler("client-a", foto(DO_FINAL)));
+      await assertFails(ler("client-a", assinatura));
       for (const uid of ["wms-a", "comercial-a", "campo-b"]) await assertFails(ler(uid, foto(DO_FINAL)));
     }
 

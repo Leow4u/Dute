@@ -1,0 +1,287 @@
+import type {
+  DocumentData,
+  Firestore,
+  Transaction,
+} from "firebase-admin/firestore";
+import { HttpsError } from "firebase-functions/https";
+
+export const supplyRoutes = ["abastecimento_sp", "abastecimento_rj"] as const;
+const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+const normalized = (v: unknown) =>
+  text(v).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+export function supplyRoute(values: unknown[]) {
+  const places = values.map(normalized);
+  const sp = places.some((v) => /\b(sp|sao paulo)\b/.test(v));
+  const rj = places.some((v) => /\b(rj|rio de janeiro)\b/.test(v));
+  return sp === rj ? null : sp ? supplyRoutes[0] : supplyRoutes[1];
+}
+
+export function isStoreReplenishment(
+  order: DocumentData,
+  request?: DocumentData,
+) {
+  const channels = [
+    order.order_purpose,
+    request?.order_purpose,
+    order.source,
+    order.canal,
+    order.channel,
+    request?.channel,
+  ].map(normalized);
+  if (
+    order.event_edition_id ||
+    request?.event_edition_id ||
+    channels.some((v) =>
+      /e[ -]?commerce|online|marketplace|bling|shopify/.test(v),
+    )
+  )
+    return false;
+  const purposes = [order.order_purpose, request?.order_purpose]
+    .map(normalized)
+    .filter(Boolean);
+  if (purposes.length)
+    return purposes.every((p) => p === "store_replenishment");
+  const destination = text(request?.destination);
+  return (
+    (!!destination &&
+      text(request?.description).split(" | ")[0] ===
+        `Pedido montado no estoque para ${destination}`) ||
+    request?.local_replenishment === true ||
+    [request?.title, order.title, order.canal]
+      .map(normalized)
+      .some((v) =>
+        /^(abastecimento\b|reposicao (?:da |de |para a )?loja\b)/.test(v),
+      )
+  );
+}
+
+const monthFormatter = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "America/Sao_Paulo",
+  year: "numeric",
+  month: "2-digit",
+});
+export function freightMonth(value: unknown): string | null {
+  if (
+    typeof value === "string" &&
+    /^\d{4}-\d{2}-\d{2}(?:$|[ T](?!.*(?:Z|[+-]\d\d:?\d\d)$))/.test(value)
+  )
+    return value.slice(0, 7);
+  const date =
+    value instanceof Date
+      ? value
+      : typeof value === "string"
+        ? new Date(value)
+        : value &&
+            typeof value === "object" &&
+            "toDate" in value &&
+            typeof value.toDate === "function"
+          ? value.toDate()
+          : null;
+  return date instanceof Date && Number.isFinite(date.getTime())
+    ? monthFormatter.format(date)
+    : null;
+}
+
+/** The WMS owns this transport when its supply service applies. Route/weight exceptions remain under its monthly review. */
+export function separatelyReviewedFreight(
+  decision: DocumentData | undefined,
+  id: string,
+  customer: string,
+  stock: string,
+): boolean {
+  return (
+    !!decision &&
+    decision.coverage_checked === true &&
+    !!decision.reviewed_at &&
+    decision.review_status === "approved" &&
+    decision.billing_basis === "separate" &&
+    decision.order_id === id &&
+    decision.customer_code === customer &&
+    decision.stock_id === stock &&
+    Number.isSafeInteger(decision.customer_charge_cents) &&
+    decision.customer_charge_cents >= 0
+  );
+}
+
+export async function wmsFreightCoverage(
+  tx: Transaction,
+  db: Firestore,
+  orderId: string,
+  order: DocumentData,
+  request: DocumentData | undefined,
+  legacyCustomer: string,
+  existingDecision?: DocumentData,
+): Promise<"wms_supply" | null> {
+  const customer = text(order.customer_code);
+  if (!customer)
+    throw new HttpsError("failed-precondition", "Pedido sem cliente.");
+  const stock = text(order.stock_id) || "store";
+  if (
+    request &&
+    (text(request.customer_code) !== customer ||
+      (text(request.stock_id) || "store") !== stock)
+  )
+    throw new HttpsError(
+      "failed-precondition",
+      "O pedido e a solicitação têm origens diferentes.",
+    );
+  const month = freightMonth(
+    request?.created_at ?? order.created_at ?? order.data_solic,
+  );
+  let historical: DocumentData | undefined;
+  if (month) {
+    const periods = db.collection("billing_periods");
+    historical = (
+      await tx.get(
+        periods.doc(
+          customer.replace(/[^\w.-]/g, "_").slice(0, 200) + "__" + month,
+        ),
+      )
+    ).data();
+    if (!historical && customer === legacyCustomer)
+      historical = (await tx.get(periods.doc(month))).data();
+    if (
+      historical &&
+      historical.customer_code &&
+      historical.customer_code !== customer
+    )
+      throw new HttpsError(
+        "failed-precondition",
+        "A competência de cobrança não pertence ao pedido.",
+      );
+    for (const source of supplyRoutes) {
+      const evidence =
+        historical?.review_snapshot?.evidence?.[source]?.references;
+      if (
+        Array.isArray(evidence) &&
+        evidence.some(
+          (r) =>
+            r?.id === orderId &&
+            (r.stock_id || "store") === stock &&
+            r.quantity === 1,
+        )
+      )
+        return "wms_supply";
+    }
+  }
+  if (separatelyReviewedFreight(existingDecision, orderId, customer, stock))
+    return null;
+  if (!isStoreReplenishment(order, request)) return null;
+  const structured = [
+    request?.destination_state,
+    order.destination_state,
+  ].filter((v) => text(v));
+  const route = supplyRoute(
+    structured.length
+      ? structured
+      : [
+          request?.destination,
+          order.destination,
+          order.destino,
+          order.entrega?.destino,
+        ],
+  );
+  const routes = route ? [route] : [...supplyRoutes];
+  // Historical references are sampled. A frozen service in the matching month still takes precedence.
+  const lines = historical?.invoice_snapshot?.linhas;
+  if (
+    Array.isArray(lines) &&
+    lines.some(
+      (line) => routes.includes(line.auto_source) && Number(line.qtde) > 0,
+    )
+  )
+    return "wms_supply";
+  const config = (
+    await tx.get(
+      db
+        .collection("billing_config")
+        .doc("customer_" + encodeURIComponent(customer)),
+    )
+  ).data();
+  if (config && config.customer_code !== customer)
+    throw new HttpsError(
+      "failed-precondition",
+      "A configuração de cobrança não pertence ao pedido.",
+    );
+  const policy = config?.operational_policy;
+  const applicable = routes.filter(
+    (r) =>
+      !policy ||
+      (Array.isArray(policy.sources) &&
+        policy.sources.includes(r) &&
+        (!month ||
+          ((!policy.vigente_de || month >= policy.vigente_de) &&
+            (!policy.vigente_ate || month <= policy.vigente_ate)))),
+  );
+  if (!applicable.length) return null;
+  const prices = db.collection("billing_price_list");
+  const selected = await tx.get(
+    customer === legacyCustomer
+      ? prices.where("auto_source", "in", applicable)
+      : prices.where("customer_code", "==", customer),
+  );
+  const covered = selected.docs.some((d) => {
+    const row = d.data();
+    return (
+      (text(row.customer_code) || legacyCustomer) === customer &&
+      row.ativo !== false &&
+      !row.archived &&
+      applicable.includes(row.auto_source)
+    );
+  });
+  return covered ? "wms_supply" : null;
+}
+
+/** Check both generations of WMS request linkage, including requests with a one-way reference. */
+export async function freightRequest(
+  tx: Transaction,
+  db: Firestore,
+  orderId: string,
+  order: DocumentData,
+): Promise<DocumentData | undefined> {
+  const requests = db.collection("customer_requests");
+  const forward = text(order.customer_request_id);
+  let rows: DocumentData[];
+  if (forward) {
+    if (forward.includes("/"))
+      throw new HttpsError(
+        "failed-precondition",
+        "Vínculo inválido com a solicitação.",
+      );
+    const doc = await tx.get(requests.doc(forward));
+    if (!doc.exists)
+      throw new HttpsError(
+        "failed-precondition",
+        "A solicitação de origem não foi encontrada.",
+      );
+    rows = [doc.data()!];
+  } else {
+    const query = await Promise.all(
+      ["order_id", "created_entities.order_id"].map((field) =>
+        tx.get(requests.where(field, "==", orderId).limit(2)),
+      ),
+    );
+    rows = [
+      ...new Map(
+        query.flatMap((q) => q.docs.map((d) => [d.id, d.data()] as const)),
+      ).values(),
+    ];
+  }
+  if (rows.length > 1)
+    throw new HttpsError(
+      "failed-precondition",
+      "Há mais de uma solicitação de origem para o frete.",
+    );
+  const r = rows[0];
+  if (
+    r &&
+    (text(r.customer_code) !== text(order.customer_code) ||
+      (text(r.stock_id) || "store") !== (text(order.stock_id) || "store"))
+  )
+    throw new HttpsError(
+      "failed-precondition",
+      "A solicitação de origem não pertence ao estoque do pedido.",
+    );
+  return r;
+}

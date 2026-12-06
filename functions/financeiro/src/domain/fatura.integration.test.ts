@@ -181,6 +181,45 @@ async function nadaGravado() {
 }
 
 describe("registrar a NF", () => {
+  it("reconfere pedido, estoque e revisão antes da NF, inclusive para RV legada sem linhas", async () => {
+    const numero = "10528", customer = "DEMO-FRETE", orderId = "ordem-ensaio";
+    const order = db.doc(`orders/${orderId}`), decision = db.doc(`order_freight_finance/${orderId}`);
+    await db.doc(`demands/${numero}`).set(demanda(numero, { customer_code: customer, customer_name: customer, stock_id: "institucional",
+      pedido_wms: { order_id: orderId }, validacao: { rv: 0, autorizacao: "nenhuma" }, autorizacao_ids: [] }));
+    await db.doc(`quotes/${numero}/revisoes/0`).set({ total_cents: 2371 });
+    await order.set({ customer_code: customer, stock_id: "institucional", entrega: { demanda: numero } });
+    const emitir = () => registerNfFor(db, financeiro, pedido({ demandas: [numero] }), AGORA);
+    await assert.rejects(emitir(), /frete separado aprovado/);
+    await decision.set({ order_id: orderId, customer_code: customer, stock_id: "store", review_status: "approved", billing_basis: "separate", customer_charge_cents: 2371 });
+    await assert.rejects(emitir(), /não pertence ao pedido e estoque/);
+    await decision.update({ stock_id: "institucional", customer_charge_cents: 2372 });
+    await assert.rejects(emitir(), /valor aprovado/);
+    await decision.update({ customer_charge_cents: 2371 });
+    await order.update({ status: "cancelled" });
+    await assert.rejects(emitir(), /cancelado/);
+    await order.update({ status: "shipped", entrega: { demanda: "10529" } });
+    await assert.rejects(emitir(), /vínculo de origem/);
+    await order.update({ entrega: { demanda: numero } });
+    await decision.update({ wms_invoice_id: "competencia-encerrada" });
+    await assert.rejects(emitir(), /já entrou na fatura/);
+    await decision.update({ wms_invoice_id: null });
+    assert.equal((await emitir()).valor_cents, 2371);
+    assert.equal((await emitir()).replayed, true);
+    assert.equal((await db.collection(FATURAS_COLLECTION).get()).size, 1);
+  });
+
+  it("na medição aprovada o transporte já atribuído à armazenagem impede a NF antes de gravar", async () => {
+    const demoOrder = "pedido-medicao";
+    const source = await db.doc("demands/10050").get();
+    const customer = source.get("customer_code");
+    await source.ref.update({ pedido_wms: { order_id: demoOrder } });
+    await db.doc(`orders/${demoOrder}`).set({ customer_code: customer, entrega: { demanda: "10050" } });
+    await db.doc(`order_freight_finance/${demoOrder}`).set({ order_id: demoOrder, stock_id: "store", customer_code: customer, review_status: "approved", billing_basis: "wms_supply", customer_charge_cents: 0 });
+    await assert.rejects(registerNfFor(db, financeiro, pedido({ demandas: [], medicoes: [MEDICAO.id] }), AGORA), /apurado na armazenagem/);
+    assert.equal((await db.collection(FATURAS_COLLECTION).get()).size, 0);
+    assert.equal((await db.doc(`medicoes/${MEDICAO.id}`).get()).get("status"), "aprovada");
+  });
+
   it("fatura as demandas pela RV validada e autorizada; Faturadas, autorização com a NF e o evento sem valor; repetir não duplica", async () => {
     const resultado = await registerNfFor(db, financeiro, pedido(), AGORA);
     const id = faturaIdDaNf("1", "1234");

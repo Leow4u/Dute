@@ -907,7 +907,10 @@ service cloud.firestore {
     // (client_access); a tela dele entra na Fase 4 (parte 2.7 da Fase 2).
     // O campo lê a OS em que está escalado (parte 3.4b).
     match /service_orders/{orderId} {
-      allow read: if canReadServiceOrders() || isOwnProjectionWith('operacao') || isEscaladoNaOs();
+      // O portal consulta as OS pelo servidor, que resolve inclusive o
+      // vínculo de fretes legados na demanda e no pedido de origem.
+      allow read: if canReadServiceOrders() || isEscaladoNaOs();
+      allow get: if isOwnProjectionWith('operacao') && resource.data.get('portal_origin', '') == 'operacao';
       allow create, update, delete: if false;
     }
 
@@ -919,7 +922,7 @@ service cloud.firestore {
     match /client_os_previsao/{numero} {
       function osPropriaEmCurso() {
         let os = get(/databases/$(database)/documents/service_orders/$(numero)).data;
-        return isOwnCustomerCode(os.customer_code) && os.status == 'em_execucao';
+        return isOwnCustomerCode(os.customer_code) && os.get('portal_origin', '') == 'operacao' && os.status == 'em_execucao';
       }
 
       function previsaoPublicavel() {
@@ -953,10 +956,10 @@ service cloud.firestore {
     // operational_notifications do WMS são outra coisa: os rascunhos do Agent
     // Dute, internos e com aprovação.
     match /client_notifications/{avisoId} {
-      allow read: if isPrivileged() || (isOwnProjection() && (
-        legacyPortalStockReads()
-        || resource.data.modelo in ['os_agendada', 'os_iniciada', 'os_concluida', 'nf_emitida', 'pedido_do_portal']
-      ));
+      // Avisos de serviços WMS legados só carregavam o número da OS. A
+      // callable resolve a origem antes de liberar título ou link no sino.
+      allow read: if isPrivileged() || (isOwnProjection()
+        && resource.data.modelo in ['nf_emitida', 'pedido_do_portal']);
       allow create, update, delete: if false;
     }
 

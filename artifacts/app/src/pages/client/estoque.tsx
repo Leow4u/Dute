@@ -1909,10 +1909,10 @@ function CatalogRefinements({ stockFilter, filterCounts, categoryFilters, catego
         <legend className="sr-only">Cadastro</legend>
         <p aria-hidden="true" className="mb-2 text-sm font-semibold">Cadastro</p>
         <RadioGroup aria-label="Cadastro" value={stockFilter === "arquivados" ? "arquivados" : "ativos"} onValueChange={(value) => onStockFilterChange(value === "arquivados" ? "arquivados" : "todos")}>
-          <Label htmlFor={`${scopeId}-ativos`} className="flex min-h-10 cursor-pointer items-center gap-3 font-normal">
+          <Label htmlFor={`${scopeId}-ativos`} className="flex min-h-11 cursor-pointer items-center gap-3 font-normal">
             <RadioGroupItem id={`${scopeId}-ativos`} value="ativos" />Ativos
           </Label>
-          <Label htmlFor={`${scopeId}-arquivados`} className="flex min-h-10 cursor-pointer items-center gap-3 font-normal">
+          <Label htmlFor={`${scopeId}-arquivados`} className="flex min-h-11 cursor-pointer items-center gap-3 font-normal">
             <RadioGroupItem id={`${scopeId}-arquivados`} value="arquivados" />Arquivados
             <span className="rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground">{formatNumber(filterCounts.arquivados)}</span>
           </Label>
@@ -1999,7 +1999,7 @@ export function ActiveFilterChips({ filters, onRemove }: { filters: CatalogFilte
   return (
     <div className="flex flex-wrap gap-2">
       {filters.map((filter) => (
-        <Button key={filter.key} type="button" variant="outline" size="sm" aria-label={`Tirar o filtro ${filter.label}`} onClick={() => onRemove(filter.key)} className={cn("border-primary/25 bg-primary/10 text-primary-texto", filter.key === "situacao" && "md:hidden")}>
+        <Button key={filter.key} type="button" variant="outline" size="sm" aria-label={`Tirar o filtro ${filter.label}`} onClick={() => onRemove(filter.key)} className={cn("border-primary/25 bg-primary/10 text-primary-texto max-md:min-h-11", filter.key === "situacao" && "md:hidden")}>
           {filter.label}<X aria-hidden="true" />
         </Button>
       ))}
@@ -2736,11 +2736,11 @@ function VariantButtons({
             onClick={() => onSelect(entry.item)}
             className={cn(
               "flex cursor-pointer flex-col items-center rounded-md border leading-tight transition",
-              large ? "min-h-11 min-w-[52px] justify-center px-2.5 py-1" : "min-w-[44px] px-2 py-1",
+              large ? "min-h-11 min-w-[52px] justify-center px-2.5 py-1" : "min-h-11 min-w-11 justify-center px-2 py-1 md:min-h-0",
               active
                 ? "border-primary bg-primary/10 text-primary-texto"
                 : "border-border text-foreground hover:border-primary/40",
-              semPeca && !active && "text-muted-foreground/60",
+              semPeca && !active && "text-muted-foreground",
             )}
           >
             <span className={cn("text-xs font-semibold", semPeca && "line-through")}>
@@ -2901,7 +2901,7 @@ export function CartPanel({
               </div>
               <button
                 type="button"
-                className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-destructive"
+                className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-destructive"
                 aria-disabled={isSubmitting || undefined}
                 onClick={() => { if (!isSubmitting) onRemove(line.product); }}
                 aria-label={`Remover ${title}`}
@@ -3440,19 +3440,22 @@ function ProductVisual({
   noEvento?: number;
   gender?: ProductGender | null;
 }) {
+  const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
+  const photoUrl = product.photoUrl && product.photoUrl !== brokenUrl ? product.photoUrl : null;
   const initials = product.category.slice(0, 2).toUpperCase();
 
   // No detalhe: a foto inteira num quadro mais baixo, sem selo por cima (o
   // selo da situação fica uma vez, na linha do tipo). Sem foto, o quadro menor
   // com a sigla e o tipo (docs/mockups/PortalDetalheSemSaldo.dc.html).
   if (large) {
-    return product.photoUrl ? (
+    return photoUrl ? (
       <div
         data-testid="detalhe-foto"
         className="flex h-[200px] items-center justify-center overflow-hidden rounded-lg border border-border bg-card p-3"
       >
         <img
-          src={product.photoUrl}
+          src={photoUrl}
+          onError={() => setBrokenUrl(photoUrl)}
           alt={productTitle(product)}
           loading="lazy"
           className="h-full w-full object-contain"
@@ -3461,6 +3464,7 @@ function ProductVisual({
     ) : (
       <div
         data-testid="detalhe-foto"
+        role="img" aria-label={`${productTitle(product)} sem foto disponível`}
         className="flex h-[132px] flex-col items-center justify-center gap-1.5 rounded-lg border border-border bg-muted text-muted-foreground"
       >
         <span className="flex h-12 w-12 items-center justify-center rounded-lg border border-border bg-card text-sm font-extrabold text-foreground">
@@ -3487,11 +3491,12 @@ function ProductVisual({
 
   // Foto real tirada pelo operador na entrada; sem foto, mantém o
   // placeholder atual.
-  if (product.photoUrl) {
+  if (photoUrl) {
     return (
       <div className="relative overflow-hidden border-b border-border bg-muted">
         <img
-          src={product.photoUrl}
+          src={photoUrl}
+          onError={() => setBrokenUrl(photoUrl)}
           alt={productTitle(product)}
           loading="lazy"
           className={cn("w-full object-cover", compact ? "h-[104px]" : "h-[170px]")}
@@ -3509,7 +3514,7 @@ function ProductVisual({
           "bg-[radial-gradient(circle_at_top_left,#EDF5F2_0%,transparent_36%),radial-gradient(circle_at_bottom_left,#F5F2E9_0%,transparent_42%),radial-gradient(circle_at_top_right,#EEF4F8_0%,transparent_34%)]",
         )}
       />
-      <div
+      <div role="img" aria-label={`${productTitle(product)} sem foto disponível`}
         className={cn(
           "relative flex flex-col items-center justify-center gap-3 p-6 text-center",
           compact ? "min-h-[104px] p-4" : "min-h-[170px]",
@@ -3653,7 +3658,7 @@ function FilterChip({
   onClick: () => void;
 }) {
   return (
-    <UiChip selected={active} onClick={onClick} className="shrink-0">
+    <UiChip selected={active} onClick={onClick} className="shrink-0 max-md:min-h-11">
       {label}
     </UiChip>
   );

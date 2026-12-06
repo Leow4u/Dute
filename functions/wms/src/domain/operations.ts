@@ -1,3 +1,4 @@
+import { assertFreightCancellationOpen } from "./order-freight.js";
 import { createLocalShipment, replenishmentRef } from "./local-replenishment-shipping.js";
 import { assertStockAccess, DEFAULT_STOCK_ID, readCustomerStock, stockIdOf } from "./customer-stocks.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -242,6 +243,8 @@ export type UpdateInboundReceiptConferenceInput = {
     location_id?: string;
     unit_cost?: number;
     notes?: string;
+    /** Objeto enviado para esta linha durante a conferência. */
+    photo_storage_path?: string;
     /** Código lido na etiqueta, para linha avisada com "código a definir". */
     client_item_code?: string;
   }>;
@@ -1280,7 +1283,16 @@ export async function refreshClientInventorySplitTransaction(
   });
 }
 
+function catalogPhotos(...rows: (DocumentData | undefined)[]): string[] {
+  const urls = rows.flatMap(row => row
+    ? [text(row.primary_photo_url), ...stringList(row.photo_urls), text(row.photo_url || row.image_url)].filter(Boolean)
+    : []);
+  return [...new Set(urls)];
+}
+
 export type CatalogAggregateTarget = {
+  photoUrls?: string[];
+  photoPaths?: string[];
   productRef?: DocumentReference<DocumentData>;
   skuRef?: DocumentReference<DocumentData>;
 };
@@ -1320,13 +1332,17 @@ export async function resolveCatalogAggregateTargets(
   // O código físico identifica o SKU; usa o código externo cadastrado para
   // atualizar o produto certo, mesmo se o cliente mandou uma descrição antiga.
   const clientCode = normalizedIdentity(skuData?.cod_cliente || clientItemCode);
-  if (!clientCode) return { skuRef: sku?.ref };
+  const targets = (productRef?: DocumentReference, product?: DocumentData) => ({
+    skuRef: sku?.ref, productRef, photoUrls: catalogPhotos(skuData, product),
+    photoPaths: [...new Set([...stringList(skuData?.photo_storage_paths), ...stringList(product?.photo_storage_paths)])],
+  });
+  if (!clientCode) return targets();
   const customerCode = scope?.customerCode ?? (text(skuData?.customer_code) || LEGACY_CUSTOMER_CODE);
   const stockId = scope?.stockId ?? stockIdOf(skuData ?? {});
   const products = db.collection(collections.products);
   const direct = await transaction.get(products.doc(stockProductId(customerCode, stockId, clientCode)));
   checkScope(direct.data());
-  if (direct.exists || stockId !== DEFAULT_STOCK_ID) return { skuRef: sku?.ref, productRef: direct.exists ? direct.ref : undefined };
+  if (direct.exists || stockId !== DEFAULT_STOCK_ID) return targets(direct.exists ? direct.ref : undefined, direct.data());
   // Produtos importados do STORE podem ter ID gerado e apenas o código cru.
   const legacy = await Promise.all([
     readRows(transaction, products.where("cod_cliente_key", "==", clientCode)),
@@ -1334,7 +1350,7 @@ export async function resolveCatalogAggregateTargets(
   ]);
   const product = legacy.flat().find((row) => stockIdOf(row.data) === DEFAULT_STOCK_ID);
   checkScope(product?.data);
-  return { skuRef: sku?.ref, productRef: product?.ref };
+  return targets(product?.ref, product?.data);
 }
 
 /**
@@ -5676,6 +5692,7 @@ export async function updateInboundReceiptConferenceTransaction(
   db: Firestore,
   input: UpdateInboundReceiptConferenceInput,
   actor: OperationalActor,
+  readPhoto?: (storagePath: string) => Promise<string>,
 ) {
   const receiptId = safeDocId(input.receipt_id);
   if (!input.lines.length) {
@@ -5743,6 +5760,9 @@ export async function updateInboundReceiptConferenceTransaction(
         sku_code: string;
         client_item_code: string;
         product_name: string;
+        photo_urls?: string[];
+        primary_photo_url?: string;
+        photo_storage_paths?: string[];
         product_registration: "existing" | "new";
       }
     >();
@@ -5794,6 +5814,9 @@ export async function updateInboundReceiptConferenceTransaction(
         `O código ${clientCode}`,
       );
       const product = productSnapshot.data() ?? {};
+      const catalogRows = [...skuRows.map(sku => sku.data), productSnapshot.data()];
+      assertCatalogStock(stockId, catalogRows);
+      const urls = catalogPhotos(...catalogRows);
       const catalogName = text(
         skuRows[0]?.data.produto ||
           skuRows[0]?.data.product_name ||
@@ -5822,8 +5845,42 @@ export async function updateInboundReceiptConferenceTransaction(
         sku_code: skuCode,
         client_item_code: clientCode,
         product_name: catalogName || nomeNovo || nomeDoAviso || clientCode,
+        ...(urls.length ? {
+          photo_urls: urls,
+          primary_photo_url: urls[0],
+          photo_storage_paths: [...new Set(catalogRows.flatMap(row => stringList(row?.photo_storage_paths)))],
+        } : {}),
         product_registration: exists ? "existing" : "new",
       });
+    }
+
+    const conferencePhotos = new Map<string, { photo_urls: string[]; photo_storage_paths: string[]; primary_photo_url: string }>();
+    const lineIds = new Set<string>();
+    for (const line of input.lines) {
+      const row = rowsById.get(line.inbound_item_id);
+      if (!row) throw new HttpsError("not-found", "A linha não pertence a este recebimento.");
+      if (lineIds.has(row.id)) throw new HttpsError("invalid-argument", "Linha repetida na conferência.");
+      lineIds.add(row.id);
+      if (!line.photo_storage_path) continue;
+      assertRowsInStock([row], stockId);
+      if (text(row.data.customer_code) !== receiptCustomer || text(receipt.source) !== "customer_request") {
+        throw new HttpsError("permission-denied", "Foto fora do recebimento avisado pelo cliente.");
+      }
+      const registration = codeAssignments.get(row.id)?.product_registration ?? text(row.data.product_registration);
+      if (registration !== "new" && registration !== "existing") {
+        throw new HttpsError("failed-precondition", "Defina o código do produto antes de salvar a foto.");
+      }
+      const prefix = `product-photos/${safeDocId(receiptCustomer)}/${safeDocId(row.id)}/`;
+      const path = line.photo_storage_path;
+      if (!readPhoto || !path.startsWith(prefix) || !/^\d{4}-(?:0[1-9]|1[0-2])\/\d+-[\w.-]+$/.test(path.slice(prefix.length))) {
+        throw new HttpsError("permission-denied", "Escolha uma foto enviada para esta linha do recebimento.");
+      }
+      const url = await readPhoto(path);
+      const previous = codeAssignments.get(row.id) ?? row.data;
+      const urls = [...new Set([...catalogPhotos(previous), url])];
+      const paths = [...new Set([...stringList(previous.photo_storage_paths), path])];
+      if (urls.length > 8) throw new HttpsError("invalid-argument", "O produto já possui oito fotos.");
+      conferencePhotos.set(row.id, { photo_urls: urls, photo_storage_paths: paths, primary_photo_url: urls[0] });
     }
 
     // Primeira escrita: o contador dos SKUs gerados.
@@ -5875,6 +5932,7 @@ export async function updateInboundReceiptConferenceTransaction(
               : "divergence",
           conference_notes: text(line.notes) || undefined,
           ...(codeAssignments.get(row.id) ?? {}),
+          ...conferencePhotos.get(row.id),
           ...(codeAssignments.has(row.id)
             ? { code_assigned_by: actorPayload(actor), code_assigned_at: FieldValue.serverTimestamp() }
             : {}),
@@ -6354,6 +6412,10 @@ export async function decideCustomerRequestTransaction(
       const newSkusHere = new Map<string, string>();
       for (const item of items) {
         if (linkedReceipt) continue;
+        // Anexo da nota e foto de catálogo têm origens diferentes. Na aprovação,
+        // só o catálogo deste estoque fornece a imagem; a nova vem da conferência.
+        item.photo_urls = [];
+        item.photo_storage_paths = [];
         if (text(item.product_registration) !== "new") {
           // O SKU da linha existente vem do portal: só entra o do cadastro
           // deste cliente (domain/customer-scope.ts). O de outro cliente
@@ -6379,6 +6441,10 @@ export async function decideCustomerRequestTransaction(
             [skuSnapshot?.data(), productSnapshot?.data()],
             `O SKU ${existingSku}`,
           );
+          const catalog = skuSnapshot?.data() ?? {};
+          const product = productSnapshot?.data() ?? {};
+          item.photo_urls = catalogPhotos(catalog, product);
+          item.photo_storage_paths = stringList(catalog.photo_storage_paths ?? product.photo_storage_paths);
           continue;
         }
         const clientCode = normalizedIdentity(item.client_item_code || item.sku_code);
@@ -6414,6 +6480,10 @@ export async function decideCustomerRequestTransaction(
         if (skuCodes.length || productSnapshot.exists) {
           item.sku_code = skuCodes[0] || clientCode;
           item.product_registration = "existing";
+          const sku = skuRows[0]?.data ?? {};
+          const product = productSnapshot.data() ?? {};
+          item.photo_urls = catalogPhotos(sku, product);
+          item.photo_storage_paths = stringList(sku.photo_storage_paths ?? product.photo_storage_paths);
           continue;
         }
         const pendingSku = await pendingNewSkuFor(transaction, db, customerCode, clientCode, newSkusHere, inboundStockId);
@@ -7143,6 +7213,7 @@ export async function cancelWarehouseOrderTransaction(
     }
     const problem = problemaDoCancelamento(statusBefore);
     if (problem) throw new HttpsError("failed-precondition", problem);
+    await assertFreightCancellationOpen(transaction, db, orderId, order);
 
     const customerCode = text(order.customer_code) || LEGACY_CUSTOMER_CODE;
     if (order.event_edition_id && stockIdOf(order) !== DEFAULT_STOCK_ID) throw new HttpsError("failed-precondition", "O pedido de um evento usa o estoque original.");
@@ -8836,7 +8907,8 @@ export async function advanceWarehouseTaskTransaction(
           brand?: string;
           size?: string;
           color?: string;
-          photoUrls?: string[];
+          photoUrls: string[];
+          photoPaths: string[];
           productRegistration?: string;
           unitCost?: number;
         }
@@ -8882,10 +8954,13 @@ export async function advanceWarehouseTaskTransaction(
           brand: text(row.data.brand) || undefined,
           size: text(row.data.size) || undefined,
           color: text(row.data.color) || undefined,
-          photoUrls: stringList(row.data.photo_urls),
+          photoUrls: [...(taskCatalogTargets.get(skuCode)?.photoUrls ?? [])],
+          photoPaths: [...(taskCatalogTargets.get(skuCode)?.photoPaths ?? [])],
           productRegistration: text(row.data.product_registration) || undefined,
           unitCost: number(row.data.unit_cost),
         };
+        projected.photoUrls = [...new Set([...projected.photoUrls, ...stringList(row.data.photo_urls)])].slice(0, 8);
+        projected.photoPaths = [...new Set([...projected.photoPaths, ...stringList(row.data.photo_storage_paths)])].slice(0, 8);
         projected.quantity += quantity;
         receivedBySku.set(skuCode, projected);
         transaction.update(row.ref, {
@@ -9013,6 +9088,7 @@ export async function advanceWarehouseTaskTransaction(
             text(row.data.sku_code) === state.skuCode &&
             receivingLocationOf(row) === state.locationId,
         );
+        const itemPhotos = receivedBySku.get(state.skuCode);
         const balancePayload = compact({
           customer_code: customerCode,
           ...stockFields,
@@ -9027,11 +9103,9 @@ export async function advanceWarehouseTaskTransaction(
           brand: state.row.data.brand ?? sourceItem?.data.brand,
           size: state.row.data.size ?? sourceItem?.data.size,
           color: state.row.data.color ?? sourceItem?.data.color,
-          photo_urls:
-            state.row.data.photo_urls ?? sourceItem?.data.photo_urls,
-          primary_photo_url:
-            state.row.data.primary_photo_url ??
-            stringList(sourceItem?.data.photo_urls)[0],
+          photo_urls: itemPhotos?.photoUrls.length ? itemPhotos.photoUrls : state.row.data.photo_urls,
+          primary_photo_url: itemPhotos?.photoUrls[0] || state.row.data.primary_photo_url,
+          photo_storage_paths: itemPhotos?.photoPaths.length ? itemPhotos.photoPaths : state.row.data.photo_storage_paths,
           location_id: state.locationId,
           qty_on_hand: state.qtyOnHand,
           qty_reserved: state.qtyReserved,
@@ -9083,6 +9157,10 @@ export async function advanceWarehouseTaskTransaction(
             balancesAfter(skuBalanceRows.get(skuCode) ?? [], writes),
           ),
         });
+        const photoFields = projected.photoUrls.length ? {
+          photo_urls: projected.photoUrls, primary_photo_url: projected.photoUrls[0],
+          ...(projected.photoPaths.length ? {photo_storage_paths: projected.photoPaths} : {}),
+        } : {};
         if (
           projected.productRegistration === "new" &&
           projected.clientItemCode
@@ -9104,6 +9182,8 @@ export async function advanceWarehouseTaskTransaction(
               ...stockFields,
               cod_cliente: normalizedClientCode,
               cod_cliente_key: stockClientCodeKey(customerCode, stockFields.stock_id, normalizedClientCode),
+              ...(!taskCatalogTargets.get(skuCode)?.productRef ? { produto: projected.productName || normalizedClientCode } : {}),
+              ...photoFields,
               estoque_btg: FieldValue.increment(projected.quantity),
               ...publishedMoneyDeletes(),
               updated_at: FieldValue.serverTimestamp(),
@@ -9121,6 +9201,8 @@ export async function advanceWarehouseTaskTransaction(
               sku_code_key: normalizedSkuCode,
               cod_cliente: normalizedClientCode,
               cod_cliente_key: stockClientCodeKey(customerCode, stockFields.stock_id, normalizedClientCode),
+              ...(!taskCatalogTargets.get(skuCode)?.skuRef ? { produto: projected.productName || normalizedClientCode } : {}),
+              ...photoFields,
               estoque_atual: FieldValue.increment(projected.quantity),
               estoque_disponivel: FieldValue.increment(projected.quantity),
               ...publishedMoneyDeletes(),
@@ -9129,6 +9211,11 @@ export async function advanceWarehouseTaskTransaction(
             { merge: true },
           );
         } else {
+          const target = taskCatalogTargets.get(skuCode);
+          if (projected.photoUrls.length > (target?.photoUrls?.length ?? 0)) {
+            if (target?.skuRef) transaction.set(target.skuRef, photoFields, {merge:true});
+            if (target?.productRef) transaction.set(target.productRef, photoFields, {merge:true});
+          }
           applyCatalogStockAggregates(
             transaction,
             taskCatalogTargets.get(skuCode) ?? {},

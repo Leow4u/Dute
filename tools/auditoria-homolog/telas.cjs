@@ -81,7 +81,7 @@ function readOnlyRequest(request) {
     return /^[a-z0-9-]+-dute-homolog\.cloudfunctions\.net$/.test(host) && url.pathname !== "/getLocalShopBalances"
       && /^\/(?:get|list|read|preview|consultar|listar|ler|obter|buscar)[A-Z][a-zA-Z0-9]*$/.test(url.pathname);
   }
-  if (url.origin === HML) return url.pathname === "/api/client/stock-data";
+  if (url.origin === HML) return ["/api/client/stock-data", "/api/agent-dute/stock-history"].includes(url.pathname);
   return host === "securetoken.googleapis.com" && url.pathname === "/v1/token"
     || host === "identitytoolkit.googleapis.com" && url.pathname === "/v1/accounts:lookup";
 }
