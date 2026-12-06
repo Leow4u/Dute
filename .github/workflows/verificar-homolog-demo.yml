@@ -50,4 +50,4 @@ jobs:
           pid=$!
           trap 'kill "$pid"' EXIT
           curl -fsS --retry 30 --retry-all-errors --retry-delay 1 "http://$FIRESTORE_EMULATOR_HOST/" -o /dev/null
-          node --test tools/homolog-demo/emulador.test.mjs tools/homolog-demo/verificar-abastecimento.test.mjs tools/homolog-demo/ativar-abastecimento.test.mjs
+          node --test tools/homolog-demo/emulador.test.mjs tools/homolog-demo/verificar-abastecimento.test.mjs tools/homolog-demo/ativar-abastecimento.test.mjs tools/homolog-demo/recebimento.test.mjs tools/homolog-demo/tarifas-btg.test.mjs

@@ -1,6 +1,6 @@
 /** Receber: ficha da chegada, chegada avulsa e conferência física. */
 
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { problemaDoNome, tamanhoDoCodigo } from "@workspace/dominio";
 import {
@@ -389,7 +389,7 @@ export function ReceivingTaskDetailCard({
   const { toast } = useToast();
   // A justificativa é da chegada aberta: quem renderiza troca a `key` com a tarefa.
   const [justificativa, setJustificativa] = useState("");
-  const [fotoParaSalvar, setFotoParaSalvar] = useState(false);
+  const [conferenciaPendente, setConferenciaPendente] = useState(false);
   // Salvando a conferência, a entrada espera: concluir no meio levaria a contagem de antes (o diagnóstico, 4.5).
   const salvandoConferencia = useIsMutating({ mutationKey: chaveDaConferencia(entry?.task.id ?? "") }) > 0;
   if (!entry) {
@@ -464,7 +464,7 @@ export function ReceivingTaskDetailCard({
                 icone={<CheckCircle2 aria-hidden="true" />}
                 rotulo="Concluir entrada"
                 andamento="Concluindo…"
-                bloqueado={advancingTaskId !== task.id && (salvandoConferencia || fotoParaSalvar)}
+                bloqueado={advancingTaskId !== task.id && (salvandoConferencia || conferenciaPendente)}
                 onClick={concluir}
               />
             ) : null}
@@ -502,7 +502,7 @@ export function ReceivingTaskDetailCard({
           </Alert>
         ) : null}
 
-        <ReceivingConferenceSection task={task} concluindo={advancingTaskId === task.id} onFotoPendente={setFotoParaSalvar} />
+        <ReceivingConferenceSection task={task} concluindo={advancingTaskId === task.id} onConferenciaPendente={setConferenciaPendente} />
 
         {pedeJustificativa && canAdvance ? (
           <div className="flex flex-col gap-2">
@@ -1531,9 +1531,9 @@ export function chaveDaConferencia(taskId: string) {
 export function ReceivingConferenceSection({
   task,
   concluindo = false,
-  onFotoPendente,
+  onConferenciaPendente,
 }: {
-  onFotoPendente?: (pending: boolean) => void;
+  onConferenciaPendente?: (pending: boolean) => void;
   task: WarehouseTask;
   /** A entrada está sendo concluída: a conferência espera. */
   concluindo?: boolean;
@@ -1541,6 +1541,11 @@ export function ReceivingConferenceSection({
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [lines, setLines] = useState(() => linhasDaConferencia(task.items ?? []));
+  const boxInputId = useId();
+  const [boxDraft, setBoxDraft] = useState<{ receipt: string; value: string } | null>(null);
+  const boxDraftValue = boxDraft?.receipt === task.id ? boxDraft.value : undefined;
+  const boxValue = boxDraftValue ?? String(task.confirmed_box_count ?? "");
+  const invalidBoxCount = boxValue !== "" && (!/^\d+$/.test(boxValue) || !Number.isSafeInteger(Number(boxValue)));
   // A releitura da ficha (o intervalo de 60 s do Receber, a volta da rede, o Atualizar) traz as linhas do servidor, mas
   // não apaga o que só a pessoa tem: a observação e o código da etiqueta não voltam na ficha. Sem isso, a conferência
   // que valeu sem resposta, relida, virava outro pedido (chave nova) e gravava de novo (carregamento v2, parte 13k).
@@ -1579,11 +1584,11 @@ export function ReceivingConferenceSection({
     setPhotoLineId("");
     photos.limpar();
   }, [task.id, photos.limpar]);
-  const pendingPhoto = photos.enviando || lines.some(line => line.photo);
+  const pendingConference = photos.enviando || lines.some(line => line.photo) || boxDraftValue !== undefined;
   useEffect(() => {
-    onFotoPendente?.(pendingPhoto);
-    return () => onFotoPendente?.(false);
-  }, [onFotoPendente, pendingPhoto]);
+    onConferenciaPendente?.(pendingConference);
+    return () => onConferenciaPendente?.(false);
+  }, [onConferenciaPendente, pendingConference]);
 
   const conferenceRows = (task.items ?? []).map((item, index) => {
     const line = lines[index];
@@ -1672,7 +1677,11 @@ export function ReceivingConferenceSection({
       client_item_code: line.code.trim() || undefined,
       photo_storage_path: line.photo?.storagePath,
     }));
-  const pedidoDaConferencia = { receiptId: receiptIdFromTask(task), lines: linhasParaGravar };
+  const conferencia = {
+    lines: linhasParaGravar,
+    ...(boxDraftValue !== undefined && { confirmed_box_count: boxDraftValue === "" ? null : Number(boxDraftValue) }),
+  };
+  const pedidoDaConferencia = { receiptId: receiptIdFromTask(task), ...conferencia };
   const saveConference = useMutation<unknown, Error>({
     mutationKey: chaveDaConferencia(task.id),
     mutationFn: () => {
@@ -1681,7 +1690,7 @@ export function ReceivingConferenceSection({
         pedidoDaConferencia,
         () => ({
           expected_status: normalizeStatus(task.status),
-          lines: linhasParaGravar,
+          ...conferencia,
         }),
         (corpo) =>
           fetchJson(`/api/warehouse/receipts/${encodeURIComponent(receiptId)}/conference`, {
@@ -1691,7 +1700,7 @@ export function ReceivingConferenceSection({
           }),
       );
     },
-    onSuccess: () => {
+    onSuccess: async () => {
       setLines(current => current.map(line => line.photo ? {...line, photo: null} : line));
       toast({
         title: "Conferência salva",
@@ -1702,7 +1711,8 @@ export function ReceivingConferenceSection({
       void queryClient.invalidateQueries({ queryKey: ["ai-overview"] });
       // A gravação só acaba quando a bancada relê: até lá, "Concluir entrada" espera, porque a chegada na ficha ainda
       // é a de antes (sem a divergência que pede a justificativa).
-      return queryClient.invalidateQueries({ queryKey: ["warehouse-ops"] });
+      await queryClient.invalidateQueries({ queryKey: ["warehouse-ops"] });
+      setBoxDraft(current => current?.receipt === task.id ? null : current);
     },
     onError: (error) => {
       toast({ ...avisoDoErroDaEscrita(error, "Não foi possível salvar a conferência"), description: getErrorMessage(error) });
@@ -1738,13 +1748,45 @@ export function ReceivingConferenceSection({
               className="max-md:min-h-11"
               rotulo={tentativaDaConferencia.repete(pedidoDaConferencia) ? "Tentar de novo" : "Salvar conferência"}
               andamento="Salvando…"
-              bloqueado={!saveConference.isPending && (hasInvalidLine || concluindo || photos.enviando)}
+              bloqueado={!saveConference.isPending && (hasInvalidLine || invalidBoxCount || concluindo || photos.enviando)}
               onClick={() => saveConference.mutate()}
             />
           </div>
         ) : null}
       </div>
 
+      {task.conference_mode !== "per_box" && (editavel || task.confirmed_box_count != null) && (
+        <div className="mt-4 space-y-1.5">
+          {editavel ? (
+            <>
+              <Label htmlFor={boxInputId}>Caixas recebidas</Label>
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  id={boxInputId}
+                  className="min-h-11 w-28"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  value={boxValue}
+                  aria-invalid={invalidBoxCount || undefined}
+                  aria-describedby={invalidBoxCount ? boxInputId + "-erro" : undefined}
+                  disabled={saveConference.isPending || concluindo}
+                  onChange={e => setBoxDraft({ receipt: task.id, value: e.target.value })}
+                />
+                {task.declared_box_count != null && boxValue !== String(task.declared_box_count) && (
+                  <Button type="button" variant="outline" className="min-h-11"
+                    disabled={saveConference.isPending || concluindo}
+                    onClick={() => setBoxDraft({ receipt: task.id, value: String(task.declared_box_count) })}>
+                    Usar {task.declared_box_count} {task.declared_box_count === 1 ? "caixa" : "caixas"} da nota
+                  </Button>
+                )}
+              </div>
+              {invalidBoxCount && <p id={boxInputId + "-erro"} className="text-sm text-destructive">Informe um número inteiro maior ou igual a zero.</p>}
+            </>
+          ) : (
+            <p className="text-sm">Caixas recebidas <strong>{formatNumber(task.confirmed_box_count)}</strong></p>
+          )}
+        </div>
+      )}
       <div className="mt-4 grid grid-cols-2 gap-2 @xl:grid-cols-4">
         <div className="rounded-md border border-border bg-card px-3 py-2">
           <div className="text-xs text-muted-foreground">Esperado</div>

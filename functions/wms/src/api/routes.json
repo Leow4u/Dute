@@ -82,6 +82,8 @@
     "scope": "armazenagem:ler",
     "summary": "Consultar recebimentos",
     "responseFields": [
+      "stock_id",
+      "stock_name",
       "customer_code",
       "receipt_number",
       "supplier",
@@ -91,6 +93,8 @@
       "priority",
       "qty_expected",
       "qty_received",
+      "box_count",
+      "confirmed_box_count",
       "item_count",
       "created_at",
       "updated_at"
@@ -145,6 +149,8 @@
     "scope": "armazenagem:ler",
     "summary": "Consultar recebimentos",
     "responseFields": [
+      "stock_id",
+      "stock_name",
       "customer_code",
       "receipt_number",
       "supplier",
@@ -154,6 +160,8 @@
       "priority",
       "qty_expected",
       "qty_received",
+      "box_count",
+      "confirmed_box_count",
       "item_count",
       "created_at",
       "updated_at",
@@ -517,6 +525,12 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "confirmed_box_count": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Total físico de caixas na conferência por linha. Omitir preserva a contagem anterior. Enviar null remove a confirmação e zero confirma um recebimento sem caixas."
+        },
         "expected_status": {
           "type": "string",
           "minLength": 1,

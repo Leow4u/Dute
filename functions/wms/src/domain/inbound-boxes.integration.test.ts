@@ -787,6 +787,7 @@ describe("concluir a entrada pelas caixas (recebimento com caixas, parte 4d)", (
     assert.equal(movimentos.length, 2);
     assert.deepEqual(movimentos.map((movimento) => [movimento.tipo_mov, movimento.source]).sort(), [["ENTRADA", "wms_receiving"], ["ENTRADA", "wms_receiving"]]);
     assert.equal(new Set(movimentos.map((movimento) => movimento.occurred_at)).size, 1);
+    assert.equal(chegada.received_at.toDate().toISOString(), movimentos[0]!.occurred_at);
     assert.equal(movimentos.reduce((sum, movimento) => sum + Number(movimento.qtde ?? movimento.quantity), 0), 59);
     for (const movimento of movimentos) assert.equal(billingMovementDirection(movimento, { snapshot: false }), "incoming");
 

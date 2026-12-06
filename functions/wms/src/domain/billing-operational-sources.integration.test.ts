@@ -103,6 +103,84 @@ beforeEach(async () => {
   ]);
 });
 describe("Apuração das regras operacionais do cliente", () => {
+  it("preserva a prévia do cliente que continua com a medição anterior de entradas", async () => {
+    await Promise.all([
+      add("movements/legado", { source: "wms_receiving", qtde: 12, occurred_at: month }),
+      add("movements/legado-estornado", { source: "wms_receiving", qtde: 5, occurred_at: month, reversed_at: month }),
+      add("billing_price_list/movimentos", { id: 27, item: "Movimentos", grupo: "Serviços",
+        auto_source: "mov_count", valor_unit: 1, ativo: true }),
+    ]);
+    const current = totals(await preview());
+    assert.equal(current.mov_entrada_pecas, 17);
+    assert.equal(current.mov_count, 2);
+  });
+  it("apura caixas e peças da mesma chegada, uma vez, por competência e cliente", async () => {
+    const source = "recebimento_caixas", received = Timestamp.fromDate(new Date("2026-11-01T02:30:00Z"));
+    const receipt = {
+      source: "wms_unplanned_receipt", status: "received", created_at: month, received_at: received,
+      stock_id: "institucional", invoice_number: "NF-TESTE", receipt_number: "REC-1",
+      conference_mode: "per_box", box_count: 2, box_codes: ["CX-1", "CX-2"],
+    };
+    const incoming = { source: "wms_receiving", stock_id: receipt.stock_id, occurred_at: received,
+      receipt_id: "avulso", receipt_number: receipt.receipt_number };
+    await Promise.all([
+      db.collection("billing_config").doc(customerBillingConfigId(customer)).update({
+        "operational_policy.sources": [...sources, source],
+      }),
+      add("billing_price_list/caixas", { id: 26, item: "Caixas de chegada", grupo: "Tarifas",
+        auto_source: source, valor_unit: 8.5, ativo: true }),
+      db.doc("billing_price_list/item1").update({ valor_unit: 0.3 }),
+      add("inbound_receipts/avulso", receipt),
+      add("movements/linha-a", { ...incoming, qtde: 12 }),
+      add("movements/linha-b", { ...incoming, qtde: 8 }),
+      add("movements/linha-estornada", { ...incoming, qtde: 25, reversed_at: month }),
+      add("movements/transferencia", { ...incoming, source: "local_replenishment", qtde: 200 }),
+      add("movements/guarda", { ...incoming, source: "wms_putaway", qtde: 20 }),
+      add("inbound_receipts/aviso", { ...receipt, stock_id: "store", source: "customer_request",
+        receipt_number: "REC-2", conference_mode: "per_line", confirmed_box_count: 3 }),
+      add("inbound_receipts/solto", { ...receipt, conference_mode: "per_line", confirmed_box_count: 0 }),
+      add("inbound_receipts/cancelada", { ...receipt, status: "cancelled" }),
+      add("inbound_receipts/estornada", { ...receipt, reversed_at: month }),
+      add("inbound_receipts/nao-faturavel", { ...receipt, billable: false }),
+      add("inbound_receipts/fora", { ...receipt, customer_code: "OUTRA EMPRESA" }),
+      add("inbound_receipts/aberta", { ...receipt, status: "checking" }),
+      add("inbound_receipts/transferencia", { ...receipt, source: "local_replenishment" }),
+      add("inbound_receipts/outro-mes", { ...receipt, received_at: "2026-11-01T03:00:00Z" }),
+    ]);
+    const first = await preview();
+    const lines = first.grupos.flatMap(group => group.itens);
+    assert.equal(lines.find(row => row.auto_source === source)?.total_cents, 4250);
+    assert.equal(lines.find(row => row.auto_source === "mov_entrada_pecas")?.total_cents, 600);
+    assert.equal(first.total_cents, 4850);
+    const evidence = first.evidence[source]!;
+    assert.equal(evidence.status, "verified");
+    assert.equal(evidence.record_count, 3);
+    assert.deepEqual(evidence.references?.map(ref => [ref.id, ref.quantity]), [
+      ["aviso", 3], ["avulso", 2], ["solto", 0],
+    ]);
+    assert.deepEqual(evidence.references?.find(ref => ref.id === "avulso"), {
+      id: "avulso", quantity: 2, stock_id: "institucional", date: received.toDate().toISOString(),
+      invoice_number: "NF-TESTE", receipt_number: "REC-1",
+    });
+    assert.deepEqual(first.evidence.mov_entrada_pecas!.references?.map(ref => ref.receipt_id), ["avulso", "avulso"]);
+    assert.equal((await preview()).total_cents, first.total_cents);
+
+    await Promise.all([
+      db.doc("inbound_receipts/aviso").update({ confirmed_box_count: 1 }),
+      add("inbound_receipts/somente-previsao", { ...receipt, conference_mode: "per_line", expected_boxes: 18, qty_received: 500 }),
+      add("inbound_receipts/etiqueta-duplicada", { ...receipt, box_codes: ["CX-2","CX-2"] }),
+      add("inbound_receipts/sem-data", { ...receipt, received_at: null }),
+    ]);
+    const corrected = await preview();
+    assert.equal(corrected.evidence[source]!.status, "partial");
+    assert.equal(corrected.evidence[source]!.unresolved_count, 3);
+    assert.equal(totals(corrected)[source], 3);
+    assert.equal(totals(corrected).mov_entrada_pecas, 20);
+    await Promise.all(["avulso", "aviso", "solto"].map(id =>
+      db.doc("inbound_receipts/" + id).update({ billable: false })));
+    assert.equal((await preview()).evidence[source]!.status, "unavailable");
+  });
+
   it("mede os serviços na competência local, preserva o escopo e conta o pedido uma vez desde sua entrada", async () => {
     await Promise.all([
       add("client_inventory/item", { sku_code: "SKU", qty_on_hand: 100 }),

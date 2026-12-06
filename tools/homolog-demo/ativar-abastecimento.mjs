@@ -19,7 +19,11 @@ import {
   LEGACY_BILLING_CUSTOMER,
 } from "../../functions/wms/lib/domain/billing-scope.js";
 
-import { readSupplyActivation } from "../../functions/wms/lib/api/shared/supply-activation.js";
+import {
+  billingTermsForMonth,
+  readSupplyActivation,
+  readReceiptActivation,
+} from "../../functions/wms/lib/api/shared/supply-activation.js";
 
 const monthFormat = /^\d{4}-(0[1-9]|1[0-2])$/;
 const perService =
@@ -69,6 +73,23 @@ function policyProblem(policy, month) {
     : null;
 }
 
+// O histórico contém os campos que influenciam o cálculo na competência passada.
+export function policyHistory(previous) {
+  if (previous == null) return null;
+  const fields = [
+    "sources",
+    "vigente_de",
+    "vigente_ate",
+    "insured_stock_ids",
+    "max_supply_weight_kg",
+  ];
+  return Object.fromEntries(
+    fields
+      .filter((field) => Object.hasOwn(previous, field))
+      .map((field) => [field, previous[field]]),
+  );
+}
+
 function routeReview(manual, ids) {
   if (manual == null) return false;
   if (
@@ -96,7 +117,7 @@ function closed(period) {
       period.pago_em != null)
   );
 }
-async function checkPeriod(db, tx, customer, month, ids) {
+export async function checkPeriod(db, tx, customer, month, ids) {
   const keys = [
     billingDocumentId(customer, month),
     legacyBillingDocumentId(customer, month),
@@ -218,34 +239,26 @@ export async function activateSupply(
     if (before) return blocked(before);
     if (ready) return unchanged();
 
-    const inherited =
-      previous === null
-        ? catalog.sources.filter(
-            (source) =>
-              BILLING_METRIC_SOURCES.includes(source) &&
-              !supplyRoutes.includes(source),
-          )
-        : [];
+    const afterReceipts = readReceiptActivation(config);
+    const previousInherited = afterReceipts
+      ? billingTermsForMonth(config, month).inheritedSources
+      : null;
+    const inherited = (
+      previousInherited ?? (previous === null ? catalog.sources : [])
+    ).filter(
+      (source) =>
+        BILLING_METRIC_SOURCES.includes(source) &&
+        !supplyRoutes.includes(source),
+    );
     const sources = [
       ...new Set([...(previous?.sources ?? inherited), ...supplyRoutes]),
     ];
-    // Preserva só o que o WMS usa para avaliar competências passadas. Preços e campos comerciais livres nunca são copiados.
-    const policyHistory =
-      previous &&
-      Object.fromEntries(
-        [
-          "sources",
-          "vigente_de",
-          "vigente_ate",
-          "insured_stock_ids",
-          "max_supply_weight_kg",
-        ]
-          .filter((field) => Object.hasOwn(previous, field))
-          .map((field) => [field, previous[field]]),
-      );
     const marker = {
       effective_month: month,
-      previous_policy: policyHistory,
+      previous_policy: policyHistory(previous),
+      ...(afterReceipts
+        ? { previous_inherited_sources: previousInherited }
+        : {}),
       inherited_sources: inherited,
       lines: catalog.routes.map(({ source, record }) => ({
         document_id: record.id,

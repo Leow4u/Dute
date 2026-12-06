@@ -1520,7 +1520,7 @@ export function TaskDetailPanel({
       quantity: undefined,
     });
   const [putawayQuery, setPutawayQuery] = useState("");
-  const [photoPending, setPhotoPending] = useState(false);
+  const [conferencePending, setConferencePending] = useState(false);
   const [receivingAdvanceNote, setReceivingAdvanceNote] = useState("");
   const [guardEvidenceOpen, setGuardEvidenceOpen] = useState(false);
   const isPutawayTask = entry?.queue.key === "putaway";
@@ -1672,7 +1672,7 @@ export function TaskDetailPanel({
             ? "O endereço final precisa ser diferente da origem."
             : "";
   const operationBlockReason =
-    isReceiving && photoPending ? "Salve a conferência com a foto antes de concluir a entrada." :
+    isReceiving && conferencePending ? "Salve a conferência antes de concluir a entrada." :
     isPacking && status === "in_progress" && !coerceText(packingOperation.seal_code)
       ? "Informe o lacre do volume antes de fechar o packing."
       : isPutaway
@@ -1879,7 +1879,7 @@ export function TaskDetailPanel({
 
         {isReceiving ? (
           <>
-            <ReceivingConferenceSection key={task.id} task={task} onFotoPendente={setPhotoPending} concluindo={advancingTaskId === task.id} />
+            <ReceivingConferenceSection key={task.id} task={task} onConferenciaPendente={setConferencePending} concluindo={advancingTaskId === task.id} />
             <PhysicalLineChecklist
               task={task}
               lineConfirmations={lineConfirmations}

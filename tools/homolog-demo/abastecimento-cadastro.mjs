@@ -15,7 +15,7 @@ import {
   resolveBillingDocument,
 } from "../../functions/wms/lib/domain/billing-scope.js";
 
-function registeredPrice(row, tables, date) {
+export function registeredPrice(row, tables, date) {
   if (!row) return null;
   let value = row.valor_unit;
   if (typeof row.lpu_item_id === "string" && row.lpu_item_id.trim()) {

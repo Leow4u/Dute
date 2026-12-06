@@ -214,7 +214,7 @@ const TEXTOS_LIDOS = [
   "Etiquetagem", "Armazenamento", "Serviços de Valor Agregado", "posição", "peça", /^R\$/, "Manual", "Cobrança", "Taxa ad valorem (%)",
   "Aplicada sobre o valor total do estoque.", "Nome do cliente", "E-mail para envio da fatura", "Salvar cobrança", "Salvando…", "Cobrança salva",
   "Cobrança não salva", "Conferir", "Fontes de apuração", "Marque as fontes deste cliente e escolha a origem da quantidade em cada serviço.",
-  "% do estoque", "Entradas (peças)", "Inventário (peças)", "Abastecimento SP (pedidos)", "Abastecimento RJ (pedidos)",
+  "% do estoque", "Entradas (peças)", "Recebimento (caixas)", "Inventário (peças)", "Abastecimento SP (pedidos)", "Abastecimento RJ (pedidos)",
 ];
 
 describe("a Tabela de preços depois da revisão (parte 13d)", () => {
@@ -330,14 +330,16 @@ describe("a Tabela de preços depois da revisão (parte 13d)", () => {
   });
 });
 
-it("habilita uma fonte na cobrança atual sem copiar os preços de outro cliente", async () => {
+it("pode habilitar caixas e peças juntas na cobrança atual sem copiar os preços de outro cliente", async () => {
   await montar();
   await passar(300);
-  const check = [...container.querySelectorAll("label")].find(el => el.textContent?.includes("Inventário (peças)"))?.querySelector("input");
-  expect(check?.checked).toBe(false);
-  await act(async () => { check?.click(); });
+  for (const nome of ["Entradas (peças)", "Recebimento (caixas)"]) {
+    const check = [...container.querySelectorAll("label")].find(el => el.textContent?.includes(nome))?.querySelector("input");
+    expect(check?.checked).toBe(false);
+    await act(async () => { check?.click(); });
+  }
   expect(container.querySelector("#billing-start")).toBeTruthy();
   await act(async () => { botao("Salvar cobrança")?.click(); });
   await passar(1_500);
-  expect(estado.configSalva?.operational_policy).toEqual({sources:["inventario_pecas"], vigente_de:null, vigente_ate:null, max_supply_weight_kg:null});
+  expect(estado.configSalva?.operational_policy).toEqual({sources:["mov_entrada_pecas", "recebimento_caixas"], vigente_de:null, vigente_ate:null, max_supply_weight_kg:null});
 });

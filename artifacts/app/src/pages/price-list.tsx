@@ -463,7 +463,7 @@ function TabelaDoCliente({ customer }: { customer: string }) {
                   <SelectItem value="mov_entrada_pecas">Entradas (peças)</SelectItem>
                   <SelectItem value="mov_saida_pecas">Saídas (peças)</SelectItem>
                   <SelectItem value="mov_count">Nº de movimentações</SelectItem>
-                  {["inventario_pecas", "abastecimento_sp", "abastecimento_rj"].filter(source =>
+                  {["recebimento_caixas", "inventario_pecas", "abastecimento_sp", "abastecimento_rj"].filter(source =>
                     source === form.auto_source || config?.operational_policy?.sources?.includes(source)
                   ).map(source => <SelectItem key={source} value={source}>{AUTO_LABELS[source]}</SelectItem>)}
                 </SelectContent>

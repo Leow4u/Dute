@@ -107,6 +107,12 @@ export function billingMovementDirection(
   return null;
 }
 
+export function isReversedReceiptMovement(movement: Record<string, unknown>): boolean {
+  if (String(movement.source ?? "").trim().toLowerCase() !== "wms_receiving") return false;
+  return Boolean(movement.reversed_at || movement.cancelled_at || movement.canceled_at) ||
+    ["cancelled", "canceled", "cancelado", "cancelada", "reversed", "estornado", "estornada"].includes(String(movement.status ?? "").trim().toLowerCase());
+}
+
 /** Mês fechado sem foto ainda: gravar uma vez. Foto, replace e baseline ficam. */
 export function shouldFreezeCompetencia(mode: string, closed: boolean): boolean {
   return closed && !["frozen", "replace", "baseline"].includes(mode);

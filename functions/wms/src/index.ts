@@ -138,6 +138,7 @@ import { billingPolicyPatch, customerBillingConfigId, effectiveBillingSource, in
 import { billingLineForMonth } from "./api/shared/supply-activation.js";
 import {
   billingMovementDirection,
+  isReversedReceiptMovement,
   billingPaidInFinanceiro,
   readBillingPeriod,
   resolveBillingDocument,
@@ -592,6 +593,7 @@ const InboundConferenceLineSchema = z.object({
 const UpdateInboundReceiptConferenceSchema = z.object({
   receipt_id: z.string().trim().min(1),
   expected_status: z.string().trim().optional(),
+  confirmed_box_count: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable().optional(),
   idempotency_key: z.string().trim().min(1),
   lines: z.array(InboundConferenceLineSchema).min(1).max(100),
 });
@@ -3625,6 +3627,7 @@ async function loadBillingCalculation(
   const operationalDataEarly = operationalSnapshot.data() ?? {};
   const snapshotModeEarly = String(operationalDataEarly.mode ?? "");
   const usageAlreadyFrozen = snapshotModeEarly === "frozen" || snapshotModeEarly === "replace";
+  const measureSupplierReceipts = customerBilling.measuredSources.includes("recebimento_caixas") && customerBilling.measuredSources.includes("mov_entrada_pecas");
   const refreshReceipts = snapshotModeEarly === "frozen" && operationalDataEarly.operational_sources?.basis === "live" && customerBilling.measuredSources.includes("mov_entrada_pecas");
   const inventoryControlSnapshot = usageAlreadyFrozen
     ? null
@@ -3762,15 +3765,15 @@ async function loadBillingCalculation(
     const pieces = Number.isFinite(n) ? Math.abs(n) : null;
     return direction ? [{ direction, pieces, movement }] : [];
   });
-  const billedPieces = (direction: "incoming" | "outgoing") =>
-    billedMovements
-      .filter((movement) => movement.direction === direction)
-      .reduce((sum, movement) => sum + (movement.pieces ?? 0), 0);
+  const receipts = billedMovements.filter(({ direction, movement }) =>
+    direction === "incoming" && (!measureSupplierReceipts || !isReversedReceiptMovement(movement)));
+  const billedPieces = (rows: typeof billedMovements) =>
+    rows.reduce((sum, row) => sum + (row.pieces ?? 0), 0);
 
   const currentUsage = {
     custo_estoque: inventoryValue,
-    entradas_pecas: billedPieces("incoming"),
-    saidas_pecas: billedPieces("outgoing"),
+    entradas_pecas: billedPieces(receipts),
+    saidas_pecas: billedPieces(billedMovements.filter(row => row.direction === "outgoing")),
     movimentacoes: billedMovements.length,
   };
   const inventoryControl = inventoryControlSnapshot?.data() ?? {};
@@ -3836,7 +3839,6 @@ async function loadBillingCalculation(
       }
     }
     if (missing.includes("mov_entrada_pecas")) {
-      const receipts = billedMovements.filter(m => m.direction === "incoming");
       const frozen = (snapshotMode === "frozen" || snapshotMode === "replace") && !refreshReceipts;
       const snapshotHasValue = snapshotUsage.entradas_pecas != null && Number.isFinite(Number(snapshotUsage.entradas_pecas));
       const unverified = receipts.filter(m => !m.movement.source || m.pieces === null).length;
@@ -3844,7 +3846,12 @@ async function loadBillingCalculation(
         frozen ? "Peças de entrada registradas na foto da competência." : "Peças contabilizadas no recebimento. Guarda, devolução e ajuste interno ficam fora.",
         frozen ? Number(snapshotHasValue) : receipts.filter(m=>m.pieces!==null).length,
         frozen ? Number(!snapshotHasValue) : unverified + Number(snapshotMode === "baseline" && !snapshotHasValue),
-        receipts.map(({movement, pieces}) => ({id:String(movement.id),quantity:pieces,date:billingDate(movement.occurred_at??movement.data),stock_id:String(movement.stock_id??"store")})));
+        receipts.map(({movement, pieces}) => ({
+          id: String(movement.id), quantity: pieces,
+          date: billingDate(movement.occurred_at ?? movement.data), stock_id: String(movement.stock_id ?? "store"),
+          ...(movement.receipt_id ? { receipt_id: String(movement.receipt_id) } : {}),
+          ...(movement.receipt_number ? { receipt_number: String(movement.receipt_number) } : {}),
+        })));
     }
     // Uma pendência nova pode retirar um subtotal antes comprovado.
     usage.metrics = Object.fromEntries(sources.flatMap(source => {
@@ -4663,7 +4670,7 @@ function managedWritePayload(
       if (!policy.success) throw new HttpsError("invalid-argument", "Confira as fontes e a vigência informadas.");
       data.operational_policy = policy.data;
       const inherited = inheritedSourcesAfterPolicyEdit(before, policy.data.sources);
-      if (inherited) data.supply_activation = { inherited_sources: inherited };
+      if (inherited) Object.assign(data, inherited);
     }
     const rate = Number(data.ad_valorem_rate ?? before.ad_valorem_rate ?? 0);
     if (!Number.isFinite(rate) || rate < 0 || rate > 1) {
