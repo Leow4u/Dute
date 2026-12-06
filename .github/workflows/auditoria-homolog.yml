@@ -7,6 +7,10 @@ on:
         required: false
         type: string
         default: "armazenagem,comercial-operacao,rh-financeiro,apoio,telas,campo,fechamento"
+      revisao_esperada:
+        description: "Revisão publicada esperada para medir o tempo de Pedidos"
+        type: string
+        default: ""
       reter_comprovante_campo:
         description: "Conservar a OS sintética e o comprovante em homologação (somente módulo campo)"
         required: false
@@ -56,6 +60,7 @@ jobs:
         env:
           PLAYWRIGHT_TOOL_DIR: ${{ runner.temp }}/auditoria-browser
           AUDITORIA_SUITES: ${{ inputs.suites }}
+          AUDITORIA_REVISAO_ESPERADA: ${{ inputs.revisao_esperada }}
           AUDITORIA_RETER_COMPROVANTE: ${{ inputs.reter_comprovante_campo }}
         run: node tools/auditoria-homolog/executar.cjs
       - uses: actions/upload-artifact@v4
