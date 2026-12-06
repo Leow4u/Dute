@@ -59,6 +59,14 @@ function parseSuites(raw) {
   assert.equal(new Set(selected).size, selected.length, "Módulo repetido.");
   return selected;
 }
+function retainFieldEvidenceFor(selection, raw) {
+  if (raw === undefined || raw === "" || raw === "false") return false;
+  assert.ok(
+    raw === "true" && selection.length === 1 && selection[0] === "campo",
+    "Retenção exige seleção exclusiva de Campo.",
+  );
+  return true;
+}
 const limit = (value, re) => typeof value === "string" && re.test(value);
 const slug = (s) => limit(s, /^[a-z][a-z0-9_-]{0,100}$/);
 const safeCodes = new Set([
@@ -80,6 +88,16 @@ const safeCodes = new Set([
   "unknown",
 ]);
 function codeFor(error) {
+  const storageCodes = {
+    "storage/unauthorized": "permission-denied",
+    "storage/unauthenticated": "unauthenticated",
+    "storage/bucket-not-found": "storage-bucket-not-found",
+    "storage/project-not-found": "storage-project-not-found",
+    "storage/object-not-found": "storage-object-not-found",
+    "storage/quota-exceeded": "resource-exhausted",
+    "storage/retry-limit-exceeded": "deadline-exceeded",
+  };
+  if (Object.hasOwn(storageCodes, error?.code)) return storageCodes[error.code];
   if (safeCodes.has(error?.code)) return error.code;
   if (error?.name === "TimeoutError" || error?.name === "AbortError")
     return "timeout";
@@ -97,6 +115,8 @@ const stages = new Set([
   "metadata-storage",
   "identidade-campo",
   "upload-campo",
+  "colisao-comprovante",
+  "validar-comprovante",
   "documento-rota",
   "documento-redirecionado",
   "documento-leitura",
@@ -708,6 +728,10 @@ function callableClient(accounts) {
 async function main() {
   const runId = ambienteDoEnsaio();
   const selectedSuites = parseSuites(process.env.AUDITORIA_SUITES);
+  const retainFieldEvidence = retainFieldEvidenceFor(
+    selectedSuites,
+    process.env.AUDITORIA_RETER_COMPROVANTE,
+  );
   assert.ok(
     process.env.RUNNER_TEMP && path.isAbsolute(process.env.RUNNER_TEMP),
   );
@@ -731,7 +755,9 @@ async function main() {
         "demo-local-" + runId + "-" + key + "@example.invalid",
       ]),
     );
-  let accounts, users, browser, tracker;
+  const proofSpec = { ...s, customerCode: "DEMO-CAMPO-" + runId };
+  const physicalProof = { status: "absent" };
+  let accounts, users, browser, tracker, proofTracker;
   let started = false;
   try {
     await log.step("infra", "versao-publicada", async () => {
@@ -768,6 +794,14 @@ async function main() {
           ),
         });
         tracker = resourceTracker(s, otherCustomerCode, users, db, rh);
+        if (retainFieldEvidence)
+          proofTracker = resourceTracker(
+            proofSpec,
+            proofSpec.customerCode,
+            users,
+            db,
+            rh,
+          );
         await seedProfiles(
           { ...s, otherCustomerCode, storeId: s.stockId, db },
           users,
@@ -812,15 +846,28 @@ async function main() {
           atStage,
           ...(scenario === "campo"
             ? {
+                retainFieldEvidence,
+                ...(retainFieldEvidence
+                  ? {
+                      fieldEvidence: {
+                        customerCode: proofSpec.customerCode,
+                        create: proofTracker.create,
+                        track: proofTracker.track,
+                        trackQuery: proofTracker.trackQuery,
+                        cleanup: proofTracker.cleanup,
+                      },
+                    }
+                  : {}),
                 uploadFieldPhoto:
                   require("./foto-de-campo.cjs").fieldPhotoClient({
-                    s,
+                    s: retainFieldEvidence ? proofSpec : s,
                     db,
                     app,
                     account: users.campo,
                     cleanup: tracker.cleanup,
                     atStage,
                     fromWms,
+                    physicalProof: retainFieldEvidence ? physicalProof : null,
                   }),
               }
             : {}),
@@ -854,6 +901,28 @@ async function main() {
   } finally {
     if (browser)
       await log.step("infra", "fechar-navegador", () => browser.close());
+    if (proofTracker) {
+      if (physicalProof.status === "verified")
+        log.record(
+          "infra",
+          "comprovante-sintetico-preservado",
+          "operacao",
+          "passed",
+          null,
+        );
+      else if (physicalProof.status === "absent")
+        await log.step("infra", "remover-os-sintetica-sem-comprovante", () =>
+          proofTracker.clean(),
+        );
+      else
+        log.record(
+          "infra",
+          "conferir-os-com-envio-incerto",
+          "operacao",
+          "failed",
+          "object-unconfirmed",
+        );
+    }
     if (tracker)
       await log.step("infra", "remover-documentos", () => tracker.clean());
     if (started)
@@ -888,6 +957,7 @@ module.exports = {
   codeFor,
   journal,
   parseSuites,
+  retainFieldEvidenceFor,
   diagnostic,
 };
 if (require.main === module)
