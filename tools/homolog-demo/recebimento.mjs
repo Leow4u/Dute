@@ -107,8 +107,7 @@ function receiptMatch(doc, service) {
     piece &&
     reception &&
     !source &&
-    lot &&
-    (rule === "lote_avulso" || (!rule && lotUnit))
+    ((lot && rule === "lote_avulso") || (!rule && lotUnit))
   )
     return null;
   // Até uma linha por lote manual sem quantidade automática deve ter unidade/regra coerente para ser descartada.

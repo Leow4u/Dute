@@ -344,6 +344,27 @@ test(
       },
     );
     await t.test(
+      "conserva o recebimento manual sem vínculo por lote mesmo com o nome indicando apenas peça",
+      async () => {
+        const { run, refs } = await fixture(db, "lote-sem-nome", {
+          piece: false,
+        });
+        await refs.lot.update({
+          item: "Recebimento por peça",
+          unidade: "lote",
+        });
+        const before = await versions(db, { lot: refs.lot });
+        assert.equal((await run()).linhas_a_criar, 1);
+        assert.equal((await run({ apply: true })).linhas_criadas, 1);
+        assert.equal(
+          (await refs.created.get()).get("auto_source"),
+          "mov_entrada_pecas",
+        );
+        assert.deepEqual(await versions(db, { lot: refs.lot }), before);
+        assert.equal((await run()).estado, "confirmado");
+      },
+    );
+    await t.test(
       "um serviço de peça confirmado coexiste com o serviço manual misto de outra tarifa",
       async () => {
         const { run, refs, customer } = await fixture(db, "misto-mais-peca");
