@@ -18,7 +18,7 @@ const PAGES = {
   institucional: ["/portal/estoque", "/portal/pedidos"],
   wms: [
     "/dashboard", "/estoque", "/estoque/posicoes", "/estoque/mapa", "/pedidos",
-    "/pedidos/lista", "/wms/receber", "/wms/contagem",
+    "/pedidos/lista", "/wms/receber", "/wms/contagem", "/catalogo",
   ],
   financeiro: [
     "/faturamento", "/financeiro", "/financeiro/a-faturar", "/financeiro/a-receber",
@@ -26,9 +26,11 @@ const PAGES = {
   ],
   comercial: ["/comercial", "/comercial/orcamentos", "/comercial/contratos"],
   operacao: ["/campo"],
+  staff: ["/operacao", "/operacao/agenda", "/operacao/demandas"],
+  suporte: ["/configuracoes/sistema"],
   rh: ["/rh", "/rh/pessoas"],
-  admin: ["/configuracoes", "/configuracoes/conta", "/reports", "/agente", "/agente/painel", "/operacao", "/operacao/agenda", "/operacao/demandas"],
-  owner: ["/faturamento/tabela", "/estoque/gerenciar", "/configuracoes/integracoes"],
+  admin: ["/configuracoes", "/configuracoes/conta", "/reports", "/agente", "/agente/painel"],
+  owner: ["/faturamento/tabela", "/estoque/gerenciar", "/configuracoes/integracoes", "/configuracoes/pessoas"],
 };
 const ROLES = Object.freeze(Object.keys(PAGES));
 const ROUTES = Object.freeze([...new Set(Object.values(PAGES).flat())]);
@@ -43,7 +45,7 @@ const METRICS = Object.freeze([
   "controlsOffscreenHorizontally", "controlsUnder24", "controlsUnder44", "controlsWithoutName",
   "controlsProbed", "controlsActionable", "controlsNotActionable", "dialogsWithoutName",
   "imagesWithoutAlt", "headingsH1", "paragraphsOver240", "wordsFirstViewport",
-  "smallTextFirstViewport", "loadingIndicators", "readErrors", "blockedWrites",
+  "smallTextFirstViewport", "loadingIndicators", "readErrors", "blockedWrites", "unclassifiedRequestsBlocked",
 ]);
 const SUMMARY = Object.freeze([
   "planned", "measured", "unavailable", "withPageOverflow",
@@ -69,10 +71,11 @@ function readOnlyRequest(request) {
   const url = new URL(request.url());
   const host = url.hostname;
   if (host === "firestore.googleapis.com") {
-    return /\/google\.firestore\.v1\.Firestore\/Listen\/channel$|:(?:batchGet|runQuery|runAggregationQuery|partitionQuery|listCollectionIds)$/.test(url.pathname);
+    return /\/google\.firestore\.v1\.Firestore\/(?:Listen\/channel|BatchGetDocuments|GetDocument|RunQuery|RunAggregationQuery|ListDocuments|ListCollectionIds)$|:(?:beginTransaction|rollback|batchGet|runQuery|runAggregationQuery|partitionQuery|listCollectionIds)$/.test(url.pathname);
   }
   if (host.endsWith(".cloudfunctions.net")) {
-    return /^\/(?:get|list|read|preview|consultar|listar|ler|obter|buscar)[A-Z][a-zA-Z0-9]*$/.test(url.pathname);
+    return /^[a-z0-9-]+-dute-homolog\.cloudfunctions\.net$/.test(host) && url.pathname !== "/getLocalShopBalances"
+      && /^\/(?:get|list|read|preview|consultar|listar|ler|obter|buscar)[A-Z][a-zA-Z0-9]*$/.test(url.pathname);
   }
   if (url.origin === HML) return url.pathname === "/api/client/stock-data";
   return host === "securetoken.googleapis.com" && url.pathname === "/v1/token"
@@ -191,7 +194,7 @@ function geometry(root, selector) {
     wordsFirstViewport: 0, smallTextFirstViewport: 0,
     loadingIndicators: elements('[aria-busy="true"],[data-carregando-tela],[data-fantasmas][data-visivel]').length,
     readErrors: elements("[data-falha-na-leitura],[data-falha-na-secao]").length,
-    blockedWrites: 0,
+    blockedWrites: 0, unclassifiedRequestsBlocked: 0,
   };
   metrics.internalScrollers = [root, ...root.querySelectorAll("*")].filter((el) => !pageScrollers.has(el) && el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1 && visible(el) && scrollable(el)).length;
   for (const table of elements('table,[role="table"],[role="grid"]')) {
@@ -278,7 +281,7 @@ async function measure(page, state, blocked) {
       metrics.controlsNotActionable++;
     }
   }
-  metrics.blockedWrites = blocked();
+  Object.assign(metrics, blocked());
   return metrics;
 }
 
@@ -311,7 +314,7 @@ async function expandedState(page, state, blocked) {
       if (el.tagName !== "DETAILS" || !el.open) throw new Error("detalhe-fechado");
     });
     const metrics = await measure(page, state, blocked);
-    return {status: metrics.blockedWrites ? "inconclusiva" : "medido", metrics};
+    return {status: metrics.blockedWrites || metrics.unclassifiedRequestsBlocked ? "inconclusiva" : "medido", metrics};
   } catch {
     return {status: "inconclusiva", metrics: null};
   } finally {
@@ -336,7 +339,10 @@ function unavailable(role, route, status) {
 async function visit(page, role, route, writes) {
   const result = [];
   const startWrites = writes();
-  const blocked = () => writes() - startWrites;
+  const blocked = () => {
+    const now = writes();
+    return {blockedWrites: now.blockedWrites - startWrites.blockedWrites, unclassifiedRequestsBlocked: now.unclassifiedRequestsBlocked - startWrites.unclassifiedRequestsBlocked};
+  };
   try {
     await page.setViewportSize(VIEWPORTS[0]);
     const response = await page.goto(HML + route, {waitUntil: "domcontentloaded", timeout: 20000});
@@ -354,7 +360,7 @@ async function visit(page, role, route, writes) {
       if (status === "inconclusiva") status = await settle(page, route, 1600);
       if (["medido", "falha_leitura", "inconclusiva"].includes(status)) {
         metrics = await measure(page, "pagina", blocked);
-        if (status === "medido" && (metrics.blockedWrites || metrics.loadingIndicators)) status = "inconclusiva";
+        if (status === "medido" && (metrics.blockedWrites || metrics.unclassifiedRequestsBlocked || metrics.loadingIndicators)) status = "inconclusiva";
       }
     } catch {
       status = "inconclusiva";
@@ -394,7 +400,7 @@ async function run(ctx) {
         for (const route of PAGES[role]) screens.push(...unavailable(role, route, "sessao_indisponivel"));
         continue;
       }
-      let blocked = 0;
+      let blockedWrites = 0, unclassifiedRequestsBlocked = 0;
       const guard = async (intercept) => {
         const req = intercept.request();
         const url = new URL(req.url());
@@ -405,14 +411,16 @@ async function run(ctx) {
         } else {
           // Provedores de telemetria de terceiros podem postar em background.
           // Não contaminam o contador de tentativas de escrita da aplicação.
-          if (url.origin === HML || /(?:\.cloudfunctions\.net|\.googleapis\.com)$/.test(url.hostname)) blocked++;
+          const knownWrite = /(?:Firestore\/Write\/channel|:(?:commit|batchWrite)|\/(?:save|set|update|delete|remove|create|record|send|write|chatWith|sync|assign|publish|mark)[A-Z])/.test(url.pathname);
+          if (knownWrite || ["PUT", "PATCH", "DELETE"].includes(req.method()) || url.hostname === "firebasestorage.googleapis.com") blockedWrites++;
+          else if (url.origin === HML || url.hostname.endsWith(".cloudfunctions.net") || url.hostname === "firestore.googleapis.com") unclassifiedRequestsBlocked++;
           await intercept.abort();
         }
       };
       try {
         await page.route("**/*", guard);
         for (const route of PAGES[role]) {
-          const rows = await visit(page, role, route, () => blocked).catch(() => unavailable(role, route, "falha_navegacao"));
+          const rows = await visit(page, role, route, () => ({blockedWrites, unclassifiedRequestsBlocked})).catch(() => unavailable(role, route, "falha_navegacao"));
           screens.push(...rows);
         }
       } finally {
