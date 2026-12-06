@@ -48,12 +48,13 @@ const suites = Object.freeze([
   "campo",
   "fechamento",
 ]);
+const optionalSuites = ["desempenho-pedidos", "reservas-eventos", "eventos"];
 function parseSuites(raw) {
   if (raw === undefined || raw === "") return [...suites];
   assert.ok(typeof raw === "string" && raw.length <= 180, "Seleção inválida.");
   const selected = raw.split(",").map((name) => name.trim());
   assert.ok(
-    selected.every((name) => suites.includes(name) || name === "desempenho-pedidos" || name === "eventos"),
+    selected.every((name) => suites.includes(name) || optionalSuites.includes(name)),
     "Módulo inválido.",
   );
   assert.equal(new Set(selected).size, selected.length, "Módulo repetido.");
@@ -146,7 +147,7 @@ async function atStage(stage, work) {
 function diagnostic(error) {
   const details = {};
   if (stages.has(error?.auditStage)) details.stage = error.auditStage;
-  const names = [...suites, "foto-de-campo", "eventos", "executar"];
+  const names = [...suites, ...optionalSuites, "foto-de-campo", "reserva-carrinho", "executar"];
   for (const frame of String(error?.stack ?? "")
     .split("\n")
     .slice(1)) {
