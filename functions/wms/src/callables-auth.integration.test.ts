@@ -131,6 +131,10 @@ describe("a porta das callables do WMS", () => {
         if (PUBLICAS.includes(name)) continue;
         if (SO_LOGIN.includes(name) && uid !== null) continue;
         const got = await recusa(callable, uid);
+        if (uid === "comercial" && ["listFreightRates", "saveFreightRates"].includes(name)) {
+          if (got.code !== "invalid-argument") erradas.push(name + ": cadastro de frete indisponível para Comercial");
+          continue;
+        }
         if (got.code !== code || got.message !== message) erradas.push(`${name}: ${String(got.code)} ${String(got.message)}`);
       }
       assert.deepEqual(erradas, []);

@@ -1,0 +1,105 @@
+/* As colunas da tabela continuam disponíveis para o leitor de tela.
+   Nos cartões, os títulos visuais de cada valor vêm do mesmo registro. */
+@media screen and (max-width: 767px) {
+  .tabela-registros,
+  .tabela-registros > tbody {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .tabela-registros > thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .tabela-registros > tbody > tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 0.625rem 1rem;
+    padding: 0.875rem 0.75rem;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .tabela-registros > tbody > tr > td {
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    padding: 0;
+    text-align: start;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .tabela-registros td .truncate {
+    max-width: none;
+    overflow: visible;
+    white-space: normal;
+  }
+
+  .tabela-registros td[data-rotulo]::before {
+    display: block;
+    content: attr(data-rotulo);
+    content: attr(data-rotulo) / "";
+    color: var(--color-muted-foreground);
+    font: 500 0.75rem/1.35 var(--font-sans, sans-serif);
+  }
+
+  .tabela-registros td[data-destaque="titulo"],
+  .tabela-registros td[data-destaque="acoes"],
+  .tabela-registros td[data-destaque="longo"],
+  .tabela-registros td[colspan] {
+    grid-column: 1 / -1;
+  }
+
+  .tabela-registros td[data-destaque="titulo"] {
+    order: -2;
+    font-weight: 600;
+  }
+
+  .tabela-registros td[data-destaque="resumo"] {
+    order: -1;
+  }
+
+  .tabela-registros td[data-destaque="acoes"] > div {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .tabela-registros td[data-destaque="acoes"] button {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+}
+
+/* O catálogo também permite ver preços. Essas duas colunas extras dividem a
+   largura da área disponível com títulos extensos e os dois botões da linha. */
+@media screen and (min-width: 768px) {
+  .tabela-cadastro-produtos {
+    table-layout: fixed;
+  }
+
+  .tabela-cadastro-produtos th,
+  .tabela-cadastro-produtos td {
+    padding-inline: 0.625rem;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .tabela-cadastro-produtos th:nth-child(2) {
+    width: 20%;
+  }
+
+  .tabela-cadastro-produtos td[data-destaque="titulo"] {
+    overflow: visible;
+  }
+
+  .tabela-cadastro-produtos td[data-destaque="acoes"] > div {
+    flex-wrap: wrap;
+  }
+}

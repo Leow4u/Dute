@@ -52,6 +52,7 @@ import {
   pedidoCancelavel,
   voltasDoPedido,
 } from "@/features/warehouse-ops/cancel-order";
+import { AbrirFrete } from "@/features/warehouse-ops/order-freight";
 import { FormularioDaEntregaView } from "@/features/warehouse-ops/order-delivery";
 import { ExceptionDialog, useWarehouseTaskActions } from "@/features/warehouse-ops/task-actions";
 import { TaskDetailPanel } from "@/features/warehouse-ops/task-detail";
@@ -704,6 +705,10 @@ export default function Pedidos() {
   // A tabela do cancelamento pede um diálogo mais largo.
   const larguraDoDialogo = cn("sm:max-w-[440px]", dialogoVisivel?.kind === "cancel" && "sm:max-w-[560px]");
 
+  const freteDoPedido = (order: OrderGroup) => order.orderId
+    ? <AbrirFrete orderId={order.orderId} customer={recordCustomerCode(orderSource(order))} />
+    : undefined;
+
   /** A entrega do pedido na linha e a ação de definir (ou abrir na Operação), com a Operação liberada. */
   const daEntrega = (order: OrderGroup) => {
     if (!OPERACAO_LIBERADO || !order.orderId) return {};
@@ -875,7 +880,7 @@ export default function Pedidos() {
             carregando={fantasmas("entregues", 0, 0)}
           >
             {queue.delivered.map((order) => (
-              <OrderRow key={order.key} order={order} icon={Check} tone="done" />
+              <OrderRow key={order.key} order={order} icon={Check} tone="done" frete={freteDoPedido(order)} />
             ))}
           </QueueGroup>
           <Link href="/orders" className="px-1 text-sm text-primary-texto hover:underline">
@@ -952,6 +957,7 @@ export default function Pedidos() {
                 <LinhaDaFila key={key} lista={paraSeparar} chave={key}>
                   {order ? (
                     <OrderRow
+                      frete={freteDoPedido(order)}
                       order={order}
                       icon={Package}
                       tone="pick"
@@ -998,6 +1004,7 @@ export default function Pedidos() {
                 <LinhaDaFila key={key} lista={paraEntregar} chave={key}>
                   {order ? (
                     <OrderRow
+                      frete={freteDoPedido(order)}
                       order={order}
                       icon={Truck}
                       tone="deliver"
@@ -1519,6 +1526,7 @@ export function OrderRow({
   tone,
   action,
   secondary,
+  frete,
   menu,
   detail,
   paraQuando: paraQuandoDaFila,
@@ -1536,6 +1544,7 @@ export function OrderRow({
   action?: ReactNode;
   /** A ação de definir a entrega (parte 4.5c), ao lado da principal. */
   secondary?: ReactNode;
+  frete?: ReactNode;
   /** O "⋯" do pedido (Cancelar pedido, pergunta 59), depois das ações. */
   menu?: ReactNode;
   /** A entrega do pedido em uma linha. */
@@ -1633,7 +1642,7 @@ export function OrderRow({
           ) : undefined
         }
         actions={
-          imprimir || volumes || acoes || menu || evento ? (
+          imprimir || volumes || acoes || menu || evento || frete ? (
             <>
               {evento}
               {imprimir}
@@ -1651,6 +1660,7 @@ export function OrderRow({
                 </>
               ) : null}
               {acoes}
+              {frete}
               {menu}
             </>
           ) : null

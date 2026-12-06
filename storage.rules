@@ -90,14 +90,14 @@ service firebase.storage {
     // assinatura e as fotos do final que a conclusão listou
     // (conclusao.arquivos_do_final). As fotos das ocorrências e das outras
     // etapas ficam internas, e a vistoria fica com a equipe e o Comercial.
-    // A fronteira é o customer_code da OS. O módulo da Operação no contrato
-    // não entra aqui porque o Storage lê no máximo dois documentos do
-    // Firestore por avaliação (o perfil e a OS): ele já vale na leitura da
-    // OS pelo firestore.rules, de onde o portal tira o nome dos arquivos.
+    // O SDK do portal busca o comprovante via callable. Só concedemos a leitura
+    // direta legada se uma OS nova aponta expressamente para a Operação comum.
+    // Fretes e OS antigas dependem da autorização da demanda e do pedido.
     function clienteDaOsConcluida(numero) {
       return hasProfile()
         && profileRole() == 'cliente'
         && ordemDeServico(numero).data.get('customer_code', '') == firestore.get(userDoc()).data.get('customer_code', '-')
+        && ordemDeServico(numero).data.get('portal_origin', '') == 'operacao'
         && ordemDeServico(numero).data.get('status', '') in ['em_revisao', 'revisada']
         && ordemDeServico(numero).data.get('tipo', 'servico') != 'vistoria';
     }

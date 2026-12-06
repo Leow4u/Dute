@@ -78,6 +78,15 @@ function dados(snapshot: { exists: boolean; data: () => DocumentData | undefined
   return snapshot.data() ?? {};
 }
 
+async function origemDaOs(tx: Transaction, db: Firestore, demanda: DocumentData) {
+  if (demanda.canal !== "wms" && !demanda.pedido_wms) return { portal_origin: "operacao" };
+  const orderId = demanda.pedido_wms?.order_id;
+  if (typeof orderId !== "string" || !orderId || orderId.includes("/")) throw new HttpsError("failed-precondition", "Pedido de origem da demanda não identificado.");
+  const order = await tx.get(db.collection("orders").doc(orderId));
+  if (!order.exists || order.get("customer_code") !== demanda.customer_code) throw new HttpsError("failed-precondition", "Pedido de origem da demanda não encontrado.");
+  return { portal_origin: "wms", pedido_wms: demanda.pedido_wms, stock_id: order.get("stock_id") ?? "store" };
+}
+
 function textoDoNome(valor: unknown): string | null {
   return typeof valor === "string" && valor.trim() ? valor.trim().slice(0, 160) : null;
 }
@@ -303,6 +312,7 @@ async function abrir(
   const demandaRef = db.collection(DEMANDS).doc(acao.demanda);
   const contadorRef = db.collection(SERVICE_ORDER_COUNTERS_COLLECTION).doc(acao.demanda);
   const demanda = dados(await transaction.get(demandaRef), "Demanda não encontrada.");
+  const origemDoPortal = await origemDaOs(transaction, db, demanda);
   const orcamentoSnap = await transaction.get(db.collection(QUOTES).doc(acao.demanda));
   const contadorSnap = await transaction.get(contadorRef);
   const problema = problemaParaAbrirOs(demanda, orcamentoSnap.exists ? orcamentoSnap.data() ?? {} : null);
@@ -366,6 +376,7 @@ async function abrir(
   for (const os of criadas) {
     transaction.create(db.collection(SERVICE_ORDERS_COLLECTION).doc(os.numero), {
       ...os,
+      ...origemDoPortal,
       id: os.numero,
       ...autoria(caller),
       created_at: FieldValue.serverTimestamp(),
@@ -392,6 +403,7 @@ async function abrirVistoria(
   const demandaRef = db.collection(DEMANDS).doc(acao.demanda);
   const contadorRef = db.collection(SERVICE_ORDER_COUNTERS_COLLECTION).doc(acao.demanda);
   const demanda = dados(await transaction.get(demandaRef), "Demanda não encontrada.");
+  const origemDoPortal = await origemDaOs(transaction, db, demanda);
   const contadorSnap = await transaction.get(contadorRef);
   const existentes = (await transaction.get(db.collection(SERVICE_ORDERS_COLLECTION).where("demanda", "==", acao.demanda))).docs.map((doc) =>
     osLida(doc.id, doc.data()),
@@ -436,6 +448,7 @@ async function abrirVistoria(
   transaction.set(contadorRef, { demanda: acao.demanda, ultimo: seq, updated_at: FieldValue.serverTimestamp() });
   transaction.create(db.collection(SERVICE_ORDERS_COLLECTION).doc(os.numero), {
     ...os,
+    ...origemDoPortal,
     id: os.numero,
     ...autoria(caller),
     created_at: FieldValue.serverTimestamp(),

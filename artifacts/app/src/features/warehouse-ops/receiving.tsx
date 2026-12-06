@@ -389,6 +389,7 @@ export function ReceivingTaskDetailCard({
   const { toast } = useToast();
   // A justificativa é da chegada aberta: quem renderiza troca a `key` com a tarefa.
   const [justificativa, setJustificativa] = useState("");
+  const [fotoParaSalvar, setFotoParaSalvar] = useState(false);
   // Salvando a conferência, a entrada espera: concluir no meio levaria a contagem de antes (o diagnóstico, 4.5).
   const salvandoConferencia = useIsMutating({ mutationKey: chaveDaConferencia(entry?.task.id ?? "") }) > 0;
   if (!entry) {
@@ -463,7 +464,7 @@ export function ReceivingTaskDetailCard({
                 icone={<CheckCircle2 aria-hidden="true" />}
                 rotulo="Concluir entrada"
                 andamento="Concluindo…"
-                bloqueado={advancingTaskId !== task.id && salvandoConferencia}
+                bloqueado={advancingTaskId !== task.id && (salvandoConferencia || fotoParaSalvar)}
                 onClick={concluir}
               />
             ) : null}
@@ -501,7 +502,7 @@ export function ReceivingTaskDetailCard({
           </Alert>
         ) : null}
 
-        <ReceivingConferenceSection task={task} concluindo={advancingTaskId === task.id} />
+        <ReceivingConferenceSection task={task} concluindo={advancingTaskId === task.id} onFotoPendente={setFotoParaSalvar} />
 
         {pedeJustificativa && canAdvance ? (
           <div className="flex flex-col gap-2">
@@ -1518,6 +1519,7 @@ function linhasDaConferencia(items: NonNullable<WarehouseTask["items"]>) {
     unitCost: typeof item.unit_cost === "number" && item.unit_cost > 0 ? String(item.unit_cost) : "",
     notes: "",
     code: "",
+    photo: null as ProductPhoto | null,
   }));
 }
 
@@ -1529,7 +1531,9 @@ export function chaveDaConferencia(taskId: string) {
 export function ReceivingConferenceSection({
   task,
   concluindo = false,
+  onFotoPendente,
 }: {
+  onFotoPendente?: (pending: boolean) => void;
   task: WarehouseTask;
   /** A entrada está sendo concluída: a conferência espera. */
   concluindo?: boolean;
@@ -1551,10 +1555,35 @@ export function ReceivingConferenceSection({
       const digitadas = new Map(atuais.filter((linha) => linha.id).map((linha) => [linha.id, linha]));
       return daFicha.map((linha) => {
         const antes = digitadas.get(linha.id);
-        return antes ? { ...linha, notes: antes.notes, code: antes.code } : linha;
+        return antes ? { ...linha, notes: antes.notes, code: antes.code, photo: antes.photo } : linha;
       });
     });
   }, [task.id, task.items]);
+
+  const [photoLineId, setPhotoLineId] = useState("");
+  const photoTarget = useRef<{ taskId: string; lineId: string; customer: string } | null>(null);
+  const photos = useFotosDoProduto<ProductPhoto>({
+    enviarUma: (file, progress, signal) => {
+      const target = photoTarget.current;
+      if (!target) throw new Error("Linha de recebimento indisponível.");
+      return uploadProductPhoto(file, target.lineId, target.customer, progress, signal);
+    },
+    aoConcluir: ([photo]) => {
+      const target = photoTarget.current;
+      if (!photo || !target || chegadaDasLinhas.current !== target.taskId) return;
+      setLines(current => current.map(line => line.id === target.lineId ? {...line, photo} : line));
+    },
+  });
+  useEffect(() => {
+    photoTarget.current = null;
+    setPhotoLineId("");
+    photos.limpar();
+  }, [task.id, photos.limpar]);
+  const pendingPhoto = photos.enviando || lines.some(line => line.photo);
+  useEffect(() => {
+    onFotoPendente?.(pendingPhoto);
+    return () => onFotoPendente?.(false);
+  }, [onFotoPendente, pendingPhoto]);
 
   const conferenceRows = (task.items ?? []).map((item, index) => {
     const line = lines[index];
@@ -1641,6 +1670,7 @@ export function ReceivingConferenceSection({
       unit_cost: line.unitCost.trim() ? Number(line.unitCost) : undefined,
       notes: line.notes || undefined,
       client_item_code: line.code.trim() || undefined,
+      photo_storage_path: line.photo?.storagePath,
     }));
   const pedidoDaConferencia = { receiptId: receiptIdFromTask(task), lines: linhasParaGravar };
   const saveConference = useMutation<unknown, Error>({
@@ -1662,6 +1692,7 @@ export function ReceivingConferenceSection({
       );
     },
     onSuccess: () => {
+      setLines(current => current.map(line => line.photo ? {...line, photo: null} : line));
       toast({
         title: "Conferência salva",
         description: hasDivergence
@@ -1707,7 +1738,7 @@ export function ReceivingConferenceSection({
               className="max-md:min-h-11"
               rotulo={tentativaDaConferencia.repete(pedidoDaConferencia) ? "Tentar de novo" : "Salvar conferência"}
               andamento="Salvando…"
-              bloqueado={!saveConference.isPending && (hasInvalidLine || concluindo)}
+              bloqueado={!saveConference.isPending && (hasInvalidLine || concluindo || photos.enviando)}
               onClick={() => saveConference.mutate()}
             />
           </div>
@@ -1843,6 +1874,32 @@ export function ReceivingConferenceSection({
                 </div>
                 </div>
               </div>
+              {task.source === "customer_request" && task.customer_code && item.id ? (
+                <div className="mt-3 space-y-2">
+                  {line?.photo || item.photo_url ? (
+                    <div className="flex items-center gap-2">
+                      <img src={line?.photo?.fileUrl || item.photo_url!} alt={`Foto de ${item.product_name || item.name || item.client_item_code || "produto"}`} className="h-14 w-14 rounded-md border object-contain" />
+                      {line?.photo ? <span className="text-xs text-muted-foreground">Foto pronta para salvar na conferência</span> : null}
+                    </div>
+                  ) : (
+                    <>
+                      <Label htmlFor={`foto-conferencia-${item.id}`}>Foto do produto</Label>
+                      <Input id={`foto-conferencia-${item.id}`} type="file" accept="image/jpeg,image/png,image/webp"
+                        disabled={saveConference.isPending || concluindo || photos.enviando}
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          event.target.value = "";
+                          if (!file || !item.id || !task.customer_code) return;
+                          photos.limpar();
+                          photoTarget.current = {taskId: task.id, lineId: item.id, customer: task.customer_code};
+                          setPhotoLineId(item.id);
+                          photos.escolher([file], 1);
+                        }} />
+                    </>
+                  )}
+                  {photoLineId === item.id ? <ProgressoDasFotosDoProduto fotos={photos} /> : null}
+                </div>
+              ) : null}
               <Textarea
                 value={line?.notes ?? ""}
                 onChange={(event) => setLine(index, { notes: event.target.value })}

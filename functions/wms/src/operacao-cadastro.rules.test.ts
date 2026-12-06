@@ -152,8 +152,8 @@ describe("OS: leitura", () => {
   it("o cliente com a Operação contratada lê só as próprias OS, e só com ela no contrato (parte 2.7)", async () => {
     await testEnvironment.withSecurityRulesDisabled(async (context) => {
       const database = context.firestore();
-      await setDoc(doc(database, "service_orders", "10046-01"), { numero: "10046-01", customer_code: "BTG Pactual", status: "aberta", itens: [] });
-      await setDoc(doc(database, "service_orders", "10047-01"), { numero: "10047-01", customer_code: "ITAU", status: "aberta", itens: [] });
+      await setDoc(doc(database, "service_orders", "10046-01"), { numero: "10046-01", portal_origin: "operacao", customer_code: "BTG Pactual", status: "aberta", itens: [] });
+      await setDoc(doc(database, "service_orders", "10047-01"), { numero: "10047-01", portal_origin: "operacao", customer_code: "ITAU", status: "aberta", itens: [] });
       await setDoc(doc(database, "users", "client-op"), { nome: "client-op", email: "op@example.com", role: "cliente", customer_code: "BTG Pactual" });
     });
     // Sem client_access vale o padrão (armazenagem e faturas): a OS não abre.
@@ -164,8 +164,14 @@ describe("OS: leitura", () => {
     const cliente = signedAs("client-op");
     await assertSucceeds(getDoc(doc(cliente, "service_orders", "10046-01")));
     await assertFails(getDoc(doc(cliente, "service_orders", "10047-01")));
-    await assertSucceeds(getDocs(query(collection(cliente, "service_orders"), where("customer_code", "==", "BTG Pactual"))));
+    await assertFails(getDocs(query(collection(cliente, "service_orders"), where("customer_code", "==", "BTG Pactual"))));
     await assertFails(getDocs(collection(cliente, "service_orders")));
+    await testEnvironment.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), "service_orders", "10046-02"), {customer_code:"BTG Pactual", portal_origin:"wms", stock_id:"institucional", demanda:"10046"});
+      await setDoc(doc(context.firestore(), "service_orders", "10046-03"), {customer_code:"BTG Pactual", demanda:"10046"});
+    });
+    await assertFails(getDoc(doc(cliente, "service_orders", "10046-02")));
+    await assertFails(getDoc(doc(cliente, "service_orders", "10046-03")));
     await assertFails(setDoc(doc(cliente, "service_orders", "10046-02"), { numero: "10046-02", customer_code: "BTG Pactual" }));
     // Tirar a Operação do contrato tira a leitura.
     await testEnvironment.withSecurityRulesDisabled(async (context) => {
@@ -244,7 +250,7 @@ describe("rastreamento da OS em homologação", () => {
       await setDoc(doc(db, "users", "cliente-teste"), { role: "cliente", customer_code: codigo });
       await setDoc(doc(db, "client_access", codigo), { modules: ["operacao"] });
       for (const [numero, customer_code] of [[propria, codigo], [outraOs, outraEmpresa]]) {
-        await setDoc(doc(db, "service_orders", numero), { customer_code, status: "em_execucao" });
+        await setDoc(doc(db, "service_orders", numero), { portal_origin: "operacao", customer_code, status: "em_execucao" });
         await setDoc(doc(db, previsao, numero), { customer_code, previsao_chegada: instante });
         await setDoc(doc(db, rastreio, numero), { customer_code, posicao: { latitude: 0, longitude: 0 } });
       }
@@ -270,8 +276,7 @@ describe("rastreamento da OS em homologação", () => {
   it("permite ler a própria OS e escutar somente sua previsão inclusive antes da primeira leitura", async () => {
     const db = homolog();
     await assertSucceeds(getDoc(doc(db, "service_orders", propria)));
-    const lista = await assertSucceeds(getDocs(query(collection(db, "service_orders"), where("customer_code", "==", codigo))));
-    assert.deepEqual(lista.docs.map((d) => d.id), [propria]);
+    await assertFails(getDocs(query(collection(db, "service_orders"), where("customer_code", "==", codigo))));
     assert.deepEqual((await assertSucceeds(getDoc(doc(db, previsao, propria)))).data(), { customer_code: codigo, previsao_chegada: instante });
     await assertFails(getDoc(doc(db, previsao, outraOs)));
     await assertFails(getDocs(collection(db, previsao)));

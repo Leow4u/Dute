@@ -846,6 +846,11 @@ async function main() {
           cleanup: tracker.cleanup,
           call,
           atStage,
+          ...(scenario === "armazenagem" ? {
+            uploadProductPhoto: require("./foto-de-produto.cjs").createProductPhotoProbe({
+              s, db, app, account: users.wms, cleanup: tracker.cleanup, fromWms, call,
+            }),
+          } : {}),
           ...(scenario === "campo"
             ? {
                 retainFieldEvidence,

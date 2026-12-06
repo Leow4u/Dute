@@ -1,3 +1,5 @@
+import { legacyOperationalFreight } from "../api/shared/order-freight-charge.js";
+import { separatelyReviewedFreight, isStoreReplenishment, supplyDestinationState, supplyRoute, supplyRoutes } from "../api/shared/freight-supply.js";
 import type {
   DocumentData,
   Firestore,
@@ -23,7 +25,7 @@ type Observation = {
 type Reference = NonNullable<BillingSourceEvidence["references"]>[number];
 
 const INVENTORY = "inventario_pecas";
-const ROUTES = ["abastecimento_sp", "abastecimento_rj"] as const;
+const ROUTES = supplyRoutes;
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 function normalized(value: unknown) {
   return text(value).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -237,49 +239,6 @@ export function inventoryPieces(
   };
 }
 
-function routeOf(values: unknown[]) {
-  const places = values.map(normalized);
-  const sp = places.some((v) => /\b(sp|sao paulo)\b/.test(v)),
-    rj = places.some((v) => /\b(rj|rio de janeiro)\b/.test(v));
-  return sp === rj ? null : sp ? ROUTES[0] : ROUTES[1];
-}
-function replenishment(order: Row, request?: Row) {
-  const metadata = [
-    order.order_purpose,
-    request?.order_purpose,
-    order.source,
-    order.canal,
-    order.channel,
-    request?.channel,
-  ].map(normalized);
-  if (
-    order.event_edition_id ||
-    request?.event_edition_id ||
-    metadata.some((v) =>
-      /e[ -]?commerce|online|marketplace|bling|shopify/.test(v),
-    )
-  )
-    return false;
-  const purposes = [order.order_purpose, request?.order_purpose]
-    .map(normalized)
-    .filter(Boolean);
-  if (purposes.length)
-    return purposes.every((p) => p === "store_replenishment");
-  const description = text(request?.description).split(" | ")[0];
-  const destination = text(request?.destination);
-  const portalSupply =
-    !!destination &&
-    description === `Pedido montado no estoque para ${destination}`;
-  return (
-    portalSupply ||
-    request?.local_replenishment === true ||
-    [request?.title, order.title, order.canal]
-      .map(normalized)
-      .some((v) =>
-        /^(abastecimento\b|reposicao (?:da |de |para a )?loja\b)/.test(v),
-      )
-  );
-}
 export function supplyOrders(
   competencia: string,
   orders: Row[],
@@ -347,28 +306,24 @@ export function supplyOrders(
       (o) => !cancelled(o) && (!request || stockOf(o) === stockOf(request)),
     );
     if (candidate.orders.length && !valid.length) continue;
+    if (valid.some(o => o.separatelyReviewedFreight || o.legacyOperationalFreight === "billed")) continue;
     const order = valid[0] ?? request!;
-    if (!replenishment(order, request)) continue;
+    if (!isStoreReplenishment(order, request)) continue;
     const date = instant(
       request?.created_at ?? order.created_at ?? order.data_solic,
     );
     if (competenciaOfInstant(date) !== competencia) continue;
     const ref = { id: order.id, stock_id: stockOf(order), date, quantity: 1 };
-    const structured = [
-      request?.destination_state,
-      ...valid.map((o) => o.destination_state),
-    ].filter((s) => text(s));
-    const places = [
-      request?.destination,
-      ...valid.flatMap((o) => [o.destination, o.destino, o.entrega?.destino]),
-    ];
-    const route = routeOf(structured.length ? structured : places);
+    const state = supplyDestinationState(valid, request);
+    const route = supplyRoute([state]);
+    if (state && !route) continue;
     if (!route) {
       unclassified++;
       for (const r of ROUTES) remember(r, { ...ref, quantity: null });
       continue;
     }
     if (
+      valid.some(o => o.legacyOperationalFreight === "uncertain") ||
       maxSupplyWeightKg !== undefined &&
       valid.some(
         (o) => (weights.get(key(stockOf(o), o.id)) ?? 0) > maxSupplyWeightKg,
@@ -384,7 +339,7 @@ export function supplyOrders(
   const metrics: Record<string, number> = {},
     evidence: Record<string, BillingSourceEvidence> = {};
   const description =
-    "Um lançamento por pedido com serviço e destino identificados, na data da solicitação ou da criação do pedido.";
+    "Um lançamento por pedido com serviço e destino identificados, na data da solicitação ou da criação do pedido. Cobranças anteriores de transporte sem discriminação exigem conferência.";
   const limitDescription = maxSupplyWeightKg === undefined
     ? ""
     : ` Pedidos com peso medido acima de ${maxSupplyWeightKg.toLocaleString("pt-BR", { maximumFractionDigits: 20 })} kg exigem conferência.`;
@@ -550,9 +505,12 @@ export async function readBillingOperationalSources(
       "title",
       "customer_request_id",
       "destination_state",
+      "destination_address.state",
+      "entrega.uf",
       "destination",
       "destino",
       "entrega.destino",
+      "entrega.demanda",
       "created_at",
       "data_solic",
       "cancelled_at",
@@ -571,6 +529,8 @@ export async function readBillingOperationalSources(
       "description",
       "local_replenishment",
       "destination_state",
+      "destination_address.state",
+      "entrega.uf",
       "destination",
       "cancelled_at",
     ];
@@ -604,16 +564,30 @@ export async function readBillingOperationalSources(
     ]);
     const orders = union(createdOrders, linkedOrders, olderOrders),
       requests = union(createdRequests, olderRequests);
-    if (maxSupplyWeightKg === undefined)
-      return supplyOrders(period, orders, requests, []);
+
     const reqById = new Map(requests.map((r) => [r.id, r]));
+    const reqByOrder = new Map(requests.map(r => [text(r.order_id || r.created_entities?.order_id), r]));
     const relevant = orders
       .filter(
         (o) =>
-          replenishment(o, reqById.get(text(o.customer_request_id))) &&
+          isStoreReplenishment(o, reqById.get(text(o.customer_request_id)) ?? reqByOrder.get(o.id)) &&
           !cancelled(o),
       )
       .map((o) => o.id);
+    const decisions = await byIds("order_freight_finance",
+      ["order_id","stock_id","billing_basis","review_status","reviewed_at","coverage_checked","customer_charge_cents"],
+      orders.map(o=>o.id));
+    const byOrder = new Map(decisions.map(row=>[row.id,row]));
+    // A decisão autorizada antes da contratação de uma tarifa não muda de origem.
+    for(const order of orders) order.separatelyReviewedFreight =
+      separatelyReviewedFreight(byOrder.get(order.id), order.id, customer, stockOf(order));
+    const candidates = orders.filter(o => o.entrega?.demanda && !o.separatelyReviewedFreight);
+    for(let i=0;i<candidates.length;i+=20){
+      await Promise.all(candidates.slice(i,i+20).map(async o => {
+        o.legacyOperationalFreight = await legacyOperationalFreight(tx,db,o.id,{...o,customer_code:customer});
+      }));
+    }
+    if (maxSupplyWeightKg === undefined) return supplyOrders(period, orders, requests, []);
     const packs = await related(
       base("packages"),
       ["stock_id", "order_id", "weight_kg", "status", "cancelled_at"],

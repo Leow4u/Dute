@@ -45,7 +45,7 @@ jobs:
           npm ci --prefix functions/wms --no-audit --no-fund
           npm --prefix functions/wms run build
           npm install --prefix "$RUNNER_TEMP/auditoria-browser" --no-audit --no-fund --no-package-lock playwright@1.56.1 firebase@12.15.0
-          node "$RUNNER_TEMP/auditoria-browser/node_modules/playwright/cli.js" install --with-deps chromium
+          node "$RUNNER_TEMP/auditoria-browser/node_modules/playwright/cli.js" install chromium
           node --test tools/auditoria-homolog/executar.test.cjs tools/auditoria-homolog/foto-de-campo.test.cjs
       - uses: google-github-actions/auth@v2
         with:

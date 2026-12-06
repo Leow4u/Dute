@@ -21,6 +21,8 @@ function prepareCleanup(ctx) {
     "service_orders",
     "events",
     "client_notifications",
+    "order_freight_finance",
+    "order_freight_operations",
   ])
     ctx.trackQuery(collection, "customer_code", ctx.customerCode);
   for (const role of ["owner", "comercial", "staff", "wms"]) {
@@ -362,8 +364,14 @@ async function freightJourney(ctx, stock, item, uf, branch) {
   };
   if (
     !(await ctx.step("pedido-sintetico-de-partida-" + branch, async () => {
+      await ctx.create("customer_requests/" + id, {
+        id, customer_code: ctx.customerCode, stock_id: stock, order_id: id,
+        request_type: "order", order_purpose: "store_replenishment", destination_state: uf,
+        created_at: new Date(), status: "approved",
+      });
       await ctx.create("orders/" + id, {
         id,
+        customer_request_id: id,
         order_number: num,
         customer_code: ctx.customerCode,
         stock_id: stock,
@@ -395,6 +403,35 @@ async function freightJourney(ctx, stock, item, uf, branch) {
     ))
   )
     return null;
+
+  await ctx.step("frete-rastreio-idempotente-" + branch, async () => {
+    const original = await ctx.call("wms","getOrderFreight",{order_id:id});
+    assert.equal(original.finance,null);
+    assert.equal(original.freight.stock_id,stock);
+    const edit={order_id:id,expected_version:original.freight.version,idempotency_key:key(ctx,"rastreio-"+branch),
+      operation:{mode:"dutelog",carrier:"Transporte de ensaio",tracking_code:key(ctx,"tracking-"+branch)}};
+    const first=await ctx.call("wms","saveOrderFreight",edit);
+    const replay=await ctx.call("wms","saveOrderFreight",edit);
+    assert.equal(first.freight.version,original.freight.version+1);
+    assert.deepEqual(first,replay);
+    assert.equal(first.freight.tracking_code,edit.operation.tracking_code);
+    await denied(ctx.call(branch,"getOrderFreight",{order_id:id}));
+  },"wms");
+  await ctx.step("frete-revisao-restrita-por-pedido-" + branch,async()=>{
+    const original=await ctx.call("financeiro","getOrderFreight",{order_id:id});
+    const covered=original.finance.covered_by_wms;
+    const edit={order_id:id,expected_version:original.freight.version,idempotency_key:key(ctx,"custo-"+branch),
+      finance:{quoted_cost_cents:723,actual_cost_cents:678,customer_charge_cents:covered?0:983,billing_basis:covered?"wms_supply":"separate"}};
+    await denied(ctx.call("wms","saveOrderFreight",edit));
+    const first=await ctx.call("financeiro","saveOrderFreight",edit);
+    const reviewed=await ctx.call("financeiro","saveOrderFreight",{order_id:id,expected_version:first.freight.version,idempotency_key:key(ctx,"revisao-"+branch),review:"approve"});
+    assert.equal(reviewed.finance.review_status,"approved");
+    assert.equal(reviewed.finance.actual_cost_cents,edit.finance.actual_cost_cents);
+    assert.equal((await ctx.call("wms","getOrderFreight",{order_id:id})).finance,null);
+    const order=await read(ctx,"orders/"+id);
+    assert.ok(!JSON.stringify(order).includes("actual_cost_cents"));
+    assert.ok(!JSON.stringify(order).includes("customer_charge_cents"));
+  },"financeiro");
 
   const open = { order_id: id, idempotency_key: key(ctx, "frete-" + branch) };
   await ctx.step(
@@ -463,7 +500,64 @@ async function freightJourney(ctx, stock, item, uf, branch) {
       ),
     "staff",
   );
-  return { demandNumero, osNumero };
+  return { demandNumero, osNumero, requestId: id };
+}
+
+async function conferirFretesNoPortal(ctx, store, institucional) {
+  for (const [role, stock, own, other] of [
+    ["store", ctx.storeId, store, institucional],
+    ["institucional", ctx.institutionalId, institucional, store],
+  ]) {
+    const call = (input) => ctx.call(role, "readPortalStockData", {customer_code: ctx.customerCode, ...input});
+    await ctx.step("consulta-do-frete-e-os-do-estoque-" + role, async () => {
+      const [list, detail, order] = await Promise.all([
+        call({view:"services"}),call({view:"service", numero:own.osNumero}),call({view:"freight", stock_id:stock, request_id:own.requestId}),
+      ]);
+      assert.ok(list.services.some(s=>s.numero===own.osNumero));
+      assert.ok(!list.services.some(s=>s.numero===other.osNumero));
+      assert.equal(detail.services[0].numero,own.osNumero);
+      assert.ok(order.freight);
+      for(const field of Object.keys(order.freight)) assert.ok(["mode","carrier","tracking_code","status","customer_charge_cents"].includes(field));
+      await denied(call({view:"service", numero:other.osNumero}));
+      await denied(call({view:"freight", stock_id:stock, request_id:other.requestId}));
+    }, role);
+  }
+}
+
+async function customerFreightRates(ctx) {
+  const scope = {customer_code:ctx.customerCode};
+  const base = "freight_rate_books/" + ctx.customerCode;
+  const id = key(ctx,"fracionado");
+  const table = {
+    id:"fracionado-mg", name:"Entrega fracionada de ensaio", purpose:"online", stock_id:ctx.storeId,
+    destination_state:"MG",postal_from:"30000000",postal_to:"34999999",valid_from:"2020-01-01",valid_until:null,
+    basis:"weight_kg",bands:[{up_to:5,flat_cents:800,unit_cents:150},{up_to:null,flat_cents:1520,unit_cents:0}],
+  };
+  ctx.track(base);
+  ctx.track(base+"/versions/1");
+  await ctx.step("cliente-sem-acesso-a-tabela-comercial",()=>denied(ctx.call("store","listFreightRates",scope)),"store");
+  if (!await ctx.step("comercial-cadastra-tabela-de-frete",async()=>{
+    const before = await ctx.call("comercial","listFreightRates",scope);
+    assert.equal(before.version,0);
+    assert.ok(before.stocks.some(s => s.stock_id === ctx.storeId));
+    assert.ok(before.stocks.some(s => s.stock_id === ctx.institutionalId));
+    const saved=await ctx.call("comercial","saveFreightRates",{...scope,expected_version:0,rates:[table]});
+    assert.equal(saved.version,1); assert.deepEqual(saved.rates,[table]);
+    const retry=await ctx.call("comercial","saveFreightRates",{...scope,expected_version:0,rates:[table]});
+    assert.equal(retry.version,1);
+    await assert.rejects(ctx.call("comercial","saveFreightRates",{...scope,expected_version:0,rates:[]}),e => e.code==="aborted");
+  },"comercial")) return;
+  await ctx.step("financeiro-apura-fracionado-por-peso-do-pedido",async()=>{
+    await ctx.create("orders/"+id,{...scope,stock_id:ctx.storeId, order_number:id, channel:"Venda online", status:"EM_EXPEDICAO",
+      destination_state:"MG", destination_cep:"30123-456",created_at:new Date(),package_count:2});
+    for (const [i,kg] of [2,2.5].entries()) await ctx.create("packages/"+id+"-"+i,{...scope,order_id:id,stock_id:ctx.storeId,weight_kg:kg});
+    const result=await ctx.call("financeiro","getOrderFreight",{order_id:id});
+    assert.equal(result.finance.quote.status,"calculated");
+    assert.equal(result.finance.quote.amount_cents,1475);
+    assert.equal(result.finance.quote.quantity,4.5);
+    const operational=await ctx.call("wms","getOrderFreight",{order_id:id});
+    assert.equal(operational.finance,null);
+  },"financeiro");
 }
 
 async function run(ctx) {
@@ -497,6 +591,7 @@ async function run(ctx) {
     ))
   )
     return;
+  await customerFreightRates(ctx);
   await quoteJourney(ctx, contactId);
   const store = await freightJourney(ctx, ctx.storeId, ctx.item, "SP", "store");
   const institutional = await freightJourney(
@@ -506,6 +601,7 @@ async function run(ctx) {
     "RJ",
     "institucional",
   );
+  if (store && institutional) await conferirFretesNoPortal(ctx, store, institutional);
   if (store && institutional)
     await ctx.step("uma-demanda-e-os-distintas-para-cada-estoque", async () => {
       assert.notEqual(store.demandNumero, institutional.demandNumero);

@@ -10,6 +10,7 @@ import { Anunciador } from "@/lib/carregando/anunciador";
 import { CARREGANDO } from "@/lib/carregando/tempo";
 import { browserCartStorage, cartStorageKey, patchStoredCart, readStoredCart } from "@/lib/client-cart";
 import { periodoDaEdicao } from "@/lib/eventos/cronograma";
+import { BRAZIL_STATES } from "@workspace/dominio";
 import { comQuantidade, faltasDeSaldo, itemDeEntrada, textoDasFaltas, type ProdutoDoEstoque } from "@/lib/eventos/itens";
 import { hrefDaEdicao, hrefDoEstoqueDoEvento } from "@/lib/eventos/navegacao";
 import type { EdicaoView, ItemDaEdicao, ItemView, PatchDaEdicao, ResultadoDoSalvar } from "@/lib/eventos/tipos";
@@ -3013,8 +3014,10 @@ const TEXTOS_DO_PEDIDO = [
   TOALHA.product_name,
   `${TOALHA.client_item_code} · 2 no carrinho · 672 disponíveis`,
   "Nome do pedido (opcional)",
+  "Finalidade do pedido", "Abastecimento", "Venda online", "Outra entrega",
   "Entregar em",
   "*",
+  "UF", "Selecione", ...BRAZIL_STATES, "CEP",
   "Para quando",
   "Observações",
   "1 item",
@@ -3070,7 +3073,7 @@ describe("o pedido avulso e os links de edição no Estoque", PRAZO_DO_CASO, () 
     expect(pedidosA("/api/client/events")).toBe(0);
     expect(pedidoGuardado()).toEqual({ [daToalha!.key]: 2 });
     expect(dialogo("Seu pedido")).toBeUndefined();
-    expect(container.querySelector('[aria-label^="Abrir pedido"]')?.getAttribute("aria-label")).toBe("Abrir pedido de abastecimento com 2 peças");
+    expect(container.querySelector('[aria-label^="Abrir pedido"]')?.getAttribute("aria-label")).toBe("Abrir pedido com 2 peças");
     expect(aFaixa()).toBeNull();
     expect(botoesDoCabecalho()).toEqual([]);
     expect(opcoes(oSaldoDaBarra()).map(([valor]) => valor)).toEqual(SALDO_FORA_DO_MODO);

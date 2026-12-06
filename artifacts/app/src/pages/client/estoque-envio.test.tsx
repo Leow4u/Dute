@@ -218,7 +218,7 @@ describe("o estoque escolhido acompanha o carrinho e o pedido", () => {
     expect(document.body.textContent).toContain("Estoque de origem · INSTITUCIONAL");
     await act(async () => botao("Enviar pedido para a Dutelog")!.click());
     await esperar(() => sent.length === 1, "o pedido institucional");
-    expect(sent[0]).toMatchObject({ stock_id: "inst", items: [expect.objectContaining({ quantity: 5 })] });
+    expect(sent[0]).toMatchObject({ stock_id: "inst", order_purpose: "other_delivery", items: [expect.objectContaining({ quantity: 5 })] });
     expect(JSON.parse(window.localStorage.getItem(CHAVE_DO_PEDIDO)!).cart).toEqual({ [PRODUTO!.key]: 2 });
     await act(async () => { client.setQueryData(["portal-stock-access","BTG Pactual","uid-ana"], { managed: true, stocks: [] }); });
     await esperar(() => Boolean(document.body.textContent?.includes("Nenhum estoque liberado")), "a revogação na tela aberta");
@@ -229,6 +229,62 @@ describe("o estoque escolhido acompanha o carrinho e o pedido", () => {
 });
 
 describe("o pedido do portal enviado de novo", () => {
+  async function campo(id: string, text: string) {
+    const input = document.getElementById(id) as HTMLInputElement | HTMLSelectElement;
+    const select = input instanceof HTMLSelectElement;
+    await act(async () => {
+      const proto = select ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(input, text);
+      input.dispatchEvent(new Event(select ? "change" : "input", {bubbles:true}));
+    });
+  }
+
+  it("vende online com UF e CEP do destino; mantém os campos e a chave ao reabrir", async () => {
+    await abrirATela();
+    await campo("cart-purpose", "online_sale");
+    await campo("cart-destination", "Portaria Campinas/SP, CEP 13000-001");
+    expect((document.getElementById("cart-state") as HTMLSelectElement).value).toBe("SP");
+    expect((document.getElementById("cart-postal") as HTMLInputElement).value).toBe("13000001");
+    const before = await enviar();
+    expect(before).toMatchObject({order_purpose:"online_sale", destination_state:"SP", destination_postal_code:"13000001"});
+    fecharATela();
+    await abrirATela();
+    expect((document.getElementById("cart-purpose") as HTMLSelectElement).value).toBe("online_sale");
+    expect(await enviar()).toEqual(before);
+  });
+
+  it("distingue outra entrega sem UF conhecida, aceita dados confirmados e muda a chave se mudar a finalidade", async () => {
+    await abrirATela();
+    await campo("cart-destination", "Rua São Paulo, 22");
+    await campo("cart-purpose", "other_delivery");
+    const first = await enviar();
+    expect(first.order_purpose).toBe("other_delivery");
+    expect(first).not.toHaveProperty("destination_state");
+    expect(first).not.toHaveProperty("destination_postal_code");
+    await campo("cart-purpose", "online_sale");
+    await campo("cart-state", "PR");
+    await campo("cart-postal", "80210-110");
+    const second = await enviar();
+    expect(second).toMatchObject({order_purpose:"online_sale", destination_state:"PR", destination_postal_code:"80210110"});
+    expect(second.idempotency_key).not.toBe(first.idempotency_key);
+  });
+
+  it("reabre e reenvia exatamente o pedido antigo que estava sem UF/CEP estruturados", async () => {
+    const stored = JSON.parse(window.localStorage.getItem(CHAVE_DO_PEDIDO)!);
+    const dest = "Loja em Campinas/SP, CEP 13000-001";
+    window.localStorage.setItem(CHAVE_DO_PEDIDO, JSON.stringify({...stored, destination:dest}));
+    await abrirATela();
+    const first = await enviar();
+    fecharATela();
+    const saved = JSON.parse(window.localStorage.getItem(CHAVE_DO_PEDIDO)!);
+    const { destination_state: _uf, destination_postal_code: _cep, idempotency_key: chave, ...old } = first;
+    window.localStorage.setItem(CHAVE_DO_PEDIDO, JSON.stringify({...stored,destination:dest,envio:{chave,conteudo:JSON.stringify(old)}}));
+    await abrirATela();
+    const repeated = await enviar();
+    expect(repeated).toEqual({...old,idempotency_key:chave});
+    expect(saved.orderPurpose).toBe("store_replenishment");
+  });
+
   it("preserva o horário de São Paulo de um rascunho de carrinho ao enviar", async () => {
     guardarPedido(2, "2096-03-02T10:00");
     await abrirATela();

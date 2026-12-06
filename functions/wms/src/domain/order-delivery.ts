@@ -219,7 +219,22 @@ export async function setOrderDeliveryTransaction(
     if (problema) throw new HttpsError("failed-precondition", problema);
 
     const iso = agora().toISOString();
-    transaction.update(ref, { entrega: entregaGravada(pedido.entrega, iso, actor.uid), updated_at: FieldValue.serverTimestamp() });
+    const update: Record<string,unknown> = { entrega: entregaGravada(pedido.entrega, iso, actor.uid), updated_at: FieldValue.serverTimestamp() };
+    if (dados.freight) {
+      const financeRef = db.collection("order_freight_finance").doc(ref.id);
+      const finance = (await transaction.get(financeRef)).data();
+      if (finance?.wms_invoice_id) throw new HttpsError("failed-precondition","A entrega já tem frete faturado.");
+      const pickup = pedido.entrega.modo === "retirada";
+      const mode = pickup ? "pickup" : dados.freight.mode === "carrier" ? "carrier" : "dutelog";
+      const changed = dados.freight.mode !== mode || dados.entrega?.destino !== ("destino" in pedido.entrega ? pedido.entrega.destino : undefined);
+      if (changed && finance?.review_status === "approved") {
+        transaction.update(financeRef,{ review_status:"pending",reviewed_at:null,reviewed_by:null,coverage_checked:false,accepted_quote:null });
+      }
+      update.freight = { mode, carrier: pickup ? null : dados.freight.carrier ?? null,
+        tracking_code: pickup ? null : dados.freight.tracking_code ?? null, measurements:dados.freight.measurements ?? {},
+        version: (Number.isSafeInteger(dados.freight.version) ? dados.freight.version : 0) + 1 };
+    }
+    transaction.update(ref, update);
     const numero = texto(dados.order_number) || texto(dados.num_pedido) || ref.id;
     createEvent(
       transaction,

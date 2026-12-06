@@ -1,5 +1,5 @@
 import { forwardRef, useRef, useState, type ComponentPropsWithoutRef } from "react";
-import { collection, doc, limit, orderBy, query, where } from "firebase/firestore";
+import { doc } from "firebase/firestore";
 import { faltaDaConsulta, useLeituraComFalha } from "@/lib/carregando/use-leitura-com-falha";
 import { useQuery } from "@tanstack/react-query";
 import { Bell } from "lucide-react";
@@ -11,12 +11,9 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useAppUser } from "@/lib/auth";
 import { chamarOperacao } from "@/lib/operacao/api";
 import { useDocumento } from "@/lib/operacao/leitura";
-import { useLeituraDoPortal } from "@/lib/portal/leitura-do-portal";
 import { usePortalStock } from "@/lib/portal/stock-context";
 import { SOMENTE_ARMAZENAGEM } from "@/lib/somente-armazenagem";
 import {
-  AVISOS_NO_SINO,
-  MODELOS_GERAIS,
   avisoDoPortal,
   avisoNovo,
   avisosNovos,
@@ -124,19 +121,9 @@ export function SinoDoPortal({ lado = "right", className }: { lado?: "right" | "
   const codigo = user?.publicMetadata.role === "cliente" ? (user.publicMetadata.customer_code ?? null) : null;
   const acesso = usePortalStock();
   const conhecido = Boolean(uid && codigo && !acesso.loading && !acesso.error);
-  const porEstoque = conhecido && acesso.enabled && acesso.managed;
-  const direto = conhecido && !porEstoque;
-  const colecao = useLeituraDoPortal(
-    direto ? `client_notifications:${codigo}:${uid}:${acesso.enabled ? "legado" : "gerais"}:${SOMENTE_ARMAZENAGEM}` : null,
-    (db) => query(collection(db, "client_notifications"),
-      where("customer_code", "==", codigo),
-      ...(acesso.enabled ? [] : [where("modelo", "in", MODELOS_GERAIS)]),
-      orderBy("created_at", "desc"), limit(AVISOS_NO_SINO)),
-    (id, dados) => avisoDoPortal(id, dados, SOMENTE_ARMAZENAGEM),
-  );
   const leituraAutorizada = useQuery({
     queryKey: ["portal-stock-notifications", uid, codigo, acesso.accessKey],
-    enabled: porEstoque,
+    enabled: conhecido,
     staleTime: 15_000,
     refetchInterval: 30_000,
     refetchOnWindowFocus: true,
@@ -158,8 +145,8 @@ export function SinoDoPortal({ lado = "right", className }: { lado?: "right" | "
     },
   });
   const autorizados = useLeituraComFalha(leituraAutorizada);
-  const avisos = porEstoque ? (autorizados.isError ? null : autorizados.data ?? null) : direto ? colecao.itens : null;
-  const erro = Boolean(acesso.error || (porEstoque ? autorizados.isError : direto && colecao.erro));
+  const avisos = conhecido && !autorizados.isError ? autorizados.data ?? null : null;
+  const erro = Boolean(acesso.error || autorizados.isError);
   const marca = useDocumento(
     uid && codigo ? `client_notification_reads:${uid}` : null,
     (db) => doc(db, "client_notification_reads", uid ?? "-"),
@@ -178,7 +165,7 @@ export function SinoDoPortal({ lado = "right", className }: { lado?: "right" | "
     setAberto(abrir);
     if (!abrir) return;
     setVistosAoAbrir(vistosAte);
-    if (porEstoque && autorizados.isStale) void autorizados.refetch();
+    if (conhecido && autorizados.isStale) void autorizados.refetch();
     if (!novos || marcando.current) return;
     marcando.current = true;
     // Marcar é só conveniência: se falhar, o ponto volta na próxima abertura.
@@ -198,9 +185,9 @@ export function SinoDoPortal({ lado = "right", className }: { lado?: "right" | "
         <ListaDeAvisos
           avisos={avisos}
           erro={erro}
-          tentando={porEstoque ? autorizados.isFetching : colecao.tentando}
-          onTentar={acesso.error ? acesso.retry : porEstoque ? () => void autorizados.refetch() : colecao.tentar}
-          falta={porEstoque ? faltaDaConsulta(autorizados).falta : colecao.falta}
+          tentando={autorizados.isFetching}
+          onTentar={acesso.error ? acesso.retry : () => void autorizados.refetch()}
+          falta={faltaDaConsulta(autorizados).falta}
           vistosAte={vistosAoAbrir}
           agora={new Date()}
           onEscolher={aviso => {

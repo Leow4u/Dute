@@ -59,16 +59,16 @@ export function StockTypeFilter({ categories, selectedValues, onChange, resetKey
           className="h-11 pl-9"
         />
       </div>
-      <div className="flex min-h-9 items-center gap-3 px-1">
+      <div className="flex min-h-11 items-center gap-3 px-1">
         <Checkbox id={`${id}-all`} checked={selectedValues.length === 0} onCheckedChange={() => onChange([])} />
-        <Label htmlFor={`${id}-all`} className="flex-1 cursor-pointer py-2 leading-5">Todos os tipos</Label>
+        <Label htmlFor={`${id}-all`} className="flex min-h-11 flex-1 cursor-pointer items-center py-2 leading-5">Todos os tipos</Label>
       </div>
       <div id={listId} className={cn("space-y-1 px-1", (expanded || query) && "max-h-40 overflow-y-auto overscroll-contain")}>
         {visibleTypes.map((category) => {
           const selected = selectedValues.includes(category.value);
           const checkboxId = `${id}-type-${category.value}`;
           return (
-            <div key={category.value} className="flex min-h-9 items-center gap-3">
+            <div key={category.value} className="flex min-h-11 items-center gap-3">
               <Checkbox
                 id={checkboxId}
                 checked={selected}
@@ -76,7 +76,7 @@ export function StockTypeFilter({ categories, selectedValues, onChange, resetKey
                   ? [...selectedValues, category.value]
                   : selectedValues.filter((value) => value !== category.value))}
               />
-              <Label htmlFor={checkboxId} className="min-w-0 flex-1 cursor-pointer py-2 leading-5">{category.label}</Label>
+              <Label htmlFor={checkboxId} className="min-w-0 flex min-h-11 flex-1 cursor-pointer items-center py-2 leading-5">{category.label}</Label>
             </div>
           );
         })}

@@ -15,6 +15,7 @@ for(const name of packages){
 for(const name of selected){
  const target=join(root,'functions',name,'src/api/shared');await mkdir(target,{recursive:true});
  for(const file of files)await copyFile(join(source,file),join(target,file));
+ await copyFile(join(root, "lib/dominio/src/order-destination.ts"), join(target, "order-destination.ts"));
  if (name === 'core' || name === 'wms') {
    for (const file of ['status-do-portal.ts', 'contratos-datas.ts', 'aviso-de-envio.ts']) {
      await copyFile(join(root, 'lib/dominio/src', file), join(target, file));

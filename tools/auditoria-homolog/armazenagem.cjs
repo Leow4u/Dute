@@ -204,6 +204,7 @@ async function run(ctx) {
   }
 
   let newSku;
+  let productPhoto;
   let checked = false;
   if (notice && noticeId) {
     checked = await ctx.step("conferir-aviso-fornecedor", async () => {
@@ -226,11 +227,18 @@ async function run(ctx) {
         assert.equal(line.get("customer_code"), ctx.customerCode);
         assert.equal(line.get("stock_id"), INS);
         assert.equal(line.get("expected_qty"), expected.get(code));
+        const row = { inbound_item_id: line.id, received_qty: expected.get(code), location_id: ctx.position };
         if (code === newCode) {
           assert.equal(line.get("product_registration"), "new");
           newSku = id(line.get("sku_code"));
-        } else assert.equal(line.get("sku_code"), ctx.institutionalItem.sku);
-        conference.push({ inbound_item_id: line.id, received_qty: expected.get(code), location_id: ctx.position });
+          productPhoto = await ctx.uploadProductPhoto(line.id);
+          if (productPhoto) row.photo_storage_path = productPhoto.path;
+          else ctx.skip("anexar-foto-ao-sku-novo", "sem-permissao-de-limpar-imagem-do-ensaio", "wms");
+        } else {
+          assert.equal(line.get("sku_code"), ctx.institutionalItem.sku);
+          assert.equal(line.get("primary_photo_url"), ctx.institutionalItem.photoUrl);
+        }
+        conference.push(row);
         expected.delete(code);
       }
       assert.equal(expected.size, 0);
@@ -256,9 +264,16 @@ async function run(ctx) {
       const newItem = (await inventory(ctx, INS)).find((r) => r.sku_code === newSku);
       assert.equal(newItem?.qty_on_hand, 3);
       assert.equal(newItem?.qty_available, 3);
-      // O aviso do portal informa nome e código do item novo; o formulário não
-      // anexa fotos individuais. Não se deve herdar a imagem de outra variante.
-      assert.ok(!newItem.primary_photo_url && !newItem.photo_urls?.length);
+      if (productPhoto) {
+        assert.equal(sku.get("primary_photo_url"), productPhoto.url);
+        assert.deepEqual(sku.get("photo_storage_paths"), [productPhoto.path]);
+        assert.equal(products[0].get("primary_photo_url"), productPhoto.url);
+        assert.equal(newItem.primary_photo_url, productPhoto.url);
+      } else {
+        assert.ok(!newItem.primary_photo_url && !newItem.photo_urls?.length);
+      }
+      const knownItem = (await inventory(ctx, INS)).find((r) => r.sku_code === ctx.institutionalItem.sku);
+      assert.equal(knownItem?.primary_photo_url, ctx.institutionalItem.photoUrl);
       assert.ok(!(await inventory(ctx, STR)).some((r) => r.sku_code === newSku));
     }, "wms");
   } else ctx.skip("cadastro-produto-sku-recebimento", "conferencia-nao-concluida", "wms");

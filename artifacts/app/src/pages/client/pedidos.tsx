@@ -1,10 +1,11 @@
 import { useState, type ReactNode } from "react";
 import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { nomeSemTamanho, tamanhoDoProduto } from "@workspace/dominio";
-import { ArrowLeft, Check, ChevronRight, PackageOpen, Truck } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, PackageOpen } from "lucide-react";
 import { Link } from "wouter";
 
 import { Button } from "@/components/ui/button";
+import { FreteDoPedido } from "./frete-do-pedido";
 import { StatusDoPedido } from "@/components/portal/status-do-pedido";
 import { PageHeader } from "@/components/ui/page-header";
 import { useToast } from "@/hooks/use-toast";
@@ -211,12 +212,7 @@ function ActiveCard({ view, onOpen }: { view: OrderView; onOpen: () => void }) {
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
         <StatusDoPedido stage={view.stage} overdue={view.overdue} />
         <span>{view.detail}</span>
-        {view.delivery ? (
-          <span className="inline-flex items-center gap-1">
-            <Truck className="h-3.5 w-3.5" />
-            {view.delivery}
-          </span>
-        ) : null}
+
         <span className="ml-auto inline-flex items-center gap-3">
           {view.canCancel ? <CancelOrder view={view} /> : null}
           <button type="button" className="inline-flex items-center font-medium text-primary-texto hover:underline" onClick={onOpen}>
@@ -319,14 +315,11 @@ function OrderDetail({ view, proofs, onBack }: { view: OrderView; proofs: Portal
       {!closed ? (
         <section className="rounded-lg border border-border bg-card px-5 py-4">
           <Steps view={view} withDates />
-          {view.delivery ? (
-            <p className="mt-3 inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Truck className="h-3.5 w-3.5" />
-              {view.delivery}
-            </p>
-          ) : null}
+
         </section>
       ) : null}
+
+      <FreteDoPedido id={view.id} />
 
       {view.dueDetail || view.notes ? (
         <dl className="grid gap-3 rounded-lg border border-border bg-card px-5 py-4 text-sm sm:grid-cols-[auto_1fr] sm:gap-x-6">

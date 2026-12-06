@@ -16,7 +16,7 @@ import {
   type EmailDoAviso,
 } from "./avisos.js";
 import { emailDeEstoquePendente } from "./aviso-estoque-pendente.js";
-import { modeloDeEstoque, origemDoAvisoDeEstoque, restringirDestinatariosDeEstoque } from "./avisos-estoque.js";
+import { modeloDeEstoque, modeloDeOs, origemDoAvisoDaOs, origemDoAvisoDeEstoque, restringirDestinatariosDeEstoque } from "./avisos-estoque.js";
 import { EVENTS_COLLECTION } from "./events.js";
 import { acessoDoCliente, type OperacaoProfile } from "./profile.js";
 import { ACCESS_INVITE_EMAIL_KIND, emailDoConvitePendente, registrarEmailDoConvite } from "./convite-email.js";
@@ -144,7 +144,14 @@ export async function gerarAvisos(
       if (!aviso || !dados) return { aviso: false, email: false };
       let destinatarios = destinatariosDoModelo(modelo, contatos);
       let escopo: { stock_id?: string } = {};
-      if (modeloDeEstoque(modelo)) {
+      if (modeloDeOs(modelo)) {
+        const origem = await origemDoAvisoDaOs(transaction, db, aviso.customer_code, alvo.id, dados);
+        if (!origem) return { aviso: false, email: false };
+        if (origem.estoque) {
+          escopo = {stock_id: origem.estoque};
+          destinatarios = await restringirDestinatariosDeEstoque(transaction, db, aviso.customer_code, origem.estoque, destinatarios);
+        }
+      } else if (modeloDeEstoque(modelo)) {
         const id = await origemDoAvisoDeEstoque(transaction, db, aviso.customer_code, modelo, dados);
         const origensDeclaradas = [snapshot.get("stock_id"), evento.payload.stock_id];
         if (!id || origensDeclaradas.some(origem => origem !== undefined && origem !== id)) return { aviso: false, email: false };
@@ -213,7 +220,7 @@ export async function enviarFila(
       let corpo: EmailDoAviso | null;
       if (convite) {
         corpo = await emailDoConvitePendente(db, doc.id, dados.invite_id, origem);
-      } else if (modeloDeEstoque(dados.modelo)) {
+      } else if (modeloDeEstoque(dados.modelo) || modeloDeOs(dados.modelo)) {
         corpo = await emailDeEstoquePendente(db, doc.ref);
       } else {
         corpo = {

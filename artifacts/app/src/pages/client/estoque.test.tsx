@@ -499,6 +499,8 @@ describe("o detalhe do produto que rola (docs/mockups/PortalDetalhe*.dc.html, 04
     const quadro = montar(detalhe({ product: groupInventoryProducts([camisa])[0]! })).querySelector('[data-testid="detalhe-foto"]');
     expect(classes(quadro)).toContain("h-[132px]");
     expect(quadro?.textContent).toBe("POPolo");
+    expect(quadro?.getAttribute("role")).toBe("img");
+    expect(quadro?.getAttribute("aria-label")).toContain("sem foto disponível");
   });
 
   it("com o contador em 1, como o cliente vê: disponível e no pedido, sem sobra nem quantidade selecionada, e sem aviso com saldo; textos e axe", async () => {

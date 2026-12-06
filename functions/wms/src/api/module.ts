@@ -1,3 +1,4 @@
+import { requestFreightFields } from "../domain/request-freight-fields.js";
 import { type Firestore, type Transaction } from "firebase-admin/firestore";
 import { z } from "genkit";
 import { HttpsError } from "firebase-functions/https";
@@ -16,7 +17,7 @@ const item = z.object({
   quantity: z.number().positive(), notes: text.optional(), category: text.optional(), barcode: text.optional(),
   brand: text.optional(), size: text.optional(), color: text.optional(), condition: text.optional(),
 }).strict();
-const requestSchema = z.object({ stock_id: id.optional(), customer_code: text, type: z.enum(["recebimento", "retirada", "solicitacao"]), priority: z.enum(["normal", "high", "urgent"]).default("normal"), title: text.optional(), description: text.optional(), destination: text.optional(), due_at: text.optional(), supplier: text.optional(), invoice_number: text.optional(), items: z.array(item).min(1).max(100) }).strict();
+const requestSchema = z.object({ ...requestFreightFields.shape, stock_id: id.optional(), customer_code: text, type: z.enum(["recebimento", "retirada", "solicitacao"]), priority: z.enum(["normal", "high", "urgent"]).default("normal"), title: text.optional(), description: text.optional(), destination: text.optional(), due_at: text.optional(), supplier: text.optional(), invoice_number: text.optional(), items: z.array(item).min(1).max(100) }).strict();
 const receiptSchema = z.object({ stock_id: id.optional(), customer_code: text, supplier: text.optional(), invoice_number: text.optional(), reference: text.optional(), notes: text.optional(), priority: text.default("normal"), received_at: text.optional(), items: z.array(item).min(1).max(100) }).strict();
 const decisionSchema = z.object({ action: z.enum(["approve", "close"]), expected_status: text, reason: text.optional() }).strict();
 const conferenceSchema = z.object({ expected_version: z.string().regex(/^\d+:\d{1,9}$/), expected_status: text, lines: z.array(z.object({ inbound_item_id: id, received_qty: z.number().nonnegative(), location_id: id.optional(), notes: text.optional(), client_item_code: text.optional() }).strict()).min(1).max(100) }).strict();
@@ -31,7 +32,7 @@ const fields = {
   catalogo: ["stock_id", "stock_name", "customer_code", "sku_code", "cod_btg", "cod_cliente", "produto", "status", "category", "brand", "size", "color", "barcode"],
   posicoes: ["customer_code", "code", "aisle", "shelf", "status", "length_m", "depth_m", "height_m", "sequence"],
   estoque: ["stock_id", "stock_name", "customer_code", "sku_code", "client_item_code", "product_name", "location_id", "qty_on_hand", "qty_reserved", "qty_available", "status"],
-  pedidos: ["stock_id", "stock_name", "customer_code", "request_number", "type", "status", "priority", "title", "description", "destination", "due_at", "quantity_total", "created_at", "updated_at"],
+  pedidos: ["stock_id", "stock_name", "customer_code", "request_number", "type", "status", "priority", "title", "description", "destination", "order_purpose", "destination_state", "destination_postal_code", "due_at", "quantity_total", "created_at", "updated_at"],
   recebimentos: ["stock_id", "stock_name", "customer_code", "receipt_number", "supplier", "invoice_number", "reference", "status", "priority", "qty_expected", "qty_received", "item_count", "created_at", "updated_at"],
   movimentacoes: ["stock_id", "stock_name", "customer_code", "sku_code", "client_item_code", "product_name", "location_id", "tipo_mov", "qtde", "type", "quantity", "saldo_delta", "estoque_resultante", "occurred_at", "created_at"],
   itens: ["stock_id", "stock_name", "customer_code", "receipt_id", "line_number", "sku_code", "client_item_code", "product_name", "expected_qty", "received_qty", "location_id", "status"],

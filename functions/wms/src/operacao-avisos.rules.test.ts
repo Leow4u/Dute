@@ -89,12 +89,13 @@ describe("client_notifications", () => {
     const cliente = where("customer_code", "==", "ITAU");
     await assertFails(getDocs(query(avisos, cliente)));
     await assertFails(getDoc(doc(avisos, "wms")));
-    await assertSucceeds(getDocs(query(avisos, cliente, where("modelo", "in", ["os_agendada", "nf_emitida"]))));
+    await assertFails(getDocs(query(avisos, cliente, where("modelo", "in", ["os_agendada", "nf_emitida"]))));
+    await assertSucceeds(getDocs(query(avisos, cliente, where("modelo", "==", "nf_emitida"))));
   });
 
   it("o cliente lê só os próprios avisos, pela consulta do próprio código", async () => {
     await assertSucceeds(getDoc(doc(firestore("client-itau"), "client_notifications", AVISO_ITAU)));
-    await assertSucceeds(getDocs(query(collection(firestore("client-itau"), "client_notifications"), where("customer_code", "==", "ITAU"))));
+    await assertFails(getDocs(query(collection(firestore("client-itau"), "client_notifications"), where("customer_code", "==", "ITAU"))));
     await assertFails(getDoc(doc(firestore("client-itau"), "client_notifications", AVISO_SAFRA)));
     await assertFails(getDocs(collection(firestore("client-itau"), "client_notifications")));
     await assertFails(getDoc(doc(testEnvironment.unauthenticatedContext().firestore(), "client_notifications", AVISO_ITAU)));

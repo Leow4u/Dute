@@ -196,6 +196,11 @@ async function customerStocks(tx: Transaction, db: Firestore, code: string): Pro
   );
 }
 
+/** Metadados da tabela comercial. As permissões individuais não fazem parte desta projeção. */
+export async function stocksForFreightRates(tx: Transaction, db: Firestore, code: string): Promise<StockSummary[]> {
+  return (await customerStocks(tx, db, code)).map(summary);
+}
+
 export async function authorizedStockRegistry(
   tx: Transaction,
   db: Firestore,

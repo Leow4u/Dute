@@ -1,8 +1,10 @@
+import { explicitDestination } from "@workspace/dominio";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   browserCartStorage,
   cartStorageKey,
+  cartPurpose,
   emptyStoredCart,
   envioDoPedido,
   isStoredCartSaved,
@@ -302,5 +304,26 @@ describe("o envio do pedido que ainda não deu certo", () => {
     expect(readStoredCart(storage, key).envio).toEqual({ chave: "k-1", conteudo: "{}" });
     patchStoredCart(storage, key, { cart: {} });
     expect(readStoredCart(storage, key)).not.toHaveProperty("envio");
+  });
+});
+
+describe("finalidade e destino da entrega", () => {
+  it("mantém o abastecimento confirmado em outro estoque e o padrão por estoque para rascunhos sem envio", () => {
+    expect(cartPurpose(draft, "store")).toBe("store_replenishment");
+    expect(cartPurpose(draft, "institucional")).toBe("other_delivery");
+    const previous = {type:"retirada",stock_id:"institucional",order_purpose:"store_replenishment"};
+    expect(cartPurpose({...draft,envio:{chave:"a",conteudo:JSON.stringify(previous)}}, "institucional")).toBe("store_replenishment");
+  });
+  it.each([
+    ["Bloco A em Campinas/SP, CEP 13000-001", "SP","13000001"],
+    ["Agência Curitiba - PR 80000000", "PR","80000000"],
+    ["Unidade; UF: mg; CEP: 31234567","MG","31234567"],
+    ["Rua São Paulo, NF 12345678", null, null],
+    ["Endereço em Campinas/SP ou Londrina/PR", null, null],
+    ["Loja Aurora SP/RJ", null, null],
+    ["Loja Aurora RJ/SP, CEP 13000-001", null, "13000001"],
+    ["Origem CEP 13000-001, destino CEP 80000-000", null, null],
+  ])("só separa UF e CEP explícitos em %s", (address, state, postal) => {
+    expect(explicitDestination(address)).toEqual({state,postal});
   });
 });

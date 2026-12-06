@@ -120,7 +120,10 @@ export interface BillingMetricEvent {
   quantity: DecimalValue;
 }
 
+export type BillingOrderFreight = { orderId: string; orderNumber: string; stockId: string; cents: number };
+
 export interface BillingCalculationInput {
+  orderFreights?: readonly BillingOrderFreight[];
   competencia: string;
   priceList: readonly LpuItem[];
   manualQuantities?: readonly BillingManualQuantity[];
@@ -935,7 +938,12 @@ export function calculateBillingTotal(
 export function calculateBillingPeriod(
   input: BillingCalculationInput,
 ): BillingCalculation {
-  const lines = calculateLpuLines(input);
+  const freightLines = (input.orderFreights ?? []).map((freight): BillingLine => ({
+    price_list_id: `order_freight:${freight.orderId}`, grupo: "transporte", item: `Frete do pedido ${freight.orderNumber}`, unidade: "pedido",
+    qtde: 1, valor_unit: freight.cents / 100, total_cents: freight.cents, total: freight.cents / 100,
+    auto: true, auto_source: "order_freight", observacao: null, ordem: Number.MAX_SAFE_INTEGER,
+  }));
+  const lines = [...calculateLpuLines(input), ...freightLines];
   const totalCents = lines.reduce(
     (total, line) => total + BigInt(line.total_cents),
     0n,
@@ -957,6 +965,16 @@ export function calculateBillingPeriod(
     total_cents: centsToSafeInteger(totalCents),
     total: centsToNumber(totalCents),
   };
+}
+
+/** A fatura pertence ao contrato. O portal pode ver os valores, mas não os pedidos de estoques sem acesso. */
+export function publicInvoiceServices(snapshot: Readonly<InvoiceSnapshot>) {
+  if (!snapshot.linhas.some(line => line.auto_source === "order_freight")) return { lines: snapshot.linhas, groups: snapshot.grupos };
+  let number = 0;
+  const lines = snapshot.linhas.map(line => line.auto_source !== "order_freight" ? line : {
+    ...line, price_list_id: `frete_faturado_${++number}`, item: "Frete de pedido",
+  });
+  return { lines, groups: groupLines(lines) };
 }
 
 export function buildInvoiceSnapshot(

@@ -18,6 +18,7 @@ import {
   type FormularioDaDemanda,
   type ItemDoCatalogo,
   type LinhaDoPedido,
+  type ProblemaDoCampo,
 } from "@/lib/operacao/demanda-direta";
 import { TIPOS_DA_DEMANDA, TIPO_ROTULO, prazoDaDemanda, type TipoDaDemanda } from "@/lib/operacao/hoje";
 import type { LeituraPendente } from "@/lib/carregando/leitura-pendente";
@@ -74,11 +75,19 @@ function Secao({ titulo, children }: { titulo: string; children: ReactNode }) {
   );
 }
 
+function acessibilidadeDoCampo(id: string, problemas: readonly ProblemaDoCampo[]) {
+  return problemas.some(({ campo }) => campo === id)
+    ? { "aria-invalid": true, "aria-describedby": `${id}-erro` }
+    : {};
+}
+
 function LinhaDoItem({
+  problemas,
   linha,
   onLinha,
   onRemover,
 }: {
+  problemas: readonly ProblemaDoCampo[];
   linha: LinhaDoPedido;
   onLinha: (linha: LinhaDoPedido) => void;
   onRemover: () => void;
@@ -94,16 +103,16 @@ function LinhaDoItem({
       ) : (
         <>
           <Campo id={`${id}-nome`} rotulo="Item avulso" className="flex-1">
-            <Input id={`${id}-nome`} value={linha.item} onChange={(event) => onLinha({ ...linha, item: event.target.value })} />
+            <Input id={`${id}-nome`} {...acessibilidadeDoCampo(`${id}-nome`, problemas)} value={linha.item} onChange={(event) => onLinha({ ...linha, item: event.target.value })} />
           </Campo>
           <Campo id={`${id}-unidade`} rotulo="Unidade" className="sm:w-24">
-            <Input id={`${id}-unidade`} value={linha.unidade} onChange={(event) => onLinha({ ...linha, unidade: event.target.value })} />
+            <Input id={`${id}-unidade`} {...acessibilidadeDoCampo(`${id}-unidade`, problemas)} value={linha.unidade} onChange={(event) => onLinha({ ...linha, unidade: event.target.value })} />
           </Campo>
         </>
       )}
       <Campo id={`${id}-quantidade`} rotulo="Quantidade" className="sm:w-28">
         <Input
-          id={`${id}-quantidade`}
+          id={`${id}-quantidade`} {...acessibilidadeDoCampo(`${id}-quantidade`, problemas)}
           inputMode="decimal"
           value={linha.quantidade}
           onChange={(event) => onLinha({ ...linha, quantidade: event.target.value })}
@@ -222,7 +231,7 @@ function Resumo({
   agora: Date;
   ocupado: boolean;
   erro: string | null;
-  problemas: readonly string[];
+  problemas: readonly ProblemaDoCampo[];
 }) {
   const { tipo } = tipoDoFormulario(form);
   const prazo = prazoDaDemanda(instanteDeSaoPaulo(form.executarData, form.executarHora), agora);
@@ -263,8 +272,10 @@ function Resumo({
       ) : null}
       {problemas.length ? (
         <ul role="alert" className="flex flex-col gap-1 text-sm text-destructive">
-          {problemas.map((problema) => (
-            <li key={problema}>{problema}</li>
+          {problemas.map(({ campo, mensagem }) => (
+            <li key={campo} id={`${campo}-erro`}>
+              <button type="button" className="text-left underline underline-offset-2" onClick={() => document.getElementById(campo)?.focus()}>{mensagem}</button>
+            </li>
           ))}
         </ul>
       ) : null}
@@ -313,7 +324,7 @@ export function DemandaNovaView({
   corrigindo: boolean;
   onCorrigir: (corrigindo: boolean) => void;
   /** O que falta, mostrado depois da primeira tentativa de abrir. */
-  problemas: readonly string[];
+  problemas: readonly ProblemaDoCampo[];
   ocupado: boolean;
   erro: string | null;
   onAbrir: () => void;
@@ -345,7 +356,7 @@ export function DemandaNovaView({
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Campo id="demanda-cliente" rotulo="Cliente">
                 <select
-                  id="demanda-cliente"
+                  id="demanda-cliente" {...acessibilidadeDoCampo("demanda-cliente", problemas)}
                   className={campoClasse}
                   value={form.customerCode}
                   disabled={doPortal}
@@ -360,13 +371,13 @@ export function DemandaNovaView({
                 </select>
               </Campo>
               <Campo id="demanda-titulo" rotulo="Título">
-                <Input id="demanda-titulo" value={form.titulo} onChange={(event) => set("titulo", event.target.value)} />
+                <Input id="demanda-titulo" {...acessibilidadeDoCampo("demanda-titulo", problemas)} value={form.titulo} onChange={(event) => set("titulo", event.target.value)} />
               </Campo>
               <Campo id="demanda-pedido-por" rotulo="Quem pediu">
                 <Input id="demanda-pedido-por" value={form.pedidoPorNome} onChange={(event) => set("pedidoPorNome", event.target.value)} />
               </Campo>
               <Campo id="demanda-telefone" rotulo="Telefone">
-                <Input id="demanda-telefone" type="tel" value={form.pedidoPorTelefone} onChange={(event) => set("pedidoPorTelefone", event.target.value)} />
+                <Input id="demanda-telefone" {...acessibilidadeDoCampo("demanda-telefone", problemas)} type="tel" value={form.pedidoPorTelefone} onChange={(event) => set("pedidoPorTelefone", event.target.value)} />
               </Campo>
             </div>
             <div className="flex flex-col gap-2">
@@ -385,16 +396,16 @@ export function DemandaNovaView({
             </div>
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-[1fr_7rem_1fr_7rem]">
               <Campo id="demanda-recebida-data" rotulo="Recebida em">
-                <Input id="demanda-recebida-data" type="date" value={form.recebidaData} disabled={doPortal} onChange={(event) => set("recebidaData", event.target.value)} />
+                <Input id="demanda-recebida-data" {...acessibilidadeDoCampo("demanda-recebida-data", problemas)} type="date" value={form.recebidaData} disabled={doPortal} onChange={(event) => set("recebidaData", event.target.value)} />
               </Campo>
               <Campo id="demanda-recebida-hora" rotulo="Hora">
-                <Input id="demanda-recebida-hora" type="time" value={form.recebidaHora} disabled={doPortal} onChange={(event) => set("recebidaHora", event.target.value)} />
+                <Input id="demanda-recebida-hora" {...acessibilidadeDoCampo("demanda-recebida-hora", problemas)} type="time" value={form.recebidaHora} disabled={doPortal} onChange={(event) => set("recebidaHora", event.target.value)} />
               </Campo>
               <Campo id="demanda-executar-data" rotulo="Executar até">
-                <Input id="demanda-executar-data" type="date" value={form.executarData} onChange={(event) => set("executarData", event.target.value)} />
+                <Input id="demanda-executar-data" {...acessibilidadeDoCampo("demanda-executar-data", problemas)} type="date" value={form.executarData} onChange={(event) => set("executarData", event.target.value)} />
               </Campo>
               <Campo id="demanda-executar-hora" rotulo="Hora limite">
-                <Input id="demanda-executar-hora" type="time" value={form.executarHora} onChange={(event) => set("executarHora", event.target.value)} />
+                <Input id="demanda-executar-hora" {...acessibilidadeDoCampo("demanda-executar-hora", problemas)} type="time" value={form.executarHora} onChange={(event) => set("executarHora", event.target.value)} />
               </Campo>
             </div>
             <div className="flex flex-wrap items-center gap-3">
@@ -460,7 +471,7 @@ export function DemandaNovaView({
               <label className="relative block flex-1">
                 <span className="sr-only">Buscar no catálogo</span>
                 <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input id="demanda-busca" type="search" value={busca} placeholder="Buscar no catálogo" className="pl-9" onChange={(event) => onBusca(event.target.value)} />
+                <Input id="demanda-busca" {...acessibilidadeDoCampo("demanda-busca", problemas)} type="search" value={busca} placeholder="Buscar no catálogo" className="pl-9" onChange={(event) => onBusca(event.target.value)} />
               </label>
               <Button type="button" variant="outline" onClick={onAvulso}>
                 <Plus aria-hidden="true" className="size-4" />
@@ -503,6 +514,7 @@ export function DemandaNovaView({
                 {form.linhas.map((linha) => (
                   <LinhaDoItem
                     key={linha.chave}
+                    problemas={problemas}
                     linha={linha}
                     onLinha={(nova) => set("linhas", form.linhas.map((atual) => (atual.chave === linha.chave ? nova : atual)))}
                     onRemover={() => set("linhas", form.linhas.filter((atual) => atual.chave !== linha.chave))}

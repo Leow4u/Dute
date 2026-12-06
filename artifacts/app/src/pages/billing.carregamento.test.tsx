@@ -354,6 +354,7 @@ describe("a fatura", () => {
 
 /** Os textos do mês aberto com alterações e de cada estado das ações (a trava contra legenda, também nos estados da ação). */
 const TEXTOS_DO_MES = [
+  "Fretes dos pedidos da competência",
   "Ações do fechamento", "Restaurar lançamento", "Tarifa", "Lançar", "Subtotal", "DEMO", "Total publicado", "Total previsto salvo", "Somente exceções", "Apuração automática", "Lançamento manual", "Ver origem",
   "Apuração automática da competência.", "Quantidade lançada pela equipe de faturamento.", "Quantidade apurada", "Quantidade", "Ajustar", "Lançada", "Motivo interno", /^\d+ peça$/,
   "Salve as alterações para atualizar a prévia.", "Validar e publicar", /^(\d+ )?pendências?$/, /^(\d+ )?ajustes?$/, /peça × R\$/, /^2 peça$/, /^120 posição$/,

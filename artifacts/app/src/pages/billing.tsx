@@ -1,3 +1,4 @@
+import { AbrirFrete, FretesDaCompetencia } from "@/features/warehouse-ops/order-freight";
 import { formatarDataInterna } from "@/lib/data-interna";
 import { useId, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
@@ -469,9 +470,11 @@ export default function Billing() {
           </aside>
           <section className="relative min-w-0 overflow-hidden rounded-lg border border-border bg-card lg:col-start-1 lg:row-start-1 lg:row-span-2">
             <BarraDaLista ativa={lista.trocando} />
-            <RevisaoDosServicos key={escopo} itens={itens} editavel={atual && aberto && prepara && Boolean(revisao)}
+            <RevisaoDosServicos key={escopo} itens={itens}
+              fichaDoFrete={atual && prepara && cliente ? (id) => <AbrirFrete orderId={id} customer={cliente} label="Consultar frete do pedido" /> : undefined} editavel={atual && aberto && prepara && Boolean(revisao)}
               alterar={alterarLinha} somenteExcecoes={filtro === escopo} filtrar={(ativo) => setFiltro(ativo ? escopo : null)} />
           </section>
+          {atual && prepara && cliente && <div className="min-w-0 lg:col-start-1"><FretesDaCompetencia key={escopo} customer={cliente} competencia={competencia} /></div>}
           <section aria-labelledby={idDasAcoes} className="min-w-0 space-y-2 rounded-lg border border-border bg-card p-3 md:p-4 lg:sticky lg:top-0 lg:col-start-2 lg:row-start-2">
             <h2 id={idDasAcoes} tabIndex={-1} className="scroll-mt-4 rounded-sm text-sm font-semibold focus-visible:outline-2">Ações do fechamento</h2>
             {dirty && excedeuAjustes && <p className="text-sm text-warning-soft-foreground">

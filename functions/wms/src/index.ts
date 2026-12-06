@@ -1,3 +1,4 @@
+import { requestFreightFields, requestFreightIssue } from "./domain/request-freight-fields.js";
 import { localDepotHandlers } from "./local-depot-callables.js";
 import { assertStockAccess as authorizeCustomerStock } from "./domain/customer-stocks.js";
 import { armazenagemApi } from "./api/module.js";
@@ -49,6 +50,8 @@ import {
 } from "./domain/operations.js";
 import { linkInboundNoticeTransaction } from "./domain/inbound-notice.js";
 import { cancelInboundReceiptTransaction } from "./domain/inbound-cancel.js";
+import { getOrderFreightFor, listOrderFreightsFor, saveOrderFreightFor } from "./domain/order-freight.js";
+import { listFreightRatesFor, saveFreightRatesFor } from "./domain/freight-rate-book.js";
 import { setOrderDeliveryTransaction } from "./domain/order-delivery.js";
 import { receiveOrderReturnFlow } from "./domain/order-return.js";
 import {
@@ -65,6 +68,7 @@ import {
   historicalBillingGroups,
   normalizeBillingReview,
   prepareInvoiceEmission,
+  publicInvoiceServices,
   retainFurnitureQuantity,
   isCompetenciaClosed,
   type BillingCalculationInput,
@@ -74,6 +78,7 @@ import {
   type LpuItem,
 } from "./billing.js";
 import { isLegacyFurniturePieceLine, isStoragePalletLine, supportsFurniturePalletDetail } from "./api/shared/billing-pallet-detail.js";
+import { readBillingOrderFreights } from "./domain/billing-order-freight.js";
 import { billingEvidence, readBillingOperationalSources } from "./domain/billing-operational-sources.js";
 import { MinimumStockError, normalizeMinimumStock } from "./catalog-minimum.js";
 import { accessChangeFromTo, assertAccessActorCurrent, setUserAccessFor } from "./domain/access.js";
@@ -227,6 +232,8 @@ import {
   setEventEditionPriceTransaction,
 } from "./domain/eventos/preco.js";
 import { AdotarPedidoSchema, adoptOrderIntoEditionTransaction } from "./domain/eventos/adocao.js";
+import { readPortalOrderFreight } from "./domain/portal-order-freight.js";
+import { readPortalServices } from "./domain/portal-service-orders.js";
 import { readPortalNotificationsFor, readPortalStockDataFor } from "./domain/portal-stock-data.js";
 import { assignMissingRequestNumbers } from "./domain/request-numbers.js";
 import { billingReportWorkbook, buildBillingReport } from "./domain/billing-report.js";
@@ -313,7 +320,7 @@ import {
 import { PROJECT_ID } from "./project.js";
 import { abreAvisoNaCaixaAntiga } from "./domain/caixa-do-agente.js";
 import { boxReceivingEnabled } from "./domain/inbound-mode.js";
-import { PRODUCT_PHOTO_DEFAULT_MODEL, PRODUCT_PHOTO_IMAGE_SIZE, PRODUCT_PHOTO_INPUT_MAX_BYTES, ProductPhotoInput, originalProductPhoto, productPhotoPrompt, generateProductPhoto, reviewProductPhoto } from "./domain/product-photo.js";
+import { PRODUCT_PHOTO_DEFAULT_MODEL, PRODUCT_PHOTO_IMAGE_SIZE, PRODUCT_PHOTO_INPUT_MAX_BYTES, ProductPhotoInput, originalProductPhoto, readConferencePhoto, productPhotoPrompt, generateProductPhoto, reviewProductPhoto } from "./domain/product-photo.js";
 import { vertexPlugin } from "./domain/vertex-location.js";
 
 const adminApp = initializeApp();
@@ -464,7 +471,7 @@ const MAX_ITENS_DO_PEDIDO = 100;
 const MAX_ANEXOS_DO_PEDIDO = 8;
 
 const CreateCustomerRequestSchema = z.object({
-  order_purpose: z.literal("store_replenishment").optional(),
+  ...requestFreightFields.shape,
   stock_id: z.string().trim().min(1).max(200).optional(),
   type: z.string().default("solicitacao"),
   priority: z.string().default("normal"),
@@ -572,6 +579,7 @@ const CreateInboundReceiptSchema = z.object({
 });
 
 const InboundConferenceLineSchema = z.object({
+  photo_storage_path: z.string().trim().min(1).max(900).optional(),
   inbound_item_id: z.string().trim().min(1),
   received_qty: z.number().nonnegative(),
   location_id: z.string().trim().optional(),
@@ -745,6 +753,7 @@ const CreateDocumentUploadTargetSchema = z.object({
 });
 
 const CreateProductPhotoUploadTargetSchema = z.object({
+  sdk_upload: z.boolean().optional(),
   customer_code: z.string().trim().optional(),
   client_item_code: z.string().trim().min(1).max(120),
   file_name: z.string().trim().min(1).max(240),
@@ -3549,6 +3558,7 @@ function billingReview(customerCode: string, input: BillingCalculationInput) {
     custo_estoque: calculation.custo_estoque,
     ad_valorem_rate: calculation.ad_valorem_rate,
     linhas: calculation.linhas,
+    ...(input.orderFreights?.length ? {fretes: input.orderFreights} : {}),
     review_items,
     evidence,
   });
@@ -3843,7 +3853,12 @@ async function loadBillingCalculation(
     usage.evidence = {...Object.fromEntries(sources.filter(k=>saved.evidence?.[k]).map(k=>[k,saved.evidence![k]!])),...measured.evidence};
   }
 
+  const orderFreights = !resolvePrices ? [] : transaction
+    ? await readBillingOrderFreights(db, transaction, customerCode, competencia)
+    : await db.runTransaction(tx => readBillingOrderFreights(db, tx, customerCode, competencia), { readOnly: true });
+
   return {
+    orderFreights,
     competencia,
     priceList,
     // Old counts were pieces and can never be converted into pallet occupancy.
@@ -5565,6 +5580,11 @@ export const createProductPhotoUploadTarget = onCall(async (request) => {
     `${Date.now()}-${safeFileName(input.file_name)}`,
   ].join("/");
 
+  if (input.sdk_upload) {
+    // O SDK envia com a identidade do operador e as regras do Storage.
+    return { ok: true, storage_path: objectPath, file_name: input.file_name };
+  }
+
   return createSignedWriteUploadTarget({
     objectPath,
     contentType,
@@ -6822,7 +6842,7 @@ function problemaDoPedido(error: z.ZodError): string {
   const limite = error.issues.find(
     (issue) => issue.code === "too_big" && issue.path.length === 1 && (issue.path[0] === "items" || issue.path[0] === "attachments"),
   );
-  return limite?.message ?? "Pedido inválido: confira os itens e tente de novo.";
+  return limite?.message ?? requestFreightIssue(error.issues[0]?.path[0]) ?? "Pedido inválido: confira os itens e tente de novo.";
 }
 
 /**
@@ -6928,6 +6948,36 @@ export const setOrderDelivery = onCall(async (request) => {
   return setOrderDeliveryTransaction(db, request.data, profile);
 });
 
+/** O Comercial administra tarifas contratuais sem ganhar acesso às operações do WMS. */
+async function freightRateProfile(request: CallableRequest<unknown>) {
+  const auth = assertAuth(request);
+  const profile = await loadProfile(auth.uid, auth.token.email, auth.token.name);
+  if (profile.role !== "comercial") await assertWmsAccess(profile);
+  return profile;
+}
+
+export const listFreightRates = onCall(async (request) =>
+  listFreightRatesFor(db, await freightRateProfile(request), request.data),
+);
+export const saveFreightRates = onCall(async (request) =>
+  saveFreightRatesFor(db, await freightRateProfile(request), request.data),
+);
+
+export const getOrderFreight = onCall(async (request) => {
+  const profile = await getProfile(request);
+  return getOrderFreightFor(db, profile, request.data);
+});
+
+export const listOrderFreights = onCall(async (request) => {
+  const profile = await getProfile(request);
+  return listOrderFreightsFor(db, profile, request.data);
+});
+
+export const saveOrderFreight = onCall(async (request) => {
+  const profile = await getProfile(request);
+  return saveOrderFreightFor(db, profile, request.data);
+});
+
 /**
  * Devoluções › o retorno do pedido (parte 4.5d): a OS de volta da entrega
  * pela Dutelog concluída deixa o retorno a receber; o armazém confere o que
@@ -6981,6 +7031,7 @@ export const updateInboundReceiptConference = onCall(async (request) => {
     db,
     UpdateInboundReceiptConferenceSchema.parse(request.data ?? {}),
     profile,
+    (storagePath) => readConferencePhoto(getStorage().bucket(documentBucketName()), storagePath),
   );
 });
 
@@ -7506,10 +7557,28 @@ export const setClientItemArchived = onCall(async (request) => {
 const PortalStockDataSchema = z.object({ customer_code: z.string().optional(), stock_id: z.string().trim().min(1).max(128).optional() });
 
 export const readPortalStockData = onCall(async (request) => {
-  const profile = await getProfile(request);
-  const input = PortalStockDataSchema.extend({ view: z.literal("notifications").optional() }).parse(request.data ?? {});
+  const auth = assertAuth(request);
+  const profile = await loadProfile(auth.uid, auth.token.email, auth.token.name);
+  const input = PortalStockDataSchema.extend({
+    view: z.enum(["notifications", "services", "service", "service_file", "freight"]).optional(),
+    request_id: z.string().min(1).max(1500).optional(), numero: z.string().regex(/^\d{5,8}-\d{2}$/).optional(), path: z.string().max(160).optional(),
+  }).parse(request.data ?? {});
   const customerCode = requireCustomerScope(profile, input.customer_code);
+  if (input.view === "freight") {
+    if (!input.request_id) throw new HttpsError("invalid-argument", "Informe o pedido.");
+    return readPortalOrderFreight(db,profile,customerCode,input.stock_id,input.request_id);
+  }
+  if (input.view === "services") return readPortalServices(db, profile, customerCode);
+  if (input.view === "service" || input.view === "service_file") {
+    if (!input.numero || (input.view === "service_file" && !input.path)) throw new HttpsError("invalid-argument", "Informe o comprovante.");
+    const service = await readPortalServices(db, profile, customerCode, input.numero, input.path);
+    if (input.view === "service") return service;
+    const [bytes] = await getStorage().bucket().file(input.path!).download();
+    const extension = input.path!.split(".").at(-1);
+    return { content_type: extension === "jpg" ? "image/jpeg" : `image/${extension}`, content: bytes.toString("base64") };
+  }
   if (input.view === "notifications") return readPortalNotificationsFor(db, profile, customerCode);
+  await assertWmsAccess(profile);
   return readPortalStockDataFor(db, profile, customerCode, input.stock_id);
 });
 
@@ -8190,7 +8259,7 @@ export const emitBillingInvoice = onCall(async (request) => {
       const timestamp = FieldValue.serverTimestamp();
       const calculation = open
         ? await loadBillingCalculation(input.competencia, customerCode, transaction)
-        : { competencia: input.competencia, priceList: [] };
+        : { competencia: input.competencia, priceList: [], orderFreights: [] };
       const review = open ? billingReview(customerCode, calculation).review : null;
       if (review) {
         requireBillingRevision(input.expected_review_version, review.review_version);
@@ -8208,6 +8277,11 @@ export const emitBillingInvoice = onCall(async (request) => {
       const snapshot = prepared.snapshot;
       const published = await transaction.get(clientRef);
       if (prepared.periodUpdate) {
+        for (const freight of calculation.orderFreights ?? []) {
+          transaction.update(db.collection("order_freight_finance").doc(freight.orderId), {
+            wms_invoice_id: periodRef.id, wms_invoice_competencia: input.competencia,
+          });
+        }
         transaction.set(periodRef, {
           ...(period ? {} : opened),
           ...prepared.periodUpdate,
@@ -8226,8 +8300,7 @@ export const emitBillingInvoice = onCall(async (request) => {
           total: snapshot.total,
           currency: snapshot.currency,
           emitido_em: snapshot.issued_at,
-          lines: snapshot.linhas,
-          groups: snapshot.grupos,
+          ...publicInvoiceServices(snapshot),
           published_at: FieldValue.serverTimestamp(),
           updated_at: FieldValue.serverTimestamp(),
         },

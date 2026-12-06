@@ -695,8 +695,9 @@ function AgentRail({
       </div>
       {nav}
       <label className="my-2 flex items-center gap-2 rounded-lg border border-border/70 bg-card px-2.5 py-1.5 text-sm text-muted-foreground focus-within:border-primary">
-        <Search className="h-4 w-4 shrink-0" />
+        <Search aria-hidden="true" className="h-4 w-4 shrink-0" />
         <input
+          aria-label="Buscar conversas"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder="Buscar conversas"
