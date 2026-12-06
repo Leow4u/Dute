@@ -113,6 +113,8 @@ describe("Apuração das regras operacionais do cliente", () => {
     const current = totals(await preview());
     assert.equal(current.mov_entrada_pecas, 17);
     assert.equal(current.mov_count, 2);
+    await db.doc("movements/legado").update({qtde: 15});
+    assert.equal(totals(await preview()).mov_entrada_pecas, 20);
   });
   it("apura caixas e peças da mesma chegada, uma vez, por competência e cliente", async () => {
     const source = "recebimento_caixas", received = Timestamp.fromDate(new Date("2026-11-01T02:30:00Z"));

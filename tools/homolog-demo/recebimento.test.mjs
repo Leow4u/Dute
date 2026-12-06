@@ -304,6 +304,114 @@ test(
       },
     );
     await t.test(
+      "uma linha mista com medida por peça e preço conferido pode ser recuperada sem vínculo prévio",
+      async () => {
+        const { run, refs } = await fixture(db, "peca-mista-exata");
+        await refs.piece.update({
+          item: "Recebimento por Pedido - Peça (lote)",
+          unidade: "unidade(s)",
+        });
+        assert.equal((await run({ apply: true })).estado, "ativado");
+        assert.equal((await refs.created.get()).exists, false);
+        assert.equal(
+          (await refs.piece.get()).get("auto_source"),
+          "mov_entrada_pecas",
+        );
+      },
+    );
+    await t.test(
+      "as linhas manuais por lote e lote/pedido ficam intactas ao criar a medida por peça",
+      async () => {
+        const { run, refs, customer } = await fixture(db, "lote-pedido", {
+          piece: false,
+        });
+        await refs.lot.update({
+          item: "Recebimento por Pedido - Peça (lote)",
+          unidade: "Lote/Pedido",
+        });
+        await refs.extra.create({
+          customer_code: customer,
+          item: "Recebimento avulso por lote",
+          billing_rule: "lote_avulso",
+          unidade: "unidade",
+          valor_unit: 19.27,
+        });
+        const lots = { lot: refs.lot, extra: refs.extra },
+          before = await versions(db, lots);
+        assert.equal((await run({ apply: true })).linhas_criadas, 1);
+        assert.equal((await run()).estado, "confirmado");
+        assert.deepEqual(await versions(db, lots), before);
+      },
+    );
+    await t.test(
+      "um serviço de peça confirmado coexiste com o serviço manual misto de outra tarifa",
+      async () => {
+        const { run, refs, customer } = await fixture(db, "misto-mais-peca");
+        await refs.extra.create({
+          customer_code: customer,
+          item: "Recebimento por Pedido – Peça (lote)",
+          unidade: "peça",
+          valor_unit: 17.27,
+          ativo: true,
+        });
+        const before = await versions(db, { extra: refs.extra });
+        assert.equal((await run({ apply: true })).estado, "ativado");
+        assert.equal((await refs.created.get()).exists, false);
+        assert.deepEqual(await versions(db, { extra: refs.extra }), before);
+      },
+    );
+    await t.test(
+      "ambiguidade expõe apenas classificações para distinguir linhas concorrentes",
+      async () => {
+        const { run, refs, customer } = await fixture(db, "diagnostico");
+        const privateName =
+          "Recebimento especial por Peça (lote) - Referência particular de ensaio";
+        await refs.extra.create({
+          customer_code: customer,
+          item: privateName,
+          unidade: "peça",
+          valor_unit: rates.piece_cents / 100,
+          ativo: true,
+        });
+        const scope = {
+          extra: refs.extra,
+          piece: refs.piece,
+          config: refs.config,
+          box: refs.box,
+        };
+        const before = await versions(db, scope);
+        const result = await run({ apply: true });
+        assert.equal(result.motivo, "linha_ambigua_recebimento_peca");
+        assert.equal(result.diagnostico.length, 2);
+        assert.deepEqual(
+          new Set(result.diagnostico.map((row) => row.nome)),
+          new Set(["medida", "medida_e_lote"]),
+        );
+        assert.deepEqual(
+          new Set(result.diagnostico.map((row) => row.preco)),
+          new Set(["confere"]),
+        );
+        assert.ok(!JSON.stringify(result).includes(privateName));
+        assert.ok(!JSON.stringify(result).includes(customer));
+        assert.deepEqual(await versions(db, scope), before);
+        await refs.extra.update({
+          auto_source: "mov_entrada_pecas",
+          unidade: "Lote/Pedido",
+          valor_unit: 19.97,
+        });
+        const conflicting = await run({ apply: true });
+        assert.equal(conflicting.motivo, "linha_ambigua_recebimento_peca");
+        assert.ok(
+          conflicting.diagnostico.some(
+            (row) =>
+              row.fonte === "da_medida" &&
+              row.unidade === "lote" &&
+              row.preco === "diverge",
+          ),
+        );
+      },
+    );
+    await t.test(
       "cria a linha específica só quando ausente e conserva os meses anteriores",
       async () => {
         const { run, refs } = await fixture(db, "ausente", {
@@ -422,9 +530,12 @@ test(
           refs.inventory.update({ auto_source: "mov_entrada_pecas" }),
       ],
       [
-        "linha_ambigua_recebimento_peca",
+        "preco_divergente_recebimento_peca",
         ({ refs }) =>
-          refs.piece.update({ item: "Recebimento por Pedido – Peça (lote)" }),
+          refs.piece.update({
+            item: "Recebimento por Pedido – Peça (lote)",
+            valor_unit: 11.27,
+          }),
       ],
       [
         "linha_arquivada_recebimento_peca",
@@ -490,11 +601,10 @@ test(
           const scenario = await fixture(db, "blocked-" + idx);
           await change(scenario);
           const before = await versions(db, scenario.refs);
-          assert.deepEqual(await scenario.run({ apply: true }), {
-            estado: "bloqueado",
-            motivo: reason,
-            gravacoes: 0,
-          });
+          const result = await scenario.run({ apply: true });
+          assert.equal(result.estado, "bloqueado");
+          assert.equal(result.motivo, reason);
+          assert.equal(result.gravacoes, 0);
           assert.deepEqual(await versions(db, scenario.refs), before);
         },
       );
