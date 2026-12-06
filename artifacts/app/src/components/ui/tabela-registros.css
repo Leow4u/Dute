@@ -1,6 +1,16 @@
+/* Posições tem até 12 colunas e a prévia tem até 7. A navegação lateral
+   também pode deixar essas tabelas estreitas em telas grandes. */
+@custom-variant registros-em-cartoes {
+  @media screen and (max-width: 767px) { @slot; }
+  @media screen and (min-width: 768px) {
+    @container posicoes (width < 54rem) { @slot; }
+    @container previa-relatorio (width < 40rem) { @slot; }
+  }
+}
+
 /* As colunas da tabela continuam disponíveis para o leitor de tela.
    Nos cartões, os títulos visuais de cada valor vêm do mesmo registro. */
-@media screen and (max-width: 767px) {
+@variant registros-em-cartoes {
   .tabela-registros,
   .tabela-registros > tbody {
     display: block;

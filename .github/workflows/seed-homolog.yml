@@ -14,6 +14,7 @@ on:
           - apagar
           - usuarios
           - verificar-previa-demo
+          - verificar-abastecimento-homolog
           - simular-tarifas-btg
           - aplicar-tarifas-btg
       vinculos_tarifas:
@@ -28,7 +29,7 @@ concurrency:
 jobs:
   seed:
     name: ${{ inputs.acao }} dados DEMO no dute-homolog
-    if: github.ref == 'refs/heads/main' && !endsWith(inputs.acao, '-tarifas-btg')
+    if: github.ref == 'refs/heads/main' && !endsWith(inputs.acao, '-tarifas-btg') && inputs.acao != 'verificar-abastecimento-homolog'
     runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-latest' }}
     timeout-minutes: 15
     permissions:
@@ -108,7 +109,7 @@ jobs:
   tarifas_btg:
     name: tarifas-btg
     environment: faturamento-homologacao
-    if: github.ref == 'refs/heads/main' && endsWith(inputs.acao, '-tarifas-btg')
+    if: github.ref == 'refs/heads/main' && (endsWith(inputs.acao, '-tarifas-btg') || inputs.acao == 'verificar-abastecimento-homolog')
     runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-latest' }}
     timeout-minutes: 15
     permissions:
@@ -129,13 +130,19 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @workspace/functions-wms build
-      - run: node --test tools/homolog-demo/tarifas-btg.test.mjs
+      - run: node --test tools/homolog-demo/tarifas-btg.test.mjs tools/homolog-demo/verificar-abastecimento.test.mjs
       - uses: google-github-actions/auth@v2
         with:
           project_id: dute-homolog
           workload_identity_provider: projects/368642218894/locations/global/workloadIdentityPools/github-pool/providers/github-provider
           service_account: github-actions-functions@dute-homolog.iam.gserviceaccount.com
+      - name: Verificar abastecimento por pedido em transação de leitura
+        if: inputs.acao == 'verificar-abastecimento-homolog'
+        env:
+          DUTE_HOMOLOG_BILLING_PILOT: ${{ secrets.DUTE_HOMOLOG_BILLING_PILOT }}
+        run: node tools/homolog-demo/verificar-abastecimento.mjs
       - name: Conferir cadastros e tarifas da homologação
+        if: endsWith(inputs.acao, '-tarifas-btg')
         env:
           ACAO: ${{ inputs.acao }}
           DUTE_HOMOLOG_BILLING_PILOT: ${{ secrets.DUTE_HOMOLOG_BILLING_PILOT }}
