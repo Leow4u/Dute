@@ -7,6 +7,7 @@ import {
   classificarErroDaMedicao,
   competenciaEscolhida,
   competenciasDoContrato,
+  contratoDaMedicao,
   contratosDeMedicao,
   diaDaSemana,
   formDaLinha,
@@ -29,6 +30,7 @@ import {
   resumoPorItem,
   rotuloDaCompetencia,
   rotuloDoFrete,
+  seloDaCompetencia,
   seloDaMedicao,
   tabelaParaALinha,
   type Medicao,
@@ -149,6 +151,18 @@ describe("anexos dos pedidos", () => {
   });
 });
 
+describe("contrato da medição com e sem lg", () => {
+  const contratos = [{ id: "a" }, { id: "b" }];
+
+  it("no lg, sem id, o primeiro; abaixo do lg, nada, e um id de outro filtro não cai no vizinho", () => {
+    expect(contratoDaMedicao(contratos, null, true)?.id).toBe("a");
+    expect(contratoDaMedicao(contratos, null, false)).toBeNull();
+    expect(contratoDaMedicao(contratos, "sumiu", false)).toBeNull();
+    expect(contratoDaMedicao(contratos, "b", false)?.id).toBe("b");
+    expect(contratoDaMedicao([], "a", true)).toBeNull();
+  });
+});
+
 describe("competências do contrato", () => {
   const rascunhoDeAgosto = medicao({ id: "safra_2026-08", competencia: "2026-08", status: "enviada", enviada_em: "2026-09-01T13:00:00.000Z", total_cents: 1694000 });
   const setembro = medicao({ id: "safra_2026-09", competencia: "2026-09", status: "aprovada", aprovada_em: "2026-10-05T13:00:00.000Z", total_cents: 1521000 });
@@ -209,6 +223,9 @@ describe("selo e dia da semana", () => {
     expect(seloDaMedicao("aprovada")).toEqual({ rotulo: "Aprovada", tom: "ok" });
     expect(seloDaMedicao("contestada")).toEqual({ rotulo: "Contestada", tom: "critico" });
     expect(seloDaMedicao("nao_aberta")).toEqual({ rotulo: "Não aberta", tom: "neutro" });
+    expect(seloDaCompetencia("nao_aberta", "2026-09", "2026-10-21")).toEqual({ rotulo: "Atrasada", tom: "critico" });
+    expect(seloDaCompetencia("nao_aberta", "2026-10", "2026-10-21")).toEqual({ rotulo: "Não aberta", tom: "neutro" });
+    expect(seloDaCompetencia("rascunho", "2026-09", "2026-10-21").rotulo).toBe("Rascunho");
   });
 
   it("frete: data e dia da semana (01/10 · qui)", () => {

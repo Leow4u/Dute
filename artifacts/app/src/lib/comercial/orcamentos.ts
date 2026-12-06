@@ -420,19 +420,26 @@ function instante(value: string | null): number {
 
 /**
  * O orçamento da ficha ao lado da fila: o escolhido ou o que já está na
- * ficha, enquanto aparecem na fila; senão o primeiro dela. O que está na
- * ficha e sai do segmento sozinho (outra pessoa o enviou, o autor clicou em
- * Editar) continua nela, como está agora, até a pessoa escolher outro ou
- * mudar o filtro (quem muda o filtro limpa `naFicha`): senão a ficha
- * passaria ao vizinho, e "Enviar ao cliente" mandaria o vizinho.
+ * ficha, enquanto aparecem na fila. O que está na ficha e sai do segmento
+ * sozinho (outra pessoa o enviou, o autor clicou em Editar) continua nela,
+ * até a pessoa escolher outro ou mudar o filtro (quem muda o filtro limpa
+ * `naFicha`): senão a ficha passaria ao vizinho, e "Enviar ao cliente"
+ * mandaria o vizinho. Sem escolha, o primeiro da fila só no lg ou mais.
  */
-export function orcamentoDaFicha<T extends { numero: string }>(todos: readonly T[], visiveis: readonly T[], escolhido: string | null, naFicha: string | null): T | null {
+export function orcamentoDaFicha<T extends { numero: string }>(
+  todos: readonly T[],
+  visiveis: readonly T[],
+  escolhido: string | null,
+  naFicha: string | null,
+  telaLarga = true,
+): T | null {
   for (const numero of [escolhido, naFicha]) {
     const visivel = numero ? visiveis.find((item) => item.numero === numero) : undefined;
     if (visivel) return visivel;
   }
   const foraDaFila = naFicha ? todos.find((item) => item.numero === naFicha) : undefined;
-  return foraDaFila ?? visiveis[0] ?? null;
+  if (foraDaFila) return foraDaFila;
+  return telaLarga ? (visiveis[0] ?? null) : null;
 }
 
 /**

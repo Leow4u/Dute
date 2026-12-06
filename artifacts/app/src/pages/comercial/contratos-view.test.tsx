@@ -112,7 +112,7 @@ function props(overrides: Partial<ContratosViewProps> = {}): ContratosViewProps 
     tabelas: TABELAS,
     aditivos: ADITIVOS,
     ocupado: false,
-    acoes: { novoContrato: noop, editar: noop, registrarAditivo: noop, adicionarTabela: noop },
+    acoes: { novoContrato: noop, editar: noop, encerrar: noop, registrarAditivo: noop, adicionarTabela: noop },
     telas: TELAS_DO_COMERCIAL,
     ...overrides,
   };
@@ -162,6 +162,7 @@ describe("tela de contratos", () => {
       "Contrato CT-0003",
       "Aditivo 1",
       "Editar",
+      "Encerrar",
       "Registrar aditivo",
       "Objeto",
       "Mudanças e montagem de mobiliário.",
@@ -299,7 +300,7 @@ describe("tela de contratos", () => {
 
   it("no celular e no notebook, lista e ficha empilham; na tela larga, ficam lado a lado e a lista rola sozinha", () => {
     const html = render();
-    expect(html).toContain('class="flex flex-col gap-5 xl:flex-row xl:items-start"');
+    expect(html).toContain('class="flex flex-col-reverse gap-5 xl:flex-row xl:items-start"');
     const lista = html.match(/<section aria-label="Contratos vigentes" class="([^"]+)"/)?.[1] ?? "";
     expect(lista.split(" ")).toEqual(expect.arrayContaining(["xl:sticky", "xl:top-4", "xl:overflow-y-auto", "xl:w-80"]));
   });

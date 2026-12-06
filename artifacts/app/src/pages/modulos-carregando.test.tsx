@@ -67,7 +67,7 @@ const TELAS: Tela[] = [
           aditivos="carregando"
           ocupado={false}
           leitura={leitura}
-          acoes={{ novoContrato: noop, editar: noop, registrarAditivo: noop, adicionarTabela: noop }}
+          acoes={{ novoContrato: noop, editar: noop, encerrar: noop, registrarAditivo: noop, adicionarTabela: noop }}
           telas={TELAS_DO_COMERCIAL}
         />
       </Router>
