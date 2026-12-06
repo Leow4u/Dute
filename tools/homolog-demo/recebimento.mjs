@@ -40,7 +40,7 @@ const services = [
     rule: "recebimento_peca",
     name: "Recebimento por peça",
     unit: "peça",
-    unitPattern: /^(pecas?( s)?|unidades?|un|und)$/,
+    unitPattern: /^(pecas?( s)?|unidades?( s)?|un|und|unid)$/,
     namePattern: /\b(pecas?|unidades?)\b/,
     rate: "piece_cents",
   },
@@ -73,45 +73,96 @@ const active = (doc) => doc.get("ativo") !== false && !doc.get("archived");
 const publicId = (doc) => String(doc.get("id") ?? doc.id);
 const blocked = (motivo) => ({ estado: "bloqueado", motivo, gravacoes: 0 });
 
-// Os lotes, pallets e a conferência de inventário têm contratos e unidades próprios.
+// Classifica pela unidade faturável e pelos vínculos existentes; os nomes só identificam a natureza do serviço.
 function receiptMatch(doc, service) {
   const name = normalizedBillingName(doc.get("item"));
   const unit = normalizedBillingName(doc.get("unidade"));
-  const selected =
-    doc.get("billing_rule") === service.rule ||
-    doc.get("auto_source") === service.source;
-  const reception = /^(recebimento|entrada)\b/.test(name);
-  const separateService =
-    /\b(expedicao|inventario|kits?|paletes?|pallets?)\b/.test(name);
+  const rule = doc.get("billing_rule") || null;
+  const source = doc.get("auto_source") || null;
+  const selected = rule === service.rule || source === service.source;
+  const reception =
+    /^(recebimento|entrada)\b|^conferencia (?:do|de) recebimento\b/.test(name);
+  const separate = /\b(expedicao|inventario|kits?|paletes?|pallets?)\b/.test(
+    name,
+  );
   const lot = /\blotes?\b/.test(name);
+  const lotUnit = /^(?:por )?lotes?(?: s)?(?: (?:por )?pedidos?)?$/.test(unit);
   const unitMatches = service.unitPattern.test(unit);
   const named = service.namePattern.test(name);
-  const generic = /^(recebimento|entrada)( de mercadorias?)?$/.test(name);
-  // "Peça (lote)" com unidade peça é ambíguo. A tarifa por lote com unidade lote é outro serviço.
+  const generic =
+    /^(recebimento|entrada)( de mercadorias?)?$|^conferencia (?:do|de) recebimento$/.test(
+      name,
+    );
+  const piece = service.rule === "recebimento_peca";
+  if (!selected && (!reception || separate)) return null;
   if (
     !selected &&
-    (!reception ||
-      separateService ||
-      (lot && !unitMatches) ||
-      (!named && !(generic && unitMatches)))
+    piece &&
+    !named &&
+    /\bcaixas?\b/.test(name) &&
+    services[0].unitPattern.test(unit)
   )
     return null;
-  const boundPiece =
-    service.rule === "recebimento_peca" &&
-    doc.get("billing_rule") === service.rule &&
-    named;
+  if (
+    piece &&
+    reception &&
+    !source &&
+    lot &&
+    (rule === "lote_avulso" || (!rule && lotUnit))
+  )
+    return null;
+  // Até uma linha por lote manual sem quantidade automática deve ter unidade/regra coerente para ser descartada.
+  if (
+    !selected &&
+    !named &&
+    !(generic && unitMatches) &&
+    !(piece && lot && (unitMatches || !lotUnit))
+  )
+    return null;
+
   const conflict =
     !reception ||
-    separateService ||
-    (lot && !boundPiece) ||
+    separate ||
     !unitMatches ||
-    Boolean(
-      doc.get("billing_rule") && doc.get("billing_rule") !== service.rule,
-    ) ||
-    Boolean(
-      doc.get("auto_source") && doc.get("auto_source") !== service.source,
-    );
-  return { doc, conflict };
+    (lot && !(piece && named)) ||
+    Boolean(rule && rule !== service.rule) ||
+    Boolean(source && source !== service.source);
+  return {
+    doc,
+    conflict,
+    mixedManual: piece && lot && named && unitMatches && !rule && !source,
+    classification: {
+      nome:
+        !reception || separate
+          ? "outro_servico"
+          : lot
+            ? named
+              ? "medida_e_lote"
+              : "lote"
+            : named
+              ? "medida"
+              : "generico",
+      unidade: unitMatches
+        ? "da_medida"
+        : lotUnit
+          ? "lote"
+          : /\blotes?\b/.test(unit)
+            ? "mista_com_lote"
+            : "outra",
+      fonte: !source
+        ? "manual"
+        : source === service.source
+          ? "da_medida"
+          : "outra",
+      regra: !rule
+        ? "sem_vinculo"
+        : rule === service.rule
+          ? "da_medida"
+          : rule === "lote_avulso"
+            ? "lote"
+            : "outra",
+    },
+  };
 }
 
 export async function receiptSetup(
@@ -164,9 +215,68 @@ export async function receiptSetup(
         .filter(active)
         .map((doc) => receiptMatch(doc, service))
         .filter(Boolean);
-      if (matches.length > 1 || matches.some((m) => m.conflict))
-        return blocked("linha_ambigua_" + service.rule);
-      const match = matches[0]?.doc;
+      const priced = [];
+      for (const match of matches) {
+        const record = await tx.get(match.doc.ref);
+        const data = record.data();
+        if (data.lpu_item_id && tables === undefined) {
+          const result = await tx.get(
+            db
+              .collection(COMERCIAL_PRICE_TABLES)
+              .where("customer_code", "==", customer),
+          );
+          tables = result.docs.flatMap(
+            (doc) => tabelaDoComercialLida(doc.id, doc.data()) ?? [],
+          );
+        }
+        const cents = registeredPrice(
+          data,
+          tables ?? [],
+          dataBaseDaCompetencia(month),
+        );
+        priced.push({
+          ...match,
+          doc: record,
+          priceStatus:
+            cents === validated[service.rate]
+              ? "confere"
+              : cents == null
+                ? "indisponivel"
+                : "diverge",
+        });
+      }
+      // Uma linha claramente identificada e conferida pode coexistir com o legado manual "peça (lote)" de outro preço.
+      // Nenhum nome misto, por si só, autoriza criar, alterar ou descartar uma linha concorrente.
+      const confirmed = priced.filter(
+        (row) => !row.conflict && row.priceStatus === "confere",
+      );
+      const candidates =
+        confirmed.length === 1
+          ? priced.filter(
+              (row) =>
+                row === confirmed[0] ||
+                !(row.mixedManual && row.priceStatus === "diverge"),
+            )
+          : priced;
+      if (candidates.length > 1 || candidates.some((row) => row.conflict)) {
+        return {
+          ...blocked("linha_ambigua_" + service.rule),
+          diagnostico: priced.map((row) => ({
+            ...row.classification,
+            preco: row.priceStatus,
+          })),
+        };
+      }
+      const selected = candidates[0];
+      if (selected && selected.priceStatus !== "confere") {
+        return {
+          ...blocked("preco_divergente_" + service.rule),
+          diagnostico: [
+            { ...selected.classification, preco: selected.priceStatus },
+          ],
+        };
+      }
+      const match = selected?.doc;
       if (!match && service.unit === "caixa")
         return blocked("linha_caixa_ausente");
       if (
@@ -176,7 +286,7 @@ export async function receiptSetup(
         return blocked("linha_arquivada_" + service.rule);
       const ref =
         match?.ref ?? prices.doc(billingRuleDocumentId(customer, service.rule));
-      const snap = await tx.get(ref);
+      const snap = match ?? (await tx.get(ref));
       if (!match && snap.exists) return blocked("identificador_ja_em_uso");
       const docId = publicId(snap);
       if (
@@ -186,23 +296,6 @@ export async function receiptSetup(
       )
         return blocked("id_ambiguo");
       const data = snap.data();
-      if (data?.lpu_item_id && tables === undefined) {
-        const result = await tx.get(
-          db
-            .collection(COMERCIAL_PRICE_TABLES)
-            .where("customer_code", "==", customer),
-        );
-        tables = result.docs.flatMap(
-          (doc) => tabelaDoComercialLida(doc.id, doc.data()) ?? [],
-        );
-      }
-      if (
-        data &&
-        registeredPrice(data, tables ?? [], dataBaseDaCompetencia(month)) !==
-          validated[service.rate]
-      ) {
-        return blocked("preco_divergente_" + service.rule);
-      }
       plans.push({ service, ref, data, docId });
     }
     if (new Set(plans.map((p) => p.docId)).size !== plans.length)
