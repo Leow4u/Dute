@@ -53,7 +53,7 @@ function parseSuites(raw) {
   assert.ok(typeof raw === "string" && raw.length <= 180, "Seleção inválida.");
   const selected = raw.split(",").map((name) => name.trim());
   assert.ok(
-    selected.every((name) => suites.includes(name)),
+    selected.every((name) => suites.includes(name) || name === "desempenho-pedidos"),
     "Módulo inválido.",
   );
   assert.equal(new Set(selected).size, selected.length, "Módulo repetido.");
