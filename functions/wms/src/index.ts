@@ -3628,7 +3628,7 @@ async function loadBillingCalculation(
   const snapshotModeEarly = String(operationalDataEarly.mode ?? "");
   const usageAlreadyFrozen = snapshotModeEarly === "frozen" || snapshotModeEarly === "replace";
   const measureSupplierReceipts = customerBilling.measuredSources.includes("recebimento_caixas") && customerBilling.measuredSources.includes("mov_entrada_pecas");
-  const refreshReceipts = snapshotModeEarly === "frozen" && operationalDataEarly.operational_sources?.basis === "live" && measureSupplierReceipts;
+  const refreshReceipts = snapshotModeEarly === "frozen" && operationalDataEarly.operational_sources?.basis === "live" && customerBilling.measuredSources.includes("mov_entrada_pecas");
   const inventoryControlSnapshot = usageAlreadyFrozen
     ? null
     : transaction
