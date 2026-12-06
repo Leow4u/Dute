@@ -50,10 +50,94 @@ function track(ctx, title) {
   });
 }
 
+async function attachEvidence(ctx, numero, input, path) {
+  const attached = async () =>
+    (await record(ctx, "service_orders/" + numero)).fotos?.some(
+      (photo) => photo.etapa === "fim" && photo.caminho === path,
+    );
+  try {
+    await ctx.call("operacao", "attachPhoto", input);
+  } catch (error) {
+    if (await attached()) return;
+    if (
+      ![
+        "unavailable",
+        "internal",
+        "aborted",
+        "deadline-exceeded",
+        "ECONNRESET",
+        "retry-limit-exceeded",
+      ].includes(error.code) &&
+      !["TimeoutError", "AbortError", "TypeError"].includes(error.name)
+    )
+      throw error;
+    await ctx.call("operacao", "attachPhoto", input);
+  }
+  assert.ok(await attached());
+}
+
+async function fillFieldConclusion(ctx, numero, linha, motivo, rememberInput) {
+  const page = await ctx.page("operacao");
+  await page.goto(
+    new URL("/campo/concluir?numero=" + numero, ctx.baseURL).href,
+    { waitUntil: "domcontentloaded" },
+  );
+  await page
+    .getByRole("heading", { name: "Concluir OS " + numero, exact: true })
+    .waitFor(wait);
+  await page.getByLabel("Motivo da diferença", { exact: true }).fill(motivo);
+  await page.getByLabel("Sem responsável no local", { exact: true }).check();
+  await page
+    .getByLabel("Quem recebeu", { exact: true })
+    .fill("Recepção de ensaio");
+  const submit = page.getByRole("button", {
+    name: "Concluir sem aceite no local",
+    exact: true,
+  });
+  await submit.waitFor(wait);
+  const isCompletion = (request) =>
+    request.method() === "POST" &&
+    new URL(request.url()).pathname.endsWith("/completeServiceOrder");
+  const capture = (request) => {
+    if (!isCompletion(request)) return;
+    const data = request.postDataJSON()?.data;
+    if (
+      data?.numero === numero &&
+      data.aceite === "sem_aceite" &&
+      data.responsavel?.nome === "Recepção de ensaio" &&
+      data.diferencas?.length === 1 &&
+      data.diferencas[0].linha === linha &&
+      data.diferencas[0].motivo === motivo &&
+      data.idempotency_key
+    )
+      rememberInput(data);
+  };
+  page.on("request", capture);
+  try {
+    const [response] = await Promise.all([
+      page.waitForResponse((r) => isCompletion(r.request()), {
+        timeout: 65000,
+      }),
+      submit.click(),
+    ]);
+    assert.ok(response.ok());
+    assert.equal((await response.json()).result?.status, "em_revisao");
+  } finally {
+    page.off("request", capture);
+  }
+}
+
 async function run(ctx) {
   const expected = spec(ctx.runId);
   assert.equal(ctx.customerCode, expected.customerCode);
   assert.equal(ctx.marker, expected.marker);
+  const retained = ctx.retainFieldEvidence === true;
+  if (retained) {
+    const { fieldEvidence } = ctx;
+    assert.equal(fieldEvidence.customerCode, "DEMO-CAMPO-" + ctx.runId);
+    assert.notEqual(fieldEvidence.customerCode, ctx.customerCode);
+    ctx = { ...ctx, ...fieldEvidence };
+  }
   const customer = ctx.customerCode;
   const title = "Transporte de volumes de ensaio " + ctx.runId;
   const key = (s) => ctx.marker + "-campo-" + s;
@@ -72,6 +156,25 @@ async function run(ctx) {
     !(await step(
       "preparar-equipe-e-demanda-de-transporte",
       async () => {
+        if (retained) {
+          await ctx.create("customers/" + customer, {
+            id: customer,
+            code: customer,
+            customer_code: customer,
+            name: "DEMO Campo · Comprovante " + ctx.runId,
+            status: "active",
+            stage: "cliente",
+            archived: false,
+            modules: [],
+            portal_status: "inactive",
+          });
+          await ctx.create("client_access/" + customer, {
+            customer_code: customer,
+            customer_id: customer,
+            portal_ativo: false,
+            modules: [],
+          });
+        }
         const contacts = await ctx.db
           .collection("customer_contacts")
           .where("customer_code", "==", customer)
@@ -86,6 +189,12 @@ async function run(ctx) {
             id,
             nome: "DEMO " + role + " " + ctx.runId,
             cpf: "DEMO-" + id,
+            ...(retained
+              ? {
+                  customer_code: customer,
+                  observacao: "Comprovante sintético de Campo " + ctx.runId,
+                }
+              : {}),
             funcao: role,
             vinculo: "proprio",
             papeis: [role],
@@ -262,27 +371,49 @@ async function run(ctx) {
         bytes: png,
       });
       assert.equal(remote, "os/" + numero + "/fotos/" + fileName);
-      await ctx.call("operacao", "attachPhoto", {
+      await attachEvidence(
+        ctx,
         numero,
-        idempotency_key: key("foto"),
-        arquivo: fileName,
-        instante: at(-2),
-        etapa: "fim",
-      });
-      const os = await record(ctx, "service_orders/" + numero);
-      assert.ok(
-        os.fotos.some(
-          (photo) => photo.etapa === "fim" && photo.caminho === remote,
-        ),
+        {
+          numero,
+          idempotency_key: key("foto"),
+          arquivo: fileName,
+          instante: at(-2),
+          etapa: "fim",
+        },
+        remote,
       );
     }))
   )
     return skip("concluir-com-evidencia", "foto-indisponivel");
+  let browserInput;
+  if (retained) {
+    await step("campo-confirma-sem-aceite-no-formulario", async () => {
+      await fillFieldConclusion(
+        ctx,
+        numero,
+        linha,
+        diff.diferencas[0].motivo,
+        (data) => {
+          browserInput = data;
+        },
+      );
+      assert.ok(browserInput);
+    });
+  }
+  const confirmConclusion = async () =>
+    browserInput
+      ? ctx.call("operacao", "completeServiceOrder", browserInput)
+      : finish("concluir", diff);
   if (
     !(await step(
       "concluir-sem-aceite-no-local-encaminha-para-revisao",
       async () => {
-        await finish("concluir", diff);
+        if (
+          (await record(ctx, "service_orders/" + numero)).status ===
+          "em_execucao"
+        )
+          await confirmConclusion();
         const os = await record(ctx, "service_orders/" + numero);
         assert.equal(os.status, "em_revisao");
         assert.equal(os.conclusao.aceite, "sem_aceite");
@@ -302,7 +433,7 @@ async function run(ctx) {
   )
     return skip("confirmar-os-em-feito", "conclusao-indisponivel");
   await step("repeticao-da-conclusao-nao-duplica-o-evento", async () => {
-    assert.equal((await finish("concluir", diff)).replayed, true);
+    assert.equal((await confirmConclusion()).replayed, true);
     const ev = await ctx.db
       .collection("events")
       .where("customer_code", "==", customer)

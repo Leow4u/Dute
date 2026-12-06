@@ -223,3 +223,19 @@ test("diagnóstico usa somente etapa conhecida, arquivo fixo e linha do código"
     {},
   );
 });
+
+test("conservar comprovante exige Campo como único módulo e aceitação explícita", () => {
+  const { retainFieldEvidenceFor, codeFor } = require("./executar.cjs");
+  for (const raw of [undefined, "", "false"])
+    assert.equal(retainFieldEvidenceFor(["campo", "telas"], raw), false);
+  assert.equal(retainFieldEvidenceFor(["campo"], "true"), true);
+  for (const selection of [["telas"], [], ["campo", "apoio"]])
+    assert.throws(() => retainFieldEvidenceFor(selection, "true"));
+  for (const raw of ["True", "yes", true])
+    assert.throws(() => retainFieldEvidenceFor(["campo"], raw));
+  assert.equal(
+    codeFor({ code: "storage/bucket-not-found" }),
+    "storage-bucket-not-found",
+  );
+  assert.equal(codeFor({ code: "storage/unauthorized" }), "permission-denied");
+});
