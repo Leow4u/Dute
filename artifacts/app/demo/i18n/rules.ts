@@ -29,6 +29,8 @@ export const EN_RULES: Array<[RegExp, (...groups: string[]) => string]> = [
   [/^Diminuir quantidade de (.+)$/, (name) => `Decrease quantity of ${tr(name)}`],
   [/^Aumentar quantidade de (.+)$/, (name) => `Increase quantity of ${tr(name)}`],
   [/^Quantidade de (.+)$/, (name) => `Quantity of ${tr(name)}`],
+  [/^Pallets de móveis · ([\d.]+) de ([\d.]+) no total$/, (occupied, total) => `Pallets occupied by furniture · ${occupied.replace(/\./g, ",")} of ${total.replace(/\./g, ",")} total`],
+  [/^Os pallets de móveis devem estar incluídos nos ([\d.]+) pallets do total\.$/, (total) => `Pallets occupied by furniture must be included in the total of ${total.replace(/\./g, ",")} pallets.`],
   [/^Remover (.+)$/, (name) => `Remove ${tr(name)}`],
   [/^Excluir (.+)$/, (name) => `Delete ${tr(name)}`],
   [/^Editar (.+)$/, (name) => `Edit ${tr(name)}`],

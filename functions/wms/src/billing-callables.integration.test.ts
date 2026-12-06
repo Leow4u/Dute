@@ -39,6 +39,7 @@ type Linha = {
   qtde: number;
   valor_unit: number;
   total_cents: number;
+  furniture_pallet_qty?: number | null;
 };
 
 type Previa = {
@@ -48,7 +49,7 @@ type Previa = {
   pago_em: string | null;
   review_version: string | null;
   evidence: Record<string, BillingSourceEvidence>;
-  review_items: Array<{ price_list_id: string | number; suggested_qty: number; override_qty: number | null; internal_note: string | null; pending_reason: string | null }>;
+  review_items: Array<{ price_list_id: string | number; suggested_qty: number; override_qty: number | null; internal_note: string | null; pending_reason: string | null; furniture_pallet_qty?: number | null }>;
   emission: { can_emit: boolean; available_from: string };
   custo_estoque: number;
   ad_valorem_rate: number;
@@ -539,6 +540,110 @@ describe("revisão privada da competência", () => {
     await salvarManual({ ...pedido, review_items: [{ price_list_id: 2, override_qty: null, internal_note: null }] });
     assert.equal(linhas(await previa(pedido)).get("2")?.qtde, 27);
     assert.equal((await emitir(pedido)).invoice.total_cents, TOTAL_BTG - 833);
+  });
+});
+
+describe("detalhamento da ocupação em pallets", () => {
+  const pedido = { customer_code: BTG, competencia: SETEMBRO };
+  const linhaAntiga = { item: "→ Quantidade de móveis armazenados", unidade: "Peça(s)", grupo: "armazenamento", valor_unit: 23 };
+  const ocupacao = (review: Previa) => review.review_items.find((r) => r.price_list_id === 5)!;
+  const editar = (total: number | null, moveis?: number | null) => ({
+    price_list_id: 5, override_qty: total, internal_note: null,
+    ...(moveis !== undefined ? { furniture_pallet_qty: moveis } : {}),
+  });
+  async function cadastroAntigo() {
+    await db.doc("billing_price_list/btg_5").update({ auto_source: null, item: "Posição Pallet – Armazenamento mensal", unidade: "Pallet/mês" });
+    await db.doc("billing_price_list/moveis").set({ ...linhaAntiga, id: 90 });
+    await db.doc("billing_price_list/produtos").set({ ...linhaAntiga, id: 91, item: "→ Quantidade de produtos armazenados" });
+    await db.doc("billing_manual/" + SETEMBRO).set({
+      competencia: SETEMBRO, customer_code: BTG, items: [{ price_list_id: 5, qtde: 6 }, { price_list_id: 90, qtde: 50 }, { price_list_id: 91, qtde: 2 }],
+      review_items: [{ price_list_id: 90, override_qty: 10, internal_note: "Contagem antiga em peças" }],
+    });
+  }
+
+  it("ignora quantidades positivas em peças e publica o subconjunto junto da única cobrança por pallet", async () => {
+    await cadastroAntigo();
+    const original = await previa(pedido);
+    assert.equal(linhas(original).has("90"), false);
+    assert.equal(linhas(original).get("91")?.qtde, 2);
+    assert.equal(linhas(original).get("5")?.qtde, 6);
+    assert.equal(ocupacao(original).furniture_pallet_qty, null);
+    assert.equal(original.review_items.filter((r) => "furniture_pallet_qty" in r).length, 1);
+    await salvarManual({ ...pedido, review_items: [editar(null, 4)] });
+    const ajustada = await previa(pedido);
+    assert.notEqual(ajustada.review_version, original.review_version);
+    assert.equal(linhas(ajustada).get("5")?.furniture_pallet_qty, 4);
+    assert.equal(ajustada.total_cents, original.total_cents);
+    // Um editor antigo não deve apagar o novo campo ao salvar outro serviço.
+    await salvarManual({ ...pedido, review_items: [{ price_list_id: 7, override_qty: 1, internal_note: null }] });
+    assert.equal(ocupacao(await previa(pedido)).furniture_pallet_qty, 4);
+    await recusa(emitir({ ...pedido, expected_review_version: original.review_version }), "failed-precondition", "STALE_REVIEW");
+    const antes = await previa(pedido);
+    await emitir({ ...pedido, expected_review_version: antes.review_version });
+    const publico = (await db.doc("client_invoices/" + ID_BTG).get()).data()!;
+    const armazenagem = publico.lines.find((r: Linha) => r.price_list_id === 5);
+    assert.deepEqual([armazenagem.qtde, armazenagem.furniture_pallet_qty, armazenagem.total_cents], [6, 4, 9000]);
+    assert.equal(publico.total_cents, antes.total_cents);
+    assert.deepEqual(publico.groups, antes.grupos);
+    assert.equal(publico.lines.some((r: Linha) => r.price_list_id === 90), false);
+    await db.doc("billing_price_list/btg_5").delete();
+    assert.deepEqual((await previa(pedido)).grupos, antes.grupos);
+  });
+
+  it("distingue zero de ausente, recusa contagem inválida e protege serviços não habilitados", async () => {
+    await cadastroAntigo();
+    for (const row of [editar(2, 3), editar(2, -1), editar(2, 1.5), editar(1.5, null), { ...editar(2, 1), price_list_id: 7 }]) {
+      await recusa(salvarManual({ ...pedido, review_items: [row] }), "failed-precondition", "INVALID_REVIEW");
+    }
+    await salvarManual({ ...pedido, review_items: [editar(0, 0)] });
+    const zero = await previa(pedido);
+    assert.equal(ocupacao(zero).furniture_pallet_qty, 0);
+    assert.equal(linhas(zero).get("5")?.total_cents, 0);
+    await salvarManual({ ...pedido, review_items: [editar(0, null)] });
+    const limpo = await previa(pedido);
+    assert.equal(ocupacao(limpo).furniture_pallet_qty, null);
+    assert.equal(limpo.total_cents, zero.total_cents);
+    assert.notEqual(limpo.review_version, zero.review_version);
+  });
+
+  it("exibe faturas antigas em peças exatamente como foram publicadas", async () => {
+    const linha = { ...linhaAntiga, price_list_id: 90, qtde: 12, total_cents: 27600, total: 276 };
+    const grupos = [{ grupo: "armazenamento", itens: [linha], total_cents: 27600, total: 276 }];
+    await db.doc("billing_periods/" + ID_BTG).set({
+      ...pedido, status: "pago", invoice_snapshot: { competencia: SETEMBRO, total_cents: 27600, total: 276, grupos, linhas: [linha] },
+    });
+    assert.deepEqual((await previa(pedido)).grupos, grupos);
+    assert.equal((await previa(pedido)).review_items.length, 0);
+  });
+
+  it("conserva um total fracionário antigo até a edição e recusa reativar a linha de peças como tarifa", async () => {
+    await cadastroAntigo();
+    await db.doc("billing_manual/" + SETEMBRO).update({ items: [{ price_list_id: 5, qtde: 1.5 }] });
+    assert.equal(linhas(await previa(pedido)).get("5")?.qtde, 1.5);
+    await recusa(salvarManual({ ...pedido, review_items: [editar(null, 1)] }), "failed-precondition", "INVALID_REVIEW");
+    await salvarManual({ ...pedido, review_items: [{ price_list_id: 7, override_qty: 2, internal_note: null }] });
+    await recusa(chamar(wms.mutateManagedEntity, "adm", {
+      resource: "billing_price_list", action: "update", id: "moveis",
+      data: { customer_code: BTG, item: "Serviço adicional", valor_unit: 88 }, idempotency_key: "renomear-moveis",
+    }), "failed-precondition");
+    assert.equal((await db.doc("billing_price_list/moveis").get()).get("item"), linhaAntiga.item);
+    await salvarManual({ ...pedido, review_items: [editar(3, 2)] });
+    assert.equal(linhas(await previa(pedido)).get("5")?.furniture_pallet_qty, 2);
+  });
+
+  it("ativa a informação no cadastro de demonstração e em outro cliente só quando configurado", async () => {
+    for (const customer of ["DEMO-BTG", SAFRA]) {
+      const docs = db.collection("billing_price_list");
+      await docs.doc(customer + "_pallet").set({ id: "pos", customer_code: customer, item: "Posição de pallet", valor_unit: 4 });
+      await docs.doc(customer + "_antigo").set({ ...linhaAntiga, id: "pecas", customer_code: customer });
+      const check = await previa({ ...pedido, customer_code: customer });
+      assert.equal("furniture_pallet_qty" in linhas(check).get("pos")!, customer !== SAFRA);
+      assert.equal(linhas(check).has("pecas"), customer === SAFRA);
+    }
+    await db.doc("billing_price_list/" + SAFRA + "_pallet").update({ furniture_pallet_detail: true });
+    const config = await previa({ ...pedido, customer_code: SAFRA });
+    assert.equal(linhas(config).get("pos")?.furniture_pallet_qty, null);
+    assert.equal(linhas(config).has("pecas"), false);
   });
 });
 

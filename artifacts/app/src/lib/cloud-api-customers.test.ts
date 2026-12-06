@@ -58,6 +58,25 @@ async function codes(path: string): Promise<string[]> {
   return body.items.map((item) => item.code);
 }
 
+it("a tabela de preços do cliente mantém a posição de pallet e os outros serviços ao retirar a contagem antiga de móveis", async () => {
+  const antiga = { grupo: "armazenamento", item: "→ Quantidade de móveis armazenados", unidade: "Peça(s)" };
+  readDocs.mockResolvedValue({ docs: [
+    document("posicao", { grupo: "armazenamento", item: "Posição Pallet – Armazenamento mensal", unidade: "Pallet/mês" }),
+    document("moveis", antiga),
+    document("produtos", { ...antiga, item: "→ Quantidade de produtos armazenados" }),
+    document("outro", { ...antiga, customer_code: "ACME" }),
+  ] });
+  async function listar(cliente: string) {
+    const resposta = await window.fetch("/api/billing/price-list", { headers: { "x-dute-cliente": cliente } });
+    expect(resposta.status).toBe(200);
+    const lista = await resposta.json();
+    expect(lista.total).toBe(lista.items.length);
+    return lista.items.map((item: { id: string }) => item.id).sort();
+  }
+  expect(await listar("BTG Pactual")).toEqual(["posicao", "produtos"]);
+  expect(await listar("ACME")).toEqual(["outro"]);
+});
+
 describe("lista de clientes do WMS", () => {
   it("esconde o prospect do Comercial (Configurações › Clientes, convite e Posições)", async () => {
     expect(await codes("/api/customers?limit=500")).toEqual(["BTG Pactual", "Itaú"]);

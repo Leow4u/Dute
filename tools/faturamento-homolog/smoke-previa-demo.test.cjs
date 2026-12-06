@@ -135,3 +135,158 @@ describe("consulta publicada do cliente da demonstração", () => {
     }
   });
 });
+
+describe("legado sem dependência de tarifas privadas", () => {
+  const { conferirPreviaLegada } = require("./smoke-previa-demo.cjs");
+  const doc = (id, data) => ({ id, get: (campo) => data[campo] });
+  const lpu = [
+    doc("fisico", { id: 2, item: "Posição Pallet – Armazenamento mensal" }),
+    doc("mobiliario", {
+      id: "antigo",
+      item: "→ Quantidade de móveis armazenados",
+      unidade: "peças",
+    }),
+    doc("outro", { item: "Entrega de volumes" }),
+    doc("arquivado", {
+      item: "Posição Pallet – Armazenamento mensal",
+      ativo: false,
+    }),
+  ];
+  const linha = { price_list_id: 2, qtde: 7, furniture_pallet_qty: null };
+  const review = { price_list_id: 2, furniture_pallet_qty: null };
+  async function executar(docs, itens, reviewItems, chamadas = []) {
+    return conferirPreviaLegada(sessoes.staff, docs, {
+      agora,
+      transporte: async (url, init) => {
+        chamadas.push({
+          url,
+          data: JSON.parse(init.body).data,
+          auth: init.headers.authorization,
+        });
+        return Response.json({
+          result: { ...previa, grupos: [{ itens }], review_items: reviewItems },
+        });
+      },
+    });
+  }
+
+  it("consulta apenas o cliente de demonstração no próximo mês e confere os IDs importados nas duas visões", async () => {
+    const chamadas = [];
+    await executar(lpu, [linha], [review], chamadas);
+    assert.deepEqual(
+      chamadas.map((c) => c.data),
+      [{ customer_code: "DEMO-BTG", competencia: "2027-01" }],
+    );
+    assert.equal(chamadas[0].auth, "Bearer abc");
+    assert.match(
+      chamadas[0].url,
+      /dute-homolog\.cloudfunctions\.net\/getBillingPreview$/,
+    );
+    await executar(
+      lpu,
+      [{ ...linha, furniture_pallet_qty: 3 }],
+      [{ ...review, furniture_pallet_qty: 3 }],
+    );
+  });
+
+  it("falha se o legado continua faturável, está na revisão, falta o detalhamento ou ele entra na linha errada", async () => {
+    for (const [linhas, rev] of [
+      [[linha, { price_list_id: "antigo" }], [review]],
+      [[linha], [review, { price_list_id: "antigo" }]],
+      [[{ price_list_id: 2, qtde: 7 }], [review]],
+      [[linha], [{ price_list_id: 2 }]],
+      [
+        [{ ...linha, furniture_pallet_qty: 8 }],
+        [{ ...review, furniture_pallet_qty: 8 }],
+      ],
+      [[{ ...linha, furniture_pallet_qty: 1 }], [review]],
+      [[linha, { price_list_id: "outro", furniture_pallet_qty: 0 }], [review]],
+    ])
+      await assert.rejects(executar(lpu, linhas, rev), /móveis/);
+  });
+
+  it("aceita o pai ativo com o filho arquivado ou com cadastro já corrigido", async () => {
+    for (const docs of [
+      [lpu[0]],
+      [
+        lpu[0],
+        doc("antigo", {
+          item: "Quantidade de móveis armazenados",
+          unidade: "peças",
+          archived: true,
+        }),
+      ],
+    ]) {
+      const chamadas = [];
+      assert.match(
+        await executar(docs, [linha], [review], chamadas),
+        /já corrigido/,
+      );
+      assert.deepEqual(
+        chamadas.map((c) => c.data.customer_code),
+        ["DEMO-BTG"],
+      );
+    }
+    await assert.rejects(
+      executar(
+        [
+          lpu[0],
+          doc("antigo", {
+            item: "Quantidade de móveis armazenados",
+            unidade: "peças",
+            ativo: false,
+          }),
+        ],
+        [linha, { price_list_id: "antigo" }],
+        [review],
+      ),
+      /ainda aparece/,
+    );
+  });
+
+  it("sem pai na demo, consulta somente a prévia futura da conta legada e valida o pai pelo nome", async () => {
+    const { LEGACY_BILLING_CUSTOMER } =
+      await import("../../functions/wms/src/domain/billing-scope.ts");
+    const pai = { ...linha, item: "Posição de pallet", grupo: "Armazenamento" };
+    const chamadas = [];
+    assert.match(await executar([], [pai], [review], chamadas), /conta legada/);
+    assert.deepEqual(
+      chamadas.map((c) => c.data),
+      [{ customer_code: LEGACY_BILLING_CUSTOMER, competencia: "2027-01" }],
+    );
+    await assert.rejects(
+      executar(
+        [],
+        [
+          pai,
+          {
+            price_list_id: "f",
+            item: "→ Quantidade de móveis armazenados",
+            unidade: "peças",
+          },
+        ],
+        [review],
+      ),
+      /ainda aparece/,
+    );
+    await assert.rejects(
+      executar([], [pai], [review, { price_list_id: "extra" }]),
+      /sem serviço/,
+    );
+    await assert.rejects(executar([lpu[1]], [], []), /inconclusivo/);
+  });
+
+  it("distingue um pai ambíguo na demo da falta dele", async () => {
+    const chamadas = [];
+    await assert.rejects(
+      executar(
+        [...lpu, doc("outra", { item: "Posição de pallet" })],
+        [],
+        [],
+        chamadas,
+      ),
+      /ambígua/,
+    );
+    assert.equal(chamadas.length, 0);
+  });
+});

@@ -90,7 +90,38 @@ describe("relatório de faturas", () => {
     assert.deepEqual(porServico.getRow(1).values.slice(1), ["Serviço", "Julho/2026", "Agosto/2026", "Setembro/2026", "Total"]);
     assert.deepEqual(porServico.getRow(4).values.slice(1), ["Total", 9800, 21400, 23900, 55100]);
     assert.equal(workbook.getWorksheet("Itens").rowCount, 7);
+    assert.equal(workbook.getWorksheet("Itens").getCell("F1").value, "Valor unitário", "layout histórico preservado");
     assert.equal(workbook.getWorksheet("Faturas").getCell("C2").value, "Paga em 30/07/2026");
     assert.equal(workbook.getWorksheet("Pedidos entregues").rowCount, 3);
+  });
+  it("mostra o subconjunto na própria linha de pallets sem recalcular a cobrança", async () => {
+    const periodo = "2026-04";
+    const linhas = [
+      { grupo: "armazenamento", item: "Armazenagem", qtde: 8, total: 136, valor_unit: 17, furniture_pallet_qty: 3 },
+      { grupo: "expedicao", item: "Despacho", qtde: 1, total: 21, valor_unit: 21 },
+    ];
+    const report = buildBillingReport({ customerCode: "DEMO", from: periodo, to: periodo, invoices: [
+      { status: "emitido", competencia: periodo, total: 157, lines: linhas },
+    ], trackings: [] });
+    const buffer = await billingReportWorkbook(report, "DEMO");
+    const ExcelJS = (await import("exceljs")).default;
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(buffer as unknown as ArrayBuffer);
+    const items = book.getWorksheet("Itens");
+    assert.equal(items.rowCount, 3);
+    assert.equal(items.getCell("F1").value, "Dos quais pallets de móveis");
+    assert.deepEqual(["E2", "F2", "G2", "H2", "F3"].map((key) => items.getCell(key).value), [8, 3, 17, 136, null]);
+    assert.equal(report.total, 157);
+    linhas[0] = { ...linhas[0], qtde: 0, total: 0, furniture_pallet_qty: 0 };
+    const zerada = buildBillingReport({ customerCode: "DEMO", from: periodo, to: periodo, invoices: [
+      { status: "pago", competencia: periodo, total: 21, lines: linhas },
+    ], trackings: [] });
+    assert.equal(zerada.invoices[0].lines[0].furniture_pallet_qty, 0);
+    assert.equal(zerada.total, 21);
+    assert.deepEqual(zerada.services.map((service) => service.label), ["Expedição"]);
+    const emptyMonth = new ExcelJS.Workbook();
+    await emptyMonth.xlsx.load(await billingReportWorkbook(zerada, "DEMO") as unknown as ArrayBuffer);
+    const storedRow = emptyMonth.getWorksheet("Itens");
+    assert.deepEqual(["E2", "F2", "G2", "H2"].map((key) => storedRow.getCell(key).value), [0, 0, null, null]);
   });
 });

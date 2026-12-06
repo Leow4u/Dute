@@ -20,5 +20,8 @@ for(const name of selected){
      await copyFile(join(root, 'lib/dominio/src', file), join(target, file));
    }
  }
+ if (name === 'wms') {
+   await copyFile(join(root, 'lib/dominio/src/billing-pallet-detail.ts'), join(target, 'billing-pallet-detail.ts'));
+ }
  await writeFile(join(target,'manifests.ts'),'// Gerado por tools/sync_api_shared.mjs\nexport const PLATFORM_ROUTES: Array<Record<string, any>> = '+JSON.stringify(manifests,null,2)+';\n');
 }

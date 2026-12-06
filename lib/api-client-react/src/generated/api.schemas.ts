@@ -356,6 +356,8 @@ export interface BillingConfigPatch {
 }
 
 export interface LineItem {
+  /** Subconjunto dos pallets cobrados. Nulo enquanto a ocupação por móveis estiver em aberto. */
+  furniture_pallet_qty?: number | null;
   /** @nullable */
   price_list_id?: string | number | null;
   grupo: string;
@@ -385,6 +387,7 @@ export interface BillingReviewEdit {
   price_list_id: string | number;
   override_qty: number | null;
   internal_note: string | null;
+  furniture_pallet_qty?: number | null;
 }
 
 export interface BillingReviewItem extends BillingReviewEdit {

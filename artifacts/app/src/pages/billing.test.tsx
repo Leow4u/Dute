@@ -20,6 +20,8 @@ const estado = vi.hoisted(() => ({
   cliente: "BTG Pactual",
   papel: "admin",
   origemParcial: false,
+  palletsNoMes: undefined as number | undefined,
+  emitida: false,
   servicosAdicionais: 0,
   quantidadesLegadas: {} as Record<number, number>,
   novaApuracaoAposSalvar: false,
@@ -50,22 +52,24 @@ function periodo(cliente: string, competencia = "2026-09") {
   const salvas = estado.salvas[chave] ?? [];
   const revisao = (id: number, original: number) => {
     const edit = salvas.find((r) => r.price_list_id === id);
-    return { price_list_id: id, suggested_qty: original, override_qty: edit?.override_qty ?? null, internal_note: edit?.internal_note ?? null,
+    const detalhe = id === 1 && estado.palletsNoMes !== undefined ? { furniture_pallet_qty: edit?.furniture_pallet_qty ?? null } : {};
+    return { ...detalhe, price_list_id: id, suggested_qty: original, override_qty: edit?.override_qty ?? null, internal_note: edit?.internal_note ?? null,
       pending_reason: estado.origemParcial && id === 1 && edit?.override_qty == null ? "Confirme a quantidade a cobrar. A apuração automática está incompleta." : null };
   };
   const extras = Array.from({ length: estado.servicosAdicionais }, (_, i) => revisao(i + 3, estado.quantidadesLegadas[i + 3] ?? 0));
-  const revisoes = [revisao(1, 1), revisao(2, 0), ...extras];
+  const revisoes = [revisao(1, estado.palletsNoMes ?? 1), revisao(2, 0), ...extras];
   const itens = [
-    { price_list_id: 1, item: "Posição palete", unidade: "posição", qtde: revisoes[0].override_qty ?? 1, valor_unit: TOTAL[cliente], auto: true, auto_source: "posicoes" },
+    { ...(estado.palletsNoMes === undefined ? {} : {furniture_pallet_qty: revisoes[0].furniture_pallet_qty}),
+      price_list_id: 1, item: "Posição palete", unidade: "posição", qtde: revisoes[0].override_qty ?? revisoes[0].suggested_qty, valor_unit: TOTAL[cliente], auto: true, auto_source: "posicoes" },
     { price_list_id: 2, item: "Etiquetagem", unidade: "peça", qtde: revisoes[1].override_qty ?? 0, valor_unit: 1.25, auto: false, auto_source: null },
     ...extras.map((r) => ({ price_list_id: r.price_list_id, item: `Serviço ${r.price_list_id}`, unidade: "peça", qtde: r.override_qty ?? r.suggested_qty, valor_unit: 1, auto: false, auto_source: null })),
   ].map((l) => ({ ...l, total: l.qtde * l.valor_unit }));
   const total = itens.reduce((sum, l) => sum + l.total, 0);
   return {
-    competencia, status: "aberto", custo_estoque: 0, ad_valorem_rate: 0, total,
+    competencia, status: estado.emitida ? "emitido" : "aberto", custo_estoque: 0, ad_valorem_rate: 0, total,
     grupos: [{ grupo: "Armazenagem", total, itens }],
     review_version: `v${estado.versoes[chave] ?? 1}-${cliente}`,
-    review_items: revisoes,
+    review_items: estado.emitida ? [] : revisoes,
     evidence: {posicoes: {source:"Contagem",status:estado.origemParcial ? "partial" : "verified",description:"Posições contadas no mês",record_count:1,unresolved_count:estado.origemParcial ? 1 : 0,
       references:[{id:"INV-123",quantity:1,date:"2026-09-08",stock_id:"store"}]}},
     emission: { can_emit: true, available_from: "2026-10-01" },
@@ -119,6 +123,8 @@ beforeEach(() => {
   estado.cliente = "BTG Pactual";
   estado.papel = "admin";
   estado.origemParcial = false;
+  estado.palletsNoMes = undefined;
+  estado.emitida = false;
   estado.servicosAdicionais = 0;
   estado.quantidadesLegadas = {};
   estado.novaApuracaoAposSalvar = false;
@@ -264,6 +270,93 @@ describe("o Fechamento do mês grava no cliente que mostra", () => {
     expect(estado.enviada?.review_items).toEqual([
       { price_list_id: 1, override_qty: 2, internal_note: "Inventário conciliado" },
     ]);
+  });
+
+  it("detalha os pallets de móveis na linha existente e preserva tarifa, quantidade cobrada e total", async () => {
+    estado.palletsNoMes = 8;
+    estado.papel = "financeiro";
+    await mostrar();
+    await esperar(() => textoDaTela().includes("Pallets de móveis não informados"), "a linha habilitada");
+    expect(container!.querySelectorAll("article")).toHaveLength(2);
+    const servico = container!.querySelector('article[aria-label="Posição palete"]')!;
+    const valores = [...servico.querySelectorAll("dd")].map((el) => el.textContent);
+    await act(async () => botao("Ajustar").click());
+    await digitar("Pallets de móveis", "3");
+    expect(container!.querySelector('a[href*="/faturamento/fatura"]')).toBeNull();
+    expect(textoDaTela()).not.toContain("obrigatório para publicar");
+    expect(textoDaTela()).not.toContain("Validar e publicar");
+    await act(async () => botao("Salvar quantidades").click());
+    await esperar(() => textoDaTela().includes("Pallets de móveis · 3 de 8 no total"), "o detalhamento relido");
+    expect(estado.enviada?.review_items).toEqual([{price_list_id:1,override_qty:null,internal_note:null,furniture_pallet_qty:3}]);
+    expect([...servico.querySelectorAll("dd")].map((el) => el.textContent)).toEqual(valores);
+    expect(container!.querySelectorAll("article")).toHaveLength(2);
+    await act(async () => botao("Lançar").click());
+    expect(container!.querySelector('article[aria-label="Etiquetagem"]')?.textContent).not.toContain("Pallets de móveis");
+  });
+
+  it("mantém zero explícito e permite limpar apenas o detalhamento sem mudar a quantidade original", async () => {
+    estado.palletsNoMes = 8;
+    estado.salvas["BTG Pactual/2026-09"] = [{price_list_id:1,override_qty:null,internal_note:null,furniture_pallet_qty:0}];
+    await mostrar();
+    await esperar(() => textoDaTela().includes("Pallets de móveis · 0 de 8 no total"), "zero confirmado");
+    await act(async () => botao("Ajustar").click());
+    expect(campo("Pallets de móveis").value).toBe("0");
+    await digitar("Pallets de móveis", "");
+    await act(async () => botao("Salvar quantidades").click());
+    await esperar(() => textoDaTela().includes("Pallets de móveis não informados"), "o detalhe removido");
+    expect(estado.enviada?.review_items).toEqual([{price_list_id:1,override_qty:null,internal_note:null,furniture_pallet_qty:null}]);
+  });
+
+  it("verifica valores inteiros e o limite pelo total em edição antes de salvar", async () => {
+    estado.palletsNoMes = 8;
+    await mostrar();
+    await esperar(() => textoDaTela().includes("Pallets de móveis não informados"), "o serviço de pallets");
+    await act(async () => botao("Ajustar").click());
+    for (const invalida of ["-1", "2.5", "9"]) {
+      await digitar("Pallets de móveis", invalida);
+      expect(campo("Pallets de móveis").getAttribute("aria-invalid")).toBe("true");
+      expect(botao("Salvar quantidades").getAttribute("aria-disabled")).toBe("true");
+    }
+    const moveis = campo("Pallets de móveis");
+    Object.defineProperty(moveis, "validity", { configurable: true, value: { badInput: true } });
+    await digitar("Pallets de móveis", "");
+    expect(moveis.getAttribute("aria-invalid")).toBe("true");
+    expect(botao("Salvar quantidades").getAttribute("aria-disabled")).toBe("true");
+    Reflect.deleteProperty(moveis, "validity");
+    await digitar("Pallets de móveis", "3");
+    await digitar("Quantidade de Posição palete", "2");
+    expect(campo("Pallets de móveis").getAttribute("aria-invalid")).toBe("true");
+    await digitar("Quantidade de Posição palete", "4.5");
+    expect(campo("Quantidade de Posição palete").getAttribute("aria-invalid")).toBe("true");
+    await digitar("Quantidade de Posição palete", "5");
+    expect(campo("Pallets de móveis").hasAttribute("aria-invalid")).toBe(false);
+    expect(estado.enviada).toBeNull();
+  });
+
+  it("exibe no histórico o detalhe congelado da linha habilitada, sem campos de edição ou serviço adicional", async () => {
+    estado.emitida = true;
+    estado.palletsNoMes = 8;
+    estado.salvas["BTG Pactual/2026-09"] = [{price_list_id:1,override_qty:null,internal_note:null,furniture_pallet_qty:3}];
+    await mostrar();
+    await esperar(() => textoDaTela().includes("Pallets de móveis · 3 de 8 no total"), "a fatura congelada");
+    expect(container!.querySelector('input[aria-label="Pallets de móveis"]')).toBeNull();
+    expect(container!.querySelectorAll("article")).toHaveLength(2);
+    expect(container!.querySelectorAll('article button')).toHaveLength(0);
+    await act(async () => container!.querySelector<HTMLInputElement>('[type="checkbox"]')!.click());
+    expect(container!.querySelectorAll("article")).toHaveLength(1);
+    expect(textoDaTela()).toContain("Pallets de móveis · 3 de 8 no total");
+  });
+
+  it("preserva um detalhamento zerado salvo ao lançar outro serviço", async () => {
+    estado.palletsNoMes = 8;
+    const anterior = {price_list_id:1,override_qty:null,internal_note:null,furniture_pallet_qty:0};
+    estado.salvas["BTG Pactual/2026-09"] = [anterior];
+    await mostrar();
+    await esperar(() => textoDaTela().includes("Pallets de móveis · 0 de 8 no total"), "a revisão");
+    await digitar("Quantidade de Etiquetagem", "1");
+    await act(async () => botao("Salvar quantidades").click());
+    await esperar(() => Boolean(container!.querySelector('a[href*="review_version=v2-"]')), "a outra linha gravada");
+    expect(estado.enviada?.review_items).toEqual([anterior, {price_list_id:2,override_qty:1,internal_note:null}]);
   });
 
   it("em 201 serviços envia só o novo ajuste e os lançamentos efetivos já salvos", async () => {

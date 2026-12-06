@@ -1,4 +1,5 @@
-import { GRUPOS } from "./billing-format";
+import { recordedFurniturePalletQty } from "@workspace/dominio";
+import { fmtNum, GRUPOS } from "./billing-format";
 
 /**
  * A fatura que vai para a cliente (e para o PDF) só mostra o que foi
@@ -10,6 +11,7 @@ import { GRUPOS } from "./billing-format";
 type AnyRecord = Record<string, unknown>;
 
 export type InvoiceLine = {
+  pallets?: StoragePallets;
   item: string;
   unidade: string;
   qtde: number;
@@ -25,7 +27,14 @@ export type InvoiceGroup = {
   lines: InvoiceLine[];
 };
 
+export type StoragePallets = { group: string; furniture: number; total: number };
+
+export function storagePalletLabel(pallets: StoragePallets) {
+  return `Pallets de móveis · ${fmtNum(pallets.furniture)} de ${fmtNum(pallets.total)} no total`;
+}
+
 export type InvoiceView = {
+  pallets?: StoragePallets;
   groups: InvoiceGroup[];
   total: number;
 };
@@ -76,19 +85,27 @@ function groupsFrom(source: AnyRecord): AnyRecord[] {
 }
 
 export function buildInvoiceView(source: AnyRecord): InvoiceView {
+  let pallets: StoragePallets | undefined;
   const groups = groupsFrom(source)
     .map((group) => {
       const key = text(group.grupo) || "outros";
-      const lines = (Array.isArray(group.itens) ? (group.itens as AnyRecord[]) : [])
-        .filter((line) => num(line.qtde) > 0)
-        .map((line) => ({
-          item: text(line.item) || "Serviço",
-          unidade: text(line.unidade),
-          qtde: num(line.qtde),
-          valorUnit: num(line.valor_unit),
-          total: num(line.total),
-          adValorem: isAdValoremLine(line, key),
-        }));
+      const items = Array.isArray(group.itens) ? group.itens as AnyRecord[] : [];
+      const lines: InvoiceLine[] = [];
+      for (const item of items) {
+        const quantity = num(item.qtde);
+        const furniture = recordedFurniturePalletQty(item);
+        const linePallets = furniture === undefined ? undefined : { group: key, furniture, total: quantity };
+        if (linePallets) pallets = linePallets;
+        if (quantity > 0) lines.push({
+          item: text(item.item) || "Serviço",
+          unidade: text(item.unidade),
+          qtde: quantity,
+          valorUnit: num(item.valor_unit),
+          total: num(item.total),
+          adValorem: isAdValoremLine(item, key),
+          ...(linePallets && { pallets: linePallets }),
+        });
+      }
       return {
         key,
         label: groupLabel(key, group.label),
@@ -110,5 +127,5 @@ export function buildInvoiceView(source: AnyRecord): InvoiceView {
     : typeof source.total === "number" && Number.isFinite(source.total)
       ? source.total
       : groups.reduce((sum, group) => sum + cents(group.total), 0) / 100;
-  return { groups, total };
+  return { groups, total, ...(pallets && { pallets }) };
 }

@@ -1,5 +1,6 @@
 import { HttpsError } from "firebase-functions/https";
 
+import { recordedFurniturePalletQty } from "../api/shared/billing-pallet-detail.js";
 import { portalInvoiceStatus } from "../api/shared/status-do-portal.js";
 import { competenciaOfInstant } from "../billing.js";
 
@@ -70,7 +71,7 @@ export function reportMonths(from: string, to: string) {
   return months;
 }
 
-export type ReportLine = { competencia: string; servico: string; item: string; unidade: string; qtde: number; valor_unit: number; total: number };
+export type ReportLine = { furniture_pallet_qty?: number; competencia: string; servico: string; item: string; unidade: string; qtde: number; valor_unit: number; total: number };
 
 export type ReportInvoice = {
   competencia: string;
@@ -106,15 +107,18 @@ export function reportInvoice(invoice: AnyRecord): ReportInvoice | null {
     const key = text(group.grupo) || "outros";
     const label = GROUP_LABELS[key] ?? (text(group.label) || key);
     for (const line of (Array.isArray(group.itens) ? group.itens : []) as AnyRecord[]) {
-      if (num(line.qtde) <= 0) continue;
+      const quantity = num(line.qtde);
+      const furniture = recordedFurniturePalletQty(line);
+      if (quantity <= 0 && furniture === undefined) continue;
       const total = num(line.total);
-      services.set(label, round((services.get(label) ?? 0) + total));
+      if (quantity > 0) services.set(label, round((services.get(label) ?? 0) + total));
       lines.push({
         competencia,
         servico: label,
         item: text(line.item) || "Serviço",
         unidade: text(line.unidade),
-        qtde: num(line.qtde),
+        qtde: quantity,
+        ...(furniture !== undefined && { furniture_pallet_qty: furniture }),
         valor_unit: num(line.valor_unit),
         total,
       });
@@ -254,16 +258,27 @@ export async function billingReportWorkbook(data: BillingReportData, generatedBy
   totalRow.font = { bold: true };
 
   const itens = workbook.addWorksheet("Itens");
+  const hasFurnitureCount = data.invoices.some((invoice) => invoice.lines.some((line) => line.furniture_pallet_qty !== undefined));
   header(itens, [
     { header: "Competência", key: "competencia", width: 16 },
     { header: "Serviço", key: "servico", width: 28 },
     { header: "Item", key: "item", width: 40 },
     { header: "Unidade", key: "unidade", width: 12 },
     { header: "Quantidade", key: "qtde", width: 12 },
+    ...(hasFurnitureCount ? [{ header: "Dos quais pallets de móveis", key: "furniture_pallet_qty", width: 28 }] : []),
     { header: "Valor unitário", key: "valor_unit", width: 16, money: true },
     { header: "Total", key: "total", width: 16, money: true },
   ]);
-  for (const invoice of data.invoices) for (const line of invoice.lines) itens.addRow({ ...line, competencia: monthLabel(line.competencia) });
+  for (const invoice of data.invoices) {
+    for (const line of invoice.lines) {
+      itens.addRow({
+        ...line,
+        competencia: monthLabel(line.competencia),
+        valor_unit: line.qtde > 0 ? line.valor_unit : null,
+        total: line.qtde > 0 ? line.total : null,
+      });
+    }
+  }
 
   const faturas = workbook.addWorksheet("Faturas");
   header(faturas, [

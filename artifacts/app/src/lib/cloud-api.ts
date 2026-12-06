@@ -22,7 +22,7 @@ import {
   type QuerySnapshot,
 } from "firebase/firestore";
 
-import { PAPEIS_DO_WMS, estagioDoCadastro, isPapel, livreParaOCliente, modulosContratados } from "@workspace/dominio";
+import { PAPEIS_DO_WMS, estagioDoCadastro, isLegacyFurniturePieceLine, isPapel, livreParaOCliente, modulosContratados, supportsFurniturePalletDetail } from "@workspace/dominio";
 import { escopoDasFaturasPublicadas } from "./portal/faturas-publicadas";
 import { recordStockId } from "./wms/stock-scope";
 import { clienteDaChamada, LEGACY_CUSTOMER_CODE } from "./active-customer";
@@ -3286,8 +3286,11 @@ async function route(
     const ref = collection(firestore, collectionNames.priceList);
     // No cadastro legado os itens sem código pertencem ao primeiro cliente.
     const rows = await getDocs(customer === LEGACY_CUSTOMER_CODE ? ref : query(ref, where("customer_code", "==", customer)));
-    const items = rows.docs.map(normalizeDoc)
-      .filter(item => (String(item.customer_code ?? "").trim() || LEGACY_CUSTOMER_CODE) === customer)
+    const customerItems = rows.docs.map(normalizeDoc)
+      .filter(item => (String(item.customer_code ?? "").trim() || LEGACY_CUSTOMER_CODE) === customer);
+    const furnitureDetail = supportsFurniturePalletDetail(customer, LEGACY_CUSTOMER_CODE, customerItems);
+    const items = customerItems
+      .filter(item => !furnitureDetail || !isLegacyFurniturePieceLine(item))
       .sort((left, right) => String(left.item ?? "").localeCompare(String(right.item ?? ""), "pt-BR"));
     return json({ items, total: items.length, has_more: false });
   }

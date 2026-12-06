@@ -18,7 +18,7 @@ import { Link } from "wouter";
 import { BotaoDeAcao } from "@/components/ui/botao-de-acao";
 import { Button } from "@/components/ui/button";
 import { Esqueleto } from "@/components/ui/esqueleto";
-import { edicaoSalva, quantidadeInvalida, revisarLinha, RevisaoDosServicos, type EdicaoDeLinha } from "@/components/billing/revisao-dos-servicos";
+import { edicaoSalva, revisarLinha, RevisaoDosServicos, type EdicaoDeLinha } from "@/components/billing/revisao-dos-servicos";
 import { Confirmacao } from "@/components/ui/confirmacao";
 import { FalhaDoClienteAtivo } from "@/components/layout/falha-do-cliente-ativo";
 import { FalhaNaLeitura } from "@/components/ui/erro-na-leitura";
@@ -171,8 +171,9 @@ export default function Billing() {
     return revisarLinha(linha, revisoes.get(id), data?.evidence?.[linha.auto_source ?? ""], rascunho?.linhas[id]);
   });
   const pendencias = itens.filter((i) => i.pendencia).length;
-  const ajustes = itens.filter((i) => i.ajustada).length;
+  const ajustes = itens.filter((i) => i.revisada).length;
   const excedeuAjustes = ajustes > LIMITE_DE_AJUSTES;
+  const quantidadesInvalidas = itens.some((i) => i.campoInvalido !== null);
 
   function alterarLinha(id: string, edicao: EdicaoDeLinha) {
     if (!atual || !aberto || !prepara || !revisao || !revisoes.has(id)) return;
@@ -180,7 +181,7 @@ export default function Billing() {
     setRascunhos((anteriores) => {
       const anterior = anteriores[escopo];
       const linhas = { ...anterior?.linhas };
-      if (!acoes.ocupada(escopo) && edicao.quantidade === salva.quantidade && edicao.motivo === salva.motivo) delete linhas[id];
+      if (!acoes.ocupada(escopo) && edicao.quantidade === salva.quantidade && edicao.motivo === salva.motivo && edicao.palletsDeMoveis === salva.palletsDeMoveis) delete linhas[id];
       else linhas[id] = edicao;
       const proximos = { ...anteriores };
       if (Object.keys(linhas).length) proximos[escopo] = { versao: anterior?.versao ?? revisao, linhas };
@@ -232,25 +233,32 @@ export default function Billing() {
     toast({ title, description: humanApiError(err, "Tente novamente em instantes."), variant: "destructive" });
 
   const handleSave = () => {
-    if (!atual || !prepara || !aberto || !revisao || !rascunho || mudouNoServidor || excedeuAjustes || itens.some((i) => quantidadeInvalida(i.edicao))) return;
+    if (!atual || !prepara || !aberto || !revisao || !rascunho || mudouNoServidor || excedeuAjustes || quantidadesInvalidas) return;
     const revisaoCompleta = (data?.review_items ?? []).map((rev) => {
       const edit = rascunho.linhas[String(rev.price_list_id)] ?? edicaoSalva(rev);
       return {
         price_list_id: rev.price_list_id,
         override_qty: edit.quantidade === null ? null : Number(edit.quantidade),
         internal_note: edit.motivo.trim() || null,
+        ...(rev.furniture_pallet_qty === undefined ? {} : {
+          furniture_pallet_qty: edit.palletsDeMoveis === null ? null : Number(edit.palletsDeMoveis),
+        }),
       };
     });
     // O servidor substitui os ajustes do mês. Inclui lançamentos anteriores e notas legadas,
     // omite as linhas que seguem a apuração e conserva zero como ajuste explícito.
-    const review_items = revisaoCompleta.filter((item) => item.override_qty !== null || item.internal_note !== null);
+    const review_items = revisaoCompleta.filter((item) => {
+      if (item.override_qty !== null || item.internal_note !== null || item.furniture_pallet_qty != null) return true;
+      // Uma limpeza explícita distingue este cliente de versões antigas do painel, que desconhecem o campo.
+      return item.furniture_pallet_qty === null && revisoes.get(String(item.price_list_id))?.furniture_pallet_qty != null;
+    });
     const reconhecer = (lido: PeriodResult) => {
       const gravada = versoesGravadas.current.get(escopo);
       if (gravada && lido.review_version !== gravada) return false;
       const atuais = new Map((lido.review_items ?? []).map((r) => [String(r.price_list_id), r]));
       const conferido = revisaoCompleta.every((rev) => {
         const r = atuais.get(String(rev.price_list_id));
-        return r && r.override_qty === rev.override_qty && r.internal_note === rev.internal_note;
+        return r && r.override_qty === rev.override_qty && r.internal_note === rev.internal_note && r.furniture_pallet_qty === rev.furniture_pallet_qty;
       });
       if (!conferido || !lido.review_version) return false;
       const versao = lido.review_version;
@@ -472,7 +480,7 @@ export default function Billing() {
             <div className="flex flex-col gap-2">
                 {aberto && prepara && (dirty || estadoDoSalvar !== "repouso") && <SaiComOFoco alvo={idDaFatura}>
                   <BotaoDeAcao estado={estadoDoSalvar} icone={<Save aria-hidden="true" />} className="min-h-11"
-                    bloqueado={Boolean(excedeuAjustes || mudouNoServidor || itens.some((i) => quantidadeInvalida(i.edicao)))}
+                    bloqueado={Boolean(excedeuAjustes || mudouNoServidor || quantidadesInvalidas)}
                     rotulo="Salvar quantidades" andamento="Salvando…" sucesso="Quantidades salvas" erro="Quantidades não salvas" onClick={handleSave} />
                 </SaiComOFoco>}
                 {podeAbrirPrevia ? <Button asChild variant="outline" className="min-h-11">
