@@ -17,17 +17,17 @@ const PAGES = {
   ],
   institucional: ["/portal/estoque", "/portal/pedidos"],
   wms: [
-    "/dashboard", "/estoque", "/estoque/posicoes", "/estoque/mapa", "/pedidos",
-    "/pedidos/lista", "/wms/receber", "/wms/contagem", "/catalogo",
+    "/estoque", "/estoque/posicoes", "/estoque/mapa", "/pedidos", "/pedidos/lista",
+    "/wms/receber", "/wms/contagem", "/wms/contagem/abertura", "/catalogo/saldos",
   ],
   financeiro: [
-    "/faturamento", "/financeiro", "/financeiro/a-faturar", "/financeiro/a-receber",
+    "/dashboard", "/faturamento", "/financeiro", "/financeiro/a-faturar", "/financeiro/a-receber",
     "/financeiro/faturas", "/financeiro/relatorios",
   ],
   comercial: ["/comercial", "/comercial/orcamentos", "/comercial/contratos"],
   operacao: ["/campo"],
   staff: ["/operacao", "/operacao/agenda", "/operacao/demandas"],
-  suporte: ["/configuracoes/sistema"],
+  suporte: ["/configuracoes/sistema", "/catalogo"],
   rh: ["/rh", "/rh/pessoas"],
   admin: ["/configuracoes", "/configuracoes/conta", "/reports", "/agente", "/agente/painel"],
   owner: ["/faturamento/tabela", "/estoque/gerenciar", "/configuracoes/integracoes", "/configuracoes/pessoas"],
@@ -56,6 +56,10 @@ const CONTROLS = [
   '[role="button"]', '[role="tab"]', '[role="checkbox"]', '[role="combobox"]',
   '[role="radio"]', '[role="switch"]', '[role="menuitem"]', '[role="option"]',
 ].join(",");
+const INDICATORS = {
+  busy: '[aria-busy="true"],[data-carregando-tela],[data-fantasmas][data-visivel],[data-linha-de-estado][data-estado="carregando"]',
+  failed: "[data-falha-na-leitura],[data-falha-na-secao]",
+};
 const OPEN_STATES = {
   "/portal/estoque": "filtros",
   "/faturamento/tabela": "novo_item",
@@ -82,15 +86,16 @@ function readOnlyRequest(request) {
     || host === "identitytoolkit.googleapis.com" && url.pathname === "/v1/accounts:lookup";
 }
 
-function browserStatus() {
+function browserStatus(indicators) {
   const visible = (el) => el.getClientRects().length && getComputedStyle(el).visibility !== "hidden" && !el.closest('[hidden],[inert],[aria-hidden="true"]');
-  const count = (selector) => Array.from(document.querySelectorAll(selector)).filter(visible).length;
+  const main = Array.from(document.querySelectorAll('main,[role="main"]')).filter(visible).at(-1);
+  const scope = main || document;
+  const hasIndicator = (selector) => scope.matches?.(selector) || Array.from(scope.querySelectorAll(selector)).some(visible);
   const headings = Array.from(document.querySelectorAll("h1,h2,[role=heading]")).filter(visible);
   if (headings.some((el) => /^página não encontrada$/i.test(el.textContent.trim()))) return "nao_encontrada";
   if (headings.some((el) => /^(sem acesso|acesso (negado|restrito)|módulo (não liberado|indisponível)|nenhum estoque liberado)$/i.test(el.textContent.trim()))) return "sem_acesso";
-  if (count("[data-falha-na-leitura],[data-falha-na-secao]")) return "falha_leitura";
-  if (count('[data-carregando-tela],[data-fantasmas][data-visivel],[data-linha-de-estado][data-estado="carregando"]')) return "inconclusiva";
-  const main = Array.from(document.querySelectorAll('main,[role="main"]')).filter(visible).at(-1);
+  if (hasIndicator(indicators.failed)) return "falha_leitura";
+  if (hasIndicator(indicators.busy)) return "inconclusiva";
   return main && main.innerText.trim() && headings.length ? "medido" : "inconclusiva";
 }
 
@@ -98,7 +103,7 @@ async function pageStatus(page, route) {
   const url = new URL(page.url());
   if (url.origin !== HML || url.pathname === "/sign-in") return "sessao_indisponivel";
   if (url.pathname.replace(/\/$/, "") !== route) return "redirecionada";
-  return page.evaluate(browserStatus);
+  return page.evaluate(browserStatus, INDICATORS);
 }
 
 async function settle(page, route, timeout = 9000) {
@@ -124,7 +129,7 @@ async function contentRoot(page, state) {
 
 // Executada dentro do navegador. Somente indicadores numéricos e índices de
 // controles retornam à automação. Conteúdo, nomes acessíveis, URLs e valores não saem da página.
-function geometry(root, selector) {
+function geometry(root, {selector, indicators}) {
   const doc = document.documentElement;
   const vw = doc.clientWidth;
   const vh = window.innerHeight;
@@ -192,8 +197,8 @@ function geometry(root, selector) {
     headingsH1: elements('h1,[role="heading"][aria-level="1"]').length,
     paragraphsOver240: elements("p").filter((el) => el.innerText.trim().length > 240).length,
     wordsFirstViewport: 0, smallTextFirstViewport: 0,
-    loadingIndicators: elements('[aria-busy="true"],[data-carregando-tela],[data-fantasmas][data-visivel]').length,
-    readErrors: elements("[data-falha-na-leitura],[data-falha-na-secao]").length,
+    loadingIndicators: elements(indicators.busy).length + Number(root.matches(indicators.busy)),
+    readErrors: elements(indicators.failed).length + Number(root.matches(indicators.failed)),
     blockedWrites: 0, unclassifiedRequestsBlocked: 0,
   };
   metrics.internalScrollers = [root, ...root.querySelectorAll("*")].filter((el) => !pageScrollers.has(el) && el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1 && visible(el) && scrollable(el)).length;
@@ -267,7 +272,7 @@ function geometry(root, selector) {
 async function measure(page, state, blocked) {
   const root = await contentRoot(page, state);
   await root.waitFor({state: "visible", timeout: 2500});
-  const {metrics, indices} = await root.evaluate(geometry, CONTROLS);
+  const {metrics, indices} = await root.evaluate(geometry, {selector: CONTROLS, indicators: INDICATORS});
   const nameRoles = ["link", "button", "textbox", "searchbox", "spinbutton", "combobox", "checkbox", "radio", "switch", "tab", "menuitem", "option"];
   const names = await Promise.all(nameRoles.map((role) => root.getByRole(role, {name: "", exact: true}).count()));
   metrics.controlsWithoutName = names.reduce((sum, count) => sum + count, 0);
@@ -283,6 +288,13 @@ async function measure(page, state, blocked) {
   }
   Object.assign(metrics, blocked());
   return metrics;
+}
+
+function measuredStatus(status, metrics) {
+  if (metrics.blockedWrites || metrics.unclassifiedRequestsBlocked) return "inconclusiva";
+  if (metrics.readErrors) return "falha_leitura";
+  if (metrics.loadingIndicators) return "inconclusiva";
+  return status;
 }
 
 async function resetViewport(page, size) {
@@ -314,7 +326,7 @@ async function expandedState(page, state, blocked) {
       if (el.tagName !== "DETAILS" || !el.open) throw new Error("detalhe-fechado");
     });
     const metrics = await measure(page, state, blocked);
-    return {status: metrics.blockedWrites || metrics.unclassifiedRequestsBlocked ? "inconclusiva" : "medido", metrics};
+    return {status: measuredStatus("medido", metrics), metrics};
   } catch {
     return {status: "inconclusiva", metrics: null};
   } finally {
@@ -360,7 +372,7 @@ async function visit(page, role, route, writes) {
       if (status === "inconclusiva") status = await settle(page, route, 1600);
       if (["medido", "falha_leitura", "inconclusiva"].includes(status)) {
         metrics = await measure(page, "pagina", blocked);
-        if (status === "medido" && (metrics.blockedWrites || metrics.unclassifiedRequestsBlocked || metrics.loadingIndicators)) status = "inconclusiva";
+        status = measuredStatus(status, metrics);
       }
     } catch {
       status = "inconclusiva";
@@ -389,6 +401,7 @@ function summarize(screens) {
 async function run(ctx) {
   if (ctx.baseURL !== HML) throw new Error("destino-invalido");
   const screens = [];
+  const sessionErrors = new Map();
   let nextRole = 0;
   // Cada papel tem sua página autenticada. Limita o número de sessões em
   // navegação simultânea e mantém os três viewports sobre os mesmos dados.
@@ -396,7 +409,8 @@ async function run(ctx) {
     while (nextRole < ROLES.length) {
       const role = ROLES[nextRole++];
       let page;
-      try { page = await ctx.page(role); } catch {
+      try { page = await ctx.page(role); } catch (error) {
+        sessionErrors.set(role, error);
         for (const route of PAGES[role]) screens.push(...unavailable(role, route, "sessao_indisponivel"));
         continue;
       }
@@ -438,7 +452,10 @@ async function run(ctx) {
   // O relatório é gravado mesmo se a coleta de um perfil inteiro ficar bloqueada.
   for (const role of ROLES) {
     const sampled = screens.some((s) => s.role === role && s.status === "medido");
-    await ctx.step("telas-" + role, async () => { if (!sampled) throw new Error("sem-tela-medida"); }, role);
+    await ctx.step("telas-" + role, async () => {
+      if (sessionErrors.has(role)) throw sessionErrors.get(role);
+      if (!sampled) throw new Error("sem-tela-medida");
+    }, role);
   }
   return report;
 }

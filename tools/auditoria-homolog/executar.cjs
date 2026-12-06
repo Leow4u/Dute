@@ -97,13 +97,27 @@ const stages = new Set([
   "metadata-storage",
   "identidade-campo",
   "upload-campo",
+  "documento-rota",
+  "documento-redirecionado",
+  "documento-leitura",
+  "documento-nao-encontrado",
+  "documento-renderizacao",
+  "documento-item",
+  "documento-preco",
+  "documento-captura",
+  "rh-abrir-ficha",
+  "rh-aplicar-admissao",
+  "rh-reler-admissao",
+  "financeiro-abrir-fila",
+  "financeiro-ler-competencia",
 ]);
 async function atStage(stage, work) {
   assert.ok(stages.has(stage));
   try {
     return await work();
   } catch (error) {
-    if (error instanceof Error) error.auditStage = stage;
+    if (error instanceof Error && !stages.has(error.auditStage))
+      error.auditStage = stage;
     throw error;
   }
 }
@@ -416,56 +430,97 @@ function browserAccess(browser, accounts, s, otherCustomerCode, privateDir) {
       viewport: { width: 1440, height: 950 },
       serviceWorkers: "block",
     });
-    // A escolha é persistida por UID, como o seletor de cliente do próprio app.
-    if (origin === baseURL)
-      await context.addInitScript(
-        ({ uid, customer, appOrigin }) => {
-          if (location.origin === appOrigin)
-            localStorage.setItem("dute.active-customer." + uid, customer);
-        },
-        {
-          uid: account.uid,
-          appOrigin: origin,
-          customer: key === "other" ? otherCustomerCode : s.customerCode,
-        },
-      );
-    const page = await context.newPage();
-    page.setDefaultTimeout(18000);
-    await atStage("pagina-login", async () => {
-      await page.goto(origin + (origin === zapURL ? "/" : "/sign-in"), {
-        waitUntil: "domcontentloaded",
-      });
-      assert.equal(new URL(page.url()).origin, origin);
-    });
-    const email = page.getByLabel("E-mail", { exact: true }),
-      password = page.getByLabel("Senha", { exact: true });
-    await atStage("formulario-login", async () => {
-      await email.fill(account.email);
-      await password.fill(account.password);
-    });
-    await atStage("identidade-login", async () => {
-      const [res] = await Promise.all([
-        page.waitForResponse(
-          (r) =>
-            r.request().method() === "POST" &&
-            r
-              .url()
-              .startsWith(
-                "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?",
-              ),
-        ),
-        page.getByRole("button", { name: "Entrar", exact: true }).click(),
-      ]);
-      assert.ok(res.ok() && (await res.json()).localId === account.uid);
-    });
-    await atStage("destino-login", async () => {
+    try {
+      // A escolha é persistida por UID, como o seletor de cliente do próprio app.
       if (origin === baseURL)
-        await page.waitForURL(
-          (u) => u.origin === baseURL && u.pathname !== "/sign-in",
+        await context.addInitScript(
+          ({ uid, customer, appOrigin }) => {
+            if (location.origin === appOrigin)
+              localStorage.setItem("dute.active-customer." + uid, customer);
+          },
+          {
+            uid: account.uid,
+            appOrigin: origin,
+            customer: key === "other" ? otherCustomerCode : s.customerCode,
+          },
         );
-      else await email.waitFor({ state: "hidden" });
-    });
-    return page;
+      const page = await context.newPage();
+      page.setDefaultTimeout(18000);
+      await atStage("pagina-login", async () => {
+        await page.goto(origin + (origin === zapURL ? "/" : "/sign-in"), {
+          waitUntil: "domcontentloaded",
+        });
+        assert.equal(new URL(page.url()).origin, origin);
+      });
+      const email = page.getByLabel("E-mail", { exact: true }),
+        password = page.getByLabel("Senha", { exact: true });
+      await atStage("formulario-login", async () => {
+        if (origin === baseURL) {
+          // A página oficial pode renderizar antes da hidratação. O alternador vazio
+          // confirma que o formulário já responde sem depender de pausas fixas.
+          const show = page.getByRole("button", {
+            name: "Mostrar senha",
+            exact: true,
+          });
+          const hide = page.getByRole("button", {
+            name: "Ocultar senha",
+            exact: true,
+          });
+          const deadline = Date.now() + 20000;
+          while (!(await hide.isVisible()) && Date.now() < deadline) {
+            await show.click();
+            await hide
+              .waitFor({ state: "visible", timeout: 1500 })
+              .catch(() => {});
+          }
+          await hide.click();
+          await page.locator('input#senha[type="password"]').waitFor();
+        }
+        await email.fill(account.email);
+        await password.fill(account.password);
+      });
+      await atStage("identidade-login", async () => {
+        await Promise.all([
+          page
+            .waitForResponse(
+              (r) =>
+                r.request().method() === "POST" &&
+                r
+                  .url()
+                  .startsWith(
+                    "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?",
+                  ),
+            )
+            .then(async (res) => {
+              if (!res.ok()) {
+                const reason = (await res.json().catch(() => null))?.error
+                  ?.message;
+                const limited =
+                  res.status() === 429 ||
+                  (typeof reason === "string" &&
+                    reason.startsWith("TOO_MANY_ATTEMPTS_TRY_LATER"));
+                throw Object.assign(new Error("Login recusado."), {
+                  code: limited ? "resource-exhausted" : "unauthenticated",
+                });
+              }
+              // Validar a resposta imediatamente: o site recarrega ao entrar.
+              assert.equal((await res.json()).localId, account.uid);
+            }),
+          page.getByRole("button", { name: "Entrar", exact: true }).click(),
+        ]);
+      });
+      await atStage("destino-login", async () => {
+        if (origin === baseURL)
+          await page.waitForURL(
+            (u) => u.origin === baseURL && u.pathname !== "/sign-in",
+          );
+        else await email.waitFor({ state: "hidden" });
+      });
+      return page;
+    } catch (error) {
+      await context.close().catch(() => {});
+      throw error;
+    }
   }
   function page(role, url = baseURL) {
     const origin = new URL(url).origin;
@@ -754,6 +809,7 @@ async function main() {
           trackQuery: tracker.trackQuery,
           cleanup: tracker.cleanup,
           call,
+          atStage,
           ...(scenario === "campo"
             ? {
                 uploadFieldPhoto:

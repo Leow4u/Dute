@@ -58,23 +58,68 @@ async function inventory(ctx, role) {
   return result.inventory;
 }
 
+async function selectPortalStock(page, ctx, name) {
+  const url = new URL("/portal/estoque", ctx.baseURL);
+  await page.goto(url.href, { waitUntil: "domcontentloaded" });
+  assert.equal(new URL(page.url()).origin, url.origin);
+  const choice = page.getByRole("button", { name, exact: true });
+  const compact = page.getByRole("button", { name: "Selecionar estoque", exact: true });
+  const group = page.getByRole("button", { name: "Estoque", exact: true });
+  await choice.or(compact).or(group).first().waitFor(until);
+  if (await compact.isVisible()) {
+    await compact.click();
+    await page.getByRole("menuitem", { name, exact: true }).click();
+  } else {
+    if (!(await choice.isVisible())) await group.click();
+    await choice.click();
+  }
+  await page.getByRole("heading", { name: "Estoque · " + name, exact: true }).waitFor(until);
+}
+
 async function inspectPortal(ctx, role, item, excluded) {
-  const allowed = await ctx.call(role, "listCustomerStocks", { customer_code: ctx.customerCode });
-  assert.deepEqual(allowed.stocks.map((s) => s.stock_id), [role]);
-  const rows = await inventory(ctx, role);
-  assert.ok(rows.some((r) => r.sku_code === item.sku));
-  assert.ok(!rows.some((r) => r.sku_code === excluded.sku));
-  const page = await ctx.page(role);
-  await page.goto(new URL("/portal/estoque", ctx.baseURL).href);
-  const search = page.getByRole("textbox", { name: "Buscar por nome ou código" });
-  await search.waitFor(until);
-  await search.fill(excluded.code);
-  await page.getByTestId("client-module-scroll").getByText("Nenhum produto encontrado", { exact: true }).waitFor(until);
-  await search.fill(item.code);
-  const card = page.getByTestId("stock-card").filter({ hasText: item.name });
-  await card.waitFor(until);
-  assert.equal(await card.count(), 1);
-  await ctx.capture(page, "catalogo-" + role, card);
+  const label = "estoque-portal-" + role;
+  const api = await ctx.step("estoque-acesso-" + role, async () => {
+    const allowed = await ctx.call(role, "listCustomerStocks", { customer_code: ctx.customerCode });
+    assert.deepEqual(allowed.stocks.map((s) => s.stock_id), [role]);
+    const rows = await inventory(ctx, role);
+    assert.ok(rows.some((r) => r.sku_code === item.sku));
+    assert.ok(!rows.some((r) => r.sku_code === excluded.sku));
+  }, role);
+  if (!api) {
+    ctx.skip(label, "consulta-de-acesso-indisponivel", role);
+    return;
+  }
+  let page;
+  const loggedIn = await ctx.step("estoque-login-" + role, async () => {
+    page = await ctx.page(role);
+  }, role);
+  if (!loggedIn) {
+    ctx.skip(label, "login-indisponivel", role);
+    return;
+  }
+  const selected = await ctx.step("estoque-selecionar-" + role, () =>
+    selectPortalStock(page, ctx, role === STR ? "STORE" : "INSTITUCIONAL"), role);
+  if (!selected) {
+    ctx.skip(label, "selecao-de-estoque-indisponivel", role);
+    return;
+  }
+  const present = await ctx.step("estoque-item-proprio-" + role, async () => {
+    const search = page.getByRole("textbox", { name: "Buscar por nome ou código" });
+    await search.fill(item.code);
+    const card = page.getByTestId("stock-card").filter({ hasText: item.name });
+    await card.waitFor(until);
+    assert.equal(await card.count(), 1);
+    await ctx.capture(page, "catalogo-" + role, card);
+  }, role);
+  if (!present) {
+    ctx.skip(label, "item-sintetico-indisponivel", role);
+    return;
+  }
+  await ctx.step(label, async () => {
+    await page.getByRole("textbox", { name: "Buscar por nome ou código" }).fill(excluded.code);
+    await page.getByTestId("client-module-scroll").getByText("Nenhum produto encontrado", { exact: true }).waitFor(until);
+    assert.equal(await page.getByTestId("stock-card").count(), 0);
+  }, role);
 }
 
 async function request(ctx, stock, type, label, items, extra = {}) {
@@ -121,7 +166,7 @@ async function run(ctx) {
   assert.notEqual(newCode, ctx.item.code);
   const stores = [[STR, ctx.item, ctx.institutionalItem], [INS, ctx.institutionalItem, ctx.item]];
   for (const [role, item, other] of stores) {
-    await ctx.step("estoque-portal-" + role, () => inspectPortal(ctx, role, item, other), role);
+    await inspectPortal(ctx, role, item, other);
   }
   await ctx.step("estoque-isolamento-cliente", async () => {
     const peer = await ctx.call("other", "readPortalStockData", { customer_code: ctx.otherCustomerCode });

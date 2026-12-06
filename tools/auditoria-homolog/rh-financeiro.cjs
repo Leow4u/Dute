@@ -39,6 +39,7 @@ async function runRh(ctx) {
         ctx.trackQuery(collection, "actor.uid", ctx.users.rh.uid, rhDatabase);
       const initial = await readFicha(ctx, "rh", id);
       assert.equal(initial.colaborador.nome, name);
+      assert.equal(initial.colaborador.vinculo, "proprio");
       assert.equal(initial.datas_do_vinculo, null);
       assert.equal(initial.registros.length, 0);
     },
@@ -65,10 +66,13 @@ async function runRh(ctx) {
 
   const view = async () => {
     const page = await ctx.page("rh");
-    await page.goto(
-      ctx.baseURL + "/rh/ficha?colaborador=" + encodeURIComponent(id),
-    );
-    await page.getByRole("heading", { name, exact: true }).waitFor(wait);
+    await ctx.atStage("rh-abrir-ficha", async () => {
+      await page.goto(
+        ctx.baseURL + "/rh/ficha?colaborador=" + encodeURIComponent(id),
+        { waitUntil: "domcontentloaded" },
+      );
+      await page.getByRole("heading", { name, exact: true }).waitFor(wait);
+    });
     return page;
   };
   const day = localDay();
@@ -76,24 +80,50 @@ async function runRh(ctx) {
     "rh-admissao-pela-tela-e-releitura",
     async () => {
       const page = await view();
-      await page
-        .getByRole("button", { name: "Datas do vínculo", exact: true })
-        .click();
-      const form = page.getByRole("form", { name: "Datas do vínculo" });
-      await form.getByLabel("Admissão", { exact: true }).fill(day);
-      await form.getByRole("button", { name: "Salvar", exact: true }).click();
-      await form.waitFor({ state: "hidden", ...wait });
-      const reread = await readFicha(ctx, "rh", id);
-      assert.equal(reread.datas_do_vinculo?.admissao, day);
-      assert.equal(reread.datas_do_vinculo.edicao, 1);
+      await ctx.atStage("rh-aplicar-admissao", async () => {
+        await page
+          .getByRole("button", { name: "Datas do vínculo", exact: true })
+          .click();
+        const form = page.getByRole("form", { name: "Datas do vínculo" });
+        await form.getByLabel("Admissão", { exact: true }).fill(day);
+        const [saved] = await Promise.all([
+          page.waitForResponse(
+            (r) =>
+              r.request().method() === "POST" &&
+              new URL(r.url()).pathname.endsWith("/saveRhVinculo"),
+            wait,
+          ),
+          form.getByRole("button", { name: "Salvar", exact: true }).click(),
+        ]);
+        const body = await saved.json();
+        if (!saved.ok()) {
+          const status = String(body?.error?.status ?? "")
+            .toLowerCase()
+            .replaceAll("_", "-");
+          throw Object.assign(
+            new Error("A gravação da admissão foi recusada."),
+            { code: status },
+          );
+        }
+        assert.equal(body?.result?.colaborador_id, id);
+        await form.waitFor({ state: "hidden", ...wait });
+      });
+      await ctx.atStage("rh-reler-admissao", async () => {
+        const reread = await readFicha(ctx, "rh", id);
+        assert.equal(reread.datas_do_vinculo?.admissao, day);
+        assert.equal(reread.datas_do_vinculo.edicao, 1);
+      });
       await view();
-      await ctx.capture(
-        page,
-        "rh-admissao",
-        page.locator("header").filter({
+      await ctx.atStage("rh-reler-admissao", async () => {
+        const header = page.locator("header").filter({
           has: page.getByRole("heading", { name, exact: true }),
-        }),
-      );
+        });
+        const dateShown = day.split("-").reverse().join("/");
+        await header
+          .getByText("Admissão " + dateShown, { exact: true })
+          .waitFor(wait);
+        await ctx.capture(page, "rh-admissao", header);
+      });
     },
     "rh",
   );
@@ -228,13 +258,51 @@ async function runFinanceiro(ctx) {
     "financeiro-localiza-e-revisa-armazenagem-na-fila",
     async () => {
       const page = await ctx.page("financeiro");
-      await page.goto(ctx.baseURL + "/financeiro/a-faturar");
-      await page.getByRole("searchbox", { name: "Buscar" }).fill(customer);
-      const group = page.getByRole("group", { name: customer, exact: true });
-      await group.waitFor(wait);
-      const warehouse = group.getByText("Armazenagem 03/2024", { exact: true });
-      await warehouse.waitFor(wait);
-      await ctx.capture(page, "financeiro-armazenagem", group);
+      await ctx.atStage("financeiro-abrir-fila", async () => {
+        await page.goto(ctx.baseURL + "/financeiro/a-faturar", {
+          waitUntil: "domcontentloaded",
+        });
+        await page
+          .getByRole("heading", { name: "A faturar", exact: true })
+          .waitFor(wait);
+        await page
+          .getByRole("searchbox", { name: "Buscar", exact: true })
+          .fill(customer);
+      });
+      await ctx.atStage("financeiro-ler-competencia", async () => {
+        const ready = page.getByRole("region", {
+          name: "Prontas para faturar",
+          exact: true,
+        });
+        const group = ready.getByRole("group", { name: customer, exact: true });
+        const warehouse = group.getByText("Armazenagem 03/2024", {
+          exact: true,
+        });
+        try {
+          await warehouse.waitFor(wait);
+        } catch (error) {
+          if (
+            await ready
+              .getByText("Não foi possível carregar a fila.", { exact: true })
+              .isVisible()
+          )
+            throw Object.assign(
+              new Error("A consulta da fila falhou na tela."),
+              { code: "unavailable" },
+            );
+          if (
+            await ready
+              .getByText(/^(Nada a faturar|Nada encontrado)$/)
+              .isVisible()
+          )
+            throw Object.assign(
+              new Error("A competência do ensaio não apareceu na fila."),
+              { code: "not-found" },
+            );
+          throw error;
+        }
+        await ctx.capture(page, "financeiro-armazenagem", group);
+      });
     },
     "financeiro",
   );
