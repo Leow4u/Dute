@@ -10,8 +10,7 @@ const estado = vi.hoisted(() => ({
     enabled: true, managed: false, loading: false, error: null as Error | null,
     accessKey: "uid_cliente:store", stocks: [{ id: "store", name: "STORE" }], select: vi.fn(),
   },
-  leituras: vi.fn(),
-  filtro: vi.fn(),
+  consultaDireta: vi.fn(),
   buscar: vi.fn(),
   documentos: [] as Array<Record<string, unknown>>,
   marcar: vi.fn(async () => ({ lidos_ate: "2026-11-04T12:00:00.000Z" })),
@@ -23,14 +22,9 @@ vi.mock("@/lib/auth", () => ({
 vi.mock("@/lib/portal/stock-context", () => ({ usePortalStock: () => estado.acesso }));
 vi.mock("firebase/firestore", async (importOriginal) => ({
   ...await importOriginal<typeof import("firebase/firestore")>(),
-  collection: vi.fn(), query: vi.fn(), where: estado.filtro,
+  collection: estado.consultaDireta,
 }));
 vi.mock("@/lib/operacao/leitura", () => ({
-  useLeitura: (chave: string | null, consulta: (db: unknown) => unknown, mapear: (id: string, dados: Record<string, unknown>) => unknown) => {
-    estado.leituras(chave);
-    if (chave) consulta({});
-    return { itens: chave ? estado.documentos.map((dados, indice) => mapear(`ntf_${indice}`, dados)).filter(Boolean) : null, erro: false };
-  },
   useDocumento: () => ({ item: null, erro: false }),
 }));
 vi.mock("@/lib/operacao/api", () => ({ chamarOperacao: estado.marcar }));
@@ -48,12 +42,17 @@ let container: HTMLDivElement;
 beforeEach(() => {
   cliente = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   Object.assign(estado.acesso, { enabled: true, managed: false, loading: false, error: null, accessKey: "uid_cliente:store", stocks: [{ id: "store", name: "STORE" }] });
-  estado.leituras.mockClear();
-  estado.filtro.mockClear();
+  estado.consultaDireta.mockClear();
   estado.acesso.select.mockClear();
   estado.buscar.mockReset();
   vi.stubGlobal("fetch", estado.buscar);
   estado.documentos = [];
+  estado.buscar.mockImplementation(async () => ({
+    ok: true,
+    json: async () => ({
+      notifications: estado.documentos.map((dados, i) => ({ ...dados, id: `ntf_${i}` })),
+    }),
+  }));
   estado.marcar.mockClear();
   container = document.createElement("div");
   document.body.append(container);
@@ -76,14 +75,14 @@ describe("o sino no portal de armazenagem", () => {
     estado.documentos = [
       { modelo: "os_concluida", titulo: "OS concluída", link: "/portal/servicos?os=10050-01" },
       { modelo: "pedido_do_portal", titulo: "Solicitação recebida", link: "/portal/servicos" },
-      { modelo: "estoque_disponivel", titulo: "Produtos disponíveis em estoque", link: "/portal/estoque" },
-      { modelo: "estoque_parado", titulo: "Itens parados", link: "/portal/estoque" },
+      { modelo: "estoque_disponivel", stock_id: "store", titulo: "Produtos disponíveis em estoque", link: "/portal/estoque" },
+      { modelo: "estoque_parado", stock_id: "store", titulo: "Itens parados", link: "/portal/estoque" },
       { modelo: "nf_emitida", titulo: "NF emitida", link: "/portal/faturas" },
-      { modelo: "estoque_disponivel", titulo: "Link de serviço pausado", link: "/portal/servicos/comprovante?os=10050-01" },
+      { modelo: "estoque_disponivel", stock_id: "store", titulo: "Link de serviço pausado", link: "/portal/servicos/comprovante?os=10050-01" },
     ];
     await montar();
     const botao = container.querySelector("button")!;
-    expect(botao.getAttribute("aria-label")).toBe("Avisos: 3 novos");
+    await vi.waitFor(() => expect(botao.getAttribute("aria-label")).toBe("Avisos: 3 novos"));
     expect(estado.marcar).not.toHaveBeenCalled();
     await act(async () => botao.click());
     const links = [...document.querySelectorAll('[role="dialog"] li a')];
@@ -101,7 +100,7 @@ describe("o sino no portal de armazenagem", () => {
     const botao = container.querySelector("button")!;
     expect(botao.getAttribute("aria-label")).toBe("Avisos");
     await act(async () => botao.click());
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Nenhum aviso.");
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Nenhum aviso."));
     expect(estado.marcar).not.toHaveBeenCalled();
   });
 
@@ -122,7 +121,7 @@ describe("o sino no portal de armazenagem", () => {
     expect(estado.buscar).toHaveBeenCalledExactlyOnceWith("/api/client/stock-data", expect.objectContaining({
       method: "POST", body: JSON.stringify({ view: "notifications" }),
     }));
-    expect(estado.leituras.mock.calls.every(([chave]) => !chave)).toBe(true);
+    expect(estado.consultaDireta).not.toHaveBeenCalled();
     await act(async () => botao.click());
     const links = [...document.querySelectorAll<HTMLAnchorElement>('[role="dialog"] li a')];
     expect(links.map(link => link.textContent)).toEqual([
@@ -140,11 +139,22 @@ describe("o sino no portal de armazenagem", () => {
     expect(document.querySelector('[role="dialog"] ul')?.textContent).not.toContain("Mercadoria");
   });
 
-  it("restringe a consulta por modelo para contas sem o módulo WMS", async () => {
-    estado.acesso.enabled = false;
+  it("consulta os avisos autorizados de uma conta sem WMS e mostra apenas os avisos de seus módulos", async () => {
+    Object.assign(estado.acesso, { enabled: false, stocks: [], accessKey: "uid_cliente:sem-wms" });
+    estado.documentos = [
+      { modelo: "nf_emitida", titulo: "Fatura emitida", link: "/portal/faturas" },
+      { modelo: "estoque_disponivel", stock_id: "store", titulo: "Aviso do armazém", link: "/portal/estoque" },
+    ];
     await montar();
-    expect(estado.filtro).toHaveBeenCalledWith("modelo", "in", ["os_agendada", "os_iniciada", "os_concluida", "nf_emitida", "pedido_do_portal"]);
-    expect(estado.buscar).not.toHaveBeenCalled();
+    expect(estado.buscar).toHaveBeenCalledExactlyOnceWith("/api/client/stock-data", expect.objectContaining({
+      method: "POST", body: JSON.stringify({ view: "notifications" }),
+    }));
+    expect(estado.consultaDireta).not.toHaveBeenCalled();
+    const botao = container.querySelector("button")!;
+    await vi.waitFor(() => expect(botao.getAttribute("aria-label")).toBe("Avisos: 1 novo"));
+    await act(async () => botao.click());
+    expect(document.querySelector('[role="dialog"] ul')?.textContent).toContain("Fatura emitida");
+    expect(document.querySelector('[role="dialog"] ul')?.textContent).not.toContain("Aviso do armazém");
   });
 
   it("aguarda uma resposta válida dos acessos antes de consultar qualquer aviso", async () => {
@@ -152,7 +162,7 @@ describe("o sino no portal de armazenagem", () => {
     await montar();
     Object.assign(estado.acesso, { loading: false, error: new Error("Acesso indisponível") });
     await montar();
-    expect(estado.leituras.mock.calls.every(([chave]) => !chave)).toBe(true);
+    expect(estado.consultaDireta).not.toHaveBeenCalled();
     expect(estado.buscar).not.toHaveBeenCalled();
   });
 });

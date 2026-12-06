@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Plus, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CarregandoNaRegiao } from "@/components/ui/carregando-na-regiao";
 import { useToast } from "@/hooks/use-toast";
 import { useAppUser } from "@/lib/auth";
 import { dataBr } from "@/lib/comercial/clientes";
@@ -132,9 +133,10 @@ function Cadastro({ customerCode, nomeCliente, hoje, somenteLeitura }: Props) {
     );
   if (!livro)
     return (
-      <p role="status" className="text-sm text-muted-foreground">
-        Carregando tarifas…
-      </p>
+      <CarregandoNaRegiao
+        rotulo="Carregando a tabela…"
+        onTentar={() => void consulta.refetch()}
+      />
     );
   return (
     <div className="space-y-3">

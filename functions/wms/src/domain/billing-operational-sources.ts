@@ -1,5 +1,5 @@
 import { legacyOperationalFreight } from "../api/shared/order-freight-charge.js";
-import { separatelyReviewedFreight, isStoreReplenishment, supplyRoute, supplyRoutes } from "../api/shared/freight-supply.js";
+import { separatelyReviewedFreight, isStoreReplenishment, supplyDestinationState, supplyRoute, supplyRoutes } from "../api/shared/freight-supply.js";
 import type {
   DocumentData,
   Firestore,
@@ -314,15 +314,9 @@ export function supplyOrders(
     );
     if (competenciaOfInstant(date) !== competencia) continue;
     const ref = { id: order.id, stock_id: stockOf(order), date, quantity: 1 };
-    const structured = [
-      request?.destination_state,
-      ...valid.map((o) => o.destination_state),
-    ].filter((s) => text(s));
-    const places = [
-      request?.destination,
-      ...valid.flatMap((o) => [o.destination, o.destino, o.entrega?.destino]),
-    ];
-    const route = supplyRoute(structured.length ? structured : places);
+    const state = supplyDestinationState(valid, request);
+    const route = supplyRoute([state]);
+    if (state && !route) continue;
     if (!route) {
       unclassified++;
       for (const r of ROUTES) remember(r, { ...ref, quantity: null });
@@ -511,6 +505,8 @@ export async function readBillingOperationalSources(
       "title",
       "customer_request_id",
       "destination_state",
+      "destination_address.state",
+      "entrega.uf",
       "destination",
       "destino",
       "entrega.destino",
@@ -533,6 +529,8 @@ export async function readBillingOperationalSources(
       "description",
       "local_replenishment",
       "destination_state",
+      "destination_address.state",
+      "entrega.uf",
       "destination",
       "cancelled_at",
     ];

@@ -28,6 +28,7 @@ function useScope() {
   const { user } = useAppUser();
   const { accessKey, loading, error } = usePortalStock();
   return {
+    customer: user?.publicMetadata.customer_code,
     key: [user?.uid, user?.publicMetadata.customer_code, accessKey],
     ready: !!user && !loading && !error,
   };
@@ -49,12 +50,15 @@ export function useConsultaDeOs(ligado: boolean, numero?: string) {
   // Um erro de autorização na releitura retira a ficha que o perfil consultava.
   const data = scope.ready && ligado && !q.error ? q.data : undefined;
   const fichas = data?.services
+    .filter((row) => row.customer_code === scope.customer && (!numero || row.numero === numero))
     .map((row) => fichaDaLeitura(row.numero, row))
     .filter((item) => item !== null);
   return {
     os: fichas ?? null,
     item: fichas?.[0] ?? (data ? null : undefined),
-    previsao: data?.previsao,
+    previsao: numero && fichas?.[0]?.status === "em_execucao"
+      && typeof data?.previsao === "string" && Number.isFinite(Date.parse(data.previsao))
+      ? data.previsao : null,
     erro: q.isError,
     tentando: q.isFetching && q.isError,
     tentar: () => {

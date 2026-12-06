@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { BotaoDeAcao } from "@/components/ui/botao-de-acao";
 import {
   Dialog,
   DialogContent,
@@ -372,9 +373,12 @@ export function TarifaDeFreteDialog({
                 Recarregar e descartar edição
               </Button>
             ) : (
-              <Button type="submit" disabled={ocupado}>
-                {ocupado ? "Salvando…" : "Salvar tarifa"}
-              </Button>
+              <BotaoDeAcao
+                type="submit"
+                estado={ocupado ? "andamento" : "repouso"}
+                rotulo="Salvar tarifa"
+                andamento="Salvando…"
+              />
             )}
           </DialogFooter>
         </form>

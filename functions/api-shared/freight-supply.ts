@@ -8,6 +8,7 @@ import type {
   Transaction,
 } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/https";
+import { BRAZIL_STATES, explicitDestinationStates, isOrderPurpose } from "./order-destination.js";
 
 export const supplyRoutes = ["abastecimento_sp", "abastecimento_rj"] as const;
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -19,6 +20,24 @@ export function supplyRoute(values: unknown[]) {
   const sp = places.some((v) => /\b(sp|sao paulo)\b/.test(v));
   const rj = places.some((v) => /\b(rj|rio de janeiro)\b/.test(v));
   return sp === rj ? null : sp ? supplyRoutes[0] : supplyRoutes[1];
+}
+
+/** A UF expressa tem prioridade. O legado que só nomeava uma loja ou cidade admite o nome inteiro. */
+export function supplyDestinationState(orders: readonly DocumentData[], request?: DocumentData): string | null {
+  const sources = request ? [request, ...orders] : orders;
+  const stated = sources.flatMap(row => [row.destination_state, row.destination_address?.state, row.entrega?.uf]).map(text).filter(Boolean);
+  if (stated.length) {
+    const states = new Set(stated.map(value => value.toUpperCase()));
+    return states.size === 1 ? BRAZIL_STATES.find(uf => states.has(uf)) ?? null : null;
+  }
+  const addresses = sources.flatMap(row => [row.destination, row.destino, row.entrega?.destino]).map(text).filter(Boolean);
+  const explicit = new Set(addresses.flatMap(explicitDestinationStates));
+  if (explicit.size) return explicit.size === 1 ? [...explicit][0]! : null;
+  if (sources.some(row => isOrderPurpose(row.order_purpose))) return null;
+  const names = addresses.map(normalized).filter(value =>
+    /^(?:(?:loja|agencia|filial|unidade)(?:\s+d[eo])?\s*(?:[-·:]\s*)?)?(sao paulo|rio de janeiro)$/.test(value));
+  const legacy = supplyRoute(names);
+  return legacy === "abastecimento_sp" ? "SP" : legacy === "abastecimento_rj" ? "RJ" : null;
 }
 
 export function isStoreReplenishment(
@@ -195,20 +214,9 @@ export async function wmsFreightCoverage(
   if (separatelyReviewedFreight(existingDecision, orderId, customer, stock))
     return null;
   if (!isStoreReplenishment(order, request)) return null;
-  const structured = [
-    request?.destination_state,
-    order.destination_state,
-  ].filter((v) => text(v));
-  const route = supplyRoute(
-    structured.length
-      ? structured
-      : [
-          request?.destination,
-          order.destination,
-          order.destino,
-          order.entrega?.destino,
-        ],
-  );
+  const state = supplyDestinationState([order], request);
+  const route = supplyRoute([state]);
+  if (state && !route) return null;
   const routes = route ? [route] : [...supplyRoutes];
   // Historical references are sampled. A frozen service in the matching month still takes precedence.
   const lines = historical?.invoice_snapshot?.linhas;

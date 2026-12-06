@@ -320,6 +320,8 @@ describe("finalidade e destino da entrega", () => {
     ["Unidade; UF: mg; CEP: 31234567","MG","31234567"],
     ["Rua São Paulo, NF 12345678", null, null],
     ["Endereço em Campinas/SP ou Londrina/PR", null, null],
+    ["Loja Aurora SP/RJ", null, null],
+    ["Loja Aurora RJ/SP, CEP 13000-001", null, "13000001"],
     ["Origem CEP 13000-001, destino CEP 80000-000", null, null],
   ])("só separa UF e CEP explícitos em %s", (address, state, postal) => {
     expect(explicitDestination(address)).toEqual({state,postal});

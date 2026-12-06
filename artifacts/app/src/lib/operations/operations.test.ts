@@ -205,18 +205,25 @@ describe("telas do portal pelos módulos contratados (parte 2.7)", () => {
 
   it("as leituras do portal seguem as regras do Firestore (isOwnProjectionWith)", () => {
     const regras = readFileSync(new URL("../../../../../firestore.rules", import.meta.url), "utf8");
-    const exige = (colecao: string) =>
+    const exige = (colecao: string, operacao: "read" | "get" = "read") =>
       // O bloco do match até a primeira chave que fecha: a leitura do cliente exige o módulo.
-      new RegExp(`match /${colecao}/\\{[^}]+\\} \\{[^}]*?allow read:[^;]*isOwnProjectionWith\\('(\\w+)'\\)`).exec(regras)?.[1];
+      new RegExp(`match /${colecao}/\\{[^}]+\\} \\{[^}]*?allow ${operacao}:[^;]*isOwnProjectionWith\\('(\\w+)'\\)`).exec(regras)?.[1];
     expect({
       estoque: exige("client_inventory"),
       pedidos: exige("client_order_tracking"),
       solicitacoes: exige("client_request_status"),
       documentos: exige("client_documents"),
-      servicos: exige("service_orders"),
+      servicos: exige("service_orders", "get"),
       faturas: exige("client_invoices"),
       nfs: exige("client_faturas"),
     }).toEqual({ estoque: "wms", pedidos: "wms", solicitacoes: "wms", documentos: "wms", servicos: "operacao", faturas: "financeiro", nfs: "financeiro" });
+    // Listas de OS e fretes são autorizados no servidor. O acesso direto do
+    // cliente vale somente para o documento próprio com origem Operação.
+    const blocoOs = /match \/service_orders\/\{[^}]+\}\s*\{([^}]*)\}/.exec(regras)?.[1] ?? "";
+    expect(blocoOs.match(/allow\s+(?:read|list|get)\s*:[^;]+;/g)?.map(regra => regra.replace(/\s+/g, " "))).toEqual([
+      "allow read: if canReadServiceOrders() || isEscaladoNaOs();",
+      "allow get: if isOwnProjectionWith('operacao') && resource.data.get('portal_origin', '') == 'operacao';",
+    ]);
     expect(leiturasDoPortal(["wms"])).toEqual({ estoque: true, pedidos: true, solicitacoes: true, documentos: true, eventos: true, servicos: false, faturas: false });
     expect(leiturasDoPortal(["financeiro"])).toEqual({ estoque: false, pedidos: false, solicitacoes: false, documentos: false, eventos: false, servicos: false, faturas: true });
     expect(leiturasDoPortal(["operacao"])).toEqual({ estoque: false, pedidos: false, solicitacoes: false, documentos: false, eventos: false, servicos: true, faturas: false });
