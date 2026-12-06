@@ -184,3 +184,42 @@ test("prova o contador da demanda sintética antes de remover a demanda, sem toc
   await tracker.clean();
   assert.deepEqual([...db.rows.keys()], ["service_order_counters/D-80"]);
 });
+
+test("seleção de módulos aceita apenas valores conhecidos e aplica os sete por padrão", () => {
+  const { parseSuites } = require("./executar.cjs");
+  assert.deepEqual(parseSuites(""), parseSuites(undefined));
+  assert.deepEqual(parseSuites().slice(-2), ["campo", "fechamento"]);
+  assert.equal(parseSuites().length, 7);
+  assert.deepEqual(parseSuites(" fechamento, campo "), ["fechamento", "campo"]);
+  for (const raw of [
+    "telas,,apoio",
+    "telas,telas",
+    "core",
+    "../campo",
+    "campo;id",
+    " ",
+    {},
+    "x".repeat(1000),
+  ])
+    assert.throws(() => parseSuites(raw));
+});
+test("diagnóstico usa somente etapa conhecida, arquivo fixo e linha do código", () => {
+  const { diagnostic } = require("./executar.cjs");
+  const e = {
+    stack:
+      "contém-dado\n at f (/tmp/run/tools/auditoria-homolog/campo.cjs:35:5)",
+    auditStage: "identidade-campo",
+  };
+  assert.deepEqual(diagnostic(e), {
+    stage: "identidade-campo",
+    source: "campo.cjs",
+    line: 35,
+  });
+  assert.deepEqual(
+    diagnostic({
+      auditStage: "valor-privado",
+      stack: "dado\n at /privado/contas.cjs:3:2",
+    }),
+    {},
+  );
+});

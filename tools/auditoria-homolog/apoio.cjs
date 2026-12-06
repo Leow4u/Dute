@@ -55,19 +55,36 @@ async function run(ctx) {
     await page.goto(ctx.baseURL + "/portal/documentos");
     await page.getByRole("heading",{name:/Documentos/i}).first().waitFor({state:"visible", timeout:20000});
   }, "store");
+  await ctx.step("painel-tv-consultar-quadro-da-sala", async () => {
+    const board = await ctx.call("painel", "getRoomBoard", {});
+    assert.ok(board.gerado_em);
+    assert.ok(Array.isArray(board.ordens));
+  }, "painel");
   await ctx.step("painel-tv-entrar-com-perfil-dedicado", async () => {
     const page = await ctx.page("painel");
-    await page.goto(ctx.baseURL + "/tv");
-    await page.getByRole("heading",{name:"Sala de Operações"}).waitFor({state:"visible",timeout:20000});
+    if (new URL(page.url()).pathname !== "/tv") {
+      await page.goto(ctx.baseURL + "/tv", {waitUntil:"domcontentloaded"});
+    }
+    await page.getByRole("heading",{name:"Sala de Operações"}).waitFor({state:"visible",timeout:35000});
+    await page.getByText("OS hoje", {exact:true}).first().waitFor({state:"visible",timeout:35000});
   }, "painel");
-  await ctx.step("zap-entrar-e-pesquisar-no-painel", async () => {
+  const searched = await ctx.step("zap-entrar-e-pesquisar-no-painel", async () => {
     const page = await ctx.page("zap",zapOrigin);
     await page.getByRole("heading",{name:"Conversas",exact:true}).waitFor({state:"visible",timeout:20000});
     const search = page.getByPlaceholder("Buscar conversas");
     await search.fill(ctx.marker);
     await page.getByText(/nenhuma conversa/i).first().waitFor({state:"visible",timeout:15000});
-    const audit = await ctx.db.collection("zap_access").where("uid","==",ctx.users.zap.uid).get();
-    assert.ok(audit.docs.some(doc=>doc.get("action")==="entered"));
+  }, "zap");
+  if (searched) await ctx.step("zap-confirmar-registro-de-entrada", async () => {
+    // A interface registra a entrada em paralelo à abertura do painel.
+    const query = ctx.db.collection("zap_access").where("uid","==",ctx.users.zap.uid);
+    const end = Date.now() + 40000;
+    while (Date.now() < end) {
+      const audit = await query.get();
+      if (audit.docs.some(doc=>doc.get("action")==="entered")) return;
+      await new Promise(resolve=>setTimeout(resolve,1000));
+    }
+    assert.fail("Entrada sem registro no intervalo do ensaio");
   }, "zap");
 }
 module.exports = {run};

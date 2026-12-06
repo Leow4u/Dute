@@ -52,13 +52,93 @@ function prepareCleanup(ctx) {
   });
 }
 
+async function documentStage(stage, work) {
+  try {
+    return await work();
+  } catch (error) {
+    error.auditStage ??= stage;
+    throw error;
+  }
+}
+
 async function captureItem(ctx, role, route, label, slug) {
   const page = await ctx.page(role);
-  await page.goto(new URL(route, ctx.baseURL).href);
-  const item = page.getByRole("row").filter({ hasText: label });
-  await item.waitFor({ state: "visible", timeout: 20000 });
-  assert.equal(await item.count(), 1);
-  await ctx.capture(page, slug, item);
+  const url = new URL(route, ctx.baseURL);
+  const quote = url.pathname === "/comercial/orcamento/documento";
+  const paper = page.locator("article.print-area");
+  const printer = page.getByRole("button", {
+    name: quote ? "Imprimir / Salvar PDF" : "Imprimir",
+    exact: true,
+  });
+  const view = printer.locator("../..");
+  const retry = view
+    .getByRole("button", { name: "Tentar de novo", exact: true })
+    .first();
+  const current = () => {
+    const location = new URL(page.url());
+    return (
+      location.origin === url.origin &&
+      location.pathname === url.pathname &&
+      location.searchParams.get("numero") === url.searchParams.get("numero") &&
+      (!quote || location.searchParams.get("rv") === url.searchParams.get("rv"))
+    );
+  };
+  await documentStage("documento-rota", async () => {
+    const response = await page.goto(url.href, {
+      waitUntil: "domcontentloaded",
+      timeout: 45000,
+    });
+    assert.ok(response && response.ok());
+  });
+  const absent = view.getByText(
+    quote ? "Orçamento não encontrado" : /OS não encontrada/,
+    { exact: true },
+  );
+  const readError = view.getByText(
+    quote
+      ? "Não foi possível carregar o orçamento."
+      : "Não foi possível carregar a OS.",
+    { exact: true },
+  );
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await paper.waitFor({ state: "visible", timeout: 30000 });
+      break;
+    } catch (error) {
+      if (!current()) {
+        error.auditStage = "documento-redirecionado";
+        throw error;
+      }
+      if (await absent.isVisible()) {
+        error.auditStage = "documento-nao-encontrado";
+        throw error;
+      }
+      if (!attempt && (await retry.isVisible()) && (await retry.isEnabled())) {
+        await documentStage("documento-leitura", () => retry.click());
+        continue;
+      }
+      error.auditStage =
+        (await readError.isVisible()) || (await printer.isVisible())
+          ? "documento-leitura"
+          : "documento-renderizacao";
+      throw error;
+    }
+  }
+  await documentStage("documento-redirecionado", async () =>
+    assert.ok(current()),
+  );
+  const item = paper
+    .locator("tbody tr")
+    .filter({ has: page.getByRole("cell", { name: label, exact: true }) });
+  await documentStage("documento-item", async () => {
+    await item.waitFor({ state: "visible", timeout: 10000 });
+    assert.equal(await item.count(), 1);
+  });
+  await documentStage("documento-preco", async () => {
+    if (quote) assert.match(await item.innerText(), /17,25/);
+    else assert.doesNotMatch(await paper.innerText(), /R\$\s*\d/);
+  });
+  await documentStage("documento-captura", () => ctx.capture(page, slug, item));
 }
 
 function checkOrderScope(order, numero, rv) {

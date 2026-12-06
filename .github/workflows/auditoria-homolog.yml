@@ -1,5 +1,12 @@
 name: Auditoria funcional da homologação
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      suites:
+        description: "Módulos separados por vírgula"
+        required: false
+        type: string
+        default: "armazenagem,comercial-operacao,rh-financeiro,apoio,telas,campo,fechamento"
 
 permissions:
   contents: read
@@ -32,9 +39,9 @@ jobs:
         run: |
           npm ci --prefix functions/wms --no-audit --no-fund
           npm --prefix functions/wms run build
-          npm install --prefix "$RUNNER_TEMP/auditoria-browser" --no-audit --no-fund --no-package-lock playwright@1.56.1
+          npm install --prefix "$RUNNER_TEMP/auditoria-browser" --no-audit --no-fund --no-package-lock playwright@1.56.1 firebase@12.15.0
           node "$RUNNER_TEMP/auditoria-browser/node_modules/playwright/cli.js" install --with-deps chromium
-          node --test tools/auditoria-homolog/executar.test.cjs
+          node --test tools/auditoria-homolog/executar.test.cjs tools/auditoria-homolog/foto-de-campo.test.cjs
       - uses: google-github-actions/auth@v2
         with:
           project_id: dute-homolog
@@ -43,6 +50,7 @@ jobs:
       - name: Executar percursos no site publicado
         env:
           PLAYWRIGHT_TOOL_DIR: ${{ runner.temp }}/auditoria-browser
+          AUDITORIA_SUITES: ${{ inputs.suites }}
         run: node tools/auditoria-homolog/executar.cjs
       - uses: actions/upload-artifact@v4
         if: always()
