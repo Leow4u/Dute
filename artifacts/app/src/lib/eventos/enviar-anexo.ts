@@ -1,7 +1,7 @@
 import { ref } from "firebase/storage";
 
 import { compactarFoto, enviarComProgresso } from "../envio-de-fotos";
-import { firebaseStorage } from "../firebase";
+import { obterStorage } from "../storage-do-app";
 import { novaChave } from "../operacao/api";
 import { anexarDocumento } from "../wms/eventos";
 import { tipoDoArquivo } from "./anexos";
@@ -21,12 +21,13 @@ export async function enviarAnexoDoEvento(
   arquivo: File,
   aoProgredir?: (fracao: number) => void,
 ): Promise<{ documento_id: string }> {
-  if (!firebaseStorage) throw new Error("Firebase não configurado.");
+  const storage = await obterStorage();
+  if (!storage) throw new Error("Firebase não configurado.");
   const tipo = tipoDoArquivo(arquivo);
   const nome = nomeDoArquivo("an", tipo);
   if (!nome) throw new Error("Use PDF, imagem ou planilha (.xlsx).");
   const pronto = await compactarFoto(arquivo, { manterTipo: true });
-  await enviarComProgresso(ref(firebaseStorage, caminhoDoArquivoDaEdicao("anexo", customerCode, editionId, nome)), pronto, { contentType: tipo }, aoProgredir).catch(
+  await enviarComProgresso(ref(storage, caminhoDoArquivoDaEdicao("anexo", customerCode, editionId, nome)), pronto, { contentType: tipo }, aoProgredir).catch(
     (erro: unknown) => {
       // O mesmo arquivo já subiu numa tentativa anterior: o storage.rules não deixa regravar.
       if ((erro as { code?: string } | null)?.code !== "storage/unauthorized") throw erro;

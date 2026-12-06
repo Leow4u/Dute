@@ -1670,7 +1670,9 @@ export function isOpenQualityException(exception: { status?: unknown }): boolean
   return OPEN_QUALITY_EXCEPTION_STATUSES.has(String(exception.status ?? "open"));
 }
 
-async function getWarehouseOps() {
+async function getWarehouseOps(escopo: "completo" | "receber" = "completo") {
+  const receber = escopo === "receber";
+  const nada = async (): Promise<AnyRecord[]> => [];
   const [
     skus,
     movements,
@@ -1685,17 +1687,18 @@ async function getWarehouseOps() {
     shipments,
     inbox,
   ] = (await Promise.all([
-    readLimited(collectionNames.skus, CATALOG_READ_CAP),
-    readLimited(collectionNames.movements, RECENT_MOVEMENTS_CAP, "data", "desc"),
-    readLimited(collectionNames.orders, OPS_TASK_READ_CAP, "data_solic", "desc"),
-    readLimited(collectionNames.locations, CATALOG_READ_CAP),
-    readLimited(collectionNames.stockBalances, CATALOG_READ_CAP),
+    receber ? nada() : readLimited(collectionNames.skus, CATALOG_READ_CAP),
+    receber ? nada() : readLimited(collectionNames.movements, RECENT_MOVEMENTS_CAP, "data", "desc"),
+    receber ? nada() : readLimited(collectionNames.orders, OPS_TASK_READ_CAP, "data_solic", "desc"),
+    receber ? nada() : readLimited(collectionNames.locations, CATALOG_READ_CAP),
+    receber ? nada() : readLimited(collectionNames.stockBalances, CATALOG_READ_CAP),
     readLimited(collectionNames.inboundReceipts, OPS_TASK_READ_CAP, "created_at", "desc"),
     readLimited(collectionNames.putawayTasks, OPS_TASK_READ_CAP, "updated_at", "desc"),
     readLimited(collectionNames.qualityExceptions, OPS_TASK_READ_CAP, "created_at", "desc"),
-    readLimited(collectionNames.pickTasks, OPS_TASK_READ_CAP, "updated_at", "desc"),
-    readLimited(collectionNames.packTasks, OPS_TASK_READ_CAP, "updated_at", "desc"),
-    readLimited(collectionNames.shipments, OPS_TASK_READ_CAP, "updated_at", "desc"),
+    receber ? nada() : readLimited(collectionNames.pickTasks, OPS_TASK_READ_CAP, "updated_at", "desc"),
+    receber ? nada() : readLimited(collectionNames.packTasks, OPS_TASK_READ_CAP, "updated_at", "desc"),
+    receber ? nada() : readLimited(collectionNames.shipments, OPS_TASK_READ_CAP, "updated_at", "desc"),
+    // A ficha da chegada mostra o aviso desta caixa (alerts da resposta).
     readLimited(collectionNames.agentInbox, 100, "created_at", "desc"),
   ])) as AnyRecord[][];
 
@@ -1835,9 +1838,9 @@ async function getWarehouseOps() {
   ];
   const [inboundItems, pickLines, orderItems, stockReservations, receiptBoxes] = await Promise.all([
     readWhereIn(collectionNames.inboundItems, "receipt_id", idsOf(queued.receiving)),
-    readWhereIn(collectionNames.pickLines, "pick_task_id", idsOf(queued.picking)),
-    readWhereIn(collectionNames.orderItems, "order_id", orderIdsOf([...queued.picking, ...queued.packing])),
-    readWhereIn(collectionNames.stockReservations, "order_id", orderIdsOf(queued.picking)),
+    receber ? nada() : readWhereIn(collectionNames.pickLines, "pick_task_id", idsOf(queued.picking)),
+    receber ? nada() : readWhereIn(collectionNames.orderItems, "order_id", orderIdsOf([...queued.picking, ...queued.packing])),
+    receber ? nada() : readWhereIn(collectionNames.stockReservations, "order_id", orderIdsOf(queued.picking)),
     readWhereIn(collectionNames.warehouseBoxes, "receipt_id", chegadasComCaixas),
   ]);
   const inboundItemsByReceipt = groupByField(inboundItems, "receipt_id");
@@ -2807,6 +2810,12 @@ async function route(
   }
   if (pathname === "/api/warehouse/ops" && method === "GET") {
     return json(await getWarehouseOps());
+  }
+  // A primeira pintura do Receber: chegadas, guardas, a divergência e o
+  // aviso da caixa do agente. Os avisos de envio continuam em
+  // /api/customer-requests. Pedidos e o Início seguem na leitura completa.
+  if (pathname === "/api/warehouse/receber" && method === "GET") {
+    return json(await getWarehouseOps("receber"));
   }
 
 

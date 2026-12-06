@@ -129,8 +129,10 @@ export default function Receber() {
   };
 
   const ops = useQuery({
-    queryKey: ["warehouse-ops"],
-    queryFn: () => fetchJson<WarehouseOpsResponse>("/api/warehouse/ops"),
+    // Prefixo de ["warehouse-ops"]: a gravação que invalida a fila completa
+    // também relê esta. A leitura em si é a estreita (chegadas e guardas).
+    queryKey: ["warehouse-ops", "receber"],
+    queryFn: () => fetchJson<WarehouseOpsResponse>("/api/warehouse/receber"),
     refetchInterval: 60_000,
     refetchOnWindowFocus: false,
   });

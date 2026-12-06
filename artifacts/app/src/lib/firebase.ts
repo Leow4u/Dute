@@ -1,7 +1,7 @@
 import { initializeApp, getApps, type FirebaseApp } from "firebase/app";
 import { connectAuthEmulator, getAuth, type Auth } from "firebase/auth";
 import { connectFirestoreEmulator, getFirestore, type Firestore } from "firebase/firestore";
-import { getStorage, type FirebaseStorage } from "firebase/storage";
+import type { FirebaseStorage } from "firebase/storage";
 
 import { EMULADORES, EMULADORES_LIGADOS } from "./emuladores";
 
@@ -50,6 +50,17 @@ if (EMULADORES_LIGADOS && firestore) {
   }
 }
 
-export const firebaseStorage: FirebaseStorage | null = firebaseApp
-  ? getStorage(firebaseApp)
-  : null;
+/**
+ * Vazio no app: o SDK do Storage não entra no shell. Quem simula o módulo
+ * preenche este valor, e `storageDoApp` fica para o envio de verdade.
+ */
+export const firebaseStorage: FirebaseStorage | null = null;
+
+let pedidoDoStorage: Promise<FirebaseStorage | null> | null = null;
+
+/** O bucket, na hora de enviar ou abrir um arquivo. Não roda na abertura. */
+export function storageDoApp(): Promise<FirebaseStorage | null> {
+  if (!firebaseApp) return Promise.resolve(null);
+  pedidoDoStorage ??= import("firebase/storage").then(({ getStorage }) => getStorage(firebaseApp!));
+  return pedidoDoStorage;
+}

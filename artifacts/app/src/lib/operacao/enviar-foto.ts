@@ -3,7 +3,8 @@ import { ref } from "firebase/storage";
 
 import { enviarComProgresso } from "../envio-de-fotos";
 import { prepararFotoInterna } from "../foto-interna";
-import { firebaseStorage, firestore } from "../firebase";
+import { firestore } from "../firebase";
+import { obterStorage } from "../storage-do-app";
 import { instanteDaFoto, nomeDaFoto, problemaDaFoto } from "./andamento";
 import { chamarOperacao } from "./api";
 import { aceitaFoto, MOTIVO_FOTO_BLOQUEADA } from "./ficha-da-os";
@@ -46,9 +47,10 @@ export async function enviarFoto(
   aoProgredir?: (fracao: number) => void,
   sinal?: AbortSignal,
 ): Promise<void> {
-  if (!firebaseStorage) throw new Error("Firebase não configurado.");
+  const storage = await obterStorage();
+  if (!storage) throw new Error("Firebase não configurado.");
   const arquivo = await prepararFotoDaOs(foto.arquivo);
-  await enviarComProgresso(ref(firebaseStorage, `os/${numero}/fotos/${foto.nome}`), arquivo, { contentType: arquivo.type }, aoProgredir, sinal).catch(async (error: unknown) => {
+  await enviarComProgresso(ref(storage, `os/${numero}/fotos/${foto.nome}`), arquivo, { contentType: arquivo.type }, aoProgredir, sinal).catch(async (error: unknown) => {
     if ((error as { code?: string })?.code !== "storage/unauthorized" || !firestore) throw error;
     // A OS pode ter mudado durante o envio. Se ainda aceita foto, a recusa pode ser de uma tentativa anterior com o mesmo arquivo.
     const os = await getDocFromServer(doc(firestore, "service_orders", numero));
@@ -72,10 +74,11 @@ export async function enviarFoto(
  * confere o arquivo depois. Repetir a tentativa não sobrescreve.
  */
 export async function enviarAssinatura(numero: string, assinatura: { arquivo: Blob; nome: string; contentType: string }): Promise<void> {
-  if (!firebaseStorage) throw new Error("Firebase não configurado.");
+  const storage = await obterStorage();
+  if (!storage) throw new Error("Firebase não configurado.");
   const original = new File([assinatura.arquivo], assinatura.nome, { type: assinatura.contentType });
   const arquivo = await prepararFotoDaOs(original);
-  await enviarComProgresso(ref(firebaseStorage, `os/${numero}/assinatura/${assinatura.nome}`), arquivo, { contentType: assinatura.contentType }).catch((error: unknown) => {
+  await enviarComProgresso(ref(storage, `os/${numero}/assinatura/${assinatura.nome}`), arquivo, { contentType: assinatura.contentType }).catch((error: unknown) => {
     if ((error as { code?: string })?.code !== "storage/unauthorized") throw error;
   });
 }
