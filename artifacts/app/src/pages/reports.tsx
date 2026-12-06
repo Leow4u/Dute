@@ -583,7 +583,7 @@ export default function Reports() {
               focoAoSair={idDaLinha}
             />
           ) : report && report.rows.length ? (
-            <div className="overflow-x-auto">
+            <div className="@container/previa-relatorio">
               <table aria-label="Prévia do relatório" className="tabela-registros w-full text-sm">
                 <thead>
                   <tr className="bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
@@ -592,7 +592,7 @@ export default function Reports() {
                         scope="col"
                         key={column.key}
                         className={cn(
-                          "whitespace-nowrap px-4 py-2.5 font-semibold",
+                          "px-2 py-2.5 font-semibold @min-[60rem]/previa-relatorio:px-4",
                           column.kind && column.kind !== "date" && column.kind !== "day" && "text-right",
                         )}
                       >
@@ -618,7 +618,7 @@ export default function Reports() {
                             data-rotulo={column.label}
                             data-destaque={column.key === "name" || column.key === "description" ? "titulo" : column.key === "missing" ? "resumo" : undefined}
                             className={cn(
-                              "max-w-[280px] truncate whitespace-nowrap px-4 py-2.5",
+                              "max-w-[280px] wrap-anywhere px-2 py-2.5 @min-[60rem]/previa-relatorio:px-4",
                               column.kind && column.kind !== "date" && column.kind !== "day" && "text-right tabular-nums",
                               column.key === "kind" && value === "Entrada" && "font-semibold text-success-soft-foreground",
                               column.key === "kind" && value === "Saída" && "font-semibold text-destructive-soft-foreground",

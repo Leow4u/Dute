@@ -1,5 +1,7 @@
 "use strict";
 
+const { spec } = require("../homolog-estoque-local/fixture.cjs");
+
 const HML = "https://dute-app-368642218894.southamerica-east1.run.app";
 const VIEWPORTS = [
   { width: 390, height: 844 },
@@ -8,7 +10,7 @@ const VIEWPORTS = [
 ];
 
 // Somente endereços de consulta. Os únicos cliques reais expandem controles locais
-// conhecidos. Nenhum ID de documento, cliente ou usuário entra no roteiro ou no relatório.
+// conhecidos. O relatório registra o caminho da tela sem parâmetros ou IDs.
 const PAGES = {
   store: [
     "/portal", "/portal/estoque", "/portal/pedidos", "/portal/recebimentos",
@@ -121,7 +123,16 @@ async function pageStatus(page, route) {
   const url = new URL(page.url());
   if (url.origin !== HML || url.pathname === "/sign-in") return "sessao_indisponivel";
   if (url.pathname.replace(/\/$/, "") !== route) return "redirecionada";
-  return page.evaluate(browserStatus, INDICATORS);
+  const status = await page.evaluate(browserStatus, INDICATORS);
+  if (status !== "medido") return status;
+  // O shell da aba já pode ter um título enquanto a tela interna ainda carrega.
+  const title = {
+    "/faturamento/tabela": "Serviços e valores",
+    "/faturamento": "Serviços do mês",
+    "/portal/faturas/relatorio": "Extrato de serviços logísticos",
+  }[route];
+  if (title && !await page.getByRole("heading", {name: title, exact: true}).isVisible()) return "inconclusiva";
+  return status;
 }
 
 async function settle(page, route, timeout = 9000) {
@@ -140,7 +151,17 @@ async function settle(page, route, timeout = 9000) {
 }
 
 async function contentRoot(page, state) {
-  if (state === "novo_item" || state === "filtros" || state === "nova_tarifa") return page.getByRole("dialog").last();
+  if (state === "novo_item" || state === "filtros" || state === "nova_tarifa") {
+    const dialog = page.getByRole("dialog").last();
+    const element = await dialog.elementHandle({timeout: 2500});
+    try {
+      // Na animação de entrada, os controles já estão visíveis enquanto o painel se desloca.
+      await element.waitForElementState("stable", {timeout: 2500});
+    } finally {
+      await element.dispose();
+    }
+    return dialog;
+  }
   const main = page.locator('main:visible,[role="main"]:visible').last();
   return await main.count() ? main : page.locator("body");
 }
@@ -414,10 +435,11 @@ async function freightRateForm(page, blocked, customerCode, route) {
 async function expandedState(page, state, blocked, route, customerCode) {
   if (state === "nova_tarifa") return freightRateForm(page, blocked, customerCode, route);
   const trigger = triggerFor(page, state).first();
-  if (!await trigger.count()) return {status: "controle_ausente", metrics: null};
+  if (!await trigger.waitFor({state:"visible", timeout:5000}).then(() => true, () => false)) return {status: "controle_ausente", metrics: null};
   try {
     // Abre somente vistas locais de leitura ou o formulário vazio. Não confirma nem envia.
     await trigger.click({timeout: 2500});
+    if (state === "novo_item") await page.getByRole("dialog",{name:"Novo item",exact:true}).getByLabel("Serviço / Item",{exact:true}).waitFor({timeout:4000});
     if (state === "origem") await trigger.locator("..").evaluate((el) => {
       if (el.tagName !== "DETAILS" || !el.open) throw new Error("detalhe-fechado");
     });
@@ -450,7 +472,45 @@ function unavailable(role, route, status) {
     .map((state) => entry(role, route, size, state, status)));
 }
 
-async function visit(page, role, route, writes, customerCode) {
+function targetUrl(route, fixture) {
+  const url = new URL(route, HML);
+  if (route === "/wms/contagem") {
+    url.searchParams.set("customer_code", fixture.customerCode);
+    url.searchParams.set("stock_id", fixture.institutionalId);
+  }
+  if (route === "/faturamento") url.searchParams.set("competencia", fixture.month);
+  if (route === "/portal/faturas/relatorio") {
+    url.searchParams.set("de", fixture.reportMonth);
+    url.searchParams.set("ate", fixture.reportMonth);
+  }
+  return url.href;
+}
+
+// O cliente exclusivo do run recebe só uma linha de serviço e uma projeção de
+// leitura. O cenário não chama a emissão, o envio nem o pagamento de faturas.
+async function prepareScreenFixture(ctx) {
+  const expected = spec(ctx.runId);
+  if (ctx.marker !== expected.marker || ctx.customerCode !== expected.customerCode || ctx.institutionalId !== expected.institutionalId) {
+    throw new Error("fixture-do-ensaio-invalida");
+  }
+  const month = new Intl.DateTimeFormat("sv-SE", {
+    year: "numeric", month: "2-digit", timeZone: "America/Sao_Paulo",
+  }).format(new Date());
+  const [year, number] = month.split("-").map(Number);
+  const reportMonth = new Date(Date.UTC(year, number - 2, 15)).toISOString().slice(0, 7);
+  const service = {id: 8401, grupo: "servicos", item: "Conferência de ensaio", unidade: "serviço", valor_unit: 5};
+  await ctx.create("billing_price_list/" + ctx.marker + "-tela-servico", {
+    ...service, customer_code: ctx.customerCode, auto_source: null, ativo: true, ordem: 1,
+  });
+  await ctx.create("client_invoices/" + ctx.marker + "-tela-extrato", {
+    customer_code: ctx.customerCode, competencia: reportMonth, status: "emitido", total: 5, total_cents: 500,
+    lines: [{...service, qtde: 1, total: 5}], issued_at: reportMonth + "-28T12:00:00Z", source: "auditoria_sintetica_de_tela",
+  });
+  return {customerCode: ctx.customerCode, institutionalId: ctx.institutionalId, month, reportMonth};
+}
+
+async function visit(page, role, route, writes, fixture) {
+  const {customerCode} = fixture;
   const result = [];
   const startWrites = writes();
   const blocked = () => {
@@ -459,7 +519,7 @@ async function visit(page, role, route, writes, customerCode) {
   };
   try {
     await page.setViewportSize(VIEWPORTS[0]);
-    const response = await page.goto(HML + route, {waitUntil: "domcontentloaded", timeout: 20000});
+    const response = await page.goto(targetUrl(route, fixture), {waitUntil: "domcontentloaded", timeout: 20000});
     if (!response || response.status() >= 400) return unavailable(role, route, response?.status() === 404 ? "nao_encontrada" : "falha_navegacao");
     await settle(page, route);
   } catch {
@@ -502,6 +562,7 @@ function summarize(screens) {
 
 async function run(ctx) {
   if (ctx.baseURL !== HML) throw new Error("destino-invalido");
+  const fixture = await prepareScreenFixture(ctx);
   const screens = [];
   const sessionErrors = new Map();
   let nextRole = 0;
@@ -536,7 +597,7 @@ async function run(ctx) {
       try {
         await page.route("**/*", guard);
         for (const route of PAGES[role]) {
-          const rows = await visit(page, role, route, () => ({blockedWrites, unclassifiedRequestsBlocked}), ctx.customerCode).catch(() => unavailable(role, route, "falha_navegacao"));
+          const rows = await visit(page, role, route, () => ({blockedWrites, unclassifiedRequestsBlocked}), fixture).catch(() => unavailable(role, route, "falha_navegacao"));
           screens.push(...rows);
         }
       } finally {
@@ -565,6 +626,19 @@ async function run(ctx) {
       throw new Error("formulario-de-tarifa-nao-verificado");
     }
   }, "comercial");
+  await ctx.step("telas-faturamento-e-contagem", async () => {
+    const required = [
+      ["/faturamento", "origem"], ["/faturamento/tabela", "novo_item"],
+      ["/wms/contagem", "pagina"], ["/portal/faturas/relatorio", "pagina"],
+    ];
+    for (const [route, state] of required) {
+      const rows = screens.filter(row => row.route === route && row.state === state && row.status === "medido");
+      if (!VIEWPORTS.every(({width}) => rows.some(row => row.width === width &&
+        (route !== "/portal/faturas/relatorio" || row.metrics.serviceReportWithData === 1)))) {
+        throw new Error("estado-do-ensaio-nao-verificado");
+      }
+    }
+  }, "admin");
   return report;
 }
 

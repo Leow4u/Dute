@@ -558,8 +558,8 @@ export default function WarehousePositionsPage() {
                 </Select>
               </div>
             </div>
-            <div className="overflow-x-auto">
-              <Table aria-label="Posições do armazém" className="tabela-registros min-w-[880px] whitespace-nowrap">
+            <div className="@container/posicoes">
+              <Table aria-label="Posições do armazém" className="tabela-registros">
                 <TableHeader>
                   <TableRow>
                     <TableHead scope="col">Código</TableHead>
@@ -587,11 +587,11 @@ export default function WarehousePositionsPage() {
                       <TableCell data-rotulo="Altura">{formatMeters(position.height_m)}</TableCell>
                       <TableCell data-rotulo="Peso máximo">{formatKilos(position.max_weight_kg)}</TableCell>
                       <TableCell data-rotulo="Sequência">{position.sequence ?? "—"}</TableCell>
-                      <TableCell data-rotulo="Zona" className={cn(!position.customer_code && "text-muted-foreground")}>
+                      <TableCell data-rotulo="Zona" className={cn("wrap-anywhere", !position.customer_code && "text-muted-foreground")}>
                         {position.customer_code || "sem cliente"}
                       </TableCell>
                       <TableCell data-rotulo="Situação" data-destaque="resumo">{statusBadge(position.status)}</TableCell>
-                      <TableCell data-rotulo="Observações" data-destaque="longo" className="max-w-64 truncate text-muted-foreground" title={position.notes ?? undefined}>
+                      <TableCell data-rotulo="Observações" data-destaque="longo" className="max-w-64 wrap-anywhere text-muted-foreground">
                         {position.notes || ""}
                       </TableCell>
                       {canEdit ? (
