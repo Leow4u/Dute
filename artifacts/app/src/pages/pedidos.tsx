@@ -131,7 +131,8 @@ import {
 import { groupWarehouseOrders, queueTasks, type OrderGroup } from "@/lib/warehouse-ops/orders";
 import {
   buildBalanceValidation,
-  fetchApprovalBalances,
+  approvalBalanceUrls,
+  fetchPendingApprovalBalances,
   formatRequestAge,
   requestSummary,
   requestTitle,
@@ -328,10 +329,11 @@ export default function Pedidos() {
     enabled: decider,
     refetchInterval: 60_000,
   });
+  const balanceUrls = useMemo(() => approvalBalanceUrls(requests.data?.items ?? []), [requests.data?.items]);
   const balances = useQuery({
-    queryKey: ["stock-balances", "customer-requests"],
-    queryFn: fetchApprovalBalances,
-    enabled: decider,
+    queryKey: ["stock-balances", "customer-requests", balanceUrls],
+    queryFn: () => fetchPendingApprovalBalances(balanceUrls),
+    enabled: decider && balanceUrls.length > 0,
     refetchInterval: 120_000,
     retry: 1,
   });

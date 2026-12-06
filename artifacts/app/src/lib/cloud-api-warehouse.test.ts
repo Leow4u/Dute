@@ -17,6 +17,7 @@ vi.mock("firebase/firestore", async (importOriginal) => {
     doc: vi.fn((_store: unknown, path: string, id: string) => ({ path, id })),
     // Legíveis, para o Firestore de mentira das linhas filtrar, ordenar e cortar.
     where: (campo: unknown, op: string, valor: unknown) => ({ tipo: "where", campo: String(campo), op, valor }),
+    or: (...filtros: unknown[]) => ({ tipo: "or", filtros }),
     orderBy: (campo: unknown, direcao: "asc" | "desc" = "asc") => ({ tipo: "orderBy", campo: String(campo), direcao }),
     limit: (n: number) => ({ tipo: "limit", n }),
     startAfter: () => ({ tipo: "outra" }),
@@ -68,6 +69,49 @@ describe("histórico do estoque selecionado", () => {
 });
 
 describe("leituras de ocupação do armazém", () => {
+  it("busca só os códigos pendentes e seus aliases, mantém todas as posições do STORE legado e descarta outro dono, estoque ou arquivados", async () => {
+    const docs = [
+      document("A", { sku_code: "S1", client_item_code: "C1", qty_available: 2, location_id: "A", preco_unit: 90 }),
+      document("B", { cod_sku: "S1", qty_available: 4, location_id: "B", stock_id: "store" }),
+      document("C", { cod_cliente: 55, qty_available: 7, location: "C" }),
+      document("outra-empresa", { customer_code: "Outro", sku_code: "S1", qty_available: 99 }),
+      document("outro-estoque", { stock_id: "institucional", sku_code: "S1", qty_available: 99 }),
+      document("arquivado", { status: "archived", sku_code: "S1", qty_available: 99 }),
+      document("excluido", { archived: true, sku_code: "S1", qty_available: 99 }),
+      document("nao-pedido", { sku_code: "S2", qty_available: 99 }),
+    ];
+    const lidos: string[] = [];
+    readDocs.mockImplementation(async ({ target, constraints }) => {
+      expect(target.path).toBe("stock_balances");
+      expect(constraints).toHaveLength(1);
+      expect(constraints[0].tipo).toBe("or");
+      const filtros = constraints[0].filtros as { tipo: string; campo: string; op: string; valor: unknown }[];
+      expect(filtros.length).toBeLessThanOrEqual(30);
+      const matches = docs.filter((doc) => filtros.some(({ campo, op, valor }) => op === "==" && doc.get(campo) === valor));
+      lidos.push(...matches.map(doc => doc.id));
+      return { docs: matches };
+    });
+    const response = await window.fetch("/api/stock-balances?view=approval&customer_code=BTG%20Pactual&stock_id=store&sku=S1&item=C1&item=55");
+    const page = await response.json();
+    expect(response.status).toBe(200);
+    expect(page.has_more).toBe(false);
+    expect(page.items.map((r: { id: string }) => r.id)).toEqual(["A", "B", "C"]);
+    expect(page.items[0]).not.toHaveProperty("preco_unit");
+    expect(lidos).not.toContain("nao-pedido");
+    expect(readDocs).toHaveBeenCalledTimes(1);
+    expect(countDocs).not.toHaveBeenCalled();
+    expect(readDoc).not.toHaveBeenCalled();
+
+    // Duas consultas para números também gravados como texto. A posição comum conta uma vez.
+    const params = new URLSearchParams({ view: "approval", customer_code: "BTG Pactual", stock_id: "store" });
+    for (let code = 1; code <= 15; code++) params.append("sku", String(code));
+    docs.push(document("fragmento", { sku_code: 1, cod_sku: 15, qty_available: 4 }));
+    readDocs.mockClear();
+    const varias = await (await window.fetch("/api/stock-balances?" + params)).json();
+    expect(varias.items.map((r: { id: string }) => r.id)).toEqual(["fragmento"]);
+    expect(readDocs).toHaveBeenCalledTimes(2);
+  });
+
   it.each([
     "/api/warehouse/positions?limit=2000",
     "/api/warehouse/boxes?limit=5000",

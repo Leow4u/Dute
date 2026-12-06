@@ -158,6 +158,38 @@ afterEach(() => {
 });
 
 describe("Para aprovar enquanto os saldos são lidos", () => {
+  it("lê os códigos das saídas pendentes por cliente e por estoque, sem duplicar códigos ou reler pedidos encerrados", async () => {
+    const outroEstoque = { ...solicitacao("2040", 4), customer_code: "Outro", stock_id: "institucional", items: [{ cod_cliente: "C&1", quantity: 4 }] };
+    estado.solicitacoes.push(outroEstoque, { ...outroEstoque, id: "duplicado" }, {
+      ...solicitacao("2041", 5), status: "approved", items: [{ sku_code: "ENCERRADO", quantity: 5 }],
+    });
+    await montar();
+    await esperarAsLinhas();
+
+    const urls = vi.mocked(fetch).mock.calls.map(([url]) => new URL(String(url), "http://localhost")).filter(url => url.pathname === "/api/stock-balances");
+    expect(urls).toHaveLength(2);
+    const consultas = urls.map(url => url.searchParams);
+    expect(consultas.every(query => query.get("view") === "approval")).toBe(true);
+    const store = consultas.find(query => query.get("customer_code") === "BTG Pactual")!;
+    expect(store.get("stock_id")).toBe("store");
+    expect(store.getAll("sku")).toEqual(["BTG-000001", "BTG-000002", "BTG-000003"]);
+    const institucional = consultas.find(query => query.get("customer_code") === "Outro")!;
+    expect(institucional.get("stock_id")).toBe("institucional");
+    expect(institucional.getAll("item")).toEqual(["C&1"]);
+  });
+
+  it("libera entradas e saídas já reservadas sem consultar saldos", async () => {
+    estado.solicitacoes = [
+      { ...solicitacao("1042", 12), type: "recebimento" },
+      { ...solicitacao("1045", 5), stock_reservation_status: "reserved" },
+    ];
+    await montar();
+    await esperarAsLinhas();
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/api/stock-balances"))).toBe(false);
+    expect(botao("Pedido 1042", "Aprovar")?.getAttribute("aria-disabled")).toBeNull();
+    expect(botao("Pedido 1045", "Aprovar")?.getAttribute("aria-disabled")).toBeNull();
+  });
+
   it("a linha fica neutra: o Aprovar e o Recusar no lugar, travados, e Conferindo saldo… só aos 300 ms, sem o alerta âmbar", async () => {
     estado.saldosPresos = [];
     await montar();

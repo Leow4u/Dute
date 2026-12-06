@@ -10,6 +10,7 @@ import {
   getDocs as lerDocsDoFirestore,
   limit as fsLimit,
   onSnapshot,
+  or,
   orderBy,
   query,
   startAfter,
@@ -445,6 +446,46 @@ async function readWhereIn(
     batches.map((batch) => getDocs(query(collection(db, name), where(field, "in", batch)))),
   );
   return snapshots.flatMap((snapshot) => snapshot.docs.map(normalizeDoc));
+}
+
+/** Uma posição por documento, inclusive quando ela corresponde ao SKU e ao código do cliente. */
+async function readApprovalBalances(params: URLSearchParams) {
+  const customer = params.get("customer_code");
+  const stock = params.get("stock_id");
+  if (!customer || !stock) throw new RouteError("Informe o cliente e o estoque do pedido.", 400);
+
+  const comparisons = [];
+  for (const [param, fields] of [["sku", ["sku_code", "cod_sku"]], ["item", ["client_item_code", "cod_cliente"]]] as const) {
+    for (const code of new Set(params.getAll(param).filter(Boolean))) {
+      const numeric = Number(code);
+      // O validador compara códigos como texto, inclusive códigos numéricos de cadastros antigos.
+      const values = Number.isFinite(numeric) && String(numeric) === code ? [code, numeric] : [code];
+      for (const field of fields) {
+        for (const value of values) comparisons.push(where(field, "==", value));
+      }
+    }
+  }
+  if (!comparisons.length || !firestore) return [];
+  // Uma disjunção em índices simples inclui aliases e todas as prateleiras do item. Os campos
+  // de cliente/estoque podem estar ausentes no STORE legado e são conferidos antes da resposta.
+  const ref = collection(firestore, collectionNames.stockBalances);
+  const batches = [];
+  for (let i = 0; i < comparisons.length; i += FIRESTORE_IN_MAX) {
+    batches.push(getDocs(query(ref, or(...comparisons.slice(i, i + FIRESTORE_IN_MAX)))));
+  }
+  const byDocument = new Map<string, AnyRecord>();
+  const fields = [
+    "id", "_docId", "customer_code", "stock_id", "sku_code", "cod_sku", "client_item_code", "cod_cliente",
+    "location_id", "location", "qty_available", "available_pieces", "qty_on_hand", "qty_reserved",
+  ];
+  for (const page of await Promise.all(batches)) {
+    for (const snap of page.docs) {
+      const row = normalizeDoc(snap);
+      if (row.archived === true || row.status === "archived" || !belongsToCustomer(row, customer) || recordStockId(row) !== stock) continue;
+      byDocument.set(snap.id, Object.fromEntries(fields.map(field => [field, row[field]])));
+    }
+  }
+  return [...byDocument.values()];
 }
 
 async function readCollectionCount(name: string): Promise<number> {
@@ -2824,6 +2865,9 @@ async function route(
   }
   if (pathname === "/api/warehouse/ops" && method === "GET") {
     return json(await getWarehouseOps(searchParams.get("view") === "orders"));
+  }
+  if (pathname === "/api/stock-balances" && method === "GET" && searchParams.get("view") === "approval") {
+    return json({ items: await readApprovalBalances(searchParams), has_more: false });
   }
 
 
