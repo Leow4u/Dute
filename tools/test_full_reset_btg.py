@@ -35,6 +35,7 @@ COMERCIAL = (
     "contracts",
     "lpu_items",
     "price_tables",
+    "freight_rate_books",
     "demands",
     "quotes",
     "client_authorizations",
@@ -94,7 +95,10 @@ EVENTOS = (
 # estoque e o faturamento do WMS, que elas leem, e o Agent Dute, cujas
 # conversas e conhecimento recomeçam (docs/novo-go-live-zeragem-total.md).
 APAGADAS_DE_PROPOSITO = {
+    "customer_requests": "solicitações que dão origem aos pedidos do WMS",
     "orders": "pedidos do WMS, que a Operação lê para a entrega",
+    "order_freight_finance": "revisão, valor e vínculo de cobrança do frete de um pedido do WMS",
+    "order_freight_operations": "recibos das alterações do frete de um pedido do WMS",
     "billing_periods": "competências do faturamento do WMS",
     "client_invoices": "faturas do WMS no portal",
     "movements": "razão do estoque",
@@ -110,7 +114,7 @@ APAGADAS_DE_PROPOSITO = {
     "ai_agent_playbooks": "conhecimento do Agent Dute, semeado de novo",
 }
 # As subcoleções ficam com o pai.
-SUBCOLECOES = {"aditivos": "contracts", "revisoes": "quotes", "stocks": "client_access"}
+SUBCOLECOES = {"aditivos": "contracts", "revisoes": "quotes", "versions": "freight_rate_books", "stocks": "client_access"}
 FUNCTIONS = Path(__file__).resolve().parent.parent / "functions"
 
 
@@ -317,6 +321,8 @@ def seed_comercial(fake: FakeFirestore) -> None:
     fake.seed("contracts/ct1/aditivos", "ad1", {"numero": 1})
     fake.seed("lpu_items", "lpu1", {"codigo_cliente": "1.01"})
     fake.seed("price_tables", "pt1", {"variante": "Comercial"})
+    fake.seed("freight_rate_books", "cliente-teste", {"version": 1})
+    fake.seed("freight_rate_books/cliente-teste/versions", "1", {"version": 1})
     fake.seed("demands", "10045", {"customer_code": "Itau"})
     fake.seed("quotes", "10045", {"demand_id": "10045"})
     fake.seed("quotes/10045/revisoes", "RV01", {"tipo": "proposta"})
@@ -441,6 +447,17 @@ class PlanTests(unittest.TestCase):
         for nome, pai in SUBCOLECOES.items():
             cadastro = full_reset_btg.SETUP_COLLECTIONS if nome == "stocks" else full_reset_btg.COMERCIAL_COLLECTIONS
             self.assertIn(pai, cadastro)
+
+    def test_frete_do_pedido_acompanha_o_wms_e_a_tabela_fica_no_comercial(self) -> None:
+        movimentos = ["customer_requests", "order_freight_finance", "order_freight_operations", "orders"]
+        for include_setup in (False, True):
+            with self.subTest(include_setup=include_setup):
+                excluir, manter = full_reset_btg.split_collections(
+                    [*movimentos, "freight_rate_books"],
+                    full_reset_btg.preserved_collections(include_setup=include_setup),
+                )
+                self.assertEqual(excluir, sorted(movimentos))
+                self.assertEqual(manter, ["freight_rate_books"])
 
     def test_count_rounds_go_with_the_stock(self) -> None:
         # As rodadas da contagem (count_rounds, WMS) são do estoque, como cycle_counts: apagadas na zeragem.
@@ -583,7 +600,7 @@ class PlanTests(unittest.TestCase):
         # O script só lê documentos das coleções raiz; se um dia descer nas
         # subcoleções, aditivos e revisões continuam fora do alcance.
         control_name = full_reset_btg.control_document_name(PROJECT, DATABASE)
-        for path in ("contracts/ct1/aditivos", "quotes/10045/revisoes", "demands"):
+        for path in ("contracts/ct1/aditivos", "quotes/10045/revisoes", "freight_rate_books/cliente-teste/versions", "demands"):
             with self.subTest(path=path):
                 snapshot = {"products": [raw_document(path, "x")]}
                 with self.assertRaises(RuntimeError) as raised:
