@@ -1,11 +1,12 @@
 import { z } from "genkit";
 import type { Firestore, Transaction } from "firebase-admin/firestore";
 import { LEGACY_BILLING_CUSTOMER } from "./billing-scope.js";
-import { billingTermsForMonth, readSupplyActivation } from "../api/shared/supply-activation.js";
+import { billingTermsForMonth, latestBillingActivation } from "../api/shared/supply-activation.js";
 
 export const BILLING_METRIC_SOURCES = [
   "ad_valorem",
   "mov_entrada_pecas",
+  "recebimento_caixas",
   "inventario_pecas",
   "abastecimento_sp",
   "abastecimento_rj",
@@ -41,7 +42,7 @@ export function effectiveBillingSource(
 ): string | null {
   if (typeof value !== "string" || !value) return null;
   if (
-    scopedPolicy &&
+    (scopedPolicy || value === "recebimento_caixas") &&
     (BILLING_METRIC_SOURCES as readonly string[]).includes(value) &&
     !policy?.sources.includes(value)
   )
@@ -52,12 +53,13 @@ export function effectiveBillingSource(
 export const customerBillingConfigId = (customer: string) =>
   "customer_" + encodeURIComponent(customer);
 type Row = Record<string, unknown>;
-export function inheritedSourcesAfterPolicyEdit(config: Row, sources: readonly string[]): string[] | null {
-  const inheritedSources = readSupplyActivation(config)?.inherited_sources;
-  if (!inheritedSources?.length) return null;
+export function inheritedSourcesAfterPolicyEdit(config: Row, sources: readonly string[]) {
+  const latest = latestBillingActivation(config);
+  if (!latest) return null;
+  const inheritedSources = latest.activation.inherited_sources;
   const retained = inheritedSources.filter(source => sources.includes(source));
   // Ao desmarcar e depois religar, o usuário passa a usar a apuração nova.
-  return retained.length === inheritedSources.length ? null : retained;
+  return retained.length === inheritedSources.length ? null : { [latest.field]: { inherited_sources: retained } };
 }
 export type BillingCustomerPolicy = {
   sources: string[];

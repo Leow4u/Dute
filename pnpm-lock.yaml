@@ -65,6 +65,9 @@ importers:
       firebase-admin:
         specifier: 13.10.0
         version: 13.10.0
+      jose:
+        specifier: 6.2.15
+        version: 6.2.15
       oxlint:
         specifier: 1.52.0
         version: 1.52.0

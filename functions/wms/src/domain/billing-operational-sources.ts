@@ -25,6 +25,7 @@ type Observation = {
 type Reference = NonNullable<BillingSourceEvidence["references"]>[number];
 
 const INVENTORY = "inventario_pecas";
+const RECEIPT_BOXES = "recebimento_caixas";
 const ROUTES = supplyRoutes;
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 function normalized(value: unknown) {
@@ -73,6 +74,61 @@ export function billingEvidence(
     unresolved_count: unresolved,
     status: unresolved ? (records ? "partial" : "unavailable") : "verified",
     ...(samples.length ? { references: samples } : {}),
+  };
+}
+
+function confirmedReceiptBoxes(row: Row): number | null {
+  if (row.conference_mode == null || row.conference_mode === "per_line")
+    return quantity(row.confirmed_box_count);
+  if (row.conference_mode !== "per_box") return null;
+
+  // A conclusão por caixa persiste as etiquetas e sua contagem na mesma
+  // transação. Um cabeçalho antigo pode conter só uma dessas evidências.
+  const count = quantity(row.box_count);
+  if (row.box_codes == null) return count !== null && count > 0 ? count : null;
+  if (!Array.isArray(row.box_codes) || row.box_codes.length === 0) return null;
+  const codes = row.box_codes.map(text);
+  if (codes.some(code => !code) || new Set(codes).size !== codes.length)
+    return null;
+  return row.box_count == null || count === codes.length ? codes.length : null;
+}
+
+function supplierReceiptBoxes(period: string, receipts: Row[]): Measured {
+  const references: Reference[] = [];
+  let total = 0, verified = 0;
+  for (const receipt of receipts) {
+    if (receipt.status !== "received" || cancelled(receipt) || receipt.billable === false)
+      continue;
+    // Os dois caminhos que criam chegadas físicas no WMS são o avulso
+    // (também usado pela API) e o aviso de envio do portal.
+    if (receipt.source && !["wms_unplanned_receipt", "customer_request"].includes(receipt.source))
+      continue;
+    const date = instant(receipt.received_at);
+    const receivedMonth = competenciaOfInstant(date);
+    if ((receivedMonth ?? competenciaOfInstant(instant(receipt.created_at))) !== period)
+      continue;
+    const boxes = receivedMonth ? confirmedReceiptBoxes(receipt) : null;
+    if (boxes !== null) {
+      total += boxes;
+      verified++;
+    }
+    references.push({
+      id: receipt.id, stock_id: stockOf(receipt), quantity: boxes,
+      ...(receivedMonth ? { date } : {}),
+      ...(text(receipt.invoice_number) ? { invoice_number: text(receipt.invoice_number) } : {}),
+      ...(text(receipt.receipt_number) ? { receipt_number: text(receipt.receipt_number) } : {}),
+    });
+  }
+  const unresolved = references.length - verified;
+  return {
+    metrics: verified || !unresolved ? { [RECEIPT_BOXES]: total } : {},
+    evidence: {
+      [RECEIPT_BOXES]: billingEvidence(
+        "Caixas recebidas de fornecedores",
+        "Caixas físicas confirmadas na chegada. Recebimentos sem data ou quantidade confirmada exigem conferência.",
+        verified, unresolved, references,
+      ),
+    },
   };
 }
 
@@ -432,6 +488,14 @@ export async function readBillingOperationalSources(
     return docs;
   }
 
+  async function readReceiptBoxes() {
+    const receipts = await periodRows(base("inbound_receipts"), [
+      "stock_id", "source", "status", "conference_mode", "confirmed_box_count",
+      "box_count", "box_codes", "billable", "received_at", "created_at",
+      "cancelled_at", "canceled_at", "reversed_at", "receipt_number", "invoice_number",
+    ], ["received_at", "created_at"]);
+    return supplierReceiptBoxes(period, receipts);
+  }
   async function readInventory() {
     const roundFields = ["stock_id", "status", "closed_at"];
     const countFields = [
@@ -597,6 +661,7 @@ export async function readBillingOperationalSources(
     return supplyOrders(period, orders, requests, packs, maxSupplyWeightKg);
   }
   const measured = await Promise.all([
+    sources.includes(RECEIPT_BOXES) ? readReceiptBoxes() : undefined,
     sources.includes(INVENTORY) ? readInventory() : undefined,
     ROUTES.some((r) => sources.includes(r)) ? readOrders() : undefined,
   ]);

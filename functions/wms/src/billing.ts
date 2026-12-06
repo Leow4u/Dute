@@ -99,7 +99,15 @@ export interface BillingSourceEvidence {
   description: string;
   record_count: number;
   unresolved_count: number;
-  references?: Array<{ id: string; quantity: number | null; date?: string; stock_id?: string }>;
+  references?: Array<{
+    id: string;
+    quantity: number | null;
+    date?: string;
+    stock_id?: string;
+    receipt_id?: string;
+    receipt_number?: string;
+    invoice_number?: string;
+  }>;
 }
 
 export interface BillingUsage {

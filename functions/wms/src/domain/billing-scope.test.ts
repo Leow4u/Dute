@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { billingPolicyFrom, effectiveBillingSource, inheritedSourcesAfterPolicyEdit } from "./billing-customer-policy.js";
+import { billingPolicyFrom, billingPolicyPatch, effectiveBillingSource, inheritedSourcesAfterPolicyEdit } from "./billing-customer-policy.js";
+import { billingLineForMonth, billingTermsForMonth } from "../api/shared/supply-activation.js";
 
 import {
   billingMovementDirection,
@@ -121,15 +122,60 @@ it("aplica só as fontes vigentes do cliente e conserva o cálculo dos cadastros
   assert.equal(outside, null);
   assert.equal(effectiveBillingSource("inventario_pecas", true, outside), null);
   assert.equal(effectiveBillingSource("mov_entrada_pecas", false, null), "mov_entrada_pecas");
+  assert.equal(effectiveBillingSource("recebimento_caixas", false, null), null);
+  assert.equal(effectiveBillingSource("recebimento_caixas", true, inside), null);
+  const saved = billingPolicyPatch.parse({ sources: ["recebimento_caixas", "mov_entrada_pecas"] });
+  const receipts = billingPolicyFrom({ operational_policy: saved }, "2026-12");
+  assert.equal(effectiveBillingSource("recebimento_caixas", true, receipts), "recebimento_caixas");
+  assert.equal(effectiveBillingSource("mov_entrada_pecas", true, receipts), "mov_entrada_pecas");
 });
 
 it("trocar a taxa ou o peso conserva fontes herdadas; desmarcar e depois religar opta pela apuração nova", () => {
   const config = {supply_activation:{effective_month:"2026-04", previous_policy:null, lines:[], inherited_sources:["ad_valorem","mov_entrada_pecas"]}};
   assert.equal(inheritedSourcesAfterPolicyEdit(config, ["ad_valorem","mov_entrada_pecas","abastecimento_rj"]), null);
-  assert.deepEqual(inheritedSourcesAfterPolicyEdit(config, ["ad_valorem","abastecimento_rj"]), ["ad_valorem"]);
+  assert.deepEqual(inheritedSourcesAfterPolicyEdit(config, ["ad_valorem","abastecimento_rj"]), {supply_activation:{inherited_sources:["ad_valorem"]}});
   const edited = {supply_activation:{...config.supply_activation,inherited_sources:["ad_valorem"]}};
   assert.equal(inheritedSourcesAfterPolicyEdit(edited, ["ad_valorem","mov_entrada_pecas","abastecimento_rj"]), null);
-  assert.deepEqual(inheritedSourcesAfterPolicyEdit(edited, []), []);
+  assert.deepEqual(inheritedSourcesAfterPolicyEdit(edited, []), {supply_activation:{inherited_sources:[]}});
   assert.equal(inheritedSourcesAfterPolicyEdit({}, ["ad_valorem"]), null);
   assert.throws(() => billingPolicyFrom({supply_activation:{...config.supply_activation,effective_month:"2026-99"}}, "2026-03"));
+});
+
+it("aplica as duas medidas de recebimento na vigência e preserva cada etapa anterior do contrato", () => {
+  const supplySources = ["ad_valorem", "mov_entrada_pecas", "abastecimento_sp"];
+  const supplyPolicy = { sources: supplySources, max_supply_weight_kg: 350 };
+  const receiptPolicy = { ...supplyPolicy, sources: [...supplySources, "recebimento_caixas"] };
+  const supply = {
+    effective_month: "2026-09", previous_policy: null, inherited_sources: ["ad_valorem", "mov_entrada_pecas"],
+    lines: [{ document_id: "sp", source: "abastecimento_sp", auto_source: null, unidade: "semana" }],
+  };
+  const receipt = {
+    effective_month: "2026-12", previous_policy: supplyPolicy, inherited_sources: ["ad_valorem"],
+    previous_inherited_sources: supply.inherited_sources,
+    lines: [
+      { document_id: "boxes", source: "recebimento_caixas", auto_source: null, unidade: "caixa" },
+      { document_id: "pieces", source: "mov_entrada_pecas", auto_source: null, unidade: null, previously_absent: true },
+    ],
+  };
+  const config = { operational_policy: receiptPolicy, supply_activation: supply, receipt_activation: receipt };
+  const boxes = { ativo: true, auto_source: "recebimento_caixas", unidade: "caixa", valor_unit: 10 };
+  const pieces = { ativo: true, auto_source: "mov_entrada_pecas", unidade: "peça", valor_unit: 0.2 };
+  const freight = { ativo: true, auto_source: "abastecimento_sp", unidade: "pedido" };
+  const current = billingTermsForMonth(config, "2026-12");
+  assert.deepEqual(current, { policy: receiptPolicy, inheritedSources: ["ad_valorem"], previousLines: [] });
+  const previous = billingTermsForMonth(config, "2026-11");
+  assert.deepEqual(previous.policy, supplyPolicy);
+  assert.deepEqual(previous.inheritedSources, ["ad_valorem", "mov_entrada_pecas"]);
+  assert.equal(billingLineForMonth(pieces, "pieces", previous.previousLines).ativo, false);
+  assert.deepEqual(billingLineForMonth(boxes, "boxes", previous.previousLines), { ...boxes, auto_source: null });
+  assert.deepEqual(billingLineForMonth(freight, "sp", previous.previousLines), freight);
+  const oldest = billingTermsForMonth(config, "2026-08");
+  assert.equal(oldest.policy, null);
+  assert.deepEqual(oldest.inheritedSources, []);
+  assert.equal(billingLineForMonth(pieces, "pieces", oldest.previousLines).ativo, false);
+  assert.deepEqual(billingLineForMonth(freight, "sp", oldest.previousLines), { ...freight, auto_source: null, unidade: "semana" });
+  const sameMonth = { ...config, supply_activation: { ...supply, effective_month: receipt.effective_month } };
+  assert.deepEqual(billingTermsForMonth(sameMonth, "2026-11"), oldest);
+  assert.deepEqual(billingTermsForMonth(sameMonth, "2026-12"), current);
+  assert.deepEqual(inheritedSourcesAfterPolicyEdit(config, ["mov_entrada_pecas", "recebimento_caixas"]), {receipt_activation:{inherited_sources:[]}});
 });

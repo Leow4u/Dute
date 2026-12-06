@@ -192,6 +192,8 @@ export function planBillingServices(
     keys = new Set(BILLING_SERVICES.map((rule) => rule.key));
   const tariffItems = [];
   for (const row of items) {
+    // O recebimento por caixa tem sua própria ativação e preço por cliente.
+    if (row.data.auto_source === "recebimento_caixas") continue;
     if (!isLegacyFurniturePieceLine(row.data)) {
       tariffItems.push(row);
       continue;
@@ -458,6 +460,11 @@ export async function provisionBilling(
       }
       const currentRate = config.ad_valorem_rate;
       const sources = BILLING_SERVICES.map((r) => r.source).filter(Boolean);
+      if (
+        Array.isArray(policy?.sources) &&
+        policy.sources.includes("recebimento_caixas")
+      )
+        sources.push("recebimento_caixas");
       const cfg = {};
       if (!configs[index].exists) cfg.customer_code = code;
       if (currentRate !== pilot.insurance_rate)

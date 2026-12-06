@@ -14,12 +14,19 @@ on:
           - apagar
           - usuarios
           - verificar-previa-demo
+          - verificar-recebimento-homolog
+          - ativar-recebimento-homolog
           - verificar-abastecimento-homolog
           - ativar-abastecimento-homolog
           - simular-tarifas-btg
           - aplicar-tarifas-btg
       confirmar_abastecimento:
         description: Confirmo ativar as origens de abastecimento SP e RJ nas linhas existentes do BTG em homologação
+        type: boolean
+        required: false
+        default: false
+      confirmar_recebimento:
+        description: Confirmo ativar o recebimento por caixa e por peça em homologação
         type: boolean
         required: false
         default: false
@@ -35,7 +42,7 @@ concurrency:
 jobs:
   seed:
     name: ${{ inputs.acao }} dados DEMO no dute-homolog
-    if: github.ref == 'refs/heads/main' && !endsWith(inputs.acao, '-tarifas-btg') && !endsWith(inputs.acao, '-abastecimento-homolog')
+    if: github.ref == 'refs/heads/main' && !endsWith(inputs.acao, '-tarifas-btg') && !endsWith(inputs.acao, '-abastecimento-homolog') && !endsWith(inputs.acao, '-recebimento-homolog')
     runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-latest' }}
     timeout-minutes: 15
     permissions:
@@ -115,10 +122,11 @@ jobs:
   tarifas_btg:
     name: tarifas-btg
     environment: faturamento-homologacao
-    if: github.ref == 'refs/heads/main' && (endsWith(inputs.acao, '-tarifas-btg') || inputs.acao == 'verificar-abastecimento-homolog' || inputs.acao == 'ativar-abastecimento-homolog')
+    if: github.ref == 'refs/heads/main' && (endsWith(inputs.acao, '-tarifas-btg') || inputs.acao == 'verificar-abastecimento-homolog' || inputs.acao == 'ativar-abastecimento-homolog' || endsWith(inputs.acao, '-recebimento-homolog'))
     runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-latest' }}
     timeout-minutes: 15
     permissions:
+      actions: read
       contents: read
       id-token: write
     env:
@@ -129,6 +137,9 @@ jobs:
         run: |
           echo "::error::Marque a confirmação para ativar o abastecimento em homologação."
           exit 1
+      - name: Exigir confirmação de recebimento
+        if: inputs.acao == 'ativar-recebimento-homolog' && !inputs.confirmar_recebimento
+        run: exit 1
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -141,15 +152,51 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @workspace/functions-wms build
-      - run: node --test tools/homolog-demo/tarifas-btg.test.mjs tools/homolog-demo/verificar-abastecimento.test.mjs tools/homolog-demo/ativar-abastecimento.test.mjs tools/homolog-demo/versao-do-portal.test.mjs
+      - run: node --test tools/homolog-demo/tarifas-btg.test.mjs tools/homolog-demo/verificar-abastecimento.test.mjs tools/homolog-demo/ativar-abastecimento.test.mjs tools/homolog-demo/recebimento.test.mjs tools/homolog-demo/entrada-de-tarifas.test.mjs tools/homolog-demo/versao-do-portal.test.mjs
+      - name: Conferir a revisão publicada do portal em homologação
+        if: (inputs.acao == 'ativar-abastecimento-homolog' && inputs.confirmar_abastecimento) || (inputs.acao == 'ativar-recebimento-homolog' && inputs.confirmar_recebimento)
+        run: node tools/homolog-demo/versao-do-portal.mjs
+      - name: Preparar os parâmetros privados do recebimento
+        id: destinatario
+        if: endsWith(inputs.acao, '-recebimento-homolog')
+        env:
+          ACAO: ${{ inputs.acao }}
+          CONFIGURED_RATES: ${{ secrets.DUTE_HOMOLOG_RECEIPT_RATES }}
+        run: node tools/homolog-demo/entrada-de-tarifas.mjs preparar
+      - name: Publicar a chave pública desta execução
+        if: steps.destinatario.outputs.artifact != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.destinatario.outputs.artifact }}
+          path: ${{ runner.temp }}/destinatario-recebimento.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Receber os parâmetros cifrados do operador
+        if: steps.destinatario.outputs.artifact != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/homolog-demo/entrada-de-tarifas.mjs receber
+      - name: Descartar a chave da execução
+        if: always() && steps.destinatario.outputs.artifact != ''
+        run: rm -f -- "$RUNNER_TEMP/recebimento-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.key"
       - uses: google-github-actions/auth@v2
         with:
           project_id: dute-homolog
           workload_identity_provider: projects/368642218894/locations/global/workloadIdentityPools/github-pool/providers/github-provider
           service_account: github-actions-functions@dute-homolog.iam.gserviceaccount.com
-      - name: Conferir a revisão publicada do portal em homologação
-        if: inputs.acao == 'ativar-abastecimento-homolog' && inputs.confirmar_abastecimento
-        run: node tools/homolog-demo/versao-do-portal.mjs
+      - name: Conferir preços e vínculo do recebimento
+        if: endsWith(inputs.acao, '-recebimento-homolog')
+        run: node tools/homolog-demo/recebimento.mjs verificar
+      - name: Ativar cobrança por caixa e peça
+        if: inputs.acao == 'ativar-recebimento-homolog' && inputs.confirmar_recebimento
+        env:
+          CONFIRMAR_RECEBIMENTO: "true"
+        run: node tools/homolog-demo/recebimento.mjs ativar
+      - name: Reler ativação e preços do recebimento
+        if: inputs.acao == 'ativar-recebimento-homolog' && inputs.confirmar_recebimento
+        env:
+          REQUER_ATIVO: "true"
+        run: node tools/homolog-demo/recebimento.mjs verificar
       - name: Ativar as origens de abastecimento existentes
         if: inputs.acao == 'ativar-abastecimento-homolog' && inputs.confirmar_abastecimento
         env:

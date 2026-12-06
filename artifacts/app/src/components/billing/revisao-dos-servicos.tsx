@@ -272,7 +272,8 @@ function LinhaDoServico({
                   {referencias.slice(0, 20).map((r, i) => (
                     <li key={i} className="break-words">
                       {[
-                        r.id,
+                        r.receipt_number || r.receipt_id ? `Recebimento ${r.receipt_number || r.receipt_id}` : r.id,
+                        r.invoice_number ? `NF ${r.invoice_number}` : null,
                         formatarDataInterna(r.date),
                         r.stock_id,
                         r.quantity == null ? null : medida(r.quantity),

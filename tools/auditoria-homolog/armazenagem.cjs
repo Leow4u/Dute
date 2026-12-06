@@ -2,6 +2,7 @@
 
 const assert = require("node:assert/strict");
 const { spec } = require("../homolog-estoque-local/fixture.cjs");
+const { auditReceiptBilling, auditReceiptBillingMobile } = require("./recebimento-faturamento.cjs");
 
 const HML = "https://dute-app-368642218894.southamerica-east1.run.app";
 const STR = "store";
@@ -200,9 +201,12 @@ async function run(ctx) {
   if (frozen) {
     for (const slug of [...slugs, "pedido-reserva-store", "pedido-reserva-institucional"])
       ctx.skip(slug, "movimentacao-congelada", "wms");
+    ctx.skip("faturar-recebimento-caixas-e-pecas", "movimentacao-congelada", "financeiro");
+    ctx.skip("origem-do-recebimento-no-celular", "movimentacao-congelada", "financeiro");
     return;
   }
 
+  let confirmedReceipt;
   let newSku;
   let productPhoto;
   let checked = false;
@@ -242,19 +246,34 @@ async function run(ctx) {
         expected.delete(code);
       }
       assert.equal(expected.size, 0);
-      const result = await ctx.call("wms", "updateInboundReceiptConference", {
-        receipt_id: receipt.id, expected_status: "checking", lines: conference, idempotency_key: nonce(ctx, "conferencia"),
-      });
+      const confirmation = {
+        receipt_id: receipt.id, expected_status: "checking", confirmed_box_count: 2,
+        lines: conference, idempotency_key: nonce(ctx, "conferencia"),
+      };
+      const result = await ctx.call("wms", "updateInboundReceiptConference", confirmation);
+      assert.equal(result.confirmed_box_count, 2);
       assert.equal(result.checked_lines, 2);
       assert.equal(result.received_quantity, 5);
       assert.equal(result.difference_quantity, 0);
-      await advance(ctx, task, "checking");
+      assert.deepEqual(await ctx.call("wms", "updateInboundReceiptConference", confirmation), result);
+      const entry = await advance(ctx, task, "checking");
+      assert.equal((await advance(ctx, task, "checking")).status, entry.status);
+      confirmedReceipt = await receipt.ref.get();
+      assert.equal(confirmedReceipt.get("status"), "received");
       const after = await inventory(ctx, INS);
       assert.equal(after.find((r) => r.sku_code === ctx.institutionalItem.sku)?.qty_on_hand, Number(previous.qty_on_hand) + 2);
     }, "wms");
   } else ctx.skip("conferir-aviso-fornecedor", "aviso-nao-criado", "wms");
 
   if (checked) {
+    let month;
+    const billed = await ctx.step("faturar-recebimento-caixas-e-pecas", async () => {
+      month = await auditReceiptBilling(ctx, confirmedReceipt, fixture.fornecedor);
+    }, "financeiro");
+    if (billed) {
+      await ctx.step("origem-do-recebimento-no-celular", () =>
+        auditReceiptBillingMobile(ctx, month, fixture.fornecedor), "financeiro");
+    } else ctx.skip("origem-do-recebimento-no-celular", "previa-do-recebimento-indisponivel", "financeiro");
     await ctx.step("cadastro-produto-sku-recebimento", async () => {
       const sku = await owned(ctx, "skus", newSku, INS);
       assert.equal(sku.get("cod_cliente"), newCode);
@@ -276,7 +295,11 @@ async function run(ctx) {
       assert.equal(knownItem?.primary_photo_url, ctx.institutionalItem.photoUrl);
       assert.ok(!(await inventory(ctx, STR)).some((r) => r.sku_code === newSku));
     }, "wms");
-  } else ctx.skip("cadastro-produto-sku-recebimento", "conferencia-nao-concluida", "wms");
+  } else {
+    ctx.skip("faturar-recebimento-caixas-e-pecas", "conferencia-nao-concluida", "financeiro");
+    ctx.skip("origem-do-recebimento-no-celular", "conferencia-nao-concluida", "financeiro");
+    ctx.skip("cadastro-produto-sku-recebimento", "conferencia-nao-concluida", "wms");
+  }
 
   let shipmentInput;
   for (const [stock, item] of stores) {

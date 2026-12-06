@@ -209,7 +209,8 @@ test("retirada pela API passa com o saldo zerado que a guarda deixa no RECEBIMEN
   await run("POST", "/recebimentos/{id}/avancar", { expected_status: "created" }, { id: receiptId }, "dock-start");
   const [linha] = (await run("GET", "/recebimentos/{id}/itens", undefined, { id: receiptId })).data;
   const versao = (await run("GET", "/recebimentos/{id}", undefined, { id: receiptId })).data.expected_version;
-  await run("PATCH", "/recebimentos/{id}", { expected_version: versao, expected_status: "checking", lines: [{ inbound_item_id: linha.id, received_qty: 4 }] }, { id: receiptId }, "dock-conference");
+  await run("PATCH", "/recebimentos/{id}", { expected_version: versao, expected_status: "checking", confirmed_box_count: 2, lines: [{ inbound_item_id: linha.id, received_qty: 4 }] }, { id: receiptId }, "dock-conference");
+  assert.equal((await run("GET", "/recebimentos/{id}", undefined, { id: receiptId })).data.confirmed_box_count, 2);
   await run("POST", "/recebimentos/{id}/avancar", { expected_status: "checking" }, { id: receiptId }, "dock-complete");
   const [guarda] = (await db.collection("putaway_tasks").where("receipt_id", "==", receiptId).get()).docs;
   assert.ok(guarda, "a chegada na doca abre a guarda");

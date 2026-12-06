@@ -99,6 +99,7 @@ import {
 import { problemaDaQuantidadeContada } from "./cycle-count-input.js";
 import {
   FieldValue,
+  Timestamp,
   type DocumentData,
   type DocumentReference,
   type DocumentSnapshot,
@@ -240,6 +241,7 @@ export type UpdateInboundReceiptConferenceInput = {
   receipt_id: string;
   expected_status?: string;
   idempotency_key: string;
+  confirmed_box_count?: number | null;
   lines: Array<{
     inbound_item_id: string;
     received_qty: number;
@@ -5714,6 +5716,10 @@ export async function updateInboundReceiptConferenceTransaction(
       "Informe ao menos uma linha conferida.",
     );
   }
+  const boxes = input.confirmed_box_count;
+  if (boxes != null && (!Number.isSafeInteger(boxes) || boxes < 0)) {
+    throw new HttpsError("invalid-argument", "Informe um número inteiro de caixas maior ou igual a zero.");
+  }
   const operationId = `op_inbound_conference_${digest({
     receiptId,
     nonce: input.idempotency_key,
@@ -5952,6 +5958,7 @@ export async function updateInboundReceiptConferenceTransaction(
 
     transaction.update(receiptRef, {
       status: "checking",
+      ...(boxes !== undefined && { confirmed_box_count: boxes ?? FieldValue.delete() }),
       qty_expected: expectedTotal || number(receipt.qty_expected),
       qty_received: receivedTotal,
       qty_difference: differenceTotal,
@@ -5977,6 +5984,7 @@ export async function updateInboundReceiptConferenceTransaction(
         payload: {
           receipt_number: receipt.receipt_number,
           line_count: input.lines.length,
+          ...(boxes !== undefined && { confirmed_box_count: boxes }),
           expected_qty: expectedTotal || number(receipt.qty_expected),
           received_qty: receivedTotal,
           difference_qty: differenceTotal,
@@ -6020,6 +6028,7 @@ export async function updateInboundReceiptConferenceTransaction(
       receipt_id: receiptId,
       status: "checking",
       checked_lines: input.lines.length,
+      ...(boxes !== undefined && { confirmed_box_count: boxes }),
       expected_quantity: expectedTotal || number(receipt.qty_expected),
       received_quantity: receivedTotal,
       difference_quantity: differenceTotal,
@@ -9229,7 +9238,9 @@ export async function advanceWarehouseTaskTransaction(
       }
       Object.assign(taskUpdate, {
         qty_received: receivedQty,
-        received_at: FieldValue.serverTimestamp(),
+        // A entrada física e os movimentos das peças pertencem ao mesmo
+        // instante, inclusive se a transação concluir na virada do mês.
+        received_at: Timestamp.fromDate(new Date(occurredAt)),
       });
       if (boxEntryPlan) {
         // A chegada fica received e em aberto até a última guarda (decisão 5).

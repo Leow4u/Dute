@@ -95,7 +95,13 @@ export function billingMovementDirection(
   { snapshot }: { snapshot: boolean },
 ): "incoming" | "outgoing" | null {
   const source = String(movement.source ?? "").trim().toLowerCase();
-  if (source === "wms_receiving") return "incoming";
+  if (source === "wms_receiving") {
+    const status = String(movement.status ?? "").toLowerCase();
+    if (movement.reversed_at || movement.cancelled_at || movement.canceled_at ||
+        ["cancelled", "canceled", "reversed", "estornado"].includes(status))
+      return null;
+    return "incoming";
+  }
   if (source === "wms_shipping") return "outgoing";
   if (source || snapshot) return null;
   const sign = Number(movement.sinal ?? movement.sign ?? 0);

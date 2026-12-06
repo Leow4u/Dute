@@ -662,6 +662,35 @@ describe("as linhas das tarefas da fila chegam inteiras", () => {
     expect(guarda.box).toMatchObject({ code: "CX-000131", status: "committing", location_id: "B-02", conference_revision: 7 });
   });
 
+  it("na conferência por linha, distingue caixas confirmadas, declaradas na NF e volumes sem espécie", async () => {
+    const campos = { status: "checking", created_at: hora(1), updated_at: hora(1) };
+    const recebimento = (id: string, dados: Record<string, unknown>) => registro(id, { ...campos, ...dados });
+    comoOFirestore({ inbound_receipts: [
+      recebimento("contado", { confirmed_box_count: 2, notes: "Volumes: 3 CAIXA · Transporte: Transportadora · NF emitida em 05/12/2026" }),
+      recebimento("zero", { confirmed_box_count: 0, notes: "Volumes: 1 CX" }),
+      recebimento("somente_nota", { notes: "Volumes: 2 caixas" }),
+      recebimento("somente_volumes", { box_count: 5, notes: "Volumes: 5" }),
+      recebimento("misto", { confirmed_box_count: "", notes: "Volumes: 3 caixas e 1 pallet" }),
+      recebimento("pallet", { confirmed_box_count: -1, notes: "Volumes: 2 pallets" }),
+      recebimento("texto", { confirmed_box_count: 2.5, notes: "Aguardar fornecedor com 8 caixas" }),
+    ] });
+
+    const ops = await lerAsFilas();
+    const caixas = Object.fromEntries(ops.queues.receiving!.tasks.map((tarefa) => {
+      const { reference, confirmed_box_count, declared_box_count } = tarefa as WarehouseTask;
+      return [reference, [confirmed_box_count, declared_box_count]];
+    }));
+    expect(caixas).toEqual({
+      contado: [2, 3],
+      zero: [0, 1],
+      somente_nota: [undefined, 2],
+      somente_volumes: [undefined, undefined],
+      misto: [undefined, undefined],
+      pallet: [undefined, undefined],
+      texto: [undefined, undefined],
+    });
+  });
+
   it("a chegada por caixa recebida traz quando a entrada foi concluída, e a guarda aberta no Estoque diz de onde veio (parte 5e)", async () => {
     const receiptId = "inb_avulso_caixa2";
     const filas: Colecoes = {

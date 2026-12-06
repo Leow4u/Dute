@@ -839,6 +839,36 @@ describe("fluxo WMS transacional", () => {
     assert.deepEqual(requests.docs.map(d => d.get("stock_id")), ["institucional"]);
   });
 
+  it("registra as caixas físicas uma vez por recebimento e distingue ausência de zero", async () => {
+    await clearFirestore();
+    const receipt = db.collection("inbound_receipts").doc("entrega-caixas");
+    const lines = [2, 3].map((qty, index) => ({ inbound_item_id: "entrega-linha-" + index, received_qty: qty }));
+    await receipt.set({ customer_code: "BTG Pactual", status: "checking" });
+    await Promise.all(lines.map(line => db.collection("inbound_items").doc(line.inbound_item_id).set({
+      receipt_id: receipt.id, sku_code: line.inbound_item_id, expected_qty: line.received_qty,
+    })));
+    const conferir = (key: string, boxes?: number | null) => updateInboundReceiptConferenceTransaction(db, {
+      receipt_id: receipt.id, expected_status: "checking", lines, idempotency_key: key,
+      ...(boxes !== undefined && { confirmed_box_count: boxes }),
+    }, actor);
+    const count = async () => (await receipt.get()).get("confirmed_box_count");
+
+    await conferir("somente-pecas");
+    assert.equal(await count(), undefined);
+    for (const invalid of [-1, 1.5]) await assert.rejects(conferir("invalido", invalid), { code: "invalid-argument" });
+    const first = await conferir("conferir-caixas", 2);
+    assert.equal(first.received_quantity, 5);
+    assert.equal(first.confirmed_box_count, 2);
+    assert.deepEqual(await conferir("conferir-caixas", 2), first);
+    assert.equal(await count(), 2);
+    await conferir("revisar-pecas");
+    assert.equal(await count(), 2);
+    await conferir("corrigir-caixas", 0);
+    assert.equal(await count(), 0);
+    await conferir("retirar-contagem", null);
+    assert.equal(await count(), undefined);
+  });
+
   it("cadastra produto e SKU novos no recebimento avulso sem antecipar o saldo", async () => {
     await clearFirestore();
 

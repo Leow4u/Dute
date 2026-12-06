@@ -592,6 +592,7 @@ const InboundConferenceLineSchema = z.object({
 const UpdateInboundReceiptConferenceSchema = z.object({
   receipt_id: z.string().trim().min(1),
   expected_status: z.string().trim().optional(),
+  confirmed_box_count: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable().optional(),
   idempotency_key: z.string().trim().min(1),
   lines: z.array(InboundConferenceLineSchema).min(1).max(100),
 });
@@ -3844,7 +3845,12 @@ async function loadBillingCalculation(
         frozen ? "Peças de entrada registradas na foto da competência." : "Peças contabilizadas no recebimento. Guarda, devolução e ajuste interno ficam fora.",
         frozen ? Number(snapshotHasValue) : receipts.filter(m=>m.pieces!==null).length,
         frozen ? Number(!snapshotHasValue) : unverified + Number(snapshotMode === "baseline" && !snapshotHasValue),
-        receipts.map(({movement, pieces}) => ({id:String(movement.id),quantity:pieces,date:billingDate(movement.occurred_at??movement.data),stock_id:String(movement.stock_id??"store")})));
+        receipts.map(({movement, pieces}) => ({
+          id: String(movement.id), quantity: pieces,
+          date: billingDate(movement.occurred_at ?? movement.data), stock_id: String(movement.stock_id ?? "store"),
+          ...(movement.receipt_id ? { receipt_id: String(movement.receipt_id) } : {}),
+          ...(movement.receipt_number ? { receipt_number: String(movement.receipt_number) } : {}),
+        })));
     }
     // Uma pendência nova pode retirar um subtotal antes comprovado.
     usage.metrics = Object.fromEntries(sources.flatMap(source => {
@@ -4663,7 +4669,7 @@ function managedWritePayload(
       if (!policy.success) throw new HttpsError("invalid-argument", "Confira as fontes e a vigência informadas.");
       data.operational_policy = policy.data;
       const inherited = inheritedSourcesAfterPolicyEdit(before, policy.data.sources);
-      if (inherited) data.supply_activation = { inherited_sources: inherited };
+      if (inherited) Object.assign(data, inherited);
     }
     const rate = Number(data.ad_valorem_rate ?? before.ad_valorem_rate ?? 0);
     if (!Number.isFinite(rate) || rate < 0 || rate > 1) {

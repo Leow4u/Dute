@@ -154,6 +154,9 @@ export type WarehouseTask = {
   receipt_number?: string | null;
   invoice_number?: string | null;
   box_count?: number | null;
+  confirmed_box_count?: number;
+  /** Sugestão da NF, independente das caixas confirmadas no recebimento. */
+  declared_box_count?: number;
   boxes_stored?: number | null;
   putaway_status?: string | null;
   boxes?: CaixaDaChegada[] | null;

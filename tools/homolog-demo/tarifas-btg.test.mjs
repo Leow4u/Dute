@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
+import { receiptSetup } from "./recebimento.mjs";
+import { activateSupply } from "./ativar-abastecimento.mjs";
 import {
   readBillingPilot,
   BILLING_SERVICES,
@@ -460,6 +462,63 @@ test(
         cfg.operational_policy.max_supply_weight_kg,
         pilot.max_supply_weight_kg,
       );
+
+      // Operação real: a ativação posterior de caixas e peças continua em vigor após a manutenção da tabela original e do frete.
+      const dataDoCorte = new Date("2042-06-17T12:00:00Z");
+      const referencia = {
+        box_cents: 267,
+        piece_cents: Math.round(pilot.prices.recebimento_peca * 100),
+      };
+      const pilotoComFrete = { ...pilot, max_supply_weight_kg: 350 };
+      const params = { customer: first, now: dataDoCorte, rates: referencia };
+      const caixa = db.doc("billing_price_list/entrada-caixa");
+      await caixa.create({
+        customer_code: first,
+        item: "Recebimento por Pedido – Caixa",
+        unidade: "caixa",
+        valor_unit: referencia.box_cents / 100,
+        ativo: true,
+      });
+      const setupFrete = () =>
+        activateSupply(db, { customer: first, now: dataDoCorte });
+      const configRef = db.doc(
+        "billing_config/customer_" + encodeURIComponent(first),
+      );
+      await configRef.update({
+        "operational_policy.max_supply_weight_kg": 350,
+      });
+      const sp = await db
+        .collection("billing_price_list")
+        .where("customer_code", "==", first)
+        .where("billing_rule", "==", "abastecimento_sp")
+        .get();
+      await sp.docs[0].ref.update({ auto_source: null });
+      assert.equal((await setupFrete()).estado, "ativado");
+      assert.equal(
+        (await receiptSetup(db, { ...params, apply: true })).estado,
+        "ativado",
+      );
+      const markedConfig = (await configRef.get()).data();
+      assert.equal(
+        markedConfig.operational_policy.sources.includes("recebimento_caixas"),
+        true,
+      );
+      const updated = await provisionBilling(db, {
+        pilot: pilotoComFrete,
+        now: dataDoCorte,
+        apply: true,
+      });
+      const customerReport = updated.find((report) => report.code === first);
+      assert.deepEqual(customerReport.conflicts, []);
+      assert.deepEqual(customerReport.changes, []);
+      assert.deepEqual(customerReport.config, {});
+      assert.deepEqual((await configRef.get()).data(), markedConfig);
+      assert.equal(
+        (await caixa.get()).get("auto_source"),
+        "recebimento_caixas",
+      );
+      assert.equal((await setupFrete()).estado, "ja_ativo");
+      assert.equal((await receiptSetup(db, params)).estado, "confirmado");
     } finally {
       await deleteApp(app);
     }

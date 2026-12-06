@@ -231,7 +231,7 @@ it("na conferência, a foto escolhida se vincula apenas à linha nova, e a foto 
       {id: "linha-existente", sku_code: "ITEM-CAD", product_name: "Caneta", expected_quantity: 1, received_qty: 1, conference_status: "ok", photo_url: "https://example.com/caneta.png"},
     ],
   };
-  await act(async () => raiz!.render(<QueryClientProvider client={client}><ReceivingConferenceSection task={task} onFotoPendente={pending} /></QueryClientProvider>));
+  await act(async () => raiz!.render(<QueryClientProvider client={client}><ReceivingConferenceSection task={task} onConferenciaPendente={pending} /></QueryClientProvider>));
   const file = document.querySelector<HTMLInputElement>("#foto-conferencia-linha-nova")!;
   expect(document.querySelector("#foto-conferencia-linha-existente")).toBeNull();
   expect(document.querySelector('img[alt="Foto de Caneta"]')?.getAttribute("src")).toBe(task.items[1].photo_url);

@@ -1558,6 +1558,15 @@ function laneStatus(laneId: OpsLaneId, task: AnyRecord): string {
   return String(task.status ?? OPS_LANE_DEFAULT_STATUS[laneId]);
 }
 
+/** Sugestão da declaração de volumes da NF. A contagem física é registrada na conferência. */
+function caixasDeclaradasNaNota(notes: unknown): number | undefined {
+  if (typeof notes !== "string") return undefined;
+  const volumes = /^Volumes:\s*(\d+)\s+(?:caixas?|cxs?\.?)(?: · Transporte: [^·\n]+)?(?: · NF emitida em \d{2}\/\d{2}\/\d{4})?$/i.exec(notes.trim());
+  if (!volumes) return undefined;
+  const quantidade = Number(volumes[1]);
+  return Number.isSafeInteger(quantidade) && quantidade > 0 ? quantidade : undefined;
+}
+
 function laneTask(input: {
   id: string;
   type: string;
@@ -1595,6 +1604,8 @@ function laneTask(input: {
   duplicate_of_receipt_id?: string;
   duplicate_of_receipt_number?: string;
   box_count?: number;
+  confirmed_box_count?: number;
+  declared_box_count?: number;
   boxes_stored?: number;
   putaway_status?: string;
   boxes?: AnyRecord[];
@@ -1648,6 +1659,8 @@ function laneTask(input: {
     duplicate_of_receipt_id: input.duplicate_of_receipt_id,
     duplicate_of_receipt_number: input.duplicate_of_receipt_number,
     box_count: input.box_count,
+    confirmed_box_count: input.confirmed_box_count,
+    declared_box_count: input.declared_box_count,
     boxes_stored: input.boxes_stored,
     putaway_status: input.putaway_status,
     boxes: input.boxes,
@@ -2036,6 +2049,9 @@ async function getWarehouseOps() {
           duplicate_of_receipt_id: receipt.duplicate_of_receipt_id,
           duplicate_of_receipt_number: receipt.duplicate_of_receipt_number,
           box_count: receipt.box_count == null ? undefined : Number(receipt.box_count),
+          confirmed_box_count: Number.isSafeInteger(receipt.confirmed_box_count) && receipt.confirmed_box_count >= 0
+            ? receipt.confirmed_box_count : undefined,
+          declared_box_count: receipt.conference_mode === "per_box" ? undefined : caixasDeclaradasNaNota(receipt.notes),
           boxes_stored: receipt.boxes_stored == null ? undefined : Number(receipt.boxes_stored),
           putaway_status: receipt.putaway_status == null ? undefined : String(receipt.putaway_status),
           boxes: receipt.conference_mode === "per_box" ? receiptBoxesFor(receipt) : undefined,
@@ -2318,6 +2334,8 @@ async function getWarehouseOps() {
           duplicate_of_receipt_id: task.duplicate_of_receipt_id,
           duplicate_of_receipt_number: task.duplicate_of_receipt_number,
           box_count: task.box_count,
+          confirmed_box_count: task.confirmed_box_count,
+          declared_box_count: task.declared_box_count,
           boxes_stored: task.boxes_stored,
           putaway_status: task.putaway_status,
           boxes: task.boxes,
