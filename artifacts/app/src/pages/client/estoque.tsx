@@ -101,7 +101,7 @@ import { cn } from "@/lib/utils";
 import { displayName, groupFamilies, variantLabel, type Family } from "@/lib/stock-variants";
 import type { ErroDaCallable } from "@/lib/wms/erro-da-callable";
 
-import { atualizarHistorico, confirmarEnvio, pedidoEmEnvio } from "./cache-do-pedido";
+import { atualizarHistorico, cancelarLeiturasDoPedido, confirmarEnvio, invalidarLeiturasDoPedido, pedidoEmEnvio } from "./cache-do-pedido";
 import { DatasDeEntrada, buscarDatasDeEntrada, type DataDeEntrada, type LeituraDasDatas } from "./datas-de-entrada";
 import { FaixaDoEvento, PainelDoEvento, useFecharTravado, useGravacaoDosItens } from "./estoque-evento";
 import { ItensDoEventoDialogo } from "./evento-itens-dialogo";
@@ -116,7 +116,6 @@ import {
   useClientOverview,
   ClientModuleShell,
   EmptyModuleState,
-  clientOverviewQueryKey,
   createClientRequest,
   firstText,
   formatNumber,
@@ -343,7 +342,7 @@ function CatalogoDoEstoque({ stock, connectionNotice }: { stock: PortalStock; co
     onMutate: async ({ pedido }) => {
       const cliente = overviewQuery.data?.customer?.code;
       const provisoria = pedidoEmEnvio(pedido);
-      await queryClient.cancelQueries({ queryKey: clientOverviewQueryKey });
+      await cancelarLeiturasDoPedido(queryClient);
       atualizarHistorico(queryClient, cliente, (pedidos) => [provisoria, ...pedidos.filter((p) => p.id !== provisoria.id)], accessKey, stock.id);
       return { provisoria, cliente };
     },
@@ -364,7 +363,7 @@ function CatalogoDoEstoque({ stock, connectionNotice }: { stock: PortalStock; co
     },
     onError: (error, _payload, contexto) => {
       if (contexto) atualizarHistorico(queryClient, contexto.cliente, (pedidos) => pedidos.filter((p) => p.id !== contexto.provisoria.id), accessKey, stock.id);
-      void queryClient.invalidateQueries({ queryKey: clientOverviewQueryKey });
+      void invalidarLeiturasDoPedido(queryClient);
       toast({
         title: "Não foi possível enviar o pedido",
         description:
@@ -4194,7 +4193,7 @@ function avisoDoDetalhe(product: StockProduct, liveAvailable: number): AvisoDoDe
 
 function invalidateClientData(queryClient: ReturnType<typeof useQueryClient>) {
   return Promise.all([
-    queryClient.invalidateQueries({ queryKey: clientOverviewQueryKey }),
+    invalidarLeiturasDoPedido(queryClient),
     queryClient.invalidateQueries({ queryKey: ["warehouse-ops"] }),
     queryClient.invalidateQueries({ queryKey: ["ai-overview"] }),
   ]);

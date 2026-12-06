@@ -214,6 +214,12 @@ export type WarehouseOpsResponse = {
   updated_at?: string | null;
 };
 
+/** A fila de saída e suas bancadas compartilham os dados e as invalidações das ações do armazém. */
+export const orderQueuesQuery = {
+  queryKey: ["warehouse-ops", "orders"] as const,
+  queryFn: () => fetchJson<WarehouseOpsResponse>("/api/warehouse/ops?view=orders"),
+};
+
 export type QueueMeta = {
   key: QueueKey;
   label: string;

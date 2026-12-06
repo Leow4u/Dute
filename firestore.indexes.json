@@ -1,6 +1,81 @@
 {
   "indexes": [
     {
+      "collectionGroup": "products",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "customer_code", "order": "ASCENDING"},
+        {"fieldPath": "produto", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "products",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "stock_id", "order": "ASCENDING"},
+        {"fieldPath": "produto", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "products",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "customer_code", "order": "ASCENDING"},
+        {"fieldPath": "stock_id", "order": "ASCENDING"},
+        {"fieldPath": "produto", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "skus",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "customer_code", "order": "ASCENDING"},
+        {"fieldPath": "cod_btg", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "skus",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "stock_id", "order": "ASCENDING"},
+        {"fieldPath": "cod_btg", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "skus",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "customer_code", "order": "ASCENDING"},
+        {"fieldPath": "stock_id", "order": "ASCENDING"},
+        {"fieldPath": "cod_btg", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "stock_balances",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "customer_code", "order": "ASCENDING"},
+        {"fieldPath": "sku_code", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "stock_balances",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "stock_id", "order": "ASCENDING"},
+        {"fieldPath": "sku_code", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "stock_balances",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "customer_code", "order": "ASCENDING"},
+        {"fieldPath": "stock_id", "order": "ASCENDING"},
+        {"fieldPath": "sku_code", "order": "DESCENDING"}
+      ]
+    },
+    {
       "collectionGroup": "count_rounds",
       "queryScope": "COLLECTION",
       "fields": [
@@ -329,6 +404,20 @@
         {
           "fieldPath": "sku_code",
           "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "movements",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "customer_code",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "occurred_at",
+          "order": "DESCENDING"
         }
       ]
     },

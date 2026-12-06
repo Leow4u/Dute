@@ -107,6 +107,8 @@ describe("tempo real do portal do cliente", () => {
     status.next({ docChanges: () => [{ type: "modified" }] });
     vi.runAllTimers();
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["portal-stock-access"] });
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["client-portal-orders"] });
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["client-portal-order-documents"] });
   });
 
   it("a trava de saída que muda atualiza o resumo do portal sem recarregar a página", () => {
@@ -179,6 +181,25 @@ describe("tempo real do portal do cliente", () => {
 });
 
 describe("tempo real da equipe interna", () => {
+  it("uma entrada atualiza só o armazém e a separação atualiza também a fila de Pedidos", () => {
+    appUser.current = { uid: "wms-a", publicMetadata: { role: "wms" } };
+    RealtimeSyncBridge();
+    function alterar(colecao: string) {
+      const [assinatura] = listenerOf(colecao);
+      assinatura.next({ docChanges: () => [{ type: "added" }] });
+      assinatura.next({ docChanges: () => [{ type: "modified" }] });
+      vi.runAllTimers();
+    }
+
+    alterar("inbound_receipts");
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["warehouse-ops"], exact: true });
+    expect(invalidateQueries).not.toHaveBeenCalledWith({ queryKey: ["warehouse-ops", "orders"], exact: true });
+    invalidateQueries.mockClear();
+    alterar("pick_tasks");
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["warehouse-ops"], exact: true });
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["warehouse-ops", "orders"], exact: true });
+  });
+
   it("o financeiro assina os documentos de faturamento, como a regra exige, e não a coleção inteira", () => {
     appUser.current = { uid: "finance-a", publicMetadata: { role: "financeiro" } };
     RealtimeSyncBridge();

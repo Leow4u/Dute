@@ -168,6 +168,8 @@ const INTERNAL_USER_SCOPED_TARGETS: readonly RealtimeTarget[] = [
 
 const ACCESS_ADMIN_COLLECTIONS = ["invites", "users"] as const;
 
+const WAREHOUSE_AND_ORDER_QUEUES = [["warehouse-ops"], ["warehouse-ops", "orders"]] as const;
+
 const COLLECTION_QUERY_KEYS: Record<string, readonly (readonly string[])[]> = {
   products: [
     ["/api/products"],
@@ -194,13 +196,13 @@ const COLLECTION_QUERY_KEYS: Record<string, readonly (readonly string[])[]> = {
   movements: [["/api/movements"], ["/api/dashboard"], ["warehouse-ops"], ["ai-overview"]],
   orders: [
     ["/api/orders"],
-    ["warehouse-ops"],
+    ...WAREHOUSE_AND_ORDER_QUEUES,
     ["ai-overview"],
     ["/api/dashboard"],
     ["client-portal-overview"],
   ],
-  order_items: [["/api/orders"], ["warehouse-ops"]],
-  stock_reservations: [["warehouse-ops"], ["stock-balances"]],
+  order_items: [["/api/orders"], ...WAREHOUSE_AND_ORDER_QUEUES],
+  stock_reservations: [...WAREHOUSE_AND_ORDER_QUEUES, ["stock-balances"]],
   customer_requests: [
     ["customer-requests"],
     ["warehouse-ops"],
@@ -216,18 +218,18 @@ const COLLECTION_QUERY_KEYS: Record<string, readonly (readonly string[])[]> = {
   inbound_receipts: [["warehouse-ops"], ["ai-overview"], ["operational-foundation"]],
   inbound_items: [["warehouse-ops"]],
   putaway_tasks: [["warehouse-ops"], ["ai-overview"]],
-  pick_tasks: [["warehouse-ops"], ["ai-overview"]],
-  pick_lines: [["warehouse-ops"]],
-  pack_tasks: [["warehouse-ops"], ["ai-overview"]],
-  shipments: [["warehouse-ops"], ["ai-overview"], ["operational-foundation"]],
-  quality_exceptions: [["warehouse-ops"], ["warehouse-exceptions"]],
+  pick_tasks: [...WAREHOUSE_AND_ORDER_QUEUES, ["ai-overview"]],
+  pick_lines: WAREHOUSE_AND_ORDER_QUEUES,
+  pack_tasks: [...WAREHOUSE_AND_ORDER_QUEUES, ["ai-overview"]],
+  shipments: [...WAREHOUSE_AND_ORDER_QUEUES, ["ai-overview"], ["operational-foundation"]],
+  quality_exceptions: [...WAREHOUSE_AND_ORDER_QUEUES, ["warehouse-exceptions"]],
   returns: [["warehouse-ops"], ["returns-pending"]],
   billing_periods: [["/api/billing/periods"], ["ai-overview"], ["client-portal-overview"]],
   billing_price_list: [["/api/price-list"], ["/api/billing/config"]],
   billing_manual: [["/api/billing/periods"]],
   billing_config: [["/api/billing/config"]],
   events: [["ai-overview"], ["warehouse-ops"]],
-  ai_agent_inbox: [["ai-overview"], ["warehouse-ops"], ["support-ai-overview"]],
+  ai_agent_inbox: [["ai-overview"], ...WAREHOUSE_AND_ORDER_QUEUES, ["support-ai-overview"]],
   ai_agent_memory: [["ai-overview"]],
   ai_agent_knowledge: [["agent-knowledge-documents"], ["ai-overview"]],
   ai_agent_knowledge_chunks: [["agent-knowledge-documents"]],
@@ -237,12 +239,12 @@ const COLLECTION_QUERY_KEYS: Record<string, readonly (readonly string[])[]> = {
   // movimentação de estoque disparar um refetch de ~5 mil documentos.
   ops_aggregates: [["/api/dashboard"]],
   client_inventory: [["client-portal-overview"], ["client-portal-wms"]],
-  client_order_tracking: [["client-portal-overview"], ["client-portal-wms"]],
-  client_request_status: [["client-portal-overview"]],
+  client_order_tracking: [["client-portal-overview"], ["client-portal-wms"], ["client-portal-orders"]],
+  client_request_status: [["client-portal-overview"], ["client-portal-orders"]],
   client_invoices: [["client-portal-overview"]],
-  client_documents: [["client-portal-overview"]],
+  client_documents: [["client-portal-overview"], ["client-portal-order-documents"]],
   // Trava de saída da abertura: o carrinho do portal libera "Enviar pedido" sem recarregar.
-  client_portal_status: [["client-portal-overview"], ["portal-stock-access"]],
+  client_portal_status: [["client-portal-overview"], ["client-portal-orders"], ["client-portal-order-documents"], ["portal-stock-access"]],
   agent_conversations: [["agent-dute-chat"]],
   agent_messages: [["agent-dute-chat"], ["agent-operational-notifications"]],
   operational_notifications: [["agent-operational-notifications"]],
@@ -312,7 +314,8 @@ function invalidateForCollections(
       const token = key.join("::");
       if (seen.has(token)) continue;
       seen.add(token);
-      void queryClient.invalidateQueries({ queryKey: [...key] });
+      // As projeções de saída têm fontes próprias. As mutações ainda podem invalidar o prefixo inteiro.
+      void queryClient.invalidateQueries({ queryKey: [...key], ...(key[0] === "warehouse-ops" ? { exact: true } : {}) });
     }
   }
 }

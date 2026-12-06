@@ -448,6 +448,42 @@ describe("as linhas das tarefas da fila chegam inteiras", () => {
   const lerAsFilas = async () =>
     (await (await window.fetch("/api/warehouse/ops")).json()) as WarehouseOpsResponse & { queues: Record<string, Fila> };
 
+  it("Pedidos traz as mesmas etapas, exceções e alertas sem consultar o restante do armazém", async () => {
+    const dados = juntar(...historico(), pedido("novo", { pick: "planned" }, 2, 1000), {
+      quality_exceptions: [registro("ex1", { order_id: "ord_creq_novo", status: "open", created_at: hora(1001) })],
+      ai_agent_inbox: [registro("alerta1", { title: "Conferir separação", status: "open", created_at: hora(1002) })],
+    });
+    comoOFirestore(dados);
+    const completo = await lerAsFilas();
+    comoOFirestore(dados);
+    const pedidos = await (await window.fetch("/api/warehouse/ops?view=orders")).json();
+
+    expect(Object.keys(devolvidos).sort()).toEqual([
+      "orders", "pick_tasks", "pack_tasks", "shipments", "quality_exceptions", "ai_agent_inbox",
+      "pick_lines", "order_items", "stock_reservations",
+    ].sort());
+    expect(pedidos.queues).toEqual({
+      picking: completo.queues.picking, packing: completo.queues.packing, expedition: completo.queues.expedition,
+    });
+    expect(pedidos.queues.picking.tasks).toContainEqual(expect.objectContaining({ order_id: "ord_creq_novo", exception_count: 1 }));
+    expect(pedidos.alerts).toEqual(completo.alerts);
+    expect(pedidos.alerts).toHaveLength(1);
+    expect(pedidos).not.toHaveProperty("lanes");
+  });
+
+  it("Pedidos mantém as etapas de pedidos legados sem liberar operações derivadas", async () => {
+    comoOFirestore({ orders: [
+      registro("antigo1", { num_pedido: "PED-ANTIGO-1", status: "SEPARACAO", data_solic: hora(0), qtd_solic: 5 }),
+      registro("antigo2", { num_pedido: "PED-ANTIGO-2", status: "ENTREGUE", data_solic: hora(1), qtd_sep: 2 }),
+    ] });
+    const completo = await lerAsFilas();
+    const pedidos = await (await window.fetch("/api/warehouse/ops?view=orders")).json();
+    for (const etapa of ["picking", "packing", "expedition"]) {
+      expect(pedidos.queues[etapa]).toEqual(completo.queues[etapa]);
+      expect(pedidos.queues[etapa].tasks).toEqual([expect.objectContaining({ source: "derived_from_orders", can_advance: false })]);
+    }
+  });
+
   it("a separação do pedido novo chega com as linhas, depois de 600 linhas antigas na ordem do id", async () => {
     comoOFirestore(juntar(...historico(), pedido("f3c9e1", { pick: "planned" }, 2, 1000)));
 

@@ -110,7 +110,7 @@ import { cn } from "@/lib/utils";
 import { erroDaResposta } from "@/lib/erro-da-resposta";
 import {
   type LineConfirmationMap,
-  type WarehouseOpsResponse,
+  orderQueuesQuery,
   type WarehouseTask,
   lineConfirmationKey,
   normalizeQueues,
@@ -317,8 +317,7 @@ export default function Pedidos() {
   const entregaDe = (order: OrderGroup): EntregaDoPedido | null => (order.orderId ? entregaPorPedido.get(order.orderId) ?? null : null);
 
   const ops = useQuery({
-    queryKey: ["warehouse-ops"],
-    queryFn: () => fetchJson<WarehouseOpsResponse>("/api/warehouse/ops"),
+    ...orderQueuesQuery,
     refetchInterval: 60_000,
     refetchOnWindowFocus: false,
   });
@@ -633,7 +632,7 @@ export default function Pedidos() {
     if (conferindoEntrega) return;
     setConferindoEntrega(true);
     try {
-      const lida = await queryClient.fetchQuery({ queryKey: ["warehouse-ops"], queryFn: () => fetchJson<WarehouseOpsResponse>("/api/warehouse/ops"), staleTime: 0 });
+      const lida = await queryClient.fetchQuery({ ...orderQueuesQuery, staleTime: 0 });
       const saida = queueTasks(lida, "expedition").find((tarefa) => String(tarefa.id) === String(order.ship?.id ?? ""));
       const status = String(saida?.status ?? "");
       if (status === "delivered") {
@@ -1357,16 +1356,13 @@ function LinhaParaAprovar({
   // travados, e o apoio diz "Conferindo saldo…" em tinta, só aos 300 ms. O ícone de alerta e o âmbar são da falta de
   // saldo, da demora e da falta de rede, nunca da espera.
   const conferindoSaldo = validation.status === "checking" && !ocupada;
-  // A espera que apareceu fica pelo menos 500 ms (seção 3), com os botões travados junto: o saldo que chega logo depois
-  // dos 300 ms não pisca o apoio nem a lista. Antes de 300 ms, a trava vale, mas o botão não esmaece.
-  const esperaDoSaldo = useEspera(conferindoSaldo, { segurarMinimo: true });
-  const esperandoSaldo = !ocupada && (conferindoSaldo || esperaDoSaldo.visivel);
+  const esperaDoSaldo = useEspera(conferindoSaldo);
   const resumo = requestSummary(request);
   const idade = formatRequestAge(request.created_at);
   // No lugar do resumo, sem mudar a altura da linha: o resumo continua ocupando o lugar, escondido, e a espera fica por
   // cima, numa linha de 20 px. Trocar um pelo outro tirava 19 px de cada linha no celular e a devolvia na chegada.
   const apoioDoSaldo =
-    esperandoSaldo && esperaDoSaldo.visivel ? (
+    conferindoSaldo && esperaDoSaldo.visivel ? (
       <span className="grid">
         <span aria-hidden="true" className="invisible col-start-1 row-start-1">
           {resumo}
@@ -1379,13 +1375,13 @@ function LinhaParaAprovar({
       </span>
     ) : undefined;
   // A linha ocupada mantém os botões, mesmo que a releitura mude a validação do saldo.
-  const comAcoes = validation.canApprove || ocupada || esperandoSaldo;
+  const comAcoes = validation.canApprove || ocupada || conferindoSaldo;
   // Com o foco no botão travado pelo saldo, o saldo que chega com falta tira os botões: o foco vai ao "Ver itens" que
   // entra no lugar deles, nunca ao body (WCAG 2.4.3).
   const daLinha = useRef<HTMLDivElement>(null);
   // A solicitação do evento leva à ficha da edição (eventos, parte 8), só com a liberação.
   const evento = <LinkDoEvento editionId={request.event_edition_id} />;
-  const focoAoSairDoSaldo = esperandoSaldo ? () => daLinha.current?.querySelector<HTMLElement>("[data-ver-itens]") : undefined;
+  const focoAoSairDoSaldo = conferindoSaldo ? () => daLinha.current?.querySelector<HTMLElement>("[data-ver-itens]") : undefined;
 
   return (
     <div ref={daLinha} className="relative">
@@ -1422,8 +1418,8 @@ function LinhaParaAprovar({
                 andamento="Recusando…"
                 sucesso="Recusado"
                 erro="Não recusado"
-                bloqueado={(ocupada && recusar === "repouso") || esperandoSaldo}
-                esmaecido={!esperandoSaldo || esperaDoSaldo.visivel}
+                bloqueado={(ocupada && recusar === "repouso") || conferindoSaldo}
+                esmaecido={!conferindoSaldo || esperaDoSaldo.visivel}
                 focoAoSair={focoAoSairDoSaldo}
                 onClick={onRecusar}
               />
@@ -1437,8 +1433,8 @@ function LinhaParaAprovar({
                 andamento="Aprovando…"
                 sucesso="Aprovado"
                 erro="Não aprovado"
-                bloqueado={(ocupada && aprovar === "repouso") || esperandoSaldo}
-                esmaecido={!esperandoSaldo || esperaDoSaldo.visivel}
+                bloqueado={(ocupada && aprovar === "repouso") || conferindoSaldo}
+                esmaecido={!conferindoSaldo || esperaDoSaldo.visivel}
                 focoAoSair={focoAoSairDoSaldo}
                 onClick={onAprovar}
               />

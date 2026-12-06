@@ -6,6 +6,7 @@ import {
   type Firestore,
 } from "firebase-admin/firestore";
 import type { BillingGroup, BillingReviewLine, BillingSourceEvidence } from "../billing.js";
+import { readBillingMovements } from "./billing-movements.js";
 import { customerBillingConfigId } from "./billing-customer-policy.js";
 import { billingDocumentId } from "./billing-scope.js";
 
@@ -103,6 +104,32 @@ beforeEach(async () => {
   ]);
 });
 describe("Apuração das regras operacionais do cliente", () => {
+  it("seleciona a competência pelas duas datas históricas e verifica atividade posterior só no estoque segurado", async () => {
+    const scope = db.collection("movements").where("customer_code", "==", customer);
+    await Promise.all([
+      add("movements/local", { data: "2026-10" }),
+      add("movements/timestamp", { occurred_at: Timestamp.fromDate(new Date("2026-11-01T02:59:59Z")) }),
+      add("movements/offset", { data: "2026-09-30T18:10:00-10:00" }),
+      add("movements/duplicado", { data: month, occurred_at: month }),
+      add("movements/legado-com-espaco", { data: "  " + month }),
+      add("movements/legado-textual", { data: "Oct 15, 2026 12:00:00Z" }),
+      add("movements/fim", { data: month, occurred_at: "2026-11-01T03:00:00Z", stock_id: "outro" }),
+      add("movements/datas-divergentes", { data: "2026-12-15", occurred_at: "2026-09-30" }),
+      add("movements/fora", { data: "2024-01-02" }),
+      add("movements/registro-de-outro", { data: "2027-01-01", customer_code: "outro" }),
+      add("movements/guarda", { data: month, billable: false }),
+    ]);
+    // Mais que a leitura curta: exercita os índices, inclusive texto não ISO.
+    const history = db.batch();
+    for (let i = 0; i < 40; i++) history.set(db.doc("movements/h" + i), { customer_code: customer, data: "2023-05-02" });
+    await history.commit();
+    const first = await db.runTransaction(tx => readBillingMovements(scope, tx, P, true, ["store"]));
+    assert.deepEqual(first.movements.map(m => m.id), ["duplicado", "legado-com-espaco", "legado-textual", "local", "offset", "timestamp"]);
+    assert.equal(first.laterActivity, false);
+    assert.equal((await readBillingMovements(scope, undefined, P, true, ["outro"])).laterActivity, true);
+    await add("movements/futuro", { data: "Jan 1, 2027 12:00:00Z", billable: false });
+    assert.equal((await readBillingMovements(scope, undefined, P, true, ["store"])).laterActivity, true);
+  });
   it("preserva a prévia do cliente que continua com a medição anterior de entradas", async () => {
     await Promise.all([
       add("movements/legado", { source: "wms_receiving", qtde: 12, occurred_at: month }),

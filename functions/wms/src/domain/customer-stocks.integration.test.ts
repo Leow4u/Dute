@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { deleteApp, initializeApp } from "firebase-admin/app";
-import { getFirestore, type Firestore } from "firebase-admin/firestore";
+import { getFirestore, Transaction, type Firestore } from "firebase-admin/firestore";
 import { LEGACY_CUSTOMER_CODE } from "./customer-scope.js";
-import { readPortalNotificationsFor } from "./portal-stock-data.js";
+import { CATALOG_PRICES } from "./catalog-prices.js";
+import { readPortalStockDataFor, readPortalNotificationsFor } from "./portal-stock-data.js";
 import {
   DEFAULT_STOCK_ID,
   assertStockAccess,
@@ -121,6 +122,63 @@ describe("registro e acessos de estoques do cliente", () => {
     assert.deepEqual(await visible("bruno"), ["geral", "recebimento-antigo"]);
     await grants(second.stock_id, []);
     assert.deepEqual(await visible("ana"), ["geral"]);
+  });
+
+  it("consulta pedidos sem acessar catálogo, preços ou documentos e mantém a visibilidade do estoque legado", async (t) => {
+    const otherStock = await create("INSTITUCIONAL", ["bruno"]);
+    await grants(DEFAULT_STOCK_ID, ["ana"]);
+    const request = { customer_code: customer, updated_at: "2026-11-01", type: "retirada", status: "closed" };
+    const legacy = { ...request, request_number: "PED-0012" }; // STORE anterior ao campo stock_id
+    const other = { ...request, stock_id: otherStock.stock_id, request_number: "PED-0013" };
+    const batch = db.batch();
+    batch.set(db.doc("client_request_status/creq_legacy"), legacy);
+    batch.set(db.doc("client_order_tracking/ord_creq_legacy"), { ...legacy, status: "delivered" });
+    batch.set(db.doc("client_request_status/creq_outro"), other);
+    batch.set(db.doc("client_request_status/aviso"), { ...legacy, type: "recebimento" });
+    batch.set(db.doc("client_order_tracking/ord_aviso"), { ...legacy, customer_request_id: "aviso" });
+    batch.set(db.doc("client_request_status/creq_outro_cliente"), { ...legacy, customer_code: another });
+    const proof = { customer_code: customer, customer_visible: true, created_at: "2026-11-02", document_type: "comprovante_entrega" };
+    batch.set(db.doc("client_documents/legado"), { ...proof, reference: "Entrega do PED-0012" });
+    batch.set(db.doc("client_documents/por_id"), { ...proof, entity_id: "creq_legacy" });
+    batch.set(db.doc("client_documents/estruturado"), { ...proof, order_id: "ord_creq_legacy" });
+    batch.set(db.doc("client_documents/pedido_vizinho"), { ...proof, reference: "PED-0013", stock_id: otherStock.stock_id });
+    batch.set(db.doc("client_documents/cruzado"), { ...proof, reference: "PED-0012", order_id: "creq_outro" });
+    batch.set(db.doc("client_documents/privado"), { ...proof, customer_visible: false, reference: "PED-0012" });
+    batch.set(db.doc("client_documents/arquivado"), { ...proof, archived: true, reference: "PED-0012" });
+    batch.set(db.doc("client_documents/sem_vinculo"), proof);
+    for (let i = 0; i < 35; i++) {
+      const item = {customer_code: customer, sku_code: "SKU-" + i};
+      batch.set(db.doc("client_inventory/item-" + i), item);
+      batch.set(db.doc(CATALOG_PRICES + "/preco-" + i), { ...item, preco_unit: 1 });
+    }
+    await batch.commit();
+    const collections = t.mock.method(db, "collection");
+    const gets = t.mock.method(Transaction.prototype, "get");
+    const overview = await readPortalStockDataFor(db, ana, customer);
+    assert.equal(overview.inventory.length, 35);
+    const fullReads = gets.mock.callCount();
+    collections.mock.resetCalls();
+    gets.mock.resetCalls();
+    const list = await readPortalStockDataFor(db, ana, customer, undefined, { kind: "orders" });
+    assert.ok(gets.mock.callCount() < fullReads);
+    assert.equal(gets.mock.callCount(), 5);
+    const lists = collections.mock.calls.map((call) => call.arguments[0]);
+    for (const separate of ["client_inventory", CATALOG_PRICES, "client_documents"]) assert.ok(!lists.includes(separate));
+    assert.deepEqual(list.orders, overview.orders.filter((row) => row.id === "ord_creq_legacy"));
+    assert.deepEqual(list.requests, overview.requests.filter((row) => row.type === "retirada"));
+    assert.deepEqual(list.requests.map((row) => row.id), ["creq_legacy"]);
+    assert.equal(list.requests[0].status, "closed");
+    assert.equal(list.orders[0].status, "delivered");
+
+    const details = (id: string) => readPortalStockDataFor(db, ana, customer, undefined, { kind: "order_documents", requestId: id });
+    const documents = (await details("creq_legacy")).documents;
+    assert.deepEqual(documents.map((row) => row.id).sort(), ["estruturado", "legado", "por_id"]);
+    for (const id of ["creq_outro", "creq_outro_cliente", "aviso", "inventado"]) {
+      await assert.rejects(details(id), { code: "not-found" });
+    }
+    await grants(DEFAULT_STOCK_ID, ["bruno"]);
+    assert.deepEqual((await readPortalStockDataFor(db, ana, customer, undefined, { kind: "orders" })).requests, []);
+    await assert.rejects(details("creq_legacy"), { code: "not-found" });
   });
 
   it("mantém o legado sem alterar saldos ou pedidos e exige pessoa ativa, cliente e contrato", async () => {

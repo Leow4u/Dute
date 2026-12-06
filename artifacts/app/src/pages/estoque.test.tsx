@@ -338,9 +338,7 @@ describe("Estoque sem conexão", () => {
   it("a lista lida fica com a hora; sem nada lido, o aviso; a falta de conexão não troca a lista pelo erro", () => {
     // A falha sai das cópias da useLeituraComFalha: na nova tentativa, a falta de conexão continua a falta, e o aviso
     // fica com o foco nele (parte 13b). As fotos ficam fora da falha da lista: a falha delas tem o aviso próprio.
-    expect(fonte).toContain("const leiturasComFalha = [catalogo, saldos, fotosDoCatalogo];");
     expect(fonte).toContain("const falhaDaLista = falhaDasLeituras([");
-    expect(fonte).toContain("const leiturasDaLista = leiturasComFalha;");
     // A lista lida, com a falta: a hora dela fica na linha de estado sob o título (parte 7b), não na faixa que empurra a lista.
     expect(fonte).toContain('estado={<LinhaDeEstado id={ID_DA_LINHA} leitura={leiturasDaLista} objeto="estoque" pedidaPelaPessoa={atualizarLista.voltando} />}');
     expect(fonte).not.toContain("FaixaSemConexao");

@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { Link, useSearch } from "wouter";
 import { StockSelect } from "@/components/estoques/stock-select";
-import { useCustomerStocks, useStockSkus } from "@/lib/wms/customer-stocks";
+import { stockItemsUrl, useCustomerStocks, useStockSkus } from "@/lib/wms/customer-stocks";
 import { ORIGINAL_STOCK_ID, rowsInStock, stockFromSearch, stockHref } from "@/lib/wms/stock-scope";
 
 import { Button } from "@/components/ui/button";
@@ -71,6 +71,7 @@ import { DeleteSkuButton, SkuModal } from "./skus";
 import { areaDePassagem, regraDoModelo, rotuloDaEtiqueta } from "@workspace/dominio";
 
 import { desdeEmTexto, locaisValidos, type LocalComDatas } from "@/lib/datas-de-entrada";
+import { FalhaDoClienteAtivo } from "@/components/layout/falha-do-cliente-ativo";
 import { useActiveCustomer } from "@/lib/active-customer-context";
 import { MEMORIA_LIBERADA } from "@/lib/liberacao";
 import {
@@ -132,8 +133,10 @@ const FILTERS: Array<{ value: StockFilter; label: string }> = [
 const ID_DA_LINHA = "estoque-linha-de-estado";
 
 export default function Estoque() {
-  const { code } = useActiveCustomer();
+  const { code, isLoading, falhou, tentar } = useActiveCustomer();
   const linkedStock = stockFromSearch(useSearch(), code);
+  if (falhou) return <FalhaDoClienteAtivo />;
+  if (isLoading) return <CarregandoNaRegiao rotulo="Carregando o cliente…" continuaARota onTentar={() => void tentar()} />;
   return <EstoqueDoCliente key={code + ":" + linkedStock} initialStockId={linkedStock || ORIGINAL_STOCK_ID}/>;
 }
 
@@ -160,15 +163,16 @@ function EstoqueDoCliente({ initialStockId }: { initialStockId: string }) {
   });
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
 
-  const skus = useStockSkus();
+  const scope = { customerCode, stockId };
+  const skus = useStockSkus(true, scope);
   const balances = useQuery({
-    queryKey: ["stock-balances", "estoque", "all-pages"],
-    queryFn: async () => ({ items: await fetchWarehouseRows<AnyRecord>("/api/stock-balances?limit=2000") }),
+    queryKey: ["stock-balances", "estoque", "all-pages", customerCode, stockId],
+    queryFn: async () => ({ items: await fetchWarehouseRows<AnyRecord>(stockItemsUrl("stock-balances", scope)) }),
     refetchInterval: 120_000,
   });
   const products = useQuery({
-    queryKey: ["estoque", "products", "all-pages"],
-    queryFn: async () => ({ items: await fetchWarehouseRows<AnyRecord>("/api/products?limit=2000") }),
+    queryKey: ["estoque", "products", "all-pages", customerCode, stockId],
+    queryFn: async () => ({ items: await fetchWarehouseRows<AnyRecord>(stockItemsUrl("products", scope)) }),
     refetchInterval: 300_000,
   });
   // Os dias parado do cliente ativo: o item que a rotina do núcleo grava e as
@@ -183,11 +187,11 @@ function EstoqueDoCliente({ initialStockId }: { initialStockId: string }) {
     queryKey: ["warehouse-boxes", customerCode, "estoque"],
     queryFn: async () =>
       (await fetchWarehouseRows<AnyRecord>(`/api/warehouse/boxes?customer_code=${encodeURIComponent(customerCode)}&limit=1000`)).map(warehouseBoxFromRecord),
-    enabled: MEMORIA_LIBERADA,
+    enabled: MEMORIA_LIBERADA && selectedKey !== null && tab === "items",
     staleTime: 60_000,
   });
   // A lista mostra o catálogo e os saldos (o endereço): só entra com os dois lidos, para nunca dizer "Sem endereço"
-  // antes de ler (carregamento v2, parte 13b; necessidade 3). As fotos esperam a primeira leitura, para nunca dizer
+  // antes de ler (carregamento v2, parte 13b; necessidade 3). As fotos complementares chegam em paralelo; a lista evita dizer
   // "Sem foto" antes dela, mas a falha delas não tira a lista da tela: o aviso das fotos fica acima dela, e a lista
   // não afirma "Sem foto" sem ler. A leitura que falhou sem nada lido fica na tela enquanto tenta de novo (as
   // cópias): o aviso e o "Tentar de novo" não somem com o foco nele, e a falta de conexão não vira o erro genérico
@@ -196,21 +200,20 @@ function EstoqueDoCliente({ initialStockId }: { initialStockId: string }) {
   const catalogo = useLeituraComFalha(skus);
   const saldos = useLeituraComFalha(balances);
   const fotosDoCatalogo = useLeituraComFalha(products);
-  const leiturasComFalha = [catalogo, saldos, fotosDoCatalogo];
   const falhaDaLista = falhaDasLeituras([
     [skus, catalogo],
     [balances, saldos],
   ]);
   const falhaDasFotos = falhaDaLista ? null : falhaDasLeituras([[products, fotosDoCatalogo]]);
   const fotosLidas = fotosDoCatalogo.data !== undefined;
-  const aindaLendo = leiturasComFalha.some((leitura) => leitura.isLoading);
+  const aindaLendo = catalogo.isLoading || saldos.isLoading;
   // A linha de estado sob o título e o Atualizar (carregamento v2, parte 7b;
   // o Atualizar de 44 px no celular, decisão 9.4.5): a releitura automática
   // não mostra nada; o Atualizar só mostra a espera quando a pessoa toca
   // nele, e relê junto os dias parado e as caixas; a volta do app ao
   // primeiro plano relê com a barra no topo da lista.
-  const leiturasDaLista = leiturasComFalha;
-  const atualizarLista = useAtualizarLista(leiturasDaLista, () => {
+  const leiturasDaLista = fotosLidas ? [catalogo, saldos, fotosDoCatalogo] : [catalogo, saldos];
+  const atualizarLista = useAtualizarLista([catalogo, saldos, fotosDoCatalogo], () => {
     void queryClient.invalidateQueries({ queryKey: ["stock-age", customerCode] });
     void queryClient.invalidateQueries({ queryKey: ["warehouse-boxes", customerCode, "estoque"] });
   });
@@ -221,7 +224,16 @@ function EstoqueDoCliente({ initialStockId }: { initialStockId: string }) {
     [stockAge.data?.items],
   );
   const giro = useMemo(() => giroPorSku([...parados.values()], regra, hoje), [hoje, parados, regra]);
-  const caixasDoItem = (item: StockItem) => caixasDoSku(item.skuCode, boxes.data ?? [], parados, regra, hoje);
+  const caixasDoItem = (item: StockItem) => {
+    if (!MEMORIA_LIBERADA) return [];
+    if (!boxes.data) return undefined;
+    return caixasDoSku(item.skuCode, rowsInStock(boxes.data, customerCode, stockId), parados, regra, hoje);
+  };
+  const leituraDasCaixas = useLeituraComFalha(boxes);
+  const falhaDasCaixas = falhaDasLeituras([[boxes, leituraDasCaixas]]);
+  const avisoDasCaixas = falhaDasCaixas ? (
+    <FalhaNaLeitura leitura={falhaDasCaixas.leitura} erro={falhaDasCaixas.erro} mensagem="Não consegui carregar as caixas." />
+  ) : null;
   const rotuloDaCaixaParada = rotuloDaEtiqueta("parado", regra);
   // Enquanto a abertura estiver pendente ou em curso, a lista avisa e leva
   // para a Contagem; quem não pode contar (suporte) não vê a faixa.
@@ -408,7 +420,9 @@ function EstoqueDoCliente({ initialStockId }: { initialStockId: string }) {
                   <FalhaNaLeitura leitura={falhaDasFotos.leitura} erro={falhaDasFotos.erro} mensagem="Não consegui carregar as fotos." focoAoSair={ID_DA_LINHA} />
                 ) : null}
                 {/* Sem as fotos lidas, "Sem foto" não tem resposta: o filtro dele não lista nada. */}
-                {filter === "no-photo" && !fotosLidas ? null : (
+                {filter === "no-photo" && !fotosLidas ? (
+                  falhaDasFotos ? null : <CarregandoNaRegiao rotulo="Carregando fotos…" />
+                ) : (
                   <ItemList
                     items={visible}
                     selectedKey={panelItem?.key}
@@ -421,7 +435,7 @@ function EstoqueDoCliente({ initialStockId }: { initialStockId: string }) {
               {desktop && panelItem ? (
                 <section className="relative overflow-hidden rounded-lg border border-border bg-card lg:sticky lg:top-0 lg:max-h-[calc(100dvh-160px)] lg:overflow-y-auto">
                   <BotaoRecolherFicha travado={fichaTravada} onRecolher={recolher} />
-                  <ItemCard stockId={stockId} key={panelItem.key} item={panelItem} caixas={caixasDoItem(panelItem)} rotuloDaCaixaParada={rotuloDaCaixaParada} onOcupar={aoOcupar} />
+                  <ItemCard fotosLidas={fotosLidas} stockId={stockId} key={panelItem.key} item={panelItem} caixas={caixasDoItem(panelItem)} avisoDasCaixas={avisoDasCaixas} rotuloDaCaixaParada={rotuloDaCaixaParada} onOcupar={aoOcupar} />
                 </section>
               ) : null}
             </div>
@@ -434,7 +448,7 @@ function EstoqueDoCliente({ initialStockId }: { initialStockId: string }) {
                   <SheetTitle>{selected?.name ?? "Item"}</SheetTitle>
                   <SheetDescription>Ficha do item</SheetDescription>
                 </SheetHeader>
-                {selected ? <ItemCard stockId={stockId} key={selected.key} item={selected} caixas={caixasDoItem(selected)} rotuloDaCaixaParada={rotuloDaCaixaParada} onOcupar={aoOcupar} /> : null}
+                {selected ? <ItemCard fotosLidas={fotosLidas} stockId={stockId} key={selected.key} item={selected} caixas={caixasDoItem(selected)} avisoDasCaixas={avisoDasCaixas} rotuloDaCaixaParada={rotuloDaCaixaParada} onOcupar={aoOcupar} /> : null}
               </SheetContent>
             </Sheet>
           ) : null}
@@ -775,15 +789,19 @@ export function BotaoRecolherFicha({ travado, onRecolher }: { travado: boolean; 
 }
 
 export function ItemCard({
+  fotosLidas = true,
   stockId = ORIGINAL_STOCK_ID,
   item,
   caixas,
+  avisoDasCaixas,
   rotuloDaCaixaParada,
   onOcupar,
 }: {
   stockId?: string;
+  fotosLidas?: boolean;
   item: StockItem;
-  caixas: CaixaParada[];
+  caixas: CaixaParada[] | undefined;
+  avisoDasCaixas?: ReactNode;
   rotuloDaCaixaParada: string;
   /** As fotos sobem ou se registram: quem mostra a ficha não a fecha. */
   onOcupar?: (ocupada: boolean) => void;
@@ -798,8 +816,7 @@ export function ItemCard({
   // O item guardado em caixa se acerta pela contagem por caixa, que grava a caixa e a prateleira juntas: "Contar em …"
   // é a ação principal, e o lançamento manual ("Ajustar saldo"), que não toca a caixa, fica só para o item sem caixa
   // guardada (23/11/2026).
-  const emCaixa = caixas.length > 0;
-  const photoWriter = canAddItemPhotos(role);
+  const photoWriter = canAddItemPhotos(role) && fotosLidas;
   // Contar é de quem opera o armazém; o suporte só consulta a ficha.
   const warehouseWriter = canOperateWarehouse(role);
   // Abrir a guarda do saldo parado numa área é da coordenação (parte 7e).
@@ -915,7 +932,7 @@ export function ItemCard({
           {photo ? (
             <img src={photo} alt={item.name} className="size-24 rounded-2xl bg-muted object-cover" />
           ) : (
-            <Thumb item={item} size="lg" />
+            <Thumb item={item} size="lg" fotosLidas={fotosLidas} />
           )}
           {item.photos.length > 1 ? (
             <div className="flex max-w-24 flex-wrap gap-1">
@@ -991,7 +1008,7 @@ export function ItemCard({
                   onManage={(change) => savePhotoChange("/api/catalog/photos/manage", change)} />
               </div> : null}
             </>
-          ) : item.photos.length === 0 ? (
+          ) : fotosLidas && item.photos.length === 0 ? (
             <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
               <ImageOff className="size-3.5" /> Sem foto
             </p>
@@ -1039,7 +1056,8 @@ export function ItemCard({
           codigo={[item.skuCode, item.clientCode].filter(Boolean).join(" · ")}
         />
 
-        <SecaoDoGiro giro={item.giro} caixas={caixas} rotuloDaCaixaParada={rotuloDaCaixaParada} />
+        <SecaoDoGiro giro={item.giro} caixas={caixas ?? []} rotuloDaCaixaParada={rotuloDaCaixaParada} />
+        {caixas === undefined && (avisoDasCaixas ?? <CarregandoNaRegiao rotulo="Carregando caixas…" />)}
 
         {item.reserved > 0 ? (
           <Section title="Reservado">
@@ -1088,7 +1106,7 @@ export function ItemCard({
                   </Button>
                 }
               />
-              {!emCaixa ? (
+              {caixas?.length === 0 ? (
                 <MovementModal
                   stockId={stockId}
                   defaultSku={item.skuCode}
