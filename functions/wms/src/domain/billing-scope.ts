@@ -95,13 +95,7 @@ export function billingMovementDirection(
   { snapshot }: { snapshot: boolean },
 ): "incoming" | "outgoing" | null {
   const source = String(movement.source ?? "").trim().toLowerCase();
-  if (source === "wms_receiving") {
-    const status = String(movement.status ?? "").toLowerCase();
-    if (movement.reversed_at || movement.cancelled_at || movement.canceled_at ||
-        ["cancelled", "canceled", "reversed", "estornado"].includes(status))
-      return null;
-    return "incoming";
-  }
+  if (source === "wms_receiving") return "incoming";
   if (source === "wms_shipping") return "outgoing";
   if (source || snapshot) return null;
   const sign = Number(movement.sinal ?? movement.sign ?? 0);
@@ -111,6 +105,12 @@ export function billingMovementDirection(
   if (type === "ENTRADA") return "incoming";
   if (type === "SAIDA") return "outgoing";
   return null;
+}
+
+export function isReversedReceiptMovement(movement: Record<string, unknown>): boolean {
+  if (String(movement.source ?? "").trim().toLowerCase() !== "wms_receiving") return false;
+  return Boolean(movement.reversed_at || movement.cancelled_at || movement.canceled_at) ||
+    ["cancelled", "canceled", "cancelado", "cancelada", "reversed", "estornado", "estornada"].includes(String(movement.status ?? "").trim().toLowerCase());
 }
 
 /** Mês fechado sem foto ainda: gravar uma vez. Foto, replace e baseline ficam. */

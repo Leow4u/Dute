@@ -103,6 +103,17 @@ beforeEach(async () => {
   ]);
 });
 describe("Apuração das regras operacionais do cliente", () => {
+  it("preserva a prévia do cliente que continua com a medição anterior de entradas", async () => {
+    await Promise.all([
+      add("movements/legado", { source: "wms_receiving", qtde: 12, occurred_at: month }),
+      add("movements/legado-estornado", { source: "wms_receiving", qtde: 5, occurred_at: month, reversed_at: month }),
+      add("billing_price_list/movimentos", { id: 27, item: "Movimentos", grupo: "Serviços",
+        auto_source: "mov_count", valor_unit: 1, ativo: true }),
+    ]);
+    const current = totals(await preview());
+    assert.equal(current.mov_entrada_pecas, 17);
+    assert.equal(current.mov_count, 2);
+  });
   it("apura caixas e peças da mesma chegada, uma vez, por competência e cliente", async () => {
     const source = "recebimento_caixas", received = Timestamp.fromDate(new Date("2026-11-01T02:30:00Z"));
     const receipt = {

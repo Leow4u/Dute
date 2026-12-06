@@ -138,6 +138,7 @@ import { billingPolicyPatch, customerBillingConfigId, effectiveBillingSource, in
 import { billingLineForMonth } from "./api/shared/supply-activation.js";
 import {
   billingMovementDirection,
+  isReversedReceiptMovement,
   billingPaidInFinanceiro,
   readBillingPeriod,
   resolveBillingDocument,
@@ -3626,7 +3627,8 @@ async function loadBillingCalculation(
   const operationalDataEarly = operationalSnapshot.data() ?? {};
   const snapshotModeEarly = String(operationalDataEarly.mode ?? "");
   const usageAlreadyFrozen = snapshotModeEarly === "frozen" || snapshotModeEarly === "replace";
-  const refreshReceipts = snapshotModeEarly === "frozen" && operationalDataEarly.operational_sources?.basis === "live" && customerBilling.measuredSources.includes("mov_entrada_pecas");
+  const measureSupplierReceipts = customerBilling.measuredSources.includes("recebimento_caixas") && customerBilling.measuredSources.includes("mov_entrada_pecas");
+  const refreshReceipts = snapshotModeEarly === "frozen" && operationalDataEarly.operational_sources?.basis === "live" && measureSupplierReceipts;
   const inventoryControlSnapshot = usageAlreadyFrozen
     ? null
     : transaction
@@ -3763,15 +3765,15 @@ async function loadBillingCalculation(
     const pieces = Number.isFinite(n) ? Math.abs(n) : null;
     return direction ? [{ direction, pieces, movement }] : [];
   });
-  const billedPieces = (direction: "incoming" | "outgoing") =>
-    billedMovements
-      .filter((movement) => movement.direction === direction)
-      .reduce((sum, movement) => sum + (movement.pieces ?? 0), 0);
+  const receipts = billedMovements.filter(({ direction, movement }) =>
+    direction === "incoming" && (!measureSupplierReceipts || !isReversedReceiptMovement(movement)));
+  const billedPieces = (rows: typeof billedMovements) =>
+    rows.reduce((sum, row) => sum + (row.pieces ?? 0), 0);
 
   const currentUsage = {
     custo_estoque: inventoryValue,
-    entradas_pecas: billedPieces("incoming"),
-    saidas_pecas: billedPieces("outgoing"),
+    entradas_pecas: billedPieces(receipts),
+    saidas_pecas: billedPieces(billedMovements.filter(row => row.direction === "outgoing")),
     movimentacoes: billedMovements.length,
   };
   const inventoryControl = inventoryControlSnapshot?.data() ?? {};
@@ -3837,7 +3839,6 @@ async function loadBillingCalculation(
       }
     }
     if (missing.includes("mov_entrada_pecas")) {
-      const receipts = billedMovements.filter(m => m.direction === "incoming");
       const frozen = (snapshotMode === "frozen" || snapshotMode === "replace") && !refreshReceipts;
       const snapshotHasValue = snapshotUsage.entradas_pecas != null && Number.isFinite(Number(snapshotUsage.entradas_pecas));
       const unverified = receipts.filter(m => !m.movement.source || m.pieces === null).length;

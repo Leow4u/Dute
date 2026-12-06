@@ -96,10 +96,14 @@ function receiptMatch(doc, service) {
       (!named && !(generic && unitMatches)))
   )
     return null;
+  const boundPiece =
+    service.rule === "recebimento_peca" &&
+    doc.get("billing_rule") === service.rule &&
+    named;
   const conflict =
     !reception ||
     separateService ||
-    lot ||
+    (lot && !boundPiece) ||
     !unitMatches ||
     Boolean(
       doc.get("billing_rule") && doc.get("billing_rule") !== service.rule,

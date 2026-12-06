@@ -289,6 +289,21 @@ test(
       },
     );
     await t.test(
+      "reutiliza o vínculo de peça que o piloto já confirmou em uma linha antiga com lote no nome",
+      async () => {
+        const { run, refs } = await fixture(db, "vinculo-legado");
+        await refs.piece.update({
+          item: "Recebimento por Pedido – Peça (lote)",
+          unidade: "peça",
+          billing_rule: "recebimento_peca",
+          auto_source: "mov_entrada_pecas",
+        });
+        assert.equal((await run({ apply: true })).estado, "ativado");
+        assert.equal((await refs.created.get()).exists, false);
+        assert.equal((await run()).estado, "confirmado");
+      },
+    );
+    await t.test(
       "cria a linha específica só quando ausente e conserva os meses anteriores",
       async () => {
         const { run, refs } = await fixture(db, "ausente", {
