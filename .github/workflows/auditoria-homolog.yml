@@ -1,0 +1,55 @@
+name: Auditoria funcional da homologação
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auditoria-funcional-dute-homolog
+  cancel-in-progress: false
+
+jobs:
+  auditoria:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-24.04' }}
+    timeout-minutes: 100
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      GCLOUD_PROJECT: dute-homolog
+      GOOGLE_CLOUD_PROJECT: dute-homolog
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: functions/wms/package-lock.json
+      - name: Preparar ferramentas do ensaio
+        run: |
+          npm ci --prefix functions/wms --no-audit --no-fund
+          npm --prefix functions/wms run build
+          npm install --prefix "$RUNNER_TEMP/auditoria-browser" --no-audit --no-fund --no-package-lock playwright@1.56.1
+          node "$RUNNER_TEMP/auditoria-browser/node_modules/playwright/cli.js" install --with-deps chromium
+          node --test tools/auditoria-homolog/executar.test.cjs
+      - uses: google-github-actions/auth@v2
+        with:
+          project_id: dute-homolog
+          workload_identity_provider: projects/368642218894/locations/global/workloadIdentityPools/github-pool/providers/github-provider
+          service_account: github-actions-functions@dute-homolog.iam.gserviceaccount.com
+      - name: Executar percursos no site publicado
+        env:
+          PLAYWRIGHT_TOOL_DIR: ${{ runner.temp }}/auditoria-browser
+        run: node tools/auditoria-homolog/executar.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: auditoria-homolog-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/auditoria-publica-${{ github.run_id }}-${{ github.run_attempt }}/resultado.json
+            ${{ runner.temp }}/auditoria-publica-${{ github.run_id }}-${{ github.run_attempt }}/telas.json
+          if-no-files-found: warn
+          retention-days: 7

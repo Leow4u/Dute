@@ -1,0 +1,286 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const { spec } = require("../homolog-estoque-local/fixture.cjs");
+
+const HML = "https://dute-app-368642218894.southamerica-east1.run.app";
+const STR = "store";
+const INS = "institucional";
+const until = { timeout: 35_000 };
+
+function guard(ctx) {
+  const expected = spec(ctx.runId);
+  assert.equal(new URL(ctx.baseURL).origin, HML);
+  assert.equal(ctx.customerCode, expected.customerCode);
+  assert.equal(ctx.otherCustomerCode, "DEMO-AUD-OUTRO-" + ctx.runId);
+  assert.equal(ctx.marker, expected.marker);
+  assert.equal(ctx.storeId, STR);
+  assert.equal(ctx.institutionalId, INS);
+  assert.equal(ctx.position, expected.position);
+  for (const name of ["item", "institutionalItem"]) {
+    for (const key of ["sku", "code", "name"]) assert.equal(ctx[name][key], expected[name][key]);
+  }
+  assert.equal(new Set(["store", "institucional", "other", "wms"].map((role) => ctx.users[role].uid)).size, 4);
+  return expected;
+}
+
+function id(value) {
+  assert.ok(typeof value === "string" && value.length > 0 && !value.includes("/"), "Identificador oficial necessário");
+  return value;
+}
+
+async function owned(ctx, collection, key, stock) {
+  const snapshot = await ctx.db.collection(collection).doc(id(key)).get();
+  assert.equal(snapshot.exists, true, collection + " sintético ausente");
+  assert.equal(snapshot.get("customer_code"), ctx.customerCode, collection + " pertence a outro cliente");
+  if (stock) assert.equal(snapshot.get("stock_id"), stock, collection + " pertence a outro estoque");
+  return snapshot;
+}
+
+async function related(ctx, collection, field, key) {
+  return (await ctx.db.collection(collection).where(field, "==", id(key)).get()).docs;
+}
+
+function scope(ctx, stock) {
+  return { customer_code: ctx.customerCode, stock_id: stock };
+}
+
+function nonce(ctx, action) {
+  return ctx.marker + "-" + action;
+}
+
+async function inventory(ctx, role) {
+  const result = await ctx.call(role, "readPortalStockData", scope(ctx, role));
+  for (const value of result.inventory) {
+    assert.equal(value.customer_code, ctx.customerCode);
+    assert.equal(value.stock_id, role);
+  }
+  return result.inventory;
+}
+
+async function inspectPortal(ctx, role, item, excluded) {
+  const allowed = await ctx.call(role, "listCustomerStocks", { customer_code: ctx.customerCode });
+  assert.deepEqual(allowed.stocks.map((s) => s.stock_id), [role]);
+  const rows = await inventory(ctx, role);
+  assert.ok(rows.some((r) => r.sku_code === item.sku));
+  assert.ok(!rows.some((r) => r.sku_code === excluded.sku));
+  const page = await ctx.page(role);
+  await page.goto(new URL("/portal/estoque", ctx.baseURL).href);
+  const search = page.getByRole("textbox", { name: "Buscar por nome ou código" });
+  await search.waitFor(until);
+  await search.fill(excluded.code);
+  await page.getByTestId("client-module-scroll").getByText("Nenhum produto encontrado", { exact: true }).waitFor(until);
+  await search.fill(item.code);
+  const card = page.getByTestId("stock-card").filter({ hasText: item.name });
+  await card.waitFor(until);
+  assert.equal(await card.count(), 1);
+  await ctx.capture(page, "catalogo-" + role, card);
+}
+
+async function request(ctx, stock, type, label, items, extra = {}) {
+  const result = await ctx.call(stock, "createCustomerRequest", {
+    ...scope(ctx, stock), type, priority: "normal", title: nonce(ctx, label),
+    description: "Ensaio sintético de armazenagem", items, ...extra, idempotency_key: nonce(ctx, label),
+  });
+  const document = await owned(ctx, "customer_requests", result.id, stock);
+  assert.equal(document.get("title"), nonce(ctx, label));
+  return document.id;
+}
+
+async function approve(ctx, key, stock) {
+  const document = await owned(ctx, "customer_requests", key, stock);
+  assert.equal(document.get("status"), "open");
+  return ctx.call("staff", "decideCustomerRequest", {
+    request_id: key, action: "approve", expected_status: "open", idempotency_key: nonce(ctx, "aprovar-" + key),
+  });
+}
+
+async function advance(ctx, task, status, operation) {
+  return ctx.call("wms", "advanceWarehouseTask", {
+    task_uid: task, expected_status: status, idempotency_key: nonce(ctx, task + "-" + status),
+    ...(operation ? { operation } : {}),
+  });
+}
+
+function physicalLine(item, quantity) {
+  return { sku_code: item.sku, client_item_code: item.code, product_name: item.name, quantity };
+}
+
+async function run(ctx) {
+  const fixture = guard(ctx);
+  // O limpador da fixture histórica cuida das transações WMS e do cliente. Estas
+  // coleções adicionais também podem receber novos documentos deste cadastro.
+  for (const name of ["products", "skus", "movements", "events", "ai_agent_inbox"]) {
+    ctx.trackQuery(name, "customer_code", ctx.customerCode);
+  }
+  for (const role of ["wms", "staff", STR, INS]) {
+    ctx.trackQuery("operational_operations", "actor.uid", ctx.users[role].uid);
+
+  }
+  const newCode = ctx.item.code.replace(/-POL\.M$/, "-AVISO.U");
+  assert.notEqual(newCode, ctx.item.code);
+  const stores = [[STR, ctx.item, ctx.institutionalItem], [INS, ctx.institutionalItem, ctx.item]];
+  for (const [role, item, other] of stores) {
+    await ctx.step("estoque-portal-" + role, () => inspectPortal(ctx, role, item, other), role);
+  }
+  await ctx.step("estoque-isolamento-cliente", async () => {
+    const peer = await ctx.call("other", "readPortalStockData", { customer_code: ctx.otherCustomerCode });
+    for (const group of [peer.inventory, peer.orders, peer.requests]) {
+      for (const record of group) assert.equal(record.customer_code, ctx.otherCustomerCode);
+    }
+    assert.ok(!peer.inventory.some((row) => [ctx.item.sku, ctx.institutionalItem.sku].includes(row.sku_code)));
+  }, "other");
+
+  // A criação em /catalogo é recusada por assertManagedCatalogCreateAllowed.
+  // O aviso e a conferência abaixo percorrem o cadastro suportado pelo WMS.
+  const control = await ctx.db.doc("system_controls/inventory").get();
+  const frozen = control.get("movements_frozen") === true || control.get("reconciliation_status") === "running";
+  const slugs = ["conferir-aviso-fornecedor", "cadastro-produto-sku-recebimento", "despachar-volume-store"];
+  ctx.skip("catalogo-manual", "cadastro-via-receber-ou-contagem", "staff");
+
+  const tag = "aviso-fornecedor";
+  let noticeId;
+  const notice = await ctx.step("aviso-fornecedor-portal", async () => {
+    const known = physicalLine(ctx.institutionalItem, 2);
+    const items = [{ ...known, product_registration: "existing" }];
+    if (!frozen) items.push({
+      product_registration: "new", sku_code: newCode, client_item_code: newCode, product_name: "Envelope de auditoria",
+      category: "Papelaria", size: "U", quantity: 3,
+    });
+    noticeId = await request(ctx, INS, "recebimento", tag, items, {
+      supplier: "Fornecedor DEMO", invoice_number: nonce(ctx, "nf"),
+    });
+  }, INS);
+
+  if (frozen) {
+    for (const slug of [...slugs, "pedido-reserva-store", "pedido-reserva-institucional"])
+      ctx.skip(slug, "movimentacao-congelada", "wms");
+    return;
+  }
+
+  let newSku;
+  let checked = false;
+  if (notice && noticeId) {
+    checked = await ctx.step("conferir-aviso-fornecedor", async () => {
+      const before = await inventory(ctx, INS);
+      assert.ok(!before.some((r) => r.client_item_code === newCode));
+      const previous = before.find((r) => r.sku_code === ctx.institutionalItem.sku);
+      assert.ok(previous);
+      const approval = await approve(ctx, noticeId, INS);
+      const receipt = await owned(ctx, "inbound_receipts", approval.inbound_id, INS);
+      assert.equal(receipt.get("customer_request_id"), noticeId);
+      assert.equal(receipt.get("invoice_number"), nonce(ctx, "nf"));
+      const task = "receiving:" + receipt.id;
+      await advance(ctx, task, "created");
+      const lines = await related(ctx, "inbound_items", "receipt_id", receipt.id);
+      assert.equal(lines.length, 2);
+      const expected = new Map([[newCode, 3], [ctx.institutionalItem.code, 2]]);
+      const conference = [];
+      for (const line of lines) {
+        const code = line.get("client_item_code");
+        assert.equal(line.get("customer_code"), ctx.customerCode);
+        assert.equal(line.get("stock_id"), INS);
+        assert.equal(line.get("expected_qty"), expected.get(code));
+        if (code === newCode) {
+          assert.equal(line.get("product_registration"), "new");
+          newSku = id(line.get("sku_code"));
+        } else assert.equal(line.get("sku_code"), ctx.institutionalItem.sku);
+        conference.push({ inbound_item_id: line.id, received_qty: expected.get(code), location_id: ctx.position });
+        expected.delete(code);
+      }
+      assert.equal(expected.size, 0);
+      const result = await ctx.call("wms", "updateInboundReceiptConference", {
+        receipt_id: receipt.id, expected_status: "checking", lines: conference, idempotency_key: nonce(ctx, "conferencia"),
+      });
+      assert.equal(result.checked_lines, 2);
+      assert.equal(result.received_quantity, 5);
+      assert.equal(result.difference_quantity, 0);
+      await advance(ctx, task, "checking");
+      const after = await inventory(ctx, INS);
+      assert.equal(after.find((r) => r.sku_code === ctx.institutionalItem.sku)?.qty_on_hand, Number(previous.qty_on_hand) + 2);
+    }, "wms");
+  } else ctx.skip("conferir-aviso-fornecedor", "aviso-nao-criado", "wms");
+
+  if (checked) {
+    await ctx.step("cadastro-produto-sku-recebimento", async () => {
+      const sku = await owned(ctx, "skus", newSku, INS);
+      assert.equal(sku.get("cod_cliente"), newCode);
+      const products = (await related(ctx, "products", "customer_code", ctx.customerCode)).filter((r) => r.get("cod_cliente") === newCode);
+      assert.equal(products.length, 1);
+      assert.equal(products[0].get("stock_id"), INS);
+      const newItem = (await inventory(ctx, INS)).find((r) => r.sku_code === newSku);
+      assert.equal(newItem?.qty_on_hand, 3);
+      assert.equal(newItem?.qty_available, 3);
+      // O aviso do portal informa nome e código do item novo; o formulário não
+      // anexa fotos individuais. Não se deve herdar a imagem de outra variante.
+      assert.ok(!newItem.primary_photo_url && !newItem.photo_urls?.length);
+      assert.ok(!(await inventory(ctx, STR)).some((r) => r.sku_code === newSku));
+    }, "wms");
+  } else ctx.skip("cadastro-produto-sku-recebimento", "conferencia-nao-concluida", "wms");
+
+  let shipmentInput;
+  for (const [stock, item] of stores) {
+    await ctx.step("pedido-reserva-" + stock, async () => {
+      const availableBefore = (await inventory(ctx, stock)).find((r) => r.sku_code === item.sku);
+      assert.ok(availableBefore && availableBefore.qty_available >= 2);
+      const key = await request(ctx, stock, "retirada", "pedido-" + stock, [
+        { ...physicalLine(item, 2), stock_id: stock },
+      ], { destination: "Unidade DEMO de auditoria" });
+      const approval = await approve(ctx, key, stock);
+      const order = await owned(ctx, "orders", approval.order_id, stock);
+      assert.equal(order.get("customer_request_id"), key);
+      const reservations = await related(ctx, "stock_reservations", "order_id", order.id);
+      assert.ok(reservations.length);
+      assert.equal(reservations.reduce((sum, r) => {
+        assert.equal(r.get("customer_code"), ctx.customerCode);
+        assert.equal(r.get("sku_code"), item.sku);
+        return sum + Number(r.get("reserved_qty"));
+      }, 0), 2);
+      const current = (await inventory(ctx, stock)).find((r) => r.sku_code === item.sku);
+      assert.equal(current.qty_available, availableBefore.qty_available - 2);
+      if (stock === STR) shipmentInput = { approval, order, starting: availableBefore.qty_on_hand };
+    }, stock);
+  }
+  if (!shipmentInput) {
+    ctx.skip("despachar-volume-store", "pedido-store-sem-reserva", "wms");
+    return;
+  }
+  await ctx.step("despachar-volume-store", async () => {
+    const { approval, order, starting } = shipmentInput;
+    const task = await owned(ctx, "pick_tasks", approval.pick_task_id, STR);
+    assert.equal(task.get("order_id"), order.id);
+    const lines = await related(ctx, "pick_lines", "pick_task_id", task.id);
+    assert.equal(lines.length, 1);
+    const line = lines[0];
+    assert.equal(line.get("sku_code"), ctx.item.sku);
+    assert.equal(line.get("qty_to_pick"), 2);
+    const box = await owned(ctx, "warehouse_boxes", fixture.boxCode, STR);
+    assert.equal(box.get("location_id"), ctx.position);
+    assert.ok(box.get("sku_codes").includes(ctx.item.sku));
+    const picked = await ctx.call("wms", "setPickLineSeparated", {
+      pick_task_id: task.id, pick_line_id: line.id, separated: true,
+      boxes: [{ box_code: box.id, qty: 2 }], idempotency_key: nonce(ctx, "separar"),
+    });
+    assert.equal(picked.pick_task_id, task.id);
+    assert.equal(picked.separated_qty, 2);
+    const packed = await ctx.call("wms", "completeOrderSeparation", {
+      pick_task_id: task.id, seal_code: "DEMO-" + ctx.runId, idempotency_key: nonce(ctx, "embalar"),
+    });
+    assert.equal(packed.order_id, order.id);
+    const shipment = await owned(ctx, "shipments", packed.shipment_id);
+    assert.equal(shipment.get("order_id"), order.id);
+    assert.equal(shipment.get("total_units"), 2);
+    await advance(ctx, "shipping:" + shipment.id, "ready_to_dispatch", {
+      carrier: "Transportadora DEMO", driver_name: "Condutor de teste", vehicle_plate: "DEM0A01",
+    });
+    assert.equal((await shipment.ref.get()).get("status"), "dispatched");
+    const remaining = (await inventory(ctx, STR)).find((r) => r.sku_code === ctx.item.sku);
+    // Pedido comum: as peças ficam reservadas em trânsito. A baixa final é na
+    // entrega, outro ato físico que este ensaio de expedição não confirma.
+    assert.equal((await order.ref.get()).get("status"), "EXPEDIDO");
+    assert.equal(remaining.qty_on_hand, starting);
+    assert.equal(remaining.qty_reserved, 2);
+  }, "wms");
+}
+
+module.exports = { run };
