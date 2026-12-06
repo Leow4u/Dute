@@ -134,7 +134,8 @@ import {
   precoNaTabela,
   tabelaDoComercialLida,
 } from "./domain/billing-price-tables.js";
-import { billingPolicyPatch, customerBillingConfigId, effectiveBillingSource, loadBillingCustomerSettings } from "./domain/billing-customer-policy.js";
+import { billingPolicyPatch, customerBillingConfigId, effectiveBillingSource, inheritedSourcesAfterPolicyEdit, loadBillingCustomerSettings } from "./domain/billing-customer-policy.js";
+import { billingLineForMonth } from "./api/shared/supply-activation.js";
 import {
   billingMovementDirection,
   billingPaidInFinanceiro,
@@ -3624,7 +3625,7 @@ async function loadBillingCalculation(
   const operationalDataEarly = operationalSnapshot.data() ?? {};
   const snapshotModeEarly = String(operationalDataEarly.mode ?? "");
   const usageAlreadyFrozen = snapshotModeEarly === "frozen" || snapshotModeEarly === "replace";
-  const refreshReceipts = snapshotModeEarly === "frozen" && operationalDataEarly.operational_sources?.basis === "live" && customerBilling.policy?.sources.includes("mov_entrada_pecas");
+  const refreshReceipts = snapshotModeEarly === "frozen" && operationalDataEarly.operational_sources?.basis === "live" && customerBilling.measuredSources.includes("mov_entrada_pecas");
   const inventoryControlSnapshot = usageAlreadyFrozen
     ? null
     : transaction
@@ -3651,7 +3652,7 @@ async function loadBillingCalculation(
 
   const scopedPrices = pricesSnapshot.docs
     .map((doc): DocumentData & { id: LpuItem["id"]; item: unknown } => {
-      const data = doc.data();
+      const data = billingLineForMonth(doc.data(), doc.id, customerBilling.previousLines);
       return { ...data, id: data.id ?? doc.id, item: data.item ?? doc.id };
     })
     .filter((row) => billingCustomerOf(row.customer_code, DEFAULT_CUSTOMER) === customerCode);
@@ -3802,7 +3803,7 @@ async function loadBillingCalculation(
         : currentUsage;
 
 
-  const sources = (customerBilling.policy?.sources ?? []).filter(source =>
+  const sources = customerBilling.measuredSources.filter(source =>
     priceList.some(item => item.ativo !== false && item.auto_source === source));
   if (sources.length) {
     const saved = (operationalData.operational_sources ?? {}) as {metrics?: Record<string, number>; evidence?: Record<string, BillingSourceEvidence>};
@@ -3883,8 +3884,8 @@ async function ensureFrozenBillingUsage(customerCode: string, competencia: strin
     const snap = await tx.get(resolved.ref);
     const mode = String(snap.get("mode") ?? "");
     if (!shouldFreezeCompetencia(mode, true)) {
-      const {policy} = await loadBillingCustomerSettings(db, customerCode, competencia, tx);
-      if (!policy || policy.sources.every(source=>snap.get("operational_sources.evidence")?.[source])) return;
+      const {measuredSources} = await loadBillingCustomerSettings(db, customerCode, competencia, tx);
+      if (measuredSources.every(source=>snap.get("operational_sources.evidence")?.[source])) return;
     }
     const calculation = await loadBillingCalculation(competencia, customerCode, tx, { resolvePrices: false });
     const usage = calculation.usage!;
@@ -4661,6 +4662,8 @@ function managedWritePayload(
       const policy = billingPolicyPatch.safeParse(input.data.operational_policy);
       if (!policy.success) throw new HttpsError("invalid-argument", "Confira as fontes e a vigência informadas.");
       data.operational_policy = policy.data;
+      const inherited = inheritedSourcesAfterPolicyEdit(before, policy.data.sources);
+      if (inherited) data.supply_activation = { inherited_sources: inherited };
     }
     const rate = Number(data.ad_valorem_rate ?? before.ad_valorem_rate ?? 0);
     if (!Number.isFinite(rate) || rate < 0 || rate > 1) {

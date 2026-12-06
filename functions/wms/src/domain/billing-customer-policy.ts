@@ -1,6 +1,7 @@
 import { z } from "genkit";
 import type { Firestore, Transaction } from "firebase-admin/firestore";
 import { LEGACY_BILLING_CUSTOMER } from "./billing-scope.js";
+import { billingTermsForMonth, readSupplyActivation } from "../api/shared/supply-activation.js";
 
 export const BILLING_METRIC_SOURCES = [
   "ad_valorem",
@@ -51,6 +52,13 @@ export function effectiveBillingSource(
 export const customerBillingConfigId = (customer: string) =>
   "customer_" + encodeURIComponent(customer);
 type Row = Record<string, unknown>;
+export function inheritedSourcesAfterPolicyEdit(config: Row, sources: readonly string[]): string[] | null {
+  const inheritedSources = readSupplyActivation(config)?.inherited_sources;
+  if (!inheritedSources?.length) return null;
+  const retained = inheritedSources.filter(source => sources.includes(source));
+  // Ao desmarcar e depois religar, o usuário passa a usar a apuração nova.
+  return retained.length === inheritedSources.length ? null : retained;
+}
 export type BillingCustomerPolicy = {
   sources: string[];
   insured_stock_ids?: string[];
@@ -60,7 +68,10 @@ export function billingPolicyFrom(
   config: Row,
   competencia: string,
 ): BillingCustomerPolicy | null {
-  const policy = config.operational_policy;
+  return policyInForce(billingTermsForMonth(config, competencia).policy, competencia);
+}
+
+function policyInForce(policy: unknown, competencia: string): BillingCustomerPolicy | null {
   if (!policy || typeof policy !== "object") return null;
   const r = policy as Row;
   if (
@@ -126,9 +137,13 @@ export async function loadBillingCustomerSettings(
     ad_valorem_rate:
       chosen?.ad_valorem_rate ?? legacy?.ad_valorem_rate ?? 0.005,
   };
+  const terms = billingTermsForMonth(chosen, competencia);
+  const policy = policyInForce(terms.policy, competencia);
   return {
     config,
-    scopedPolicy: chosen?.operational_policy != null,
-    policy: billingPolicyFrom(chosen ?? {}, competencia),
+    scopedPolicy: terms.policy != null,
+    policy,
+    previousLines: terms.previousLines,
+    measuredSources: policy?.sources.filter(source => !terms.inheritedSources.includes(source)) ?? [],
   };
 }

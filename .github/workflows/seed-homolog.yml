@@ -15,8 +15,14 @@ on:
           - usuarios
           - verificar-previa-demo
           - verificar-abastecimento-homolog
+          - ativar-abastecimento-homolog
           - simular-tarifas-btg
           - aplicar-tarifas-btg
+      confirmar_abastecimento:
+        description: Confirmo ativar as origens de abastecimento SP e RJ nas linhas existentes do BTG em homologação
+        type: boolean
+        required: false
+        default: false
       vinculos_tarifas:
         description: 'Opcional. JSON posição do cliente (1 ou 2) → regra → ID do serviço existente ou "novo" para resolver nome ambíguo.'
         type: string
@@ -29,7 +35,7 @@ concurrency:
 jobs:
   seed:
     name: ${{ inputs.acao }} dados DEMO no dute-homolog
-    if: github.ref == 'refs/heads/main' && !endsWith(inputs.acao, '-tarifas-btg') && inputs.acao != 'verificar-abastecimento-homolog'
+    if: github.ref == 'refs/heads/main' && !endsWith(inputs.acao, '-tarifas-btg') && !endsWith(inputs.acao, '-abastecimento-homolog')
     runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-latest' }}
     timeout-minutes: 15
     permissions:
@@ -109,7 +115,7 @@ jobs:
   tarifas_btg:
     name: tarifas-btg
     environment: faturamento-homologacao
-    if: github.ref == 'refs/heads/main' && (endsWith(inputs.acao, '-tarifas-btg') || inputs.acao == 'verificar-abastecimento-homolog')
+    if: github.ref == 'refs/heads/main' && (endsWith(inputs.acao, '-tarifas-btg') || inputs.acao == 'verificar-abastecimento-homolog' || inputs.acao == 'ativar-abastecimento-homolog')
     runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-latest' }}
     timeout-minutes: 15
     permissions:
@@ -118,6 +124,11 @@ jobs:
     env:
       GCLOUD_PROJECT: dute-homolog
     steps:
+      - name: Exigir confirmação explícita da ativação
+        if: inputs.acao == 'ativar-abastecimento-homolog' && !inputs.confirmar_abastecimento
+        run: |
+          echo "::error::Marque a confirmação para ativar o abastecimento em homologação."
+          exit 1
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -130,12 +141,23 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @workspace/functions-wms build
-      - run: node --test tools/homolog-demo/tarifas-btg.test.mjs tools/homolog-demo/verificar-abastecimento.test.mjs
+      - run: node --test tools/homolog-demo/tarifas-btg.test.mjs tools/homolog-demo/verificar-abastecimento.test.mjs tools/homolog-demo/ativar-abastecimento.test.mjs tools/homolog-demo/versao-do-portal.test.mjs
       - uses: google-github-actions/auth@v2
         with:
           project_id: dute-homolog
           workload_identity_provider: projects/368642218894/locations/global/workloadIdentityPools/github-pool/providers/github-provider
           service_account: github-actions-functions@dute-homolog.iam.gserviceaccount.com
+      - name: Conferir a revisão publicada do portal em homologação
+        if: inputs.acao == 'ativar-abastecimento-homolog' && inputs.confirmar_abastecimento
+        run: node tools/homolog-demo/versao-do-portal.mjs
+      - name: Ativar as origens de abastecimento existentes
+        if: inputs.acao == 'ativar-abastecimento-homolog' && inputs.confirmar_abastecimento
+        env:
+          CONFIRMAR_ABASTECIMENTO: ${{ inputs.confirmar_abastecimento && 'true' || 'false' }}
+        run: node tools/homolog-demo/ativar-abastecimento.mjs
+      - name: Conferir a medição após a ativação
+        if: inputs.acao == 'ativar-abastecimento-homolog' && inputs.confirmar_abastecimento
+        run: node tools/homolog-demo/verificar-abastecimento.mjs
       - name: Verificar abastecimento por pedido em transação de leitura
         if: inputs.acao == 'verificar-abastecimento-homolog'
         env:
