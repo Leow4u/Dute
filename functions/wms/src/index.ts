@@ -55,6 +55,7 @@ import {
   BILLING_AUTO_SOURCES,
   BillingDomainError,
   assertBillingStatusTransition,
+  assertPalletReviewForSave,
   billingCustomerOf,
   billingReviewLines,
   calculateBillingPeriod,
@@ -64,6 +65,7 @@ import {
   historicalBillingGroups,
   normalizeBillingReview,
   prepareInvoiceEmission,
+  retainFurnitureQuantity,
   isCompetenciaClosed,
   type BillingCalculationInput,
   type BillingManualQuantity,
@@ -71,6 +73,7 @@ import {
   type BillingUsage,
   type LpuItem,
 } from "./billing.js";
+import { isLegacyFurniturePieceLine, isStoragePalletLine, supportsFurniturePalletDetail } from "./api/shared/billing-pallet-detail.js";
 import { billingEvidence, readBillingOperationalSources } from "./domain/billing-operational-sources.js";
 import { MinimumStockError, normalizeMinimumStock } from "./catalog-minimum.js";
 import { accessChangeFromTo, assertAccessActorCurrent, setUserAccessFor } from "./domain/access.js";
@@ -707,7 +710,8 @@ const SaveBillingManualSchema = BillingRevisionSchema.extend({
     price_list_id: z.union([z.string().trim().min(1), z.number()]),
     override_qty: z.number().finite().nonnegative().nullable(),
     internal_note: z.string().trim().max(2000).nullable(),
-  })).max(200).optional(),
+    furniture_pallet_qty: z.number().finite().nullable().optional(),
+  })).max(201).optional(),
 }).refine((input) => input.items !== undefined || input.review_items !== undefined, "Informe os itens da revisão.");
 
 const ManagedEntityMutationSchema = z.object({
@@ -3635,23 +3639,34 @@ async function loadBillingCalculation(
       ? await transaction.get(movementsQuery)
       : await movementsQuery.get();
 
-  const priceList: LpuItem[] = pricesSnapshot.docs
-    .filter(
-      (document) =>
-        billingCustomerOf(document.data().customer_code, DEFAULT_CUSTOMER) ===
-        customerCode,
-    )
-    .map((document) => {
-    const data = document.data();
+  const scopedPrices = pricesSnapshot.docs
+    .map((doc): DocumentData & { id: LpuItem["id"]; item: unknown } => {
+      const data = doc.data();
+      return { ...data, id: data.id ?? doc.id, item: data.item ?? doc.id };
+    })
+    .filter((row) => billingCustomerOf(row.customer_code, DEFAULT_CUSTOMER) === customerCode);
+  const trackFurniture = supportsFurniturePalletDetail(customerCode, DEFAULT_CUSTOMER, scopedPrices);
+  const furniturePieces = new Set(
+    trackFurniture ? scopedPrices.filter(isLegacyFurniturePieceLine).map((row) => String(row.id)) : [],
+  );
+  const candidates = trackFurniture
+    ? scopedPrices.filter((row) => row.ativo !== false && !row.archived && isStoragePalletLine(row))
+    : [];
+  const configured = candidates.filter((row) => row.furniture_pallet_detail === true);
+  const tagged = candidates.filter((row) => row.billing_rule === "pallet");
+  const parents = configured.length ? configured : tagged.length ? tagged : candidates;
+  const palletId = parents.length === 1 ? String(parents[0]!.id) : null;
+  const priceList: LpuItem[] = scopedPrices.filter((row) => !furniturePieces.has(String(row.id))).map((data) => {
     return {
-      id: data.id ?? document.id,
+      id: data.id,
       grupo: String(data.grupo ?? "outros"),
-      item: String(data.item ?? document.id),
+      item: String(data.item),
       unidade: data.unidade == null ? null : String(data.unidade),
       valor_unit: Number(data.valor_unit ?? 0),
       auto_source: effectiveBillingSource(data.auto_source, customerBilling.scopedPolicy, customerBilling.policy),
       ordem: Number.isInteger(data.ordem) ? Number(data.ordem) : undefined,
       ativo: data.ativo !== false,
+      ...(palletId === String(data.id) ? { furniture_pallet_detail: true } : {}),
     };
   });
   // O item ligado ao catálogo do Comercial tira o preço da tabela do cliente
@@ -3831,8 +3846,11 @@ async function loadBillingCalculation(
   return {
     competencia,
     priceList,
-    manualQuantities,
-    reviewItems: Array.isArray(manualData.review_items) ? manualData.review_items : [],
+    // Old counts were pieces and can never be converted into pallet occupancy.
+    manualQuantities: manualQuantities.filter((row) => !furniturePieces.has(String(row.price_list_id))),
+    reviewItems: (Array.isArray(manualData.review_items) ? manualData.review_items : [])
+      .filter((row) => !furniturePieces.has(String(row.price_list_id))),
+    excludedFurniturePieceIds: [...furniturePieces],
     reviewSequence: Number.isSafeInteger(manualData.review_sequence) && manualData.review_sequence >= 0 ? manualData.review_sequence : 0,
     adValoremRate: Number(config.ad_valorem_rate ?? 0.005),
     usage,
@@ -5170,6 +5188,18 @@ export const mutateManagedEntity = onCall(async (request) => {
     }
 
     const before = (targetSnapshot.data() ?? {}) as Record<string, unknown>;
+    if (input.resource === "billing_price_list" && input.action !== "archive" &&
+        (isLegacyFurniturePieceLine(before) || isLegacyFurniturePieceLine({ ...before, ...input.data }))) {
+      const customerCode = input.action === "create" ? billingMutationCustomer(input.data.customer_code)
+        : billingCustomerOf(before.customer_code, DEFAULT_CUSTOMER);
+      let informational = supportsFurniturePalletDetail(customerCode, DEFAULT_CUSTOMER);
+      if (!informational) {
+        const configured = await transaction.get(db.collection(collectionNames.billingPriceList)
+          .where("customer_code", "==", customerCode).where("furniture_pallet_detail", "==", true));
+        informational = supportsFurniturePalletDetail(customerCode, DEFAULT_CUSTOMER, configured.docs.map((doc) => doc.data()));
+      }
+      if (informational) throw new HttpsError("failed-precondition", "Informe os pallets de móveis na posição de pallets do fechamento.");
+    }
     const catalogIdentity = managedCatalogIdentity(input, documentId, before);
     const catalogIdentityClaims = catalogIdentity
       ? await assertManagedCatalogIdentityAvailable(transaction, catalogIdentity)
@@ -8025,6 +8055,9 @@ export const saveBillingManual = onCall(async (request) => {
       const previous = await loadBillingCalculation(input.competencia, customerCode, transaction);
       const current = billingReview(customerCode, previous);
       requireBillingRevision(input.expected_review_version, current.review.review_version);
+      if (input.items?.some((row) => previous.excludedFurniturePieceIds?.includes(String(row.price_list_id)))) {
+        throw new BillingDomainError("INVALID_REVIEW", "O cadastro antigo de móveis em peças não é um serviço cobrável.");
+      }
       // A revisão completa salva somente os serviços ainda ativos. Isto permite
       // corrigir também uma quantidade legada cujo serviço saiu da tabela.
       const activeIds = new Set(previous.priceList.filter((row) => row.ativo !== false).map((row) => String(row.id)));
@@ -8042,8 +8075,12 @@ export const saveBillingManual = onCall(async (request) => {
           internal_note: legacy.observacao === undefined ? row.internal_note : legacy.observacao,
         };
       });
-      const reviewItems = normalizeBillingReview(rows, previous.priceList);
+      const reviewItems = normalizeBillingReview(retainFurnitureQuantity(rows, current.review.review_items), previous.priceList);
+      if (reviewItems.length > 200) {
+        throw new BillingDomainError("INVALID_REVIEW", "O limite da competência é de 200 ajustes de serviços.");
+      }
       const next = billingReview(customerCode, { ...previous, manualQuantities, reviewSequence: nextSequence, reviewItems });
+      assertPalletReviewForSave(next.review.review_items, current.review.review_items, input.items);
       if (!periodSnapshot.exists) {
         transaction.create(periodRef, {
           ...createOpenBillingPeriod(input.competencia, {

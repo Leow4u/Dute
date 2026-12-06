@@ -15,6 +15,7 @@ import {
   isCompetencia,
   monthLabel,
 } from "@/lib/billing-insights";
+import { storagePalletLabel } from "@/lib/invoice-view";
 
 import { ClientDataBoundary, formatMoney, getInvoices, getOrders } from "./shared";
 import { MonthlyBars } from "./billing-charts";
@@ -216,7 +217,10 @@ export function ClienteRelatorio() {
                     <tbody>
                       {report.invoices.map((invoice) => (
                         <tr key={invoice.competencia} className="border-b border-slate-100">
-                          <td className="py-1.5 pr-2">{monthLabel(invoice.competencia, true)}</td>
+                          <td className="py-1.5 pr-2">
+                            {monthLabel(invoice.competencia, true)}
+                            {invoice.pallets && <span className="block text-xs text-slate-600">{storagePalletLabel(invoice.pallets)}</span>}
+                          </td>
                           <td className="py-1.5 pr-2">{dateText(invoice.issuedAt)}</td>
                           <td className="py-1.5 pr-2">{invoice.status === "paga" ? `Paga${invoice.paidAt ? ` em ${dateText(invoice.paidAt)}` : ""}` : PORTAL_INVOICE_LABEL[invoice.status]}</td>
                           <td className="py-1.5 text-right tabular-nums">{formatMoney(invoice.total)}</td>

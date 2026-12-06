@@ -2,6 +2,10 @@ import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { assertHomolog, PROJECT } from "./runner.mjs";
+import {
+  isLegacyFurniturePieceLine,
+  isStoragePalletLine,
+} from "../../functions/wms/lib/api/shared/billing-pallet-detail.js";
 
 export const BILLING_SERVICES = [
   {
@@ -60,10 +64,8 @@ export const BILLING_SERVICES = [
     group: "armazenamento",
     unit: "pallet/mês",
     source: null,
-    matches:
-      /^(?:(?:armazenagem|armazenamento|posicao|posicoes) (?:de |por |em )?)*(?:paletes?|pallets?)(?: mes| mensal| armazen(?:amento|agem) mensal)?$/,
     possible:
-      /\b(?:armazenagem|armazenamento|posic(?:ao|oes))\b.*\b(?:paletes?|pallets?)\b/,
+      /\b(?:armazenagem|armazenamento|posic(?:ao|oes))\b.*\b(?:paletes?|pallets?)\b|^(?:paletes?|pallets?)$/,
   },
   {
     key: "estoquista_diaria",
@@ -188,18 +190,37 @@ export function planBillingServices(
     conflicts = [];
   const used = new Set(),
     keys = new Set(BILLING_SERVICES.map((rule) => rule.key));
+  const tariffItems = [];
+  for (const row of items) {
+    if (!isLegacyFurniturePieceLine(row.data)) {
+      tariffItems.push(row);
+      continue;
+    }
+    if (
+      row.data.ativo !== false ||
+      row.data.archived !== true ||
+      row.data.auto_source != null
+    )
+      changes.push({
+        id: row.documentId,
+        method: "update",
+        data: { ativo: false, archived: true, auto_source: null },
+      });
+  }
   if (Object.keys(bindings).some((key) => !keys.has(key)))
     throw new Error("Vínculo informado para regra desconhecida.");
   for (const r of BILLING_SERVICES) {
     const price = r.key === "seguro" ? 0 : pilot.prices[r.key];
     const requested = bindings[r.key];
-    const named = items.filter(
+    const named = tariffItems.filter(
       (row) =>
         !row.data.billing_rule &&
         !separateService(r.key, row.data) &&
-        r.matches.test(normalizedBillingName(row.data.item)),
+        (r.key === "pallet"
+          ? isStoragePalletLine(row.data)
+          : r.matches.test(normalizedBillingName(row.data.item))),
     );
-    const tagged = items.filter((row) => row.data.billing_rule === r.key);
+    const tagged = tariffItems.filter((row) => row.data.billing_rule === r.key);
     const created = billingRuleDocumentId(customer, r.key);
     const choice =
       requested === "novo" && tagged.some((row) => row.documentId === created)
@@ -215,7 +236,7 @@ export function planBillingServices(
       );
       continue;
     }
-    const possible = items.filter(
+    const possible = tariffItems.filter(
       (row) =>
         !row.data.billing_rule &&
         !separateService(r.key, row.data) &&
@@ -223,7 +244,7 @@ export function planBillingServices(
     );
     const matches =
       choice && choice !== "novo"
-        ? items.filter((row) => row.documentId === choice)
+        ? tariffItems.filter((row) => row.documentId === choice)
         : exact;
     if (
       choice === "novo"
@@ -274,12 +295,15 @@ export function planBillingServices(
           ordem: 100 + BILLING_SERVICES.indexOf(r),
           auto_source: r.source,
           billing_rule: r.key,
+          ...(r.key === "pallet" ? { furniture_pallet_detail: true } : {}),
         },
       });
       continue;
     }
     used.add(old.documentId);
     const data = {};
+    if (r.key === "pallet" && old.data.furniture_pallet_detail !== true)
+      data.furniture_pallet_detail = true;
     if (old.data.billing_rule !== r.key) data.billing_rule = r.key;
     if ((old.data.auto_source ?? null) !== r.source)
       data.auto_source = r.source;
@@ -308,7 +332,7 @@ export function planBillingServices(
     if (Object.keys(data).length)
       changes.push({ id: old.documentId, method: "update", data });
   }
-  for (const item of items) {
+  for (const item of tariffItems) {
     if (used.has(item.documentId)) continue;
     if (item.data.auto_source)
       changes.push({

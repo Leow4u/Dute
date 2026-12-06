@@ -8,28 +8,40 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AUTO_LABELS, fmtBRL } from "@/lib/billing-format";
 import { formatarDataInterna } from "@/lib/data-interna";
-import { isAdValoremLine } from "@/lib/invoice-view";
+import { isAdValoremLine, storagePalletLabel } from "@/lib/invoice-view";
 
-export type EdicaoDeLinha = { quantidade: string | null; motivo: string };
+export type EdicaoDeLinha = {
+  quantidade: string | null;
+  motivo: string;
+  palletsDeMoveis: string | null;
+};
 export type LinhaDaRevisao = {
   linha: LineItem;
   revisao?: BillingReviewItem;
   origem?: BillingEvidence;
   edicao: EdicaoDeLinha;
   pendencia: string | null;
+  campoInvalido: "quantidade" | "moveis" | null;
   ajustada: boolean;
+  revisada: boolean;
   digitada: boolean;
 };
 
-export function edicaoSalva(revisao?: BillingReviewItem): EdicaoDeLinha {
+export function edicaoSalva(
+  revisao?: BillingReviewItem,
+  detalheCongelado?: number | null,
+): EdicaoDeLinha {
+  const moveis =
+    revisao === undefined ? detalheCongelado : revisao.furniture_pallet_qty;
   return {
     quantidade:
       revisao?.override_qty == null ? null : String(revisao.override_qty),
     motivo: revisao?.internal_note ?? "",
+    palletsDeMoveis: moveis == null ? null : String(moveis),
   };
 }
 
-export function quantidadeInvalida(edicao: EdicaoDeLinha) {
+function quantidadeInvalida(edicao: EdicaoDeLinha) {
   if (edicao.quantidade === null) return false;
   const valor = Number(edicao.quantidade);
   return (
@@ -43,11 +55,38 @@ export function revisarLinha(
   origem?: BillingEvidence,
   digitada?: EdicaoDeLinha,
 ): LinhaDaRevisao {
-  const edicao = digitada ?? edicaoSalva(revisao);
+  const edicao = digitada ?? edicaoSalva(revisao, linha.furniture_pallet_qty);
   let pendencia = digitada ? null : (revisao?.pending_reason ?? null);
-  if (quantidadeInvalida(edicao))
+  let campoInvalido: LinhaDaRevisao["campoInvalido"] = null;
+  const total = Number(
+    edicao.quantidade ?? revisao?.suggested_qty ?? linha.qtde,
+  );
+  const temMoveis =
+    linha.furniture_pallet_qty !== undefined && edicao.palletsDeMoveis !== null;
+  const moveis =
+    edicao.palletsDeMoveis === "" ? NaN : Number(edicao.palletsDeMoveis);
+  const ajustada = edicao.quantidade !== null || Boolean(edicao.motivo.trim());
+  const novoTotalDePallets =
+    linha.furniture_pallet_qty !== undefined &&
+    edicao.quantidade !== null &&
+    total !== revisao?.override_qty;
+  if (quantidadeInvalida(edicao)) {
+    campoInvalido = "quantidade";
     pendencia = "Informe uma quantidade maior ou igual a zero.";
-  else if (linha.auto && edicao.quantidade !== null && !edicao.motivo.trim())
+  } else if (
+    (temMoveis || novoTotalDePallets) &&
+    !Number.isSafeInteger(total)
+  ) {
+    campoInvalido = "quantidade";
+    pendencia = "Informe um total inteiro de pallets.";
+  } else if (temMoveis && (!Number.isSafeInteger(moveis) || moveis < 0)) {
+    campoInvalido = "moveis";
+    pendencia =
+      "Informe uma quantidade inteira de pallets de móveis, maior ou igual a zero.";
+  } else if (temMoveis && moveis > total) {
+    campoInvalido = "moveis";
+    pendencia = `Os pallets de móveis devem estar incluídos nos ${total.toLocaleString("pt-BR")} pallets do total.`;
+  } else if (linha.auto && edicao.quantidade !== null && !edicao.motivo.trim())
     pendencia = "Informe o motivo do ajuste da quantidade automática.";
   else if (
     linha.auto &&
@@ -64,8 +103,10 @@ export function revisarLinha(
     origem,
     edicao,
     pendencia,
+    campoInvalido,
     digitada: Boolean(digitada),
-    ajustada: edicao.quantidade !== null || Boolean(edicao.motivo.trim()),
+    ajustada,
+    revisada: ajustada || temMoveis,
   };
 }
 
@@ -85,9 +126,12 @@ function LinhaDoServico({
   const [abrir, setAbrir] = useState<boolean | null>(null);
   const detalhes = useId();
   const aviso = useId();
+  const ajudaDoDetalhe = useId();
   const nome = linha.item;
   const sugerida = revisao?.suggested_qty ?? linha.qtde;
   const adValorem = isAdValoremLine(linha);
+  const detalhaPallets = linha.furniture_pallet_qty !== undefined;
+  const totalDePallets = Number(edicao.quantidade ?? sugerida);
   const medida = (q: number) =>
     adValorem
       ? fmtBRL(q)
@@ -113,10 +157,10 @@ function LinhaDoServico({
       <Input
         type="number"
         min={0}
-        step="any"
-        inputMode="decimal"
+        step={detalhaPallets ? 1 : "any"}
+        inputMode={detalhaPallets ? "numeric" : "decimal"}
         aria-label={`Quantidade de ${nome}`}
-        aria-invalid={quantidadeInvalida(edicao) || undefined}
+        aria-invalid={item.campoInvalido === "quantidade" || undefined}
         aria-describedby={pendencia ? aviso : undefined}
         value={edicao.quantidade ?? String(sugerida)}
         onChange={(e) => alterar({ ...edicao, quantidade: e.target.value })}
@@ -156,6 +200,17 @@ function LinhaDoServico({
           ))}
         </dl>
       </div>
+      {detalhaPallets && (
+        <p className="mt-1 text-sm text-muted-foreground">
+          {linha.furniture_pallet_qty == null
+            ? "Pallets de móveis não informados."
+            : storagePalletLabel({
+                group: linha.grupo,
+                furniture: linha.furniture_pallet_qty,
+                total: linha.qtde,
+              })}
+        </p>
+      )}
       <p className="mt-1 break-words text-sm">
         {linha.auto ? "Apuração automática" : "Lançamento manual"}
         {origem && origem.status !== "verified" && (
@@ -250,6 +305,53 @@ function LinhaDoServico({
                 </p>
               )}
               {entradaQuantidade}
+              {detalhaPallets &&
+                revisao?.furniture_pallet_qty !== undefined && (
+                  <div className="space-y-1">
+                    <label className="grid min-w-0 gap-1 text-xs text-muted-foreground">
+                      Pallets de móveis
+                      <Input
+                        type="number"
+                        min={0}
+                        step={1}
+                        inputMode="numeric"
+                        max={
+                          Number.isSafeInteger(totalDePallets) &&
+                          totalDePallets >= 0
+                            ? totalDePallets
+                            : undefined
+                        }
+                        aria-label="Pallets de móveis"
+                        aria-describedby={
+                          item.campoInvalido === "moveis"
+                            ? `${ajudaDoDetalhe} ${aviso}`
+                            : ajudaDoDetalhe
+                        }
+                        aria-invalid={
+                          item.campoInvalido === "moveis" || undefined
+                        }
+                        value={edicao.palletsDeMoveis ?? ""}
+                        onChange={(e) =>
+                          alterar({
+                            ...edicao,
+                            // Um número incompleto gera value="" em inputs numéricos.
+                            // Só o campo apagado de propósito deve limpar o detalhe salvo.
+                            palletsDeMoveis: e.target.validity.badInput
+                              ? ""
+                              : e.target.value || null,
+                          })
+                        }
+                        className="h-11 w-full max-w-36 text-base text-foreground tabular-nums"
+                      />
+                    </label>
+                    <p
+                      id={ajudaDoDetalhe}
+                      className="text-xs text-muted-foreground"
+                    >
+                      Incluídos no total de pallets deste serviço.
+                    </p>
+                  </div>
+                )}
               {linha.auto && edicao.quantidade === null && (
                 <Button
                   type="button"
@@ -283,7 +385,7 @@ function LinhaDoServico({
                 variant="outline"
                 className="min-h-11 w-fit whitespace-normal"
                 onClick={() => {
-                  alterar({ quantidade: null, motivo: "" });
+                  alterar({ ...edicao, quantidade: null, motivo: "" });
                   setAbrir(false);
                 }}
               >
@@ -316,7 +418,7 @@ export function RevisaoDosServicos({
   filtrar: (ativo: boolean) => void;
 }) {
   const visiveis = somenteExcecoes
-    ? itens.filter((i) => i.pendencia || i.ajustada)
+    ? itens.filter((i) => i.pendencia || i.revisada)
     : itens;
   return (
     <>

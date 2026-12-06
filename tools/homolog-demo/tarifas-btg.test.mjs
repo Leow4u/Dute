@@ -8,6 +8,11 @@ import {
   provisionBilling,
   publicBillingReports,
 } from "./tarifas-btg.mjs";
+import {
+  isLegacyFurniturePieceLine,
+  isStoragePalletLine,
+  supportsFurniturePalletDetail,
+} from "../../functions/wms/lib/api/shared/billing-pallet-detail.js";
 
 const pilot = readBillingPilot(
   JSON.stringify({
@@ -28,6 +33,111 @@ const pilot = readBillingPilot(
 );
 const [first, demo] = pilot.customers;
 const item = (documentId, data) => ({ documentId, data });
+
+test("classifica a medida em peças e só habilita o detalhamento na posição mensal do cliente", () => {
+  const line = {
+    item: "→ Quantidade de móveis armazenados",
+    unidade: "Peça(s)",
+  };
+  assert.ok(isLegacyFurniturePieceLine(line));
+  assert.ok(
+    isLegacyFurniturePieceLine({
+      item: "QUANTIDADE DE MOVEIS ARMAZENADOS",
+      unidade: "peças",
+    }),
+  );
+  assert.equal(
+    isLegacyFurniturePieceLine({ ...line, unidade: "pallet" }),
+    false,
+  );
+  assert.equal(
+    isLegacyFurniturePieceLine({
+      ...line,
+      item: "Quantidade de produtos armazenados",
+    }),
+    false,
+  );
+  const parent = {
+    item: "Posição Pallet – Armazenamento mensal",
+    furniture_pallet_detail: true,
+  };
+  assert.ok(isStoragePalletLine(parent));
+  assert.ok(isStoragePalletLine({ item: "Pallet", unidade: "pallet/mês" }));
+  assert.ok(
+    planBillingServices(pilot, first, [
+      item("duvidoso", { item: "Pallet" }),
+    ]).conflicts.some((message) => message.includes("duvidoso")),
+  );
+  assert.equal(isStoragePalletLine({ ...parent, grupo: "Recebimento" }), false);
+  assert.ok(supportsFurniturePalletDetail(first, first));
+  assert.ok(supportsFurniturePalletDetail("DEMO-Sintético", first));
+  assert.ok(supportsFurniturePalletDetail("OUTRO", first, [parent]));
+  for (const fields of [
+    { customer_code: first },
+    { grupo: "Recebimento" },
+    { ativo: false },
+    { archived: true },
+    { furniture_pallet_detail: false },
+  ]) {
+    assert.equal(
+      supportsFurniturePalletDetail("OUTRO", first, [{ ...parent, ...fields }]),
+      false,
+    );
+  }
+});
+
+test("arquiva apenas o lançamento legado em peças e marca o pai, sem converter quantidade ou preço", () => {
+  const rows = [
+    item("pecas", {
+      item: "→ Quantidade de móveis armazenados",
+      unidade: "Peça(s)",
+      ativo: true,
+      valor_unit: 7,
+    }),
+    item("produtos", {
+      item: "Quantidade de produtos armazenados",
+      unidade: "Peça(s)",
+      ativo: true,
+    }),
+    item("movel_m2", {
+      item: "Área de mobiliário",
+      unidade: "m²",
+      ativo: true,
+    }),
+    item("armazenagem", {
+      item: "Posição Pallet – Armazenamento mensal",
+      unidade: "pallet/mês",
+      valor_unit: pilot.prices.pallet,
+    }),
+  ];
+  const { changes, conflicts } = planBillingServices(pilot, first, rows);
+  assert.deepEqual(conflicts, []);
+  assert.deepEqual(changes.find((c) => c.id === "pecas").data, {
+    ativo: false,
+    archived: true,
+    auto_source: null,
+  });
+  assert.equal(
+    changes.find((c) => c.id === "armazenagem").data.furniture_pallet_detail,
+    true,
+  );
+  assert.ok(changes.every((c) => !["produtos", "movel_m2"].includes(c.id)));
+  const applied = new Map(rows.map((row) => [row.documentId, row.data]));
+  for (const change of changes)
+    applied.set(change.id, { ...applied.get(change.id), ...change.data });
+  assert.deepEqual(
+    planBillingServices(
+      pilot,
+      first,
+      Array.from(applied, ([id, data]) => item(id, data)),
+    ).changes,
+    [],
+  );
+  assert.ok(
+    planBillingServices(pilot, first, rows, { pallet: "pecas" }).conflicts
+      .length,
+  );
+});
 
 test("regras do contrato, sem quantidade automática para pallets, diárias e avulsos", () => {
   const plan = planBillingServices(pilot, first, []);
@@ -254,14 +364,24 @@ test(
     try {
       const external = {
         customer_code: "OUTRO",
-        item: "Pallet",
+        item: "Quantidade de móveis armazenados",
+        unidade: "Peça(s)",
         valor_unit: 432,
         auto_source: "mov_count",
       };
       const invoice = { status: "emitido", total_cents: 19340 };
+      const manual = { items: [{ price_list_id: "pecas", qtde: 27 }] };
       await Promise.all([
         db.doc("billing_price_list/terceiro").set(external),
         db.doc("billing_periods/emitido").set(invoice),
+        db.doc("billing_manual/antigo").set(manual),
+        db.doc("billing_price_list/pecas").set({
+          item: "→ Quantidade de móveis armazenados",
+          unidade: "Peça(s)",
+          ativo: true,
+          customer_code: first,
+          valor_unit: 2,
+        }),
         db.doc("billing_price_list/entrada").set({
           customer_code: first,
           item: "Entrada por peça",
@@ -276,11 +396,15 @@ test(
       ]);
       let plan = await provisionBilling(db, { pilot, apply: true });
       assert.equal(plan.filter((p) => !p.known).length, 1);
-      assert.equal((await db.collection("billing_price_list").get()).size, 2);
+      assert.equal((await db.collection("billing_price_list").get()).size, 3);
       await db.doc("customers/demo").set({ code: demo });
       plan = await provisionBilling(db, { pilot });
       assert.ok(plan.every((p) => p.known && !p.conflicts.length));
-      assert.equal((await db.collection("billing_price_list").get()).size, 2);
+      assert.equal((await db.collection("billing_price_list").get()).size, 3);
+      assert.equal(
+        (await db.doc("billing_price_list/pecas").get()).get("ativo"),
+        true,
+      );
       const publicText = JSON.stringify(publicBillingReports(plan));
       for (const secret of [
         ...pilot.customers,
@@ -300,7 +424,15 @@ test(
       );
       assert.equal(
         (await db.collection("billing_price_list").get()).size,
-        2 * BILLING_SERVICES.length + 1,
+        2 * BILLING_SERVICES.length + 2,
+      );
+      const pieces = (await db.doc("billing_price_list/pecas").get()).data();
+      assert.equal(pieces.archived, true);
+      assert.equal(pieces.ativo, false);
+      assert.equal(pieces.valor_unit, 2);
+      assert.deepEqual(
+        (await db.doc("billing_manual/antigo").get()).data(),
+        manual,
       );
       assert.equal(
         (await db.doc("billing_price_list/entrada").get()).get("valor_unit"),

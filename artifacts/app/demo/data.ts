@@ -4,6 +4,7 @@
  * sai do navegador: cada /api/... é respondido daqui mesmo.
  */
 import type { BillingEvidence, BillingReviewEdit, BillingReviewItem } from "@workspace/api-client-react";
+import { recordedFurniturePalletQty } from "@workspace/dominio";
 import { EN_PHRASES } from "./i18n/en";
 import { LANG, isEnglish, pick } from "./i18n/lang";
 import { productPhoto } from "./photos";
@@ -729,9 +730,11 @@ export const legacyOrders = orders.map((o, i) => ({
 /* ---------- Faturamento ---------- */
 const BILLING_DEMO_NAME = pick("Conta de demonstração", "Demo account");
 const AD_VALOREM = 0.003;
-function invoiceGroups(month: number) {
+const DEMO_PALLET_LINE = "pl_2";
+const OPEN_PALLETS = 65;
+const OPEN_FURNITURE_PALLETS = 12;
+function invoiceGroups(month: number, pallets = 34 + (month % 3) * 3) {
   const area = 160 + (month % 4) * 12;
-  const pallets = 34 + (month % 3) * 3;
   const inVolumes = 300 + month * 14;
   const outPieces = 2400 + month * 110;
   const assemblyHours = 16 + (month % 3) * 6;
@@ -743,7 +746,7 @@ function invoiceGroups(month: number) {
     grupos: [
       { grupo: "armazenamento", label: "Armazenamento", itens: [
         { item: "Área de mobiliário (m² no mês)", unidade: "m²", qtde: area, valor_unit: 42, total: area * 42, price_list_id: "pl_1", observacao: "Média medida no mês" },
-        { item: "Posição pallet (mês)", unidade: "posição", qtde: pallets, valor_unit: 85, total: pallets * 85, price_list_id: "pl_2", observacao: "Contagem do dia 30" },
+        { item: "Posição pallet (mês)", unidade: "posição", qtde: pallets, valor_unit: 85, total: pallets * 85, price_list_id: DEMO_PALLET_LINE, observacao: "Contagem do dia 30" },
       ] },
       { grupo: "recebimento", label: "Recebimento", itens: [{ item: "Recebimento e conferência (volume)", unidade: "volume", qtde: inVolumes, valor_unit: 3.5, total: round2(inVolumes * 3.5), auto: true, auto_source: "mov_entrada_pecas", price_list_id: "pl_3" }] },
       { grupo: "expedicao", label: "Expedição", itens: [
@@ -761,7 +764,7 @@ function totalOf(groups: R[]) {
 }
 export const periods = ["2026-10", "2026-09", "2026-08", "2026-07", "2026-06", "2026-05"].map((competencia, i) => {
   const month = Number(competencia.slice(5));
-  const inv = invoiceGroups(month);
+  const inv = invoiceGroups(month, i === 0 ? OPEN_PALLETS : undefined);
   const total = totalOf(inv.grupos);
   const status = i === 0 ? "aberto" : i === 1 ? "emitido" : "pago";
   const issued = i === 0 ? null : new Date(Date.UTC(2026, month, 3, 14, 0)).toISOString();
@@ -795,7 +798,7 @@ function demoBillingPeriod(competencia: string): R {
   }
   const [year, month] = competencia.split("-").map(Number);
   const availableFrom = new Date(Date.UTC(year, month, 1, 3));
-  const base = seed ?? { ...invoiceGroups(month), customer_code: CUSTOMER, customer_name: BILLING_DEMO_NAME, ad_valorem_rate: AD_VALOREM };
+  const base = seed ?? { ...invoiceGroups(month, OPEN_PALLETS), customer_code: CUSTOMER, customer_name: BILLING_DEMO_NAME, ad_valorem_rate: AD_VALOREM };
   const reviewItems: BillingReviewItem[] = [];
   const evidence: Record<string, BillingEvidence> = {};
   const grupos = base.grupos.map((group) => {
@@ -809,11 +812,14 @@ function demoBillingPeriod(competencia: string): R {
       const qty = override ?? suggested;
       const note = edit?.internal_note?.trim() || null;
       const pending = !manual && override !== null && !note ? "Informe o motivo do ajuste da quantidade automática." : null;
-      reviewItems.push({ price_list_id: id, suggested_qty: suggested, override_qty: override, internal_note: note, pending_reason: pending });
+      const occupancy = id === DEMO_PALLET_LINE
+        ? { furniture_pallet_qty: review ? edit?.furniture_pallet_qty ?? null : OPEN_FURNITURE_PALLETS }
+        : {};
+      reviewItems.push({ price_list_id: id, suggested_qty: suggested, override_qty: override, internal_note: note, pending_reason: pending, ...occupancy });
       if ("auto_source" in line && line.auto_source) {
         evidence[line.auto_source] = { status: "verified", source: line.auto_source, description: "Quantidade apurada nos registros da demonstração.", record_count: 1, unresolved_count: 0, references: [{ id: `demo-${competencia}-${id}`, quantity: suggested, stock_id: "store" }] };
       }
-      return { ...line, grupo: group.grupo, auto: !manual, qtde: qty, total: round2(qty * line.valor_unit) };
+      return { ...line, grupo: group.grupo, auto: !manual, qtde: qty, total: round2(qty * line.valor_unit), ...occupancy };
     });
     return { ...group, itens, total: round2(itens.reduce((sum, line) => sum + line.total, 0)) };
   });
@@ -849,7 +855,20 @@ function saveDemoBilling(competencia: string, input: Partial<{ expected_review_v
       || (row.internal_note !== null && typeof row.internal_note !== "string"))) {
     throw new DemoBillingError(400, "Confira os ajustes dos serviços.");
   }
-  state.billing[competencia] = { rev: (current?.rev ?? 0) + 1, edits: structuredClone(edits), issued: null };
+  const saved = structuredClone(edits);
+  const pallet = saved.find((row) => String(row.price_list_id) === DEMO_PALLET_LINE);
+  const prior = (period.review_items as BillingReviewItem[]).find((row) => row.price_list_id === DEMO_PALLET_LINE);
+  const occupancy = pallet?.furniture_pallet_qty === undefined ? prior?.furniture_pallet_qty : pallet.furniture_pallet_qty;
+  const pallets = pallet?.override_qty ?? 0;
+  const changedTotal = (pallet?.override_qty ?? null) !== (prior?.override_qty ?? null);
+  if (saved.some((row) => row.furniture_pallet_qty !== undefined && String(row.price_list_id) !== DEMO_PALLET_LINE)
+      || ((occupancy != null || changedTotal) && !Number.isSafeInteger(pallets))
+      || (occupancy != null && (!Number.isSafeInteger(occupancy) || occupancy < 0 || occupancy > pallets))) {
+    throw new DemoBillingError(400, "Confira quantos dos pallets cobrados estão ocupados por móveis.");
+  }
+  if (pallet) pallet.furniture_pallet_qty = occupancy ?? null;
+  else if (occupancy === 0) saved.push({ price_list_id: DEMO_PALLET_LINE, override_qty: null, internal_note: null, furniture_pallet_qty: 0 });
+  state.billing[competencia] = { rev: (current?.rev ?? 0) + 1, edits: saved, issued: null };
   saveState();
   return { ok: true, competencia, status: "aberto", review_version: demoBillingPeriod(competencia).review_version };
 }
@@ -860,9 +879,10 @@ function publicDemoInvoice(period: R) {
     ...invoice,
     grupos: (invoice.grupos as R[]).map((group) => ({
       grupo: group.grupo, label: group.label, total: group.total,
-      itens: (group.itens as R[]).map(({ item, unidade, qtde, valor_unit, total, auto_source }) => ({
-        item, unidade, qtde, valor_unit, total, auto_source,
-      })),
+      itens: (group.itens as R[]).map(({ item, unidade, qtde, valor_unit, total, auto_source, furniture_pallet_qty }) => {
+        const occupied = recordedFurniturePalletQty({ qtde, furniture_pallet_qty });
+        return { item, unidade, qtde, valor_unit, total, auto_source, ...(occupied !== undefined ? { furniture_pallet_qty: occupied } : {}) };
+      }),
     })),
   };
 }
@@ -876,7 +896,7 @@ export const billingConfig = { id: 1, cliente_nome: BILLING_DEMO_NAME, cliente_e
 
 export const priceList = [
   { id: "pl_1", item: "Área de mobiliário (m² no mês)", grupo: "armazenamento", unidade: "m²", valor_unit: 42, preco: 42, valor: 42, ativo: true },
-  { id: "pl_2", item: "Posição pallet (mês)", grupo: "armazenamento", unidade: "posição", valor_unit: 85, preco: 85, valor: 85, ativo: true },
+  { id: DEMO_PALLET_LINE, item: "Posição pallet (mês)", grupo: "armazenamento", unidade: "posição", valor_unit: 85, preco: 85, valor: 85, ativo: true, furniture_pallet_detail: true },
   { id: "pl_3", item: "Recebimento e conferência (volume)", grupo: "recebimento", unidade: "volume", valor_unit: 3.5, preco: 3.5, valor: 3.5, ativo: true },
   { id: "pl_4", item: "Separação de pedido (peça)", grupo: "expedicao", unidade: "peça", valor_unit: 0.9, preco: 0.9, valor: 0.9, ativo: true },
   { id: "pl_5", item: "Montagem e desmontagem de mobiliário (hora)", grupo: "expedicao", unidade: "hora", valor_unit: 95, preco: 95, valor: 95, ativo: true },

@@ -11,6 +11,7 @@
 export * from "./areas-de-passagem";
 export * from "./avisos";
 export * from "./aviso-de-envio";
+export * from "./billing-pallet-detail";
 export * from "./contratos-datas";
 export * from "./dinheiro";
 export * from "./eventos";
