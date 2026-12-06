@@ -94,6 +94,8 @@ function codeFor(error) {
     "storage/bucket-not-found": "storage-bucket-not-found",
     "storage/project-not-found": "storage-project-not-found",
     "storage/object-not-found": "storage-object-not-found",
+    "storage/target-not-found": "storage-target-not-found",
+    "storage/unauthorized-app": "storage-app-denied",
     "storage/quota-exceeded": "resource-exhausted",
     "storage/retry-limit-exceeded": "deadline-exceeded",
   };

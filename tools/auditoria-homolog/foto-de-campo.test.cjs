@@ -272,3 +272,22 @@ test("reconcilia a resposta perdida sem nova escrita e não declara preservado u
   await assert.rejects(g.run());
   assert.equal(g.physicalProof.status, "absent");
 });
+
+test("404 genérico de objeto não é evidência de bucket ausente", () => {
+  const { storageError } = require("./foto-de-campo.cjs");
+  const missing = {
+    code: "storage/object-not-found",
+    serverResponse: '{"error":{"code":404,"message":"Not Found."}}',
+  };
+  assert.equal(storageError(missing), missing);
+  const bucket = {
+    ...missing,
+    serverResponse:
+      '{"error":{"code":404,"message":"The specified bucket does not exist."}}',
+  };
+  assert.equal(storageError(bucket).code, "storage/bucket-not-found");
+  assert.equal(
+    storageError({ code: "storage/unknown", status: 404 }).code,
+    "storage/target-not-found",
+  );
+});

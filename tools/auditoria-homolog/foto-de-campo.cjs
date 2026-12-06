@@ -110,6 +110,33 @@ function matchesProof(value, name, png, marker, uid) {
     /^\d+$/.test(value.generation)
   );
 }
+function storageError(error) {
+  // O SDK converte qualquer 404 de getMetadata em object-not-found. Só
+  // classificamos bucket ausente se o servidor o identificar explicitamente.
+  if (!(error?.code === "storage/object-not-found" || error?.status === 404))
+    return error;
+  let response;
+  try {
+    response = JSON.parse(error.serverResponse)?.error;
+  } catch {
+    /* Mensagem não estruturada. */
+  }
+  if (
+    response?.status === "BUCKET_NOT_FOUND" ||
+    response?.errors?.some((e) => e.reason === "bucketNotFound") ||
+    /^(?:the specified bucket does not exist|bucket not found|no such bucket)[.!]?$/i.test(
+      response?.message ?? "",
+    )
+  )
+    return Object.assign(new Error("Bucket indisponível."), {
+      code: "storage/bucket-not-found",
+    });
+  if (error.status === 404 && error.code === "storage/unknown")
+    return Object.assign(new Error("Destino não encontrado."), {
+      code: "storage/target-not-found",
+    });
+  return error;
+}
 async function retainedUpload({
   s,
   account,
@@ -155,8 +182,10 @@ async function retainedUpload({
       [
         "storage/unauthorized",
         "storage/unauthenticated",
+        "storage/unauthorized-app",
         "storage/bucket-not-found",
         "storage/project-not-found",
+        "storage/target-not-found",
         "storage/quota-exceeded",
       ].includes(err?.code)
     ) {
@@ -225,15 +254,20 @@ function fieldPhotoClient({
       storage.maxOperationRetryTime = 30000;
       return await work({
         async send(name, bytes, metadata) {
-          return (await uploadBytes(ref(storage, name), bytes, metadata))
-            .metadata;
+          try {
+            return (await uploadBytes(ref(storage, name), bytes, metadata))
+              .metadata;
+          } catch (error) {
+            throw storageError(error);
+          }
         },
         async readPhoto(name) {
           try {
             return await getMetadata(ref(storage, name));
           } catch (error) {
-            if (error.code === "storage/object-not-found") return null;
-            throw error;
+            const cause = storageError(error);
+            if (cause.code === "storage/object-not-found") return null;
+            throw cause;
           }
         },
         async readOrder(numero) {
@@ -273,4 +307,10 @@ function fieldPhotoClient({
       ),
   });
 }
-module.exports = { fieldPhotoClient, checkedUpload, photoName, retainedUpload };
+module.exports = {
+  fieldPhotoClient,
+  checkedUpload,
+  photoName,
+  retainedUpload,
+  storageError,
+};
