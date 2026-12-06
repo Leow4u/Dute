@@ -64,7 +64,6 @@ it("mostra o frete publicado e o valor contratual; ao trocar de acesso a cobran√
   expect(node.textContent).not.toMatch(/99,00|Custo/i);
   expect(JSON.parse(state.query.mock.calls[0][1].body)).toEqual({
     view: "freight",
-    stock_id: "store",
     request_id: "pedido-demo",
   });
   state.uid = "eventos";

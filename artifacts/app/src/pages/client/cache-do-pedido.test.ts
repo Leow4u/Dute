@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import { atualizarHistorico, confirmarEnvio, pedidoEmEnvio } from "./cache-do-pedido";
-import { clientOverviewQueryKey, overviewKey, comSaldoDoPedido, type ClientOverview, type ClientRequest } from "./shared";
+import { clientOverviewQueryKey, overviewKey, ordersKey, comSaldoDoPedido, type ClientOverview, type ClientRequest } from "./shared";
 
 describe("pedidos otimistas no portal", () => {
   const visao: ClientOverview = {
@@ -31,10 +31,10 @@ describe("pedidos otimistas no portal", () => {
 
   it("reserva no catálogo de origem e no histórico desse acesso, mantendo os demais catálogos e logins isolados", () => {
     const cliente = new QueryClient();
-    const chaves = [overviewKey("ana"), overviewKey("ana", "institucional"), overviewKey("ana", "store"), overviewKey("leo", "institucional")];
+    const chaves = [overviewKey("ana"), overviewKey("ana", "institucional"), overviewKey("ana", "store"), overviewKey("leo", "institucional"), ordersKey("ana"), ordersKey("leo")];
     for (const key of chaves) cliente.setQueryData(key, visao);
     atualizarHistorico(cliente, "teste", () => [provisoria], "ana", "institucional");
-    expect(chaves.map(key => cliente.getQueryData<ClientOverview>(key)?.request_history)).toEqual([[provisoria], [provisoria], undefined, undefined]);
+    expect(chaves.map(key => cliente.getQueryData<ClientOverview>(key)?.request_history)).toEqual([[provisoria], [provisoria], undefined, undefined, [provisoria], undefined]);
     cliente.clear();
   });
 

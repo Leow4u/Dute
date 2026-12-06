@@ -30,10 +30,9 @@ const money = new Intl.NumberFormat("pt-BR", {
 export function FreteDoPedido({ id }: { id: string }) {
   const { user } = useAppUser();
   const scope = usePortalStock();
-  const stock = scope.stock?.id;
   const query = useQuery({
-    queryKey: ["portal-frete-pedido", user?.uid, scope.accessKey, stock, id],
-    enabled: !!user && !!stock && !scope.loading && !scope.error,
+    queryKey: ["portal-frete-pedido", user?.uid, scope.accessKey, id],
+    enabled: !!user && !!scope.stock && !scope.loading && !scope.error,
     staleTime: 0,
     refetchInterval: 15000,
     retry: false,
@@ -45,11 +44,10 @@ export function FreteDoPedido({ id }: { id: string }) {
         body: JSON.stringify({
           view: "freight",
           request_id: id,
-          stock_id: stock,
         }),
       }),
   });
-  if (!user || !stock || scope.loading || scope.error) return null;
+  if (!user || !scope.stock || scope.loading || scope.error) return null;
   if (query.isError)
     return (
       <FalhaNaSecao

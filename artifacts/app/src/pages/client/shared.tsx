@@ -384,6 +384,8 @@ export type ShipmentRecord = {
 };
 
 export const clientOverviewQueryKey = ["client-portal-overview"] as const;
+export const clientOrdersQueryKey = ["client-portal-orders"] as const;
+export const clientOrderDocumentsQueryKey = ["client-portal-order-documents"] as const;
 
 const moneyFormatter = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -483,21 +485,34 @@ export function overviewKey(accessKey?: string, stockId?: string) {
   return stockId && accessKey ? [...base, stockId] : base;
 }
 
-export function useClientOverview(stockId?: string) {
-  const { accessKey, loading, managed, error } = usePortalStock();
-  const key = overviewKey(accessKey, stockId);
+export function ordersKey(accessKey: string) {
+  return [...clientOrdersQueryKey, accessKey] as const;
+}
+
+export function useClientOverview(stockId?: string, view?: "orders") {
+  const { accessKey, loading, managed, error, stocks } = usePortalStock();
+  // A prévia de equipe usa as leituras próprias da equipe. O portal do cliente tem ACL por usuário e estoque.
+  const somentePedidos = view === "orders" && !!accessKey;
+  const key = somentePedidos ? ordersKey(accessKey) : overviewKey(accessKey, stockId);
   const client = useQueryClient();
   return useQuery<ClientOverview, Error>({
     queryKey: key,
-    queryFn: ({ signal }) => {
+    queryFn: async ({ signal }) => {
       // Uma releitura em outra aba do portal ou ao voltar à janela não apaga as operações ainda em voo.
       // Cada uma invalida a consulta ao terminar. A última busca as projeções já gravadas.
       const atual = client.getQueryData<ClientOverview>(key);
       if (atual?.request_history?.some((p) => p.status === "enviando" || p.cancelamento_pendente)) return atual;
+      if (somentePedidos) {
+        const dados = await fetchJson<{ customer_code: string; orders: Record<string, unknown>[]; requests: ClientRequest[] }>(
+          "/api/client/stock-data",
+          { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ view: "orders" }), signal },
+        );
+        return { customer: { code: dados.customer_code }, order_tracking: dados.orders, request_history: dados.requests };
+      }
       return fetchJson<ClientOverview>(stockId && accessKey ? `/api/client/overview?stock_id=${encodeURIComponent(stockId)}` : "/api/client/overview", { signal });
     },
-    select: comSaldoDoPedido,
-    enabled: !loading && !error,
+    select: somentePedidos ? undefined : comSaldoDoPedido,
+    enabled: !loading && !error && (!somentePedidos || stocks.length > 0),
     refetchInterval: managed ? 30_000 : false,
     staleTime: 60_000,
   });
@@ -563,6 +578,7 @@ export async function createClientRequest(payload: CreateClientRequestPayload) {
 
 type ClientDataBoundaryProps = {
   stockId?: string;
+  view?: "orders";
   children: (overview: ClientOverview) => ReactNode;
   /** O título da tela, à vista enquanto o portal lê: a tela nasce com o título dela (carregamento v2). */
   titulo?: string;
@@ -585,9 +601,9 @@ type ClientDataBoundaryProps = {
  * falar, com "Tentar de novo". A estrutura em volta da tela é sempre a mesma,
  * para a faixa entrar e sair sem montar a tela de novo.
  */
-export function ClientDataBoundary({ children, titulo, largura, stockId }: ClientDataBoundaryProps) {
+export function ClientDataBoundary({ children, titulo, largura, stockId, view }: ClientDataBoundaryProps) {
   const selection = usePortalStock();
-  const leitura = useClientOverview(stockId);
+  const leitura = useClientOverview(stockId, view);
   const overview = useLeituraComFalha(leitura);
   // A nova tentativa no relógio da espera: "Tentando de novo…" só aos 300 ms, e pelo menos 500 ms. Só a da falha
   // na tela: a primeira leitura não conta, senão o aviso nasceria dizendo "Tentando de novo…".
@@ -595,7 +611,7 @@ export function ClientDataBoundary({ children, titulo, largura, stockId }: Clien
 
   if (selection.error) return <ClientModuleError semConexao={ehFaltaDeConexao(selection.error)} tentando={selection.loading} onTentar={selection.retry} />;
   if (selection.loading || overview.isLoading) {
-    return <ClientModuleLoading titulo={titulo} largura={largura} />;
+    return <ClientModuleLoading titulo={titulo} largura={largura} chaves={view === "orders" && selection.accessKey ? [ordersKey(selection.accessKey)] : undefined} />;
   }
 
   if (overview.isError && !overview.data) {

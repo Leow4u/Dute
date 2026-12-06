@@ -34,6 +34,7 @@ import { cn } from "@/lib/utils";
 import { recordCustomerCode } from "@/lib/active-customer";
 import { recordStockId, stockDisplayName } from "@/lib/wms/stock-scope";
 import { fetchWarehouseRows } from "@/lib/warehouse-rows";
+import { isAwaitingDecision } from "@/lib/order-queue";
 import { erroDaResposta } from "@/lib/erro-da-resposta";
 import { FalhaNaLeitura } from "@/components/ui/erro-na-leitura";
 import { CartaoComBrilho, Esqueleto } from "@/components/ui/esqueleto";
@@ -79,6 +80,45 @@ export type StockBalance = {
 
 export function fetchApprovalBalances() {
   return fetchWarehouseRows<StockBalance>("/api/stock-balances?limit=500");
+}
+
+/** Só a fila de Pedidos pede o saldo dos itens pendentes. A tela de solicitações também mostra o histórico. */
+export function approvalBalanceUrls(requests: CustomerRequest[]) {
+  const codesByScope = new Map<string, Set<string>>();
+  for (const request of requests) {
+    if (!isAwaitingDecision(request.status) || buildBalanceValidation(request, undefined, true, false).status !== "checking") continue;
+    const scope = new URLSearchParams({
+      view: "approval", customer_code: recordCustomerCode(request), stock_id: recordStockId(request),
+    }).toString();
+    const codes = codesByScope.get(scope) ?? new Set<string>();
+    for (const line of getRequestValidationLines(request)) {
+      if (line.skuCode) codes.add("sku=" + encodeURIComponent(line.skuCode));
+      if (line.clientItemCode) codes.add("item=" + encodeURIComponent(line.clientItemCode));
+    }
+    codesByScope.set(scope, codes);
+  }
+  const urls: string[] = [];
+  for (const [scope, codes] of codesByScope) {
+    const sorted = [...codes].sort();
+    // Cada código textual pode estar em dois campos. Quinze códigos cabem em uma consulta Firestore.
+    for (let i = 0; i < sorted.length; i += 15) {
+      urls.push("/api/stock-balances?" + scope + "&" + sorted.slice(i, i + 15).join("&"));
+    }
+  }
+  return urls.sort();
+}
+
+export async function fetchPendingApprovalBalances(urls: string[]) {
+  const pages = await Promise.all(urls.map((url) => fetchWarehouseRows<StockBalance>(url)));
+  // A mesma posição pode chegar por SKU e pelo código do cliente em lotes diferentes.
+  const byId = new Map<string, StockBalance>();
+  const withoutId: StockBalance[] = [];
+  for (const balance of pages.flat()) {
+    const id = getStockBalanceId(balance);
+    if (id) byId.set(id, balance);
+    else withoutId.push(balance);
+  }
+  return [...byId.values(), ...withoutId];
 }
 
 type RequestAction = "approve" | "reject" | "close";

@@ -12,7 +12,7 @@ import { faltaDaConsulta, useLeituraComFalha } from "@/lib/carregando/use-leitur
 import { juntarTentativas, novaTentativaDe, useDocumento } from "@/lib/operacao/leitura";
 import { folhaDaLista, pedidoDaBusca } from "@/lib/warehouse-ops/lista-de-separacao";
 import { fraseDoQueNaoChegou } from "@/lib/warehouse-ops/o-que-nao-chegou";
-import { fetchJson, type WarehouseOpsResponse, type WarehouseTaskItem } from "@/lib/warehouse-ops/model";
+import { orderQueuesQuery, type WarehouseTaskItem } from "@/lib/warehouse-ops/model";
 import { groupWarehouseOrders } from "@/lib/warehouse-ops/orders";
 import { useLeituraDaLista } from "@/lib/warehouse-ops/use-lista-de-separacao";
 
@@ -34,8 +34,7 @@ export default function PaginaPedidosLista() {
   const { options: clientes } = useActiveCustomer();
   // A mesma chave da fila de Pedidos: quem veio dela já tem o pedido lido.
   const ops = useQuery({
-    queryKey: ["warehouse-ops"],
-    queryFn: () => fetchJson<WarehouseOpsResponse>("/api/warehouse/ops"),
+    ...orderQueuesQuery,
     refetchOnWindowFocus: false,
   });
   // A fila que falhou sem nada lido fica na falha enquanto tenta de novo: o aviso não sai e volta no mesmo quadro, e o
@@ -98,7 +97,7 @@ export default function PaginaPedidosLista() {
   const queryClient = useQueryClient();
   const tentar = () =>
     Promise.all([
-      relerDoZero(queryClient, [["warehouse-ops"], ["warehouse-positions"], ["warehouse-boxes"], ["opening-inventory-lines"]]),
+      relerDoZero(queryClient, [orderQueuesQuery.queryKey, ["warehouse-positions"], ["warehouse-boxes"], ["opening-inventory-lines"]]),
       solicitacaoId && solicitacao.item === undefined ? solicitacao.tentar() : undefined,
     ]);
   const imprimir = () => {

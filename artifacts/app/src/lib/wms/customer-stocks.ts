@@ -44,11 +44,20 @@ export function saveStock(customerCode: string, name: string, allowed: string[],
     : callStock<ManagedStock>("createCustomerStock", { ...scope, name });
 }
 
-export function useStockSkus(enabled = true) {
+type StockListScope = { customerCode: string; stockId: string };
+
+export function stockItemsUrl(kind: "skus" | "products" | "stock-balances", scope: StockListScope) {
+  const params = new URLSearchParams({
+    limit: "2000", view: "stock-items", customer_code: scope.customerCode, stock_id: scope.stockId,
+  });
+  return `/api/${kind}?${params}`;
+}
+
+export function useStockSkus(enabled = true, scope?: StockListScope) {
   return useQuery({
-    queryKey: ["estoque", "skus", "all-pages"],
+    queryKey: ["estoque", "skus", "all-pages", ...(scope ? [scope.customerCode, scope.stockId] : [])],
     enabled,
-    queryFn: async () => ({ items: await fetchWarehouseRows<Record<string, unknown>>("/api/skus?limit=2000") }),
+    queryFn: async () => ({ items: await fetchWarehouseRows<Record<string, unknown>>(scope ? stockItemsUrl("skus", scope) : "/api/skus?limit=2000") }),
     refetchInterval: 120_000,
   });
 }

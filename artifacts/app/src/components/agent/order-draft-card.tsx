@@ -24,8 +24,8 @@ import { chaveNoAlvo } from "@/lib/agente/cliente";
 import { useClienteDoAgente } from "@/lib/agente/contexto";
 import { usePortalStock, type PortalStock } from "@/lib/portal/stock-context";
 import { cn } from "@/lib/utils";
+import { invalidarLeiturasDoPedido } from "@/pages/client/cache-do-pedido";
 import {
-  clientOverviewQueryKey,
   createClientRequest,
   getInventoryItems,
   inventoryItemAvailable,
@@ -123,7 +123,7 @@ function StockOrderDraftCard({ stock, draft, messageId, sent: sentValue }: Order
     onSuccess: async (request) => {
       setSent({ request_id: String(request.id ?? ""), request_number: String(request.request_number ?? ""), sent_at: new Date().toISOString() });
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: clientOverviewQueryKey }),
+        invalidarLeiturasDoPedido(queryClient),
         queryClient.invalidateQueries({ queryKey: chaveNoAlvo(agente, ["agent-dute-chat"]) }),
       ]);
     },

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { nomeSemTamanho, tamanhoDoProduto } from "@workspace/dominio";
 import { ArrowLeft, Check, ChevronRight, PackageOpen } from "lucide-react";
 import { Link } from "wouter";
@@ -8,18 +8,20 @@ import { Button } from "@/components/ui/button";
 import { FreteDoPedido } from "./frete-do-pedido";
 import { StatusDoPedido } from "@/components/portal/status-do-pedido";
 import { PageHeader } from "@/components/ui/page-header";
+import { CarregandoNaRegiao } from "@/components/ui/carregando-na-regiao";
+import { FalhaNaSecao } from "@/components/ui/falha-na-secao";
 import { useToast } from "@/hooks/use-toast";
 import { ORDER_STEPS, orderStepIndex, splitOrders, type OrderView } from "@/lib/orders";
 import { useAgoraDoPortal } from "@/lib/portal/use-agora";
 import { usePortalStock } from "@/lib/portal/stock-context";
-import { orderProofs, type PortalDocument } from "@/lib/portal-documents";
+import { orderProofs, portalDocuments, type PortalDocument } from "@/lib/portal-documents";
 import { variantLabel } from "@/lib/stock-variants";
 import { cn } from "@/lib/utils";
 
-import { atualizarHistorico } from "./cache-do-pedido";
+import { atualizarHistorico, cancelarLeiturasDoPedido, invalidarLeiturasDoPedido } from "./cache-do-pedido";
 import { ConfirmacaoNaLinha } from "./confirmacao-na-linha";
 import { DocumentList } from "./documentos";
-import { ClientDataBoundary, clientOverviewQueryKey, overviewKey, fetchJson, getOrders, getRequests, type ClientOverview } from "./shared";
+import { ClientDataBoundary, clientOrderDocumentsQueryKey, ordersKey, overviewKey, fetchJson, getOrders, getRequests, type ClientOverview } from "./shared";
 
 /**
  * Pedidos do portal: o que a BTG pediu do estoque e onde está cada entrega.
@@ -37,7 +39,7 @@ export function ClientePedidos() {
   const { stocks } = usePortalStock();
   const [selected, setSelected] = useState<string | null>(null);
   return (
-    <ClientDataBoundary titulo="Pedidos">
+    <ClientDataBoundary titulo="Pedidos" view="orders">
       {(overview) => {
         const stockNames = new Map(stocks.map(stock => [stock.id, stock.name]));
         const visible = (rows: Record<string, unknown>[]) => rows
@@ -235,8 +237,8 @@ function CancelOrder({ view }: { view: OrderView }) {
   const cancel = useMutation({
     mutationKey: chave,
     onMutate: async () => {
-      const cliente = queryClient.getQueryData<ClientOverview>(overviewKey(accessKey))?.customer?.code;
-      await queryClient.cancelQueries({ queryKey: clientOverviewQueryKey });
+      const cliente = queryClient.getQueryData<ClientOverview>(accessKey ? ordersKey(accessKey) : overviewKey())?.customer?.code;
+      await cancelarLeiturasDoPedido(queryClient);
       atualizarHistorico(queryClient, cliente, (pedidos) => pedidos.map((pedido) =>
         pedido.id === view.id ? { ...pedido, status: "cancelled", reserva_no_cache: pedido.reserva_no_cache === "reservar" ? undefined : "liberar", cancelamento_pendente: true } : pedido,
       ), accessKey);
@@ -253,13 +255,13 @@ function CancelOrder({ view }: { view: OrderView }) {
       ), accessKey);
       setConfirming(false);
       toast({ title: `${view.number} cancelado`, description: "As peças reservadas voltaram para o seu estoque." });
-      void queryClient.invalidateQueries({ queryKey: clientOverviewQueryKey });
+      void invalidarLeiturasDoPedido(queryClient);
     },
     onError: (error, _variaveis, contexto) => {
       atualizarHistorico(queryClient, contexto?.cliente, (pedidos) => pedidos.map((pedido) =>
         pedido.id === view.id && pedido.cancelamento_pendente ? { ...pedido, status: "open", reserva_no_cache: pedido.reserva_no_cache === "liberar" ? undefined : "reservar", cancelamento_pendente: false } : pedido,
       ), accessKey);
-      void queryClient.invalidateQueries({ queryKey: clientOverviewQueryKey });
+      void invalidarLeiturasDoPedido(queryClient);
       toast({ title: "Não foi possível cancelar", description: error instanceof Error ? error.message : "", variant: "destructive" });
     },
   });
@@ -319,7 +321,7 @@ function OrderDetail({ view, proofs, onBack }: { view: OrderView; proofs: Portal
         </section>
       ) : null}
 
-      <FreteDoPedido id={view.id} />
+      {view.stage !== "sending" ? <FreteDoPedido id={view.id} /> : null}
 
       {view.dueDetail || view.notes ? (
         <dl className="grid gap-3 rounded-lg border border-border bg-card px-5 py-4 text-sm sm:grid-cols-[auto_1fr] sm:gap-x-6">
@@ -328,12 +330,7 @@ function OrderDetail({ view, proofs, onBack }: { view: OrderView; proofs: Portal
         </dl>
       ) : null}
 
-      {proofs.length ? (
-        <section className="flex flex-col gap-2">
-          <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Comprovante de entrega</h2>
-          <DocumentList rows={proofs} />
-        </section>
-      ) : null}
+      {view.stage !== "sending" ? <ComprovantesDoPedido id={view.id} anteriores={proofs} /> : null}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
         <section className="rounded-lg border border-border bg-card px-5 py-4">
@@ -392,4 +389,32 @@ function OrderDetail({ view, proofs, onBack }: { view: OrderView; proofs: Portal
       </div>
     </Page>
   );
+}
+
+function ComprovantesDoPedido({ id, anteriores }: { id: string; anteriores: PortalDocument[] }) {
+  const { accessKey, loading, error, managed } = usePortalStock();
+  const consulta = useQuery({
+    queryKey: [...clientOrderDocumentsQueryKey, accessKey, id],
+    enabled: Boolean(id && accessKey && !loading && !error),
+    staleTime: 60_000,
+    refetchInterval: managed ? 30_000 : false,
+    queryFn: ({ signal }) => fetchJson<{ documents: Record<string, unknown>[] }>("/api/client/stock-data", {
+      method: "POST", headers: { "Content-Type": "application/json" }, signal,
+      body: JSON.stringify({ view: "order_documents", request_id: id }),
+    }),
+  });
+  if (loading || error) return null;
+  if (accessKey && consulta.isError) {
+    return <FalhaNaSecao mensagem="Não foi possível consultar o comprovante de entrega." tentando={consulta.isFetching} onTentar={() => void consulta.refetch()} />;
+  }
+  if (accessKey && consulta.isPending) {
+    return <CarregandoNaRegiao rotulo="Consultando o comprovante de entrega…" onTentar={() => void consulta.refetch()} />;
+  }
+  const rows = accessKey ? portalDocuments(consulta.data?.documents ?? [], [], []) : anteriores;
+  return rows.length ? (
+    <section className="flex flex-col gap-2">
+      <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Comprovante de entrega</h2>
+      <DocumentList rows={rows} />
+    </section>
+  ) : null;
 }

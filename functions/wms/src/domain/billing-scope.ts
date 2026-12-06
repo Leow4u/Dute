@@ -1,5 +1,6 @@
 import type {
   DocumentReference,
+  DocumentSnapshot,
   Firestore,
   Transaction,
 } from "firebase-admin/firestore";
@@ -36,20 +37,20 @@ export async function resolveBillingDocument(
   customerCode: string,
   competencia: string,
   transaction?: Transaction,
-): Promise<{ ref: DocumentReference; legacy: boolean }> {
+): Promise<{ ref: DocumentReference; snapshot: DocumentSnapshot; legacy: boolean }> {
   const primary = db.collection(collectionName).doc(
     billingDocumentId(customerCode, competencia),
   );
   const primarySnap = transaction
     ? await transaction.get(primary)
     : await primary.get();
-  if (primarySnap.exists) return { ref: primary, legacy: false };
+  if (primarySnap.exists) return { ref: primary, snapshot: primarySnap, legacy: false };
   const legacyId = legacyBillingDocumentId(customerCode, competencia);
-  if (!legacyId) return { ref: primary, legacy: false };
+  if (!legacyId) return { ref: primary, snapshot: primarySnap, legacy: false };
   const legacy = db.collection(collectionName).doc(legacyId);
   const legacySnap = transaction ? await transaction.get(legacy) : await legacy.get();
-  if (legacySnap.exists) return { ref: legacy, legacy: true };
-  return { ref: primary, legacy: false };
+  if (legacySnap.exists) return { ref: legacy, snapshot: legacySnap, legacy: true };
+  return { ref: primary, snapshot: primarySnap, legacy: false };
 }
 
 /**
@@ -78,8 +79,8 @@ export async function readBillingPeriod(
   customerCode: string,
   competencia: string,
 ): Promise<Record<string, unknown>> {
-  const { ref } = await resolveBillingDocument(db, collectionName, customerCode, competencia);
-  return (await ref.get()).data() ?? {};
+  const { snapshot } = await resolveBillingDocument(db, collectionName, customerCode, competencia);
+  return snapshot.data() ?? {};
 }
 
 /**

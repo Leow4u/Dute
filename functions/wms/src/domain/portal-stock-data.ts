@@ -9,6 +9,7 @@ import {
 } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/https";
 
+import { isPortalOrder, portalTrackingRequestId } from "../api/shared/status-do-portal.js";
 import { authorizedPortalServices, portalServiceModules } from "./portal-service-orders.js";
 import { CATALOG_PRICES } from "./catalog-prices.js";
 import {
@@ -61,7 +62,7 @@ async function rowsMatching(
   return rows;
 }
 
-function scoped(row: Row, names: ReadonlyMap<string, string>) {
+function scoped(row: Row, names: ReadonlyMap<string, string>): Row {
   const id = stockIdOf(row);
   return { ...row, stock_id: id, stock_name: names.get(id) };
 }
@@ -220,11 +221,35 @@ export async function readPortalNotificationsFor(db: Firestore, actor: StockActo
   }, { readOnly: true });
 }
 
+type PortalStockView =
+  | { kind: "overview" | "orders" }
+  | { kind: "order_documents"; requestId: string };
+
+function proofsForRequest(documents: Row[], request: Row, orders: Row[]) {
+  // A lista associa a última projeção pelo id da solicitação; o número da solicitação
+  // prevalece sobre o do acompanhamento. Um documento legado pode citar o número em texto livre.
+  const trackings = orders.filter((row) =>
+    stockIdOf(row) === stockIdOf(request) && portalTrackingRequestId(row) === request.id,
+  );
+  const refs = orderReferences([request, ...trackings]);
+  const number = (string(request.request_number) || string(trackings.at(-1)?.order_number)).toUpperCase();
+  return documents.filter((row) => {
+    if (row.document_type !== "comprovante_entrega" ||
+        (row.stock_id != null && stockIdOf(row) !== stockIdOf(request))) return false;
+    const reference = string(row.reference);
+    const targets = [row.entity_id, row.customer_request_id, row.order_id, row.request_number,
+      row.order_number, row.operational_target_number, reference];
+    return targets.some((target) => refs.has(string(target))) ||
+      (Boolean(number) && reference.match(/\b(?:PED|ENV|SOL)-\d+\b/i)?.[0].toUpperCase() === number);
+  });
+}
+
 export async function readPortalStockDataFor(
   db: Firestore,
   actor: StockActor,
   customer: string,
   requested?: string,
+  view: PortalStockView = { kind: "overview" },
 ) {
   if (actor.role !== "cliente" || actor.customer_code !== customer)
     throw new HttpsError(
@@ -268,13 +293,26 @@ export async function readPortalStockDataFor(
         return rows.map((row) => scoped(row, names));
       }
       const [inventory, orders, requests] = await Promise.all([
-        projections("client_inventory", "sku_code", "asc", 2000),
+        view.kind === "overview" ? projections("client_inventory", "sku_code", "asc", 2000) : [],
         projections("client_order_tracking", "updated_at", "desc", 500),
         projections("client_request_status", "updated_at", "desc", 500),
       ]);
+      const serializeRows = (rows: Row[]): Row[] => rows.map((row) => serialized(row) as Row);
+      if (view.kind === "orders") {
+        const orderRequests = requests.filter(isPortalOrder);
+        const requestIds = new Set(orderRequests.map((row) => string(row.id)));
+        const tracking = orders.filter((row) => requestIds.has(portalTrackingRequestId(row)));
+        return { inventory: [], orders: serializeRows(tracking), requests: serializeRows(orderRequests), documents: [] };
+      }
+      const selected = view.kind === "order_documents"
+        ? requests.find((row) => row.id === view.requestId && isPortalOrder(row))
+        : undefined;
+      if (view.kind === "order_documents" && !selected) {
+        throw new HttpsError("not-found", "Pedido indisponível.");
+      }
       const refs = orderReferences([...orders, ...requests]);
       const [priced, documents] = await Promise.all([
-        withPrices(tx, db, customer, inventory),
+        view.kind === "overview" ? withPrices(tx, db, customer, inventory) : [],
         rowsMatching(
           tx,
           customerQuery("client_documents")
@@ -284,8 +322,9 @@ export async function readPortalStockDataFor(
           500,
         ),
       ]);
-      const serializeRows = (rows: Row[]): Row[] =>
-        rows.map((row) => serialized(row) as Row);
+      if (selected) {
+        return { inventory: [], orders: [], requests: [], documents: serializeRows(proofsForRequest(documents, selected, orders)) };
+      }
       return {
         inventory: serializeRows(priced),
         orders: serializeRows(orders),

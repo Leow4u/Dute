@@ -1,7 +1,16 @@
 import type { QueryClient } from "@tanstack/react-query";
 import {
-  overviewKey, getRequests, type ClientOverview, type ClientRequest, type CreateClientRequestPayload,
+  overviewKey, ordersKey, getRequests, clientOrdersQueryKey, clientOverviewQueryKey,
+  type ClientOverview, type ClientRequest, type CreateClientRequestPayload,
 } from "./shared";
+
+export function cancelarLeiturasDoPedido(client: QueryClient) {
+  return Promise.all([clientOverviewQueryKey, clientOrdersQueryKey].map(queryKey => client.cancelQueries({ queryKey })));
+}
+
+export function invalidarLeiturasDoPedido(client: QueryClient) {
+  return Promise.all([clientOverviewQueryKey, clientOrdersQueryKey].map(queryKey => client.invalidateQueries({ queryKey })));
+}
 
 /** Muda só o pedido desta operação. Uma recusa nunca desfaz outro pedido enviado em paralelo. */
 export function atualizarHistorico(
@@ -9,13 +18,15 @@ export function atualizarHistorico(
   accessKey?: string, stockId?: string,
 ) {
   const scope = overviewKey(accessKey);
+  function aplicar(atual?: ClientOverview) {
+    if (!atual || atual.customer?.code !== cliente) return atual;
+    return { ...atual, request_history: atualizar(atual.request_history ?? getRequests(atual)) };
+  }
   client.setQueriesData<ClientOverview>({
     queryKey: scope,
     predicate: q => q.queryKey.length === scope.length || (Boolean(accessKey) && (!stockId || q.queryKey[scope.length] === stockId)),
-  }, (atual) => {
-    if (!atual || atual.customer?.code !== cliente) return atual;
-    return { ...atual, request_history: atualizar(atual.request_history ?? getRequests(atual)) };
-  });
+  }, aplicar);
+  if (accessKey) client.setQueriesData<ClientOverview>({ queryKey: ordersKey(accessKey), exact: true }, aplicar);
 }
 
 export function pedidoEmEnvio(payload: CreateClientRequestPayload): ClientRequest {

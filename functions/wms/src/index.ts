@@ -62,7 +62,6 @@ import {
   billingCustomerOf,
   billingReviewLines,
   calculateBillingPeriod,
-  competenciaOfInstant,
   createOpenBillingPeriod,
   emissionAvailableFrom,
   historicalBillingGroups,
@@ -79,6 +78,7 @@ import {
 } from "./billing.js";
 import { isLegacyFurniturePieceLine, isStoragePalletLine, supportsFurniturePalletDetail } from "./api/shared/billing-pallet-detail.js";
 import { readBillingOrderFreights } from "./domain/billing-order-freight.js";
+import { billingMovementDate, readBillingMovements } from "./domain/billing-movements.js";
 import { billingEvidence, readBillingOperationalSources } from "./domain/billing-operational-sources.js";
 import { MinimumStockError, normalizeMinimumStock } from "./catalog-minimum.js";
 import { accessChangeFromTo, assertAccessActorCurrent, setUserAccessFor } from "./domain/access.js";
@@ -3523,19 +3523,6 @@ const chatWithAgentDuteFlow = ai.defineFlow(
   },
 );
 
-function billingDate(value: unknown) {
-  if (typeof value === "string") return value;
-  if (
-    value &&
-    typeof value === "object" &&
-    "toDate" in value &&
-    typeof (value as { toDate: () => Date }).toDate === "function"
-  ) {
-    return (value as { toDate: () => Date }).toDate().toISOString();
-  }
-  return "";
-}
-
 function billingUsageNumber(value: unknown) {
   const parsed = Number(value ?? 0);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
@@ -3590,23 +3577,14 @@ async function loadBillingCalculation(
       : db
           .collection(collectionNames.billingPriceList)
           .where("customer_code", "==", customerCode);
-  const manualResolved = await resolveBillingDocument(
-    db,
-    collectionNames.billingManual,
-    customerCode,
-    competencia,
-    transaction,
-  );
-  const manualRef = manualResolved.ref;
-  const customerBilling = await loadBillingCustomerSettings(db, customerCode, competencia, transaction);
-  const operationalResolved = await resolveBillingDocument(
-    db,
-    collectionNames.billingOperationalSnapshots,
-    customerCode,
-    competencia,
-    transaction,
-  );
-  const operationalSnapshotRef = operationalResolved.ref;
+  const [manualResolved, customerBilling, operationalResolved, pricesSnapshot] = await Promise.all([
+    resolveBillingDocument(db, collectionNames.billingManual, customerCode, competencia, transaction),
+    loadBillingCustomerSettings(db, customerCode, competencia, transaction),
+    resolveBillingDocument(db, collectionNames.billingOperationalSnapshots, customerCode, competencia, transaction),
+    transaction ? transaction.get(priceQuery) : priceQuery.get(),
+  ]);
+  const manualSnapshot = manualResolved.snapshot;
+  const operationalSnapshot = operationalResolved.snapshot;
   const inventoryControlRef = db.collection("system_controls").doc("inventory");
   const inventoryQuery = db
     .collection(collectionNames.clientInventory)
@@ -3615,44 +3593,19 @@ async function loadBillingCalculation(
     .collection(collectionNames.movements)
     .where("customer_code", "==", customerCode);
 
-  const pricesSnapshot = transaction
-    ? await transaction.get(priceQuery)
-    : await priceQuery.get();
-  const manualSnapshot = transaction
-    ? await transaction.get(manualRef)
-    : await manualRef.get();
-  const operationalSnapshot = transaction
-    ? await transaction.get(operationalSnapshotRef)
-    : await operationalSnapshotRef.get();
-  const operationalDataEarly = operationalSnapshot.data() ?? {};
-  const snapshotModeEarly = String(operationalDataEarly.mode ?? "");
-  const usageAlreadyFrozen = snapshotModeEarly === "frozen" || snapshotModeEarly === "replace";
+  const operationalData = operationalSnapshot.data() ?? {};
+  const snapshotMode = String(operationalData.mode ?? "");
+  const usageAlreadyFrozen = snapshotMode === "frozen" || snapshotMode === "replace";
   const measureSupplierReceipts = customerBilling.measuredSources.includes("recebimento_caixas") && customerBilling.measuredSources.includes("mov_entrada_pecas");
-  const refreshReceipts = snapshotModeEarly === "frozen" && operationalDataEarly.operational_sources?.basis === "live" && customerBilling.measuredSources.includes("mov_entrada_pecas");
-  const inventoryControlSnapshot = usageAlreadyFrozen
-    ? null
-    : transaction
-      ? await transaction.get(inventoryControlRef)
-      : await inventoryControlRef.get();
-  const inventorySnapshot = usageAlreadyFrozen
-    ? { docs: [] as Array<{ data: () => Record<string, unknown> }> }
-    : transaction
-      ? await transaction.get(inventoryQuery)
-      : await inventoryQuery.get();
-  const catalogPriceQuery = db
-    .collection(CATALOG_PRICES)
-    .where("customer_code", "==", customerCode);
-  const catalogPriceSnapshot = usageAlreadyFrozen
-    ? { docs: [] as Array<{ data: () => Record<string, unknown> }> }
-    : transaction
-      ? await transaction.get(catalogPriceQuery)
-      : await catalogPriceQuery.get();
-  const movementsSnapshot = usageAlreadyFrozen && !refreshReceipts
-    ? { docs: [] as Array<{ id: string; data: () => Record<string, unknown> }> }
-    : transaction
-      ? await transaction.get(movementsQuery)
-      : await movementsQuery.get();
-
+  const refreshReceipts = snapshotMode === "frozen" && operationalData.operational_sources?.basis === "live" && customerBilling.measuredSources.includes("mov_entrada_pecas");
+  const catalogPriceQuery = db.collection(CATALOG_PRICES).where("customer_code", "==", customerCode);
+  const [inventoryControlSnapshot, inventorySnapshot, catalogPriceSnapshot] = usageAlreadyFrozen
+    ? [null, null, null] as const
+    : await Promise.all([
+        transaction ? transaction.get(inventoryControlRef) : inventoryControlRef.get(),
+        transaction ? transaction.get(inventoryQuery) : inventoryQuery.get(),
+        transaction ? transaction.get(catalogPriceQuery) : catalogPriceQuery.get(),
+      ]);
   const scopedPrices = pricesSnapshot.docs
     .map((doc): DocumentData & { id: LpuItem["id"]; item: unknown } => {
       const data = billingLineForMonth(doc.data(), doc.id, customerBilling.previousLines);
@@ -3737,19 +3690,20 @@ async function loadBillingCalculation(
   const config = customerBilling.config;
   const insured = customerBilling.policy?.insured_stock_ids;
   const insuredRows = (docs: Array<{data(): Record<string, unknown>}>) => docs.map(doc => doc.data()).filter(row => !insured || insured.includes(String(row.stock_id ?? "store")));
-  const insuredInventory = insuredRows(inventorySnapshot.docs);
-  const valuation = merchandiseValuation(insuredInventory, insuredRows(catalogPriceSnapshot.docs));
+  const insuredInventory = insuredRows(inventorySnapshot?.docs ?? []);
+  const valuation = merchandiseValuation(insuredInventory, insuredRows(catalogPriceSnapshot?.docs ?? []));
   const inventoryValue = valuation.total;
-  // Virada do mês no horário de Brasília, não em UTC.
-  const ledger = movementsSnapshot.docs.map((document): DocumentData => ({...document.data(), id: document.id}));
-  const allMovements = ledger.filter(
-      (movement) =>
-        movement.billable !== false &&
-        competenciaOfInstant(billingDate(movement.occurred_at ?? movement.data)) ===
-        competencia,
-    );
-  const operationalData = operationalSnapshot.data() ?? {};
-  const snapshotMode = String(operationalData.mode ?? "");
+  const sources = customerBilling.measuredSources.filter(source =>
+    priceList.some(item => item.ativo !== false && item.auto_source === source));
+  const inventoryControl = inventoryControlSnapshot?.data() ?? {};
+  const openingInventoryInProgress =
+    inventoryControl.opening_inventory_required === true ||
+    inventoryControl.stock_initialized === false;
+  const checkLater = sources.includes("ad_valorem") && !operationalData.operational_sources?.evidence?.ad_valorem &&
+    !usageAlreadyFrozen && !(snapshotMode === "baseline" && openingInventoryInProgress);
+  const { movements: allMovements, laterActivity } = usageAlreadyFrozen && !refreshReceipts
+    ? { movements: [], laterActivity: false }
+    : await readBillingMovements(movementsQuery, transaction, competencia, checkLater, insured);
   const snapshotUsage =
     operationalData.usage && typeof operationalData.usage === "object"
       ? (operationalData.usage as Record<string, unknown>)
@@ -3776,10 +3730,6 @@ async function loadBillingCalculation(
     saidas_pecas: billedPieces(billedMovements.filter(row => row.direction === "outgoing")),
     movimentacoes: billedMovements.length,
   };
-  const inventoryControl = inventoryControlSnapshot?.data() ?? {};
-  const openingInventoryInProgress =
-    inventoryControl.opening_inventory_required === true ||
-    inventoryControl.stock_initialized === false;
   const usage: BillingUsage =
     snapshotMode === "replace" || snapshotMode === "frozen"
       ? {
@@ -3806,8 +3756,6 @@ async function loadBillingCalculation(
         : currentUsage;
 
 
-  const sources = customerBilling.measuredSources.filter(source =>
-    priceList.some(item => item.ativo !== false && item.auto_source === source));
   if (sources.length) {
     const saved = (operationalData.operational_sources ?? {}) as {metrics?: Record<string, number>; evidence?: Record<string, BillingSourceEvidence>};
     // Somente a base do seguro fica presa ao corte. Até a emissão,
@@ -3832,7 +3780,6 @@ async function loadBillingCalculation(
         const recorded = snapshotUsage.custo_estoque != null && Number.isFinite(Number(snapshotUsage.custo_estoque));
         measured.evidence.ad_valorem = billingEvidence(source, "Base do seguro registrada na foto desta competência.", recorded ? 1 : 0, recorded ? 0 : 1);
       } else {
-        const laterActivity=ledger.some(row=>(!insured || insured.includes(String(row.stock_id??"store"))) && (competenciaOfInstant(billingDate(row.occurred_at??row.data))??"")>competencia);
         const detail=laterActivity ? description+" Há movimentação posterior ao mês e não havia foto de custo para confirmar a base histórica." : description;
         measured.evidence.ad_valorem = billingEvidence(source, detail, valuation.known, valuation.missing + Number(laterActivity),
           valuation.samples);
@@ -3848,7 +3795,7 @@ async function loadBillingCalculation(
         frozen ? Number(!snapshotHasValue) : unverified + Number(snapshotMode === "baseline" && !snapshotHasValue),
         receipts.map(({movement, pieces}) => ({
           id: String(movement.id), quantity: pieces,
-          date: billingDate(movement.occurred_at ?? movement.data), stock_id: String(movement.stock_id ?? "store"),
+          date: billingMovementDate(movement), stock_id: String(movement.stock_id ?? "store"),
           ...(movement.receipt_id ? { receipt_id: String(movement.receipt_id) } : {}),
           ...(movement.receipt_number ? { receipt_number: String(movement.receipt_number) } : {}),
         })));
@@ -3888,7 +3835,7 @@ async function ensureFrozenBillingUsage(customerCode: string, competencia: strin
   if (!isCompetenciaClosed(competencia, now)) return;
   await db.runTransaction(async tx => {
     const resolved = await resolveBillingDocument(db, collectionNames.billingOperationalSnapshots, customerCode, competencia, tx);
-    const snap = await tx.get(resolved.ref);
+    const snap = resolved.snapshot;
     const mode = String(snap.get("mode") ?? "");
     if (!shouldFreezeCompetencia(mode, true)) {
       const {measuredSources} = await loadBillingCustomerSettings(db, customerCode, competencia, tx);
@@ -7475,7 +7422,7 @@ export const getBillingPreview = onCall(async (request) => {
     }
     return await db.runTransaction(async (transaction) => {
       const resolved = await resolveBillingDocument(db, collectionNames.periods, customerCode, input.competencia, transaction);
-      const period = (await transaction.get(resolved.ref)).data() ?? {};
+      const period = resolved.snapshot.data() ?? {};
       const status = String(period.status ?? "aberto");
       const faturamento = period.faturamento as { fatura_id?: unknown } | undefined;
       const common = {
@@ -7495,7 +7442,7 @@ export const getBillingPreview = onCall(async (request) => {
         let frozen = period.invoice_snapshot as Record<string, unknown> | undefined;
         if (!frozen) {
           const publishedRef = await resolveBillingDocument(db, collectionNames.clientInvoices, customerCode, input.competencia, transaction);
-          const published = (await transaction.get(publishedRef.ref)).data();
+          const published = publishedRef.snapshot.data();
           const closedProjection = published && ["emitido", "pago", "historico", "emitida", "paga"].includes(published.status);
           frozen = closedProjection ? { ...published, ...period } : period;
         }
@@ -7570,7 +7517,7 @@ export const readPortalStockData = onCall(async (request) => {
   const auth = assertAuth(request);
   const profile = await loadProfile(auth.uid, auth.token.email, auth.token.name);
   const input = PortalStockDataSchema.extend({
-    view: z.enum(["notifications", "services", "service", "service_file", "freight"]).optional(),
+    view: z.enum(["notifications", "services", "service", "service_file", "freight", "orders", "order_documents"]).optional(),
     request_id: z.string().min(1).max(1500).optional(), numero: z.string().regex(/^\d{5,8}-\d{2}$/).optional(), path: z.string().max(160).optional(),
   }).parse(request.data ?? {});
   const customerCode = requireCustomerScope(profile, input.customer_code);
@@ -7589,6 +7536,17 @@ export const readPortalStockData = onCall(async (request) => {
   }
   if (input.view === "notifications") return readPortalNotificationsFor(db, profile, customerCode);
   await assertWmsAccess(profile);
+  if (input.view === "orders") {
+    const { orders, requests } = await readPortalStockDataFor(db, profile, customerCode, input.stock_id, { kind: "orders" });
+    return { customer_code: customerCode, orders, requests };
+  }
+  if (input.view === "order_documents") {
+    if (!input.request_id) throw new HttpsError("invalid-argument", "Informe o pedido.");
+    const { documents } = await readPortalStockDataFor(db, profile, customerCode, input.stock_id, {
+      kind: "order_documents", requestId: input.request_id,
+    });
+    return { documents };
+  }
   return readPortalStockDataFor(db, profile, customerCode, input.stock_id);
 });
 

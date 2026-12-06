@@ -48,7 +48,7 @@ import {
   type ParteDaDivisao,
 } from "@/lib/warehouse-ops/divisao-em-volumes";
 import { hrefDaListaDeSeparacao, pedidoDaBusca, resumoDoGrupo, type LinhaDaLista } from "@/lib/warehouse-ops/lista-de-separacao";
-import { fetchJson, type WarehouseOpsResponse, type WarehouseTaskItem } from "@/lib/warehouse-ops/model";
+import { fetchJson, orderQueuesQuery, type WarehouseTaskItem } from "@/lib/warehouse-ops/model";
 import { oQueNaoChegou, useAnunciarARecusa } from "@/lib/warehouse-ops/o-que-nao-chegou";
 import { groupWarehouseOrders } from "@/lib/warehouse-ops/orders";
 import { hrefDoRomaneio } from "@/lib/warehouse-ops/romaneio";
@@ -121,8 +121,7 @@ export default function PaginaPedidosSeparar() {
 
   // A mesma chave da fila de Pedidos: quem veio dela já tem o pedido lido.
   const ops = useQuery({
-    queryKey: ["warehouse-ops"],
-    queryFn: () => fetchJson<WarehouseOpsResponse>("/api/warehouse/ops"),
+    ...orderQueuesQuery,
     refetchOnWindowFocus: false,
   });
   // A fila que falhou sem nada lido fica na falha enquanto tenta de novo: o aviso não sai e volta no mesmo quadro, e o
@@ -383,7 +382,7 @@ export default function PaginaPedidosSeparar() {
     if (conferindo) return;
     setConferindo(true);
     try {
-      const lida = await queryClient.fetchQuery({ queryKey: ["warehouse-ops"], queryFn: () => fetchJson<WarehouseOpsResponse>("/api/warehouse/ops"), staleTime: 0 });
+      const lida = await queryClient.fetchQuery({ ...orderQueuesQuery, staleTime: 0 });
       const agora = chave ? groupWarehouseOrders(lida).find((order) => order.key === chave) : undefined;
       if (agora && agora.stage !== "separar") await concluido({ jaLida: true });
       else setFimDaConclusao(null);
@@ -468,7 +467,7 @@ export default function PaginaPedidosSeparar() {
   const leituraDaBancada = juntarTentativas(novaTentativaDe([linhasAoVivo, tarefaAoVivo, caixasAoVivo, entradaAoVivo, solicitacao]), {
     tentando: false,
     tentar: () => {
-      if (opsNaTela.isError) void relerDoZero(queryClient, [["warehouse-ops"]]);
+      if (opsNaTela.isError) void relerDoZero(queryClient, [orderQueuesQuery.queryKey]);
     },
     ...faltaDaConsulta(opsNaTela),
   });
@@ -483,7 +482,7 @@ export default function PaginaPedidosSeparar() {
       <PedidosSepararView
         estado={estado}
         // A primeira leitura é a da fila: "Tentar de novo" a lê do zero (o react-query não recomeça a leitura presa).
-        onTentar={() => relerDoZero(queryClient, [["warehouse-ops"]])}
+        onTentar={() => relerDoZero(queryClient, [orderQueuesQuery.queryKey])}
         leitura={leituraDaBancada}
         apoio={apoioNaTela}
         numero={pedido?.orderNumber ?? ""}

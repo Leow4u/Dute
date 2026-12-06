@@ -10,6 +10,7 @@ import {
   getDocs as lerDocsDoFirestore,
   limit as fsLimit,
   onSnapshot,
+  or,
   orderBy,
   query,
   startAfter,
@@ -24,8 +25,8 @@ import {
 
 import { PAPEIS_DO_WMS, estagioDoCadastro, isLegacyFurniturePieceLine, isPapel, livreParaOCliente, modulosContratados, supportsFurniturePalletDetail } from "@workspace/dominio";
 import { escopoDasFaturasPublicadas } from "./portal/faturas-publicadas";
-import { recordStockId } from "./wms/stock-scope";
-import { clienteDaChamada, LEGACY_CUSTOMER_CODE } from "./active-customer";
+import { ORIGINAL_STOCK_ID, recordStockId } from "./wms/stock-scope";
+import { belongsToCustomer, clienteDaChamada, LEGACY_CUSTOMER_CODE } from "./active-customer";
 import { periodBelongsToCustomer } from "./billing-scope";
 import { firestoreRespondeu, firestoreSoNoCache, ouvirRespostasDoFirestore } from "./carregando/respostas-do-firestore";
 import { aparelhoSemRede, corpoDaFalta, faltaDeAgora, firestoreSemConexao } from "./conexao";
@@ -140,11 +141,12 @@ function scopedPriceKey(customer: unknown, stock: unknown, kind: "sku" | "item",
   return JSON.stringify([customer ?? LEGACY_CUSTOMER_CODE, stock ?? "store", kind, code]);
 }
 
-async function readCatalogPriceIndex(customerCode?: string) {
+async function readCatalogPriceIndex(customerCode?: string, stockId?: string) {
   const index = new Map<string, CatalogPricePoint>();
   if (!firestore) return index;
   const constraints: QueryConstraint[] = [];
   if (customerCode) constraints.push(where("customer_code", "==", customerCode));
+  if (stockId) constraints.push(where("stock_id", "==", stockId));
   constraints.push(fsLimit(CATALOG_READ_CAP));
   try {
     const snapshot = await getDocs(
@@ -446,6 +448,46 @@ async function readWhereIn(
   return snapshots.flatMap((snapshot) => snapshot.docs.map(normalizeDoc));
 }
 
+/** Uma posição por documento, inclusive quando ela corresponde ao SKU e ao código do cliente. */
+async function readApprovalBalances(params: URLSearchParams) {
+  const customer = params.get("customer_code");
+  const stock = params.get("stock_id");
+  if (!customer || !stock) throw new RouteError("Informe o cliente e o estoque do pedido.", 400);
+
+  const comparisons = [];
+  for (const [param, fields] of [["sku", ["sku_code", "cod_sku"]], ["item", ["client_item_code", "cod_cliente"]]] as const) {
+    for (const code of new Set(params.getAll(param).filter(Boolean))) {
+      const numeric = Number(code);
+      // O validador compara códigos como texto, inclusive códigos numéricos de cadastros antigos.
+      const values = Number.isFinite(numeric) && String(numeric) === code ? [code, numeric] : [code];
+      for (const field of fields) {
+        for (const value of values) comparisons.push(where(field, "==", value));
+      }
+    }
+  }
+  if (!comparisons.length || !firestore) return [];
+  // Uma disjunção em índices simples inclui aliases e todas as prateleiras do item. Os campos
+  // de cliente/estoque podem estar ausentes no STORE legado e são conferidos antes da resposta.
+  const ref = collection(firestore, collectionNames.stockBalances);
+  const batches = [];
+  for (let i = 0; i < comparisons.length; i += FIRESTORE_IN_MAX) {
+    batches.push(getDocs(query(ref, or(...comparisons.slice(i, i + FIRESTORE_IN_MAX)))));
+  }
+  const byDocument = new Map<string, AnyRecord>();
+  const fields = [
+    "id", "_docId", "customer_code", "stock_id", "sku_code", "cod_sku", "client_item_code", "cod_cliente",
+    "location_id", "location", "qty_available", "available_pieces", "qty_on_hand", "qty_reserved",
+  ];
+  for (const page of await Promise.all(batches)) {
+    for (const snap of page.docs) {
+      const row = normalizeDoc(snap);
+      if (row.archived === true || row.status === "archived" || !belongsToCustomer(row, customer) || recordStockId(row) !== stock) continue;
+      byDocument.set(snap.id, Object.fromEntries(fields.map(field => [field, row[field]])));
+    }
+  }
+  return [...byDocument.values()];
+}
+
 async function readCollectionCount(name: string): Promise<number> {
   if (!firestore) return 0;
   try {
@@ -484,6 +526,8 @@ type ReadPagedOptions = {
   /** Max page size when client omits limit. */
   defaultLimit?: number;
   hardCap?: number;
+  /** Listas que percorrem o cursor até o fim já obtêm a contagem junto com os itens. */
+  skipTotalCount?: boolean;
   /** Ocupação exige consulta paginável completa; não aceita scan limitado. */
   requireIndexedRead?: boolean;
 };
@@ -691,7 +735,7 @@ async function readPaged(
     );
   let total = offset + items.length + (hasMore ? 1 : 0);
   try {
-    if (offset === 0 && !cursorParam && !narrowedInMemory) {
+    if (!options.skipTotalCount && offset === 0 && !cursorParam && !narrowedInMemory) {
       const countConstraints: QueryConstraint[] = activeFilters.map((filter) =>
         where(filter.field, "==", filter.value),
       );
@@ -1683,34 +1727,24 @@ export function isOpenQualityException(exception: { status?: unknown }): boolean
   return OPEN_QUALITY_EXCEPTION_STATUSES.has(String(exception.status ?? "open"));
 }
 
-async function getWarehouseOps() {
+async function getWarehouseOps(ordersOnly = false) {
   const [
-    skus,
-    movements,
-    orders,
-    savedLocations,
-    savedBalances,
-    inboundReceipts,
-    putawayTasks,
-    qualityExceptions,
-    pickTasks,
-    packTasks,
-    shipments,
-    inbox,
-  ] = (await Promise.all([
-    readLimited(collectionNames.skus, CATALOG_READ_CAP),
-    readLimited(collectionNames.movements, RECENT_MOVEMENTS_CAP, "data", "desc"),
+    skus, movements, orders, savedLocations, savedBalances, inboundReceipts, putawayTasks,
+    qualityExceptions, pickTasks, packTasks, shipments, inbox,
+  ] = await Promise.all([
+    ordersOnly ? [] : readLimited(collectionNames.skus, CATALOG_READ_CAP),
+    ordersOnly ? [] : readLimited(collectionNames.movements, RECENT_MOVEMENTS_CAP, "data", "desc"),
     readLimited(collectionNames.orders, OPS_TASK_READ_CAP, "data_solic", "desc"),
-    readLimited(collectionNames.locations, CATALOG_READ_CAP),
-    readLimited(collectionNames.stockBalances, CATALOG_READ_CAP),
-    readLimited(collectionNames.inboundReceipts, OPS_TASK_READ_CAP, "created_at", "desc"),
-    readLimited(collectionNames.putawayTasks, OPS_TASK_READ_CAP, "updated_at", "desc"),
+    ordersOnly ? [] : readLimited(collectionNames.locations, CATALOG_READ_CAP),
+    ordersOnly ? [] : readLimited(collectionNames.stockBalances, CATALOG_READ_CAP),
+    ordersOnly ? [] : readLimited(collectionNames.inboundReceipts, OPS_TASK_READ_CAP, "created_at", "desc"),
+    ordersOnly ? [] : readLimited(collectionNames.putawayTasks, OPS_TASK_READ_CAP, "updated_at", "desc"),
     readLimited(collectionNames.qualityExceptions, OPS_TASK_READ_CAP, "created_at", "desc"),
     readLimited(collectionNames.pickTasks, OPS_TASK_READ_CAP, "updated_at", "desc"),
     readLimited(collectionNames.packTasks, OPS_TASK_READ_CAP, "updated_at", "desc"),
     readLimited(collectionNames.shipments, OPS_TASK_READ_CAP, "updated_at", "desc"),
     readLimited(collectionNames.agentInbox, 100, "created_at", "desc"),
-  ])) as AnyRecord[][];
+  ]);
 
   const locations: AnyRecord[] = savedLocations.length
     ? savedLocations
@@ -1991,12 +2025,13 @@ async function getWarehouseOps() {
     return lines.map((line) => itemDaLinhaDeSeparacao(String(line.id), line));
   };
 
+  const tasksToProject = ordersOnly ? queued : laneRecords;
   const lanes = [
     {
       id: "receiving",
       title: "Receiving",
       description: "Entradas por NF/remessa",
-      items: laneRecords.receiving.map((receipt) => {
+      items: tasksToProject.receiving.map((receipt) => {
         const receiptItems = receivingItemsFor(receipt);
         const expectedUnits = receiptItems.length
           ? receiptItems.reduce(
@@ -2064,7 +2099,7 @@ async function getWarehouseOps() {
       id: "putaway",
       title: "Guarda",
       description: "Guarda e endereçamento",
-      items: laneRecords.putaway.map((task) => {
+      items: tasksToProject.putaway.map((task) => {
         const quantity = Number(task.quantity ?? task.total_units ?? 0);
         const destinationLocation = String(
           task.destination_location_id ?? task.location_id ?? "",
@@ -2121,7 +2156,7 @@ async function getWarehouseOps() {
       id: "picking",
       title: "Picking",
       description: "Separação por pedido",
-      items: laneRecords.picking.map((task) => {
+      items: tasksToProject.picking.map((task) => {
         const taskItems = pickingItemsFor(task);
         const reserved =
           reservationsByOrder.get(String(task.order_id ?? "")) ?? [];
@@ -2176,7 +2211,7 @@ async function getWarehouseOps() {
       id: "packing",
       title: "Packing",
       description: "Conferência e volumes",
-      items: laneRecords.packing.map((task) =>
+      items: tasksToProject.packing.map((task) =>
         laneTask({
           id: String(task.id),
           type: "packing",
@@ -2217,7 +2252,7 @@ async function getWarehouseOps() {
       id: "shipping",
       title: "Expedição",
       description: "Despacho e entrega",
-      items: laneRecords.shipping.map((task) =>
+      items: tasksToProject.shipping.map((task) =>
         laneTask({
           id: String(task.id),
           type: "shipping",
@@ -2253,7 +2288,7 @@ async function getWarehouseOps() {
     0,
   );
 
-  return {
+  const result = {
     generated_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
     metrics: {
@@ -2391,7 +2426,7 @@ async function getWarehouseOps() {
                   tasks.length) *
                 100
               : 0,
-            next_action: lane.items[0]
+            next_action: laneRecords[lane.id as OpsLaneId].length
               ? "Executar a primeira tarefa pendente da fila."
               : "Fila limpa no momento.",
             tasks,
@@ -2407,6 +2442,11 @@ async function getWarehouseOps() {
       ? `${activeTasks.length} tarefa(s) ainda precisam de avanço operacional.`
       : "Filas sem pendências críticas neste momento.",
   };
+  if (ordersOnly) {
+    const { picking, packing, expedition } = result.queues;
+    return { queues: { picking, packing, expedition }, alerts: result.alerts, updated_at: result.updated_at };
+  }
+  return result;
 }
 
 async function readOperationalFoundationInput() {
@@ -2824,7 +2864,10 @@ async function route(
     );
   }
   if (pathname === "/api/warehouse/ops" && method === "GET") {
-    return json(await getWarehouseOps());
+    return json(await getWarehouseOps(searchParams.get("view") === "orders"));
+  }
+  if (pathname === "/api/stock-balances" && method === "GET" && searchParams.get("view") === "approval") {
+    return json({ items: await readApprovalBalances(searchParams), has_more: false });
   }
 
 
@@ -2848,6 +2891,7 @@ async function route(
     orderByField: string;
     direction?: "asc" | "desc";
     equalityFilterFields?: string[];
+    stockItems?: boolean;
     hardCap?: number;
     requireIndexedRead?: boolean;
     /** Campo com índice que suporta busca por prefixo no servidor. */
@@ -2902,6 +2946,7 @@ async function route(
     {
       regex: /^\/api\/products$/,
       name: collectionNames.products,
+      stockItems: true,
       filters: ["categoria", "grupo", "genero"],
       searchFields: ["cod_cliente", "produto", "categoria", "grupo"],
       orderByField: "produto",
@@ -2911,6 +2956,7 @@ async function route(
     {
       regex: /^\/api\/skus$/,
       name: collectionNames.skus,
+      stockItems: true,
       filters: ["cod_cliente", "rua", "prateleira", "estoque_tipo"],
       searchFields: ["cod_btg", "cod_cliente", "produto"],
       orderByField: "cod_btg",
@@ -2953,6 +2999,7 @@ async function route(
     {
       regex: /^\/api\/stock-balances$/,
       name: collectionNames.stockBalances,
+      stockItems: true,
       filters: ["customer_code", "sku_code", "location_id", "status"],
       searchFields: ["sku_code", "client_item_code", "product_name", "location_id"],
       orderByField: "sku_code",
@@ -3082,20 +3129,30 @@ async function route(
           ? equalityFilters
           : equalityFilters.slice(0, 1);
 
+      const customerCode = searchParams.get("customer_code") || "";
+      const stockId = searchParams.get("stock_id") || "";
+      const stockItems = routeConfig.stockItems && searchParams.get("view") === "stock-items" && Boolean(customerCode && stockId);
+      // O STORE aceita registros sem stock_id e o cliente legado aceita registros sem customer_code.
+      // Firestore não consulta campos ausentes com igualdade: somente essas dimensões são resolvidas na página lida.
+      const sourceFilters = stockItems ? [
+        ...(customerCode === LEGACY_CUSTOMER_CODE ? [] : [{ field: "customer_code", value: customerCode }]),
+        ...(stockId === ORIGINAL_STOCK_ID ? [] : [{ field: "stock_id", value: stockId }]),
+      ] : preferredFilters;
       const readRoute = (params: URLSearchParams) =>
         readPaged(routeConfig.name, {
           orderByField: routeConfig.orderByField,
           direction: routeConfig.direction,
-          equalityFilters: preferredFilters,
+          equalityFilters: sourceFilters,
           searchFields: routeConfig.searchFields,
           prefixSearchField: routeConfig.prefixSearchField,
           // Filtros da rota que sobram para a memória invalidam o total exato.
           inMemoryFilterFields: routeConfig.filters.filter(
-            (field) => !preferredFilters.some((filter) => filter.field === field),
+            (field) => !sourceFilters.some((filter) => filter.field === field),
           ),
           params,
           hardCap: routeConfig.hardCap,
-          requireIndexedRead: routeConfig.requireIndexedRead,
+          requireIndexedRead: stockItems || routeConfig.requireIndexedRead,
+          skipTotalCount: stockItems,
         });
 
       // O prospect do Comercial mora em `customers` mas não é cliente do WMS:
@@ -3108,9 +3165,12 @@ async function route(
 
       // Filtros que rodam em memória sobre as linhas já lidas.
       const applyMemoryFilters = (rows: AnyRecord[]): AnyRecord[] => {
-        let kept = rows;
+        let kept = stockItems
+          ? rows.filter((row) => belongsToCustomer(row, customerCode) && recordStockId(row) === stockId)
+          : rows;
         for (const field of routeConfig.filters) {
-          if (preferredFilters.some((f) => f.field === field)) continue;
+          if (stockItems && field === "customer_code") continue;
+          if (sourceFilters.some((f) => f.field === field)) continue;
           const value = searchParams.get(field);
           if (!value) continue;
           if (routeConfig.name === collectionNames.movements && field === "stock_id") {
@@ -3225,7 +3285,10 @@ async function route(
         if (!showPrice) {
           items = items.map(stripPublishedMoney);
         } else if (routeConfig.name === collectionNames.products) {
-          const prices = await readCatalogPriceIndex();
+          const prices = await readCatalogPriceIndex(
+            stockItems && customerCode !== LEGACY_CUSTOMER_CODE ? customerCode : undefined,
+            stockItems && stockId !== ORIGINAL_STOCK_ID ? stockId : undefined,
+          );
           items = items.map((product) => {
             const code = String(product.cod_cliente ?? "");
             const unit =
