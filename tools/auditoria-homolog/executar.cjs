@@ -39,13 +39,26 @@ const roles = {
 const loginKey = (role) =>
   ({ store: "operator", institucional: "viewer", operacao: "campo" })[role] ??
   role;
-const suites = [
+const suites = Object.freeze([
   "armazenagem",
   "comercial-operacao",
   "rh-financeiro",
   "apoio",
   "telas",
-];
+  "campo",
+  "fechamento",
+]);
+function parseSuites(raw) {
+  if (raw === undefined || raw === "") return [...suites];
+  assert.ok(typeof raw === "string" && raw.length <= 180, "Seleção inválida.");
+  const selected = raw.split(",").map((name) => name.trim());
+  assert.ok(
+    selected.every((name) => suites.includes(name)),
+    "Módulo inválido.",
+  );
+  assert.equal(new Set(selected).size, selected.length, "Módulo repetido.");
+  return selected;
+}
 const limit = (value, re) => typeof value === "string" && re.test(value);
 const slug = (s) => limit(s, /^[a-z][a-z0-9_-]{0,100}$/);
 const safeCodes = new Set([
@@ -74,6 +87,44 @@ function codeFor(error) {
   if (error instanceof FalhaDoEnsaio) return "firebase-auth";
   return "execution-error";
 }
+const stages = new Set([
+  "pagina-login",
+  "formulario-login",
+  "identidade-login",
+  "destino-login",
+  "ordem-campo",
+  "permissao-limpeza-storage",
+  "metadata-storage",
+  "identidade-campo",
+  "upload-campo",
+]);
+async function atStage(stage, work) {
+  assert.ok(stages.has(stage));
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof Error) error.auditStage = stage;
+    throw error;
+  }
+}
+function diagnostic(error) {
+  const details = {};
+  if (stages.has(error?.auditStage)) details.stage = error.auditStage;
+  const names = [...suites, "foto-de-campo", "executar"];
+  for (const frame of String(error?.stack ?? "")
+    .split("\n")
+    .slice(1)) {
+    const match = frame.match(
+      /[/\\]tools[/\\]auditoria-homolog[/\\]([a-z-]+)\.cjs:(\d{1,5}):\d+\)?$/,
+    );
+    if (match && names.includes(match[1])) {
+      details.source = match[1] + ".cjs";
+      details.line = Number(match[2]);
+      break;
+    }
+  }
+  return details;
+}
 function journal(runId, dir, announce = console.log) {
   const rows = [],
     out = { runId, revision: null, steps: rows };
@@ -85,10 +136,10 @@ function journal(runId, dir, announce = console.log) {
     });
     fs.renameSync(file + ".tmp", file);
   }
-  function record(scenario, step, role, status, code) {
+  function record(scenario, step, role, status, code, details = {}) {
     assert.ok(slug(scenario) && slug(step));
     assert.ok(!role || Object.hasOwn(roles, loginKey(role)));
-    rows.push({ scenario, step, role: role ?? null, status, code });
+    rows.push({ scenario, step, role: role ?? null, status, code, ...details });
     write("resultado.json", out);
     announce("DUTE_AUDITORIA_ETAPA " + JSON.stringify(rows.at(-1)));
   }
@@ -100,7 +151,7 @@ function journal(runId, dir, announce = console.log) {
       try {
         await fn();
       } catch (e) {
-        record(scenario, label, role, "failed", codeFor(e));
+        record(scenario, label, role, "failed", codeFor(e), diagnostic(e));
         return false;
       }
       record(scenario, label, role, "passed", null);
@@ -380,32 +431,40 @@ function browserAccess(browser, accounts, s, otherCustomerCode, privateDir) {
       );
     const page = await context.newPage();
     page.setDefaultTimeout(18000);
-    await page.goto(origin + (origin === zapURL ? "/" : "/sign-in"), {
-      waitUntil: "domcontentloaded",
+    await atStage("pagina-login", async () => {
+      await page.goto(origin + (origin === zapURL ? "/" : "/sign-in"), {
+        waitUntil: "domcontentloaded",
+      });
+      assert.equal(new URL(page.url()).origin, origin);
     });
-    assert.equal(new URL(page.url()).origin, origin);
     const email = page.getByLabel("E-mail", { exact: true }),
       password = page.getByLabel("Senha", { exact: true });
-    await email.fill(account.email);
-    await password.fill(account.password);
-    const [res] = await Promise.all([
-      page.waitForResponse(
-        (r) =>
-          r.request().method() === "POST" &&
-          r
-            .url()
-            .startsWith(
-              "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?",
-            ),
-      ),
-      page.getByRole("button", { name: "Entrar", exact: true }).click(),
-    ]);
-    assert.ok(res.ok() && (await res.json()).localId === account.uid);
-    if (origin === baseURL)
-      await page.waitForURL(
-        (u) => u.origin === baseURL && u.pathname !== "/sign-in",
-      );
-    else await email.waitFor({ state: "hidden" });
+    await atStage("formulario-login", async () => {
+      await email.fill(account.email);
+      await password.fill(account.password);
+    });
+    await atStage("identidade-login", async () => {
+      const [res] = await Promise.all([
+        page.waitForResponse(
+          (r) =>
+            r.request().method() === "POST" &&
+            r
+              .url()
+              .startsWith(
+                "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?",
+              ),
+        ),
+        page.getByRole("button", { name: "Entrar", exact: true }).click(),
+      ]);
+      assert.ok(res.ok() && (await res.json()).localId === account.uid);
+    });
+    await atStage("destino-login", async () => {
+      if (origin === baseURL)
+        await page.waitForURL(
+          (u) => u.origin === baseURL && u.pathname !== "/sign-in",
+        );
+      else await email.waitFor({ state: "hidden" });
+    });
     return page;
   }
   function page(role, url = baseURL) {
@@ -593,6 +652,7 @@ function callableClient(accounts) {
 
 async function main() {
   const runId = ambienteDoEnsaio();
+  const selectedSuites = parseSuites(process.env.AUDITORIA_SUITES);
   assert.ok(
     process.env.RUNNER_TEMP && path.isAbsolute(process.env.RUNNER_TEMP),
   );
@@ -664,7 +724,7 @@ async function main() {
       ? browserAccess(browser, users, s, otherCustomerCode, privateDir)
       : null;
     // O registro padrão de entrada no painel Zap é histórico de auditoria do sistema.
-    for (const scenario of suites) {
+    for (const scenario of selectedSuites) {
       if (!base) {
         log.record(scenario, "iniciar", null, "blocked", "fixture");
         continue;
@@ -694,6 +754,20 @@ async function main() {
           trackQuery: tracker.trackQuery,
           cleanup: tracker.cleanup,
           call,
+          ...(scenario === "campo"
+            ? {
+                uploadFieldPhoto:
+                  require("./foto-de-campo.cjs").fieldPhotoClient({
+                    s,
+                    db,
+                    app,
+                    account: users.campo,
+                    cleanup: tracker.cleanup,
+                    atStage,
+                    fromWms,
+                  }),
+              }
+            : {}),
           ...access,
           step: (label, fn, role) => log.step(scenario, label, fn, role),
           skip: (label, reason, role) => {
@@ -752,7 +826,14 @@ async function main() {
   )
     process.exitCode = 1;
 }
-module.exports = { resourceTracker, reportScreens, codeFor, journal };
+module.exports = {
+  resourceTracker,
+  reportScreens,
+  codeFor,
+  journal,
+  parseSuites,
+  diagnostic,
+};
 if (require.main === module)
   main().catch(() => {
     console.error("A auditoria de homologação não foi concluída.");
