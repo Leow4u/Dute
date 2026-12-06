@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { cronogramaDaNecton, feito, momento } from "@/test/eventos-necton";
 
 import {
-  adicionarOutro,
+  novaLinhaDoCronograma,
+  tiposDisponiveis,
   comIdsGravados,
   cronogramaDasLinhas,
   formatarDia,
@@ -52,6 +53,17 @@ describe("o período da edição", () => {
 });
 
 describe("a linha do cronograma no cartão", () => {
+  it("inclui etapas personalizadas com seus nomes, mesmo quando se repetem, na ordem cadastrada", () => {
+    const cronograma = [
+      momento("outro", { data: "2027-01-28", hora: "10:00", ate: "12:00" }, { rotulo: "Ensaio" }),
+      momento("montagem", { data: "2027-01-28", hora: "13:00" }),
+      momento("outro", { data: "2027-01-29", hora: "15:00" }, { rotulo: "Ensaio" }),
+    ];
+    expect(linhaDoCronograma(cronograma)).toBe("Ensaio 28/01 10:00 às 12:00 · Montagem 28/01 13:00 · Ensaio 29/01 15:00");
+    expect(periodoDaEdicao(cronograma)).toBe("28 e 29/01/2027");
+    expect(rotuloDoPeriodo([cronograma[0]], "2027-01-28")).toBe("Próxima edição");
+  });
+
   it("linhaDoCronograma: 'Montagem 28/01 10:00 · Evento 29/01 08:00 às 20:00 · Desmontagem 29/01 20:00' e, com o feito, 'Montagem feita 24/11 09:40 · Evento começou 25/11 08:00 · Desmontagem 25/11 18:00'", () => {
     expect(linhaDoCronograma(NECTON)).toBe("Montagem 28/01 10:00 · Evento 29/01 08:00 às 20:00 · Desmontagem 29/01 20:00");
     const workshop = [
@@ -76,67 +88,59 @@ describe("a linha do cronograma no cartão", () => {
 });
 
 describe("os ids que o servidor dá", () => {
-  it("comIdsGravados põe na linha sem id o id do momento gravado: o fixo pelo tipo, o outro pela ordem entre os outros enviados; a linha mudada no meio só pelo tipo", () => {
-    const enviadas = linhasDoFormulario([]).map((linha) => (linha.tipo === "montagem" || linha.tipo === "evento" ? { ...linha, data: "2027-01-28" } : linha));
-    const ensaio: LinhaDoCronograma = { id: null, tipo: "outro", rotulo: "Ensaio", data: "2027-01-27", hora: "", ate: "", local: "", observacao: "" };
-    const visita: LinhaDoCronograma = { ...ensaio, rotulo: "Visita", data: "2027-01-20" };
-    const semData: LinhaDoCronograma = { ...ensaio, rotulo: "Sem data", data: "" };
-    const linhas = [...enviadas, ensaio, semData, visita];
+  it("associa os ids às etapas mesmo após editar, mudar a ordem e remover uma etapa durante a gravação", () => {
+    const montagem = { ...novaLinhaDoCronograma("montagem"), data: "2027-01-28" };
+    const ensaio = { ...novaLinhaDoCronograma("outro"), rotulo: "Ensaio", data: "2027-01-27" };
+    const segundo = { ...ensaio, chave: "outro-ensaio" };
+    const semData = novaLinhaDoCronograma("evento");
+    const enviadas = [ensaio, semData, montagem, segundo];
     const gravado = [
-      momento("montagem", { data: "2027-01-28" }, { id: "mo_0000000a" }),
-      momento("evento", { data: "2027-01-28" }, { id: "mo_0000000b" }),
-      momento("outro", { data: "2027-01-27" }, { id: "mo_0000000c", rotulo: "Ensaio" }),
-      momento("outro", { data: "2027-01-20" }, { id: "mo_0000000d", rotulo: "Visita" }),
+      momento("outro", { data: ensaio.data }, { id: "mo_0000000a", rotulo: "Ensaio" }),
+      momento("montagem", { data: montagem.data }, { id: "mo_0000000b" }),
+      momento("outro", { data: ensaio.data }, { id: "mo_0000000c", rotulo: "Ensaio" }),
     ];
-    // Durante a gravação, a pessoa mudou a observação da montagem (outra linha, outro objeto).
-    const atuais = linhas.map((linha) => (linha.tipo === "montagem" ? { ...linha, observacao: "2 estoquistas" } : linha));
-    const comIds = comIdsGravados(atuais, linhas, gravado);
-    expect(comIds.find((linha) => linha.tipo === "montagem")).toMatchObject({ id: "mo_0000000a", observacao: "2 estoquistas" });
-    expect(comIds.find((linha) => linha.tipo === "evento")?.id).toBe("mo_0000000b");
-    expect(comIds.filter((linha) => linha.tipo === "outro").map((linha) => [linha.rotulo, linha.id])).toEqual([
-      ["Ensaio", "mo_0000000c"],
-      ["Sem data", null],
-      ["Visita", "mo_0000000d"],
-    ]);
-    expect(comIds.find((linha) => linha.tipo === "coleta_no_cliente")?.id).toBeNull();
-    // A linha que já tem id fica com ele.
-    const jaTem = atuais.map((linha) => (linha.tipo === "evento" ? { ...linha, id: "mo_000000ff" } : linha));
-    expect(comIdsGravados(jaTem, linhas, gravado).find((linha) => linha.tipo === "evento")?.id).toBe("mo_000000ff");
+    const atuais = [semData, { ...segundo, rotulo: "Passagem de som" }, { ...montagem, observacao: "Doca B" }];
+    const comIds = comIdsGravados(atuais, enviadas, gravado);
+    expect(comIds).toEqual([semData, { ...atuais[1], id: "mo_0000000c" }, { ...atuais[2], id: "mo_0000000b" }]);
+  });
+
+  it("descarta o id da etapa retirada do servidor ao apagar a data e adota o novo id quando ela volta", () => {
+    const [gravada] = linhasDoFormulario(NECTON);
+    const semData = { ...gravada, data: "" };
+    const [retirada] = comIdsGravados([semData], [semData], []);
+    expect(retirada).toMatchObject({ id: null, chave: gravada.chave });
+    const recolocada = { ...retirada, data: "2027-01-30" };
+    const resposta = [momento(gravada.tipo, { data: recolocada.data }, { id: "mo_000000ff" })];
+    expect(comIdsGravados([recolocada], [recolocada], resposta)[0]).toMatchObject({ id: "mo_000000ff", chave: gravada.chave });
   });
 });
 
 describe("as linhas do formulário", () => {
-  it("linhasDoFormulario dá os sete tipos na ordem, com o id e o local do momento gravado, e os outros gravados; adicionarOutro acrescenta a linha vazia até cinco", () => {
+  it("reabre apenas as etapas da edição, na ordem gravada e com os dados operacionais", () => {
+    const montagem = NECTON.find((m) => m.tipo === "montagem")!;
     const gravado = [
-      ...NECTON.map((item) => (item.tipo === "montagem" ? { ...item, previsto: { ...item.previsto, local: "Salão Azul" } } : item)),
       momento("outro", { data: "2027-01-27", hora: "15:00" }, { id: "mo_000000aa", rotulo: "Ensaio" }),
+      { ...montagem, previsto: { ...montagem.previsto, local: "Salão Azul" } },
     ];
     const linhas = linhasDoFormulario(gravado);
-    expect(linhas.map((linha) => linha.tipo)).toEqual([...TIPOS_DE_MOMENTO.filter((tipo) => tipo !== "outro"), "outro"]);
-    expect(linhas[2]).toEqual({
-      id: "mo_00000003",
-      tipo: "montagem",
-      rotulo: "",
-      data: "2027-01-28",
-      hora: "10:00",
-      ate: "19:00",
-      local: "Salão Azul",
-      observacao: "2 estoquistas Dutelog e 2 pessoas do cliente",
-    });
-    expect(linhas[7]).toMatchObject({ id: "mo_000000aa", tipo: "outro", rotulo: "Ensaio", data: "2027-01-27", hora: "15:00" });
+    expect(linhas.map((linha) => linha.tipo)).toEqual(["outro", "montagem"]);
+    expect(linhas[0]).toMatchObject({ id: "mo_000000aa", rotulo: "Ensaio", hora: "15:00" });
+    expect(linhas[1]).toMatchObject({ chave: montagem.id, id: montagem.id, local: "Salão Azul", observacao: montagem.previsto.observacao });
+    expect(linhasDoFormulario([])).toEqual([]);
+  });
 
-    const vazio = linhasDoFormulario([]);
-    expect(vazio).toHaveLength(7);
-    expect(vazio.every((linha) => linha.id === null && linha.data === "" && linha.hora === "")).toBe(true);
-    let comOutros = vazio;
-    for (let vez = 0; vez < 7; vez += 1) comOutros = adicionarOutro(comOutros);
-    expect(comOutros.filter((linha) => linha.tipo === "outro")).toHaveLength(5);
-    expect(comOutros.at(-1)).toEqual({ id: null, tipo: "outro", rotulo: "", data: "", hora: "", ate: "", local: "", observacao: "" });
+  it("oferece os tipos ainda disponíveis e aplica os limites do cronograma", () => {
+    expect(tiposDisponiveis([])).toEqual(TIPOS_DE_MOMENTO);
+    const fixas = linhasDoFormulario(NECTON);
+    expect(tiposDisponiveis(fixas)).toEqual(["outro"]);
+    const personalizadas = Array.from({ length: 5 }, () => novaLinhaDoCronograma("outro"));
+    expect(tiposDisponiveis(personalizadas)).toEqual(TIPOS_DE_MOMENTO.filter(tipo => tipo !== "outro"));
+    expect(tiposDisponiveis([...fixas, ...personalizadas])).toEqual([]);
   });
 
   it("cronogramaDasLinhas pula a linha sem data, manda o id só na linha que o tem (a nova vai sem a chave) e null em ate, local e observacao vazios", () => {
     const linhas = linhasDoFormulario(NECTON).map((linha) => (linha.tipo === "desmontagem" ? { ...linha, data: "" } : linha));
-    const nova: LinhaDoCronograma = { id: null, tipo: "outro", rotulo: " Ensaio ", data: "2027-01-27", hora: "", ate: "", local: "", observacao: "" };
+    const nova = { ...novaLinhaDoCronograma("outro"), rotulo: " Ensaio ", data: "2027-01-27" };
     const soComRotulo: LinhaDoCronograma = { ...nova, rotulo: "Só o rótulo", data: "" };
     const cronograma = cronogramaDasLinhas([...linhas, nova, soComRotulo]);
     expect(cronograma.map((item) => item.tipo)).toEqual([
