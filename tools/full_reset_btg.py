@@ -78,7 +78,7 @@ SETUP_COLLECTIONS = (
 # Comercial (docs/plataforma/fase-6-comercial.md): cadastro comercial,
 # contratos, catálogo e tabelas, demandas, orçamentos, autorizações, medições,
 # contador e recibos. Não é dado do WMS: nunca apagadas, nem com
-# --include-setup. As subcoleções (contracts/*/aditivos, quotes/*/revisoes)
+# --include-setup. As subcoleções (aditivos, revisões e versões das tarifas)
 # ficam com o pai: o script só lê documentos das coleções raiz e recusa apagar
 # qualquer caminho dentro destas.
 COMERCIAL_COLLECTIONS = (
@@ -87,6 +87,7 @@ COMERCIAL_COLLECTIONS = (
     "contracts",
     "lpu_items",
     "price_tables",
+    "freight_rate_books",
     "demands",
     "quotes",
     "client_authorizations",

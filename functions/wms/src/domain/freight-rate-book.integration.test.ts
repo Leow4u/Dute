@@ -1,4 +1,5 @@
 import { strict as assert } from "node:assert";
+import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
 import { deleteApp, initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
@@ -33,10 +34,16 @@ const rule: FreightRate = {
   valid_until: null,
   bands: [{ up_to: null, flat_cents: 900, unit_cents: 2200 }],
 };
-const cust = "DEMO-TESTE-TARIFA";
-test("cadastro pelo comercial, controle de versão, releitura pelo financeiro e aplicação isolada na conta", async () => {
+const cust = "DEMO-TESTE-TARIFA-" + randomUUID();
+test("cadastro pelo comercial, controle de versão, releitura pelo financeiro e aplicação isolada na conta", async (t) => {
   const ref = db.collection("freight_rate_books").doc(cust);
-  await db.recursiveDelete(ref);
+  t.after(async () => {
+    await db
+      .batch()
+      .delete(ref.collection("versions").doc("1"))
+      .delete(ref)
+      .commit();
+  });
   const input = { customer_code: cust, rates: [rule], expected_version: 0 };
   await assert.rejects(
     saveFreightRatesFor(db, { uid: "operador", role: "wms" }, input),
@@ -63,7 +70,6 @@ test("cadastro pelo comercial, controle de versão, releitura pelo financeiro e 
     { code: "aborted" },
   );
   const other = cust + "-B";
-  await db.recursiveDelete(db.collection("freight_rate_books").doc(other));
   assert.deepEqual(
     (
       await listFreightRatesFor(
@@ -98,9 +104,12 @@ test("cadastro pelo comercial, controle de versão, releitura pelo financeiro e 
   assert.equal((await quote(other)).status, "missing_rate");
   assert.equal((await ref.collection("versions").get()).size, 1);
 });
-test("abastecimento puxa a tarifa do próprio cliente e da rota sem multiplicar por volumes", async () => {
+test("abastecimento puxa a tarifa do próprio cliente e da rota sem multiplicar por volumes", async (t) => {
   const code = cust + "-ABAST";
-  const price = db.collection("billing_price_list").doc("tarifa-fixa");
+  const price = db.collection("billing_price_list").doc(cust + "-fixa");
+  t.after(async () => {
+    await price.delete();
+  });
   await price.set({
     customer_code: code,
     auto_source: "abastecimento_sp",
