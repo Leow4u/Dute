@@ -2978,9 +2978,9 @@ export function CartPanel({
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="cart-purpose">Finalidade do pedido</Label>
-        <select id="cart-purpose" disabled={isSubmitting} value={orderPurpose}
+        <select id="cart-purpose" aria-disabled={isSubmitting || undefined} value={orderPurpose}
           className="h-11 w-full rounded-md border border-input bg-card px-3 text-sm"
-          onChange={event => { if (isOrderPurpose(event.target.value)) setOrderPurpose(event.target.value); }}>
+          onChange={event => { if (!isSubmitting && isOrderPurpose(event.target.value)) setOrderPurpose(event.target.value); }}>
           <option value="store_replenishment">Abastecimento</option>
           <option value="online_sale">Venda online</option>
           <option value="other_delivery">Outra entrega</option>
@@ -3002,9 +3002,9 @@ export function CartPanel({
       <div className="grid grid-cols-[minmax(5rem,1fr)_minmax(0,2fr)] gap-3">
         <div className="space-y-1.5">
           <Label htmlFor="cart-state">UF</Label>
-          <select id="cart-state" disabled={isSubmitting} value={destinationState}
+          <select id="cart-state" aria-disabled={isSubmitting || undefined} value={destinationState}
             className="h-11 w-full rounded-md border border-input bg-card px-3 text-sm"
-            onChange={event => setDestinationState(event.target.value)}>
+            onChange={event => { if (!isSubmitting) setDestinationState(event.target.value); }}>
             <option value="">Selecione</option>
             {BRAZIL_STATES.map(uf => <option key={uf} value={uf}>{uf}</option>)}
           </select>
