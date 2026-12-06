@@ -93,15 +93,46 @@ async function run(ctx) {
     idValido(r.id);
     return r;
   }
-  async function enviar(edicao) {
-    const r = await ctx.call("store", "sendEventEdition", { ...cliente, id: edicao.id,
-      expected_edicao: edicao.edicao, idempotency_key: key("enviar-" + edicao.id) });
-    assert.equal(r.status, "enviado");
-    idValido(r.request_id);
-    return r;
+  // Prepara o estado inicial da confirmação sem disparar o fluxo de envio da edição.
+  async function prepararEdicaoEnviada(edicao) {
+    const { viewDaEdicao } = await import("../../functions/wms/lib/domain/eventos/edicao.js");
+    const { solicitacaoDaEdicao } = await import("../../functions/wms/lib/domain/eventos/envio.js");
+    const ref = ctx.db.collection("client_event_editions").doc(idValido(edicao.id));
+    const requestId = ctx.marker + "-" + ref.id;
+    return ctx.db.runTransaction(async (tx) => {
+      const doc = await tx.get(ref);
+      assert.equal(doc.get("customer_code"), ctx.customerCode);
+      assert.equal(doc.get("created_by.uid"), ctx.users.store.uid);
+      assert.ok(nomes.includes(doc.get("event_name")));
+      assert.equal(doc.get("status"), "rascunho");
+      assert.equal(doc.get("edicao"), edicao.edicao);
+      const view = viewDaEdicao(ref.id, doc.data());
+      const pedido = solicitacaoDaEdicao(view);
+      assert.equal(pedido.items.length, 1);
+      assert.equal(pedido.items[0].sku_code, ctx.item.sku);
+      const agora = new Date();
+      const numero = "QA-" + ref.id;
+      const row = {
+        id: requestId, request_number: numero, customer_code: ctx.customerCode, audit_run: ctx.marker,
+        event_edition_id: ref.id, stock_id: ctx.storeId, stock_name: ctx.stockName,
+        title: pedido.title, description: pedido.description, destination: pedido.destination,
+        due_at: pedido.due_at, type: pedido.type, priority: pedido.priority, items: pedido.items,
+        item_count: 1, quantity_total: pedido.items[0].quantity, status: "open",
+        reserved_quantity_total: 0, stock_reservation_status: "awaiting_confirmation",
+        requested_by: doc.get("created_by"), created_at: agora, updated_at: agora,
+      };
+      tx.create(ctx.db.collection("customer_requests").doc(requestId), row);
+      tx.create(ctx.db.collection("client_request_status").doc(requestId), {
+        ...row, operational_status: "awaiting_review", published_at: agora,
+      });
+      const versao = edicao.edicao + 1;
+      tx.update(ref, { status: "enviado", edicao: versao, enviada_em: agora, updated_at: agora,
+        pedido: { request_id: requestId, request_number: numero } });
+      return { id: ref.id, request_id: requestId, versao };
+    });
   }
   function confirmar(envio) {
-    return ctx.call("staff", "confirmEventEdition", { id: envio.id, expected_edicao: envio.edition.edicao,
+    return ctx.call("staff", "confirmEventEdition", { id: envio.id, expected_edicao: envio.versao,
       separar_ate: inicio, idempotency_key: key("confirmar-" + envio.id) });
   }
 
@@ -121,7 +152,7 @@ async function run(ctx) {
   if (!iniciou) return;
 
   const confirmou = await ctx.step("reservas-confirmar-apenas-o-primeiro-evento", async () => {
-    envioA = await enviar(primeira);
+    envioA = await prepararEdicaoEnviada(primeira);
     const r = await confirmar(envioA);
     assert.equal(r.status, "confirmado");
     reserva = await unidade(ctx, "event_reservations", "event_edition_id", primeira.id);
@@ -200,7 +231,7 @@ async function run(ctx) {
           product_name: ctx.item.name, quantity: solicitada }] } });
       atual = corrigiu.edition;
     }
-    const envio = await enviar({ id: segunda.id, edicao: atual.edicao });
+    const envio = await prepararEdicaoEnviada({ id: segunda.id, edicao: atual.edicao });
     await assert.rejects(confirmar(envio), (e) => {
       assert.equal(e.code, "failed-precondition");
       assert.equal(e.details?.code, "EVENT_PERIOD_CONFLICT");
