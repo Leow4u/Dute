@@ -53,7 +53,7 @@ function parseSuites(raw) {
   assert.ok(typeof raw === "string" && raw.length <= 180, "Seleção inválida.");
   const selected = raw.split(",").map((name) => name.trim());
   assert.ok(
-    selected.every((name) => suites.includes(name) || name === "desempenho-pedidos"),
+    selected.every((name) => suites.includes(name) || name === "desempenho-pedidos" || name === "eventos"),
     "Módulo inválido.",
   );
   assert.equal(new Set(selected).size, selected.length, "Módulo repetido.");
@@ -146,7 +146,7 @@ async function atStage(stage, work) {
 function diagnostic(error) {
   const details = {};
   if (stages.has(error?.auditStage)) details.stage = error.auditStage;
-  const names = [...suites, "foto-de-campo", "executar"];
+  const names = [...suites, "foto-de-campo", "eventos", "executar"];
   for (const frame of String(error?.stack ?? "")
     .split("\n")
     .slice(1)) {

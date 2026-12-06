@@ -188,6 +188,7 @@ test("prova o contador da demanda sintética antes de remover a demanda, sem toc
 test("seleção de módulos aceita apenas valores conhecidos e aplica os sete por padrão", () => {
   const { parseSuites } = require("./executar.cjs");
   assert.deepEqual(parseSuites(""), parseSuites(undefined));
+  assert.deepEqual(parseSuites("eventos"), ["eventos"]);
   assert.deepEqual(parseSuites().slice(-2), ["campo", "fechamento"]);
   assert.equal(parseSuites().length, 7);
   assert.deepEqual(parseSuites(" fechamento, campo "), ["fechamento", "campo"]);
