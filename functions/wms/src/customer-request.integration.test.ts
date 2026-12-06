@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { before, beforeEach, describe, it } from "node:test";
 
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
@@ -71,6 +72,43 @@ describe("limites do pedido do portal", () => {
     assert.equal((await db.collection("client_request_status").get()).size, 1);
   });
 
+  it("repete recibo de pedido anterior aos campos de frete usando a mesma chave e hash", async () => {
+    const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+    const key = "recibo-legado";
+    const id = hash(JSON.stringify({ customer: "ITAU", nonce: key })).slice(0, 32);
+    // Payload canônico gravado pelo contrato anterior à finalidade, UF e CEP de destino.
+    const old = {
+      attachments: [],
+      customer_code: "ITAU",
+      idempotency_key: key,
+      items: [],
+      priority: "normal",
+      type: "solicitacao",
+    };
+    const result = { id: "creq_" + id, request_number: "SOL-100", status: "open" };
+    await db
+      .doc("operational_operations/op_request_" + id)
+      .set({ input_hash: hash(JSON.stringify(old)), result });
+    assert.deepEqual(await pedir({ type: "solicitacao", idempotency_key: key, items: [] }), result);
+    assert.equal((await db.collection("customer_requests").count().get()).data().count, 0);
+  });
+
+  it("rejeita finalidade, UF ou CEP inválidos e dados de frete em um aviso de chegada", async () => {
+    const base = { type: "retirada", idempotency_key: "destino-invalido", items: [item(1)] };
+    for (const changes of [
+      { order_purpose: "reposição" },
+      { destination_state: "XX" },
+      { destination_state: 27 },
+      { destination_postal_code: 12345678 },
+      { destination_postal_code: "00000A00" },
+      { destination_postal_code: "123-45678" },
+      { type: "recebimento", order_purpose: "online_sale" },
+      { type: "solicitacao", destination_state: "AM" },
+    ])
+      await assert.rejects(pedir({ ...base, ...changes }), { code: "invalid-argument" });
+    assert.equal((await db.collection("customer_requests").count().get()).data().count, 0);
+  });
+
   it("acima de 8 anexos, recusa com a mensagem do limite", async () => {
     const anexo = (indice: number) => ({
       file_name: `nota-${indice}.pdf`,
@@ -126,6 +164,39 @@ describe("o pedido de um evento só nasce pelo envio da edição", () => {
     ]);
   });
 
+  it("o cartão do agente conserva a finalidade escolhida e o destino explicitado no endereço", async () => {
+    const id = "msg-entrega";
+    await db
+      .doc("agent_messages/" + id)
+      .set({ user_id: "cli", customer_code: "ITAU", role: "assistant", draft: { tipo: "pedido" } });
+    const criado = (await pedir({
+      type: "retirada",
+      agent_message_id: id,
+      idempotency_key: "clique-cartao",
+      order_purpose: "other_delivery",
+      destination: "Rua São Paulo, 12 · Manaus/AM · CEP 00321-456",
+      items: [item(1)],
+    })) as { id: string };
+    const { decideCustomerRequestTransaction } = await import("./domain/operations.js");
+    const aprovado: Record<string, unknown> = await decideCustomerRequestTransaction(
+      db,
+      { request_id: criado.id, action: "approve", expected_status: "open", idempotency_key: "aprova-cartao" },
+      { uid: "ops", role: "wms" },
+    );
+    for (const path of [
+      "customer_requests/" + criado.id,
+      "client_request_status/" + criado.id,
+      "orders/" + aprovado.order_id,
+    ]) {
+      const doc = await db.doc(path).get();
+      assert.deepEqual(
+        [doc.get("order_purpose"), doc.get("destination_state"), doc.get("destination_postal_code")],
+        ["other_delivery", "AM", "00321456"],
+      );
+    }
+    assert.equal((await db.doc("agent_messages/" + id).get()).get("draft_sent.request_id"), criado.id);
+  });
+
   /**
    * Pede e confere, nesta ordem, que nenhuma solicitação nasceu e que a
    * recusa é a do evento. A contagem vem antes da frase: sem a guarda, o
@@ -156,7 +227,8 @@ describe("o pedido de um evento só nasce pelo envio da edição", () => {
     const comum = (await pedir({ type: "retirada", idempotency_key: "evento-comum", destination: "Hotel Unique", items: [item(1)] })) as { id?: string };
     const nascidas = await db.collection("customer_requests").get();
     assert.deepEqual(nascidas.docs.map((documento) => [documento.id, documento.get("status")]), [[comum.id, "open"]]);
-    assert.equal("event_edition_id" in (nascidas.docs[0]?.data() ?? {}), false);
+    for (const key of ["event_edition_id", "order_purpose", "destination_state", "destination_postal_code"])
+      assert.equal(key in (nascidas.docs[0]?.data() ?? {}), false);
   });
 });
 
@@ -175,6 +247,7 @@ describe("estoque de origem do pedido", () => {
     ]);
     const pedido = {
       customer_code: cliente, type: "retirada", stock_id: "institucional",
+      order_purpose: "online_sale", destination_state: " am ", destination_postal_code: "00123-456",
       idempotency_key: "so-institucional", items: [{ sku_code: "ITAU-2", quantity: 3 }],
     };
     for (const stock_id of ["store", "outro"]) {
@@ -184,7 +257,8 @@ describe("estoque de origem do pedido", () => {
     await assert.rejects(pedir({ ...pedido, items: [{ ...pedido.items[0], stock_id: "store" }] }), { code: "invalid-argument" });
     await assert.rejects(pedir({ ...pedido, items: [{ ...pedido.items[0], client_item_code: "ETIQUETA-ALHEIA" }] }), { code: "failed-precondition" });
     const criado = await pedir(pedido) as { id: string };
-    assert.deepEqual(await pedir(pedido), criado);
+    assert.deepEqual(await pedir({ ...pedido, destination_state: "AM", destination_postal_code: "00123456" }), criado);
+    await assert.rejects(pedir({ ...pedido, order_purpose: "other_delivery" }), { code: "already-exists" });
     const { advanceWarehouseTaskTransaction, decideCustomerRequestTransaction } = await import("./domain/operations.js");
     const aprovado: Record<string, unknown> = await decideCustomerRequestTransaction(db, { request_id: criado.id, action: "approve", expected_status: "open", idempotency_key: "aprovar" }, { uid: "ops", role: "wms" });
     for (const path of [
@@ -193,6 +267,11 @@ describe("estoque de origem do pedido", () => {
       'client_inventory/cinv_ITAU__ITAU-2',
     ]) {
       assert.equal((await db.doc(path).get()).get("stock_id"), "institucional", path);
+    }
+    for (const path of ["customer_requests/" + criado.id, "client_request_status/" + criado.id, "orders/" + aprovado.order_id]) {
+      const doc = await db.doc(path).get();
+      assert.deepEqual([doc.get("order_purpose"), doc.get("destination_state"), doc.get("destination_postal_code")],
+        ["online_sale", "AM", "00123456"], path);
     }
     assert.equal((await balances.doc("legado").get()).get("qty_reserved"), 0);
     assert.equal((await balances.doc("novo").get()).get("qty_reserved"), 3);

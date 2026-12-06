@@ -1,5 +1,9 @@
 import type {
   DocumentData,
+  DocumentReference,
+  DocumentSnapshot,
+  Query,
+  QuerySnapshot,
   Firestore,
   Transaction,
 } from "firebase-admin/firestore";
@@ -104,6 +108,28 @@ export function separatelyReviewedFreight(
   );
 }
 
+/** Reuses only price/period reads at the same transaction snapshot, including concurrent reads. */
+export function freightPriceReads(tx: Transaction) {
+  const docs = new Map<string, Promise<DocumentSnapshot>>();
+  const queries: { query: Query; result: Promise<QuerySnapshot> }[] = [];
+  return {
+    doc(ref: DocumentReference) {
+      const existing = docs.get(ref.path);
+      if (existing) return existing;
+      const result = tx.get(ref);
+      docs.set(ref.path, result);
+      return result;
+    },
+    query(query: Query) {
+      const existing = queries.find((entry) => entry.query.isEqual(query));
+      if (existing) return existing.result;
+      const result = tx.get(query);
+      queries.push({ query, result });
+      return result;
+    },
+  };
+}
+
 export async function wmsFreightCoverage(
   tx: Transaction,
   db: Firestore,
@@ -112,6 +138,7 @@ export async function wmsFreightCoverage(
   request: DocumentData | undefined,
   legacyCustomer: string,
   existingDecision?: DocumentData,
+  reads = freightPriceReads(tx),
 ): Promise<"wms_supply" | null> {
   const customer = text(order.customer_code);
   if (!customer)
@@ -133,14 +160,14 @@ export async function wmsFreightCoverage(
   if (month) {
     const periods = db.collection("billing_periods");
     historical = (
-      await tx.get(
+      await reads.doc(
         periods.doc(
           customer.replace(/[^\w.-]/g, "_").slice(0, 200) + "__" + month,
         ),
       )
     ).data();
     if (!historical && customer === legacyCustomer)
-      historical = (await tx.get(periods.doc(month))).data();
+      historical = (await reads.doc(periods.doc(month))).data();
     if (
       historical &&
       historical.customer_code &&
@@ -193,7 +220,7 @@ export async function wmsFreightCoverage(
   )
     return "wms_supply";
   const config = (
-    await tx.get(
+    await reads.doc(
       db
         .collection("billing_config")
         .doc("customer_" + encodeURIComponent(customer)),
@@ -216,7 +243,7 @@ export async function wmsFreightCoverage(
   );
   if (!applicable.length) return null;
   const prices = db.collection("billing_price_list");
-  const selected = await tx.get(
+  const selected = await reads.query(
     customer === legacyCustomer
       ? prices.where("auto_source", "in", applicable)
       : prices.where("customer_code", "==", customer),

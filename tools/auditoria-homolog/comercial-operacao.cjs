@@ -543,6 +543,8 @@ async function customerFreightRates(ctx) {
     assert.ok(before.stocks.some(s => s.stock_id === ctx.institutionalId));
     const saved=await ctx.call("comercial","saveFreightRates",{...scope,expected_version:0,rates:[table]});
     assert.equal(saved.version,1); assert.deepEqual(saved.rates,[table]);
+    const retry=await ctx.call("comercial","saveFreightRates",{...scope,expected_version:0,rates:[table]});
+    assert.equal(retry.version,1);
     await assert.rejects(ctx.call("comercial","saveFreightRates",{...scope,expected_version:0,rates:[]}),e => e.code==="aborted");
   },"comercial")) return;
   await ctx.step("financeiro-apura-fracionado-por-peso-do-pedido",async()=>{

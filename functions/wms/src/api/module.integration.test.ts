@@ -216,12 +216,14 @@ test("retirada pela API passa com o saldo zerado que a guarda deixa no RECEBIMEN
   await advanceWarehouseTaskTransaction(db, { task_uid: `putaway:${guarda.id}`, expected_status: "planned", operation: { destination_location_id: "A1" }, idempotency_key: "dock-putaway" }, { uid: "wms-1", role: "wms", name: "Armazém" });
   assert.deepEqual(await saldos("SKU-R"), { A1: [4, 0, "available"], RECEBIMENTO: [0, 0, "empty"] });
 
-  const pedido = await run("POST", "/pedidos", { customer_code: "A", type: "retirada", title: "Retirada pela API", items: [{ sku_code: "SKU-R", quantity: 3 }] }, {}, "dock-request");
+  const pedido = await run("POST", "/pedidos", { customer_code: "A", type: "retirada", title: "Retirada pela API", order_purpose: "other_delivery", destination_state: "se", destination_postal_code: "00123-456", items: [{ sku_code: "SKU-R", quantity: 3 }] }, {}, "dock-request");
   const requestId = String(pedido.id);
   assert.deepEqual(await reservas(requestId), [["A1", 3]]);
   // A aprovação pela API confere o saldo do mesmo jeito.
   await run("PATCH", "/pedidos/{id}", { action: "approve", expected_status: "open" }, { id: requestId }, "dock-approve");
-  assert.equal((await run("GET", "/pedidos/{id}", undefined, { id: requestId })).data.status, "approved");
+  const read = (await run("GET", "/pedidos/{id}", undefined, { id: requestId })).data;
+  assert.deepEqual([read.status, read.order_purpose, read.destination_state, read.destination_postal_code],
+    ["approved", "other_delivery", "SE", "00123456"]);
 });
 
 test("retirada pela API confere só o saldo livre: o local sem posição passa como no portal, a área de passagem fica de fora, a prateleira de outra zona recusa", async () => {

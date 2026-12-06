@@ -57,8 +57,7 @@ type ProductFormValues = z.infer<typeof productSchema>;
 
 /**
  * O nome no padrão de 06/11/2026: o tamanho fica no campo Tamanho e o nome é
- * o mesmo em todos os tamanhos. O formulário recusa antes de enviar, na
- * criação e quando o nome ou o tamanho mudam na edição (problemaDoNomeNoCadastro).
+ * o mesmo em todos os tamanhos. A edição valida quando o nome ou o tamanho muda.
  */
 function productSchemaFor(product?: { produto?: unknown; tamanho?: unknown }) {
   return productSchema.superRefine((dados, ctx) => {
@@ -216,7 +215,7 @@ export default function Products() {
             {...troca.props}
           >
             <ConteudoEmTroca trocando={lista.trocando}>
-            <table aria-label="Cadastro de produtos" className="tabela-registros w-full text-sm text-left">
+            <table aria-label="Cadastro de produtos" className="tabela-registros tabela-cadastro-produtos w-full text-sm text-left">
               <thead className="text-xs text-muted-foreground uppercase border-b border-border/80 bg-card">
                 <tr>
                   <th scope="col" className="px-5 py-4 font-medium">Cod. cliente</th>

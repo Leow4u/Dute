@@ -1,3 +1,4 @@
+import { legacyOperationalFreight } from "../api/shared/order-freight-charge.js";
 import { createHash } from "node:crypto";
 import {
   FieldPath,
@@ -12,6 +13,7 @@ import { HttpsError } from "firebase-functions/https";
 import { z } from "genkit";
 import {
   freightMonth,
+  freightPriceReads,
   freightRequest,
   wmsFreightCoverage,
 } from "../api/shared/freight-supply.js";
@@ -168,11 +170,17 @@ export function publicOrderFreight(
         ? "dutelog"
         : null;
   const selected = mode.safeParse(op.mode);
+  const transportMode = selected.success ? selected.data : legacy;
   return {
-    mode: selected.success ? selected.data : legacy,
-    carrier: text(shipment.carrier) || text(op.carrier) || null,
+    mode: transportMode,
+    carrier:
+      transportMode === "pickup"
+        ? null
+        : text(shipment.carrier) || text(op.carrier) || null,
     tracking_code:
-      text(op.tracking_code) || text(shipment.tracking_code) || null,
+      text(op.tracking_code) ||
+      (transportMode !== "pickup" && text(shipment.tracking_code)) ||
+      null,
     status: orderFreightStatus(order, shipment),
   };
 }
@@ -206,6 +214,7 @@ async function load(
   db: Firestore,
   snap: DocumentSnapshot,
   actor: Actor,
+  reads = freightPriceReads(tx),
 ) {
   if (!snap.exists) throw new HttpsError("not-found", "Pedido não encontrado.");
   const id = snap.id,
@@ -224,7 +233,27 @@ async function load(
     await Promise.all([
       tx.get(shipRef),
       tx.get(financeRef),
-      tx.get(db.collection("packages").where("order_id", "==", id)),
+      tx.get(
+        db
+          .collection("packages")
+          .where("order_id", "==", id)
+          .select(
+            "customer_code",
+            "stock_id",
+            "status",
+            "cancelled_at",
+            "canceled_at",
+            "weight_kg",
+            "gross_weight_kg",
+            "length_cm",
+            "height_cm",
+            "width_cm",
+            "length_m",
+            "height_m",
+            "width_m",
+            "volume_m3",
+          ),
+      ),
       freightRequest(tx, db, id, order)
         .then((request) => ({ request, problem: null as string | null }))
         .catch((error: unknown) => {
@@ -277,7 +306,12 @@ async function load(
   const manual = normalizedMeasures(order.freight?.measurements),
     pack = normalizedMeasures(packageFreightMeasures(packages)),
     measures = effectiveMeasures(pack, manual);
+  const historical =
+    canReview && lockedReason && order.entrega?.demanda
+      ? await legacyOperationalFreight(tx, db, id, order)
+      : "none";
   const covered =
+    historical === "none" &&
     canReview &&
     !origin.problem &&
     (await wmsFreightCoverage(
@@ -288,9 +322,10 @@ async function load(
       request,
       LEGACY_BILLING_CUSTOMER,
       finance,
+      reads,
     )) === "wms_supply";
   const quote =
-    canReview && !origin.problem
+    canReview && !origin.problem && historical === "none"
       ? await quoteOrderFreight(
           tx,
           db,
@@ -301,6 +336,7 @@ async function load(
           measures,
           LEGACY_BILLING_CUSTOMER,
           covered,
+          reads,
         )
       : null;
   const place = freightDestination(order, request);
@@ -752,6 +788,7 @@ type PageToken = {
   month: string;
   stream: number;
   id: string;
+  position?: string | [number, number];
 };
 function readPageToken(
   value: string | null | undefined,
@@ -767,7 +804,18 @@ function readPageToken(
       Number.isInteger(token.stream) &&
       token.stream >= 0 &&
       token.stream < streams.length &&
-      (token.id === "" || key.safeParse(token.id).success)
+      (token.id === "" || key.safeParse(token.id).success) &&
+      (token.position === undefined ||
+        (streams[token.stream].timestamp
+          ? Array.isArray(token.position) &&
+            token.position.length === 2 &&
+            Number.isSafeInteger(token.position[0]) &&
+            token.position[0] >= -62135596800 &&
+            token.position[0] <= 253402300799 &&
+            Number.isInteger(token.position[1]) &&
+            token.position[1] >= 0 &&
+            token.position[1] < 1e9
+          : typeof token.position === "string" && token.position.length <= 256))
     )
       return token;
   } catch {
@@ -793,77 +841,131 @@ export async function listOrderFreightsFor(
   const [year, m] = month.split("-").map(Number),
     from = new Date(`${month}-01T00:00:00-03:00`),
     to = new Date(Date.UTC(year, m, 1, 3));
-  return db.runTransaction(async (tx) => {
-    const docs: DocumentSnapshot[] = [];
-    let stream = cursor.stream,
-      last = cursor.id,
-      inspected = 0;
-    const orders = db.collection("orders");
-    while (stream < streams.length && docs.length < limit && inspected < 200) {
-      const { field, timestamp } = streams[stream];
-      // Text dates from older imports may carry an offset or only a local date.
-      const low = timestamp
-        ? Timestamp.fromDate(from)
-        : new Date(from.getTime() - 86400000).toISOString().slice(0, 10);
-      const high = timestamp
-        ? Timestamp.fromDate(to)
-        : new Date(to.getTime() + 86400000).toISOString().slice(0, 10);
-      let query = orders
-        .where("customer_code", "==", customer)
-        .where(field, ">=", low)
-        .where(field, "<", high)
-        .orderBy(field, "desc")
-        .orderBy(FieldPath.documentId(), "desc");
-      if (last) {
-        const after = await tx.get(orders.doc(last));
-        if (
-          !after.exists ||
-          after.get("customer_code") !== customer ||
-          after.get(field) == null
-        )
-          throw new HttpsError(
-            "failed-precondition",
-            "A página mudou. Atualize a lista.",
+  return db.runTransaction(
+    async (tx) => {
+      const docs: DocumentSnapshot[] = [];
+      const reads = freightPriceReads(tx);
+      let position = cursor.position;
+      let stream = cursor.stream,
+        last = cursor.id,
+        inspected = 0;
+      const orders = db.collection("orders");
+      while (
+        stream < streams.length &&
+        docs.length < limit &&
+        inspected < 200
+      ) {
+        const { field, timestamp } = streams[stream];
+        // Text dates from older imports may carry an offset or only a local date.
+        const low = timestamp
+          ? Timestamp.fromDate(from)
+          : new Date(from.getTime() - 86400000).toISOString().slice(0, 10);
+        const high = timestamp
+          ? Timestamp.fromDate(to)
+          : new Date(to.getTime() + 86400000).toISOString().slice(0, 10);
+        let query = orders
+          .where("customer_code", "==", customer)
+          .where(field, ">=", low)
+          .where(field, "<", high)
+          .orderBy(field, "desc")
+          .orderBy(FieldPath.documentId(), "desc")
+          .select(
+            "customer_code",
+            "stock_id",
+            "stock_name",
+            "order_number",
+            "num_pedido",
+            "created_at",
+            "data_solic",
+            "status",
+            "cancelled_at",
+            "canceled_at",
+            "entrega",
+            "freight",
+            "shipment_id",
+            "package_count",
+            "customer_request_id",
+            "order_purpose",
+            "source",
+            "canal",
+            "channel",
+            "sales_channel",
+            "event_edition_id",
+            "title",
+            "destination",
+            "destino",
+            "destination_state",
+            "destination_address",
+            "destination_postal_code",
+            "destination_cep",
+            "destination_zip",
           );
-        query = query.startAfter(after);
+        if (last && position !== undefined) {
+          const value =
+            typeof position === "string"
+              ? position
+              : new Timestamp(position[0], position[1]);
+          query = query.startAfter(value, last);
+        } else if (last) {
+          // Compatibility with a cursor issued before its sort value was included.
+          const after = await tx.get(orders.doc(last));
+          if (
+            !after.exists ||
+            after.get("customer_code") !== customer ||
+            after.get(field) == null
+          )
+            throw new HttpsError(
+              "failed-precondition",
+              "A página mudou. Atualize a lista.",
+            );
+          query = query.startAfter(after);
+        }
+        const batchSize = Math.min(100, Math.max(limit - docs.length, 10));
+        const rows = await tx.get(query.limit(batchSize));
+        let consumed = 0;
+        for (const d of rows.docs) {
+          inspected++;
+          consumed++;
+          last = d.id;
+          const sortValue = d.get(field);
+          position =
+            typeof sortValue === "string"
+              ? sortValue
+              : [sortValue.seconds, sortValue.nanoseconds];
+          if (
+            field === "data_solic" &&
+            freightMonth(d.get("created_at")) !== null
+          )
+            continue;
+          if (freightMonth(d.get(field)) === month) docs.push(d);
+          if (docs.length >= limit || inspected >= 200) break;
+        }
+        if (consumed === rows.size && rows.size < batchSize) {
+          stream++;
+          last = "";
+          position = undefined;
+        }
       }
-      const batchSize = Math.min(100, Math.max(limit - docs.length, 10));
-      const rows = await tx.get(query.limit(batchSize));
-      let consumed = 0;
-      for (const d of rows.docs) {
-        inspected++;
-        consumed++;
-        last = d.id;
-        if (
-          field === "data_solic" &&
-          freightMonth(d.get("created_at")) !== null
-        )
-          continue;
-        if (freightMonth(d.get(field)) === month) docs.push(d);
-        if (docs.length >= limit || inspected >= 200) break;
-      }
-      if (consumed === rows.size && rows.size < batchSize) {
-        stream++;
-        last = "";
-      }
-    }
-    const items = await Promise.all(
-      docs.map(async (doc) => {
-        const l = await load(tx, db, doc, actor);
-        return view(l, actor);
-      }),
-    );
-    const next_cursor =
-      stream < streams.length
-        ? Buffer.from(
-            JSON.stringify({
-              customer,
-              month,
-              stream,
-              id: last,
-            } satisfies PageToken),
-          ).toString("base64url")
-        : null;
-    return { items, next_cursor };
-  });
+      const items = await Promise.all(
+        docs.map(async (doc) => {
+          const l = await load(tx, db, doc, actor, reads);
+          return view(l, actor);
+        }),
+      );
+      const next_cursor =
+        stream < streams.length
+          ? Buffer.from(
+              JSON.stringify({
+                customer,
+                month,
+                stream,
+                id: last,
+                position,
+              } satisfies PageToken),
+            ).toString("base64url")
+          : null;
+      return { items, next_cursor };
+    },
+    { readOnly: true },
+  );
 }

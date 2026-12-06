@@ -1,3 +1,8 @@
+import {
+  BRAZIL_STATES,
+  explicitDestination,
+  isOrderPurpose,
+} from "../api/shared/order-destination.js";
 import type {
   DocumentData,
   Firestore,
@@ -5,6 +10,7 @@ import type {
 } from "firebase-admin/firestore";
 import {
   freightMonth,
+  freightPriceReads,
   isStoreReplenishment,
   supplyRoute,
   wmsFreightCoverage,
@@ -29,6 +35,7 @@ export type FreightMeasures = Partial<
 export type FreightQuote = {
   status:
     | "calculated"
+    | "missing_destination"
     | "missing_rate"
     | "missing_measure"
     | "ambiguous"
@@ -126,21 +133,18 @@ export function packageFreightMeasures(
   };
 }
 
-const ufs =
-  /\b(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)\b/g;
+function uniqueDestination(values: (string | null)[]) {
+  const present = new Set(
+    values.filter((value): value is string => value !== null),
+  );
+  return present.size === 1 ? [...present][0] : null;
+}
+
 export function freightDestination(
   order: DocumentData,
   request?: DocumentData,
 ) {
-  const raw = [
-    request?.destination_state,
-    order.destination_state,
-    order.destination_address?.state,
-    order.entrega?.uf,
-  ]
-    .map(clean)
-    .filter(Boolean);
-  const dest = [
+  const addresses = [
     request?.destination,
     order.destination,
     order.destino,
@@ -148,19 +152,16 @@ export function freightDestination(
   ]
     .map(clean)
     .filter(Boolean);
-  const stateMatches = new Set<string>();
-  for (const field of raw.length ? raw : dest) {
-    // Em endereço livre, considere siglas de UF no fim/antes do CEP, não preposições como "PAra" e "se".
-    const stateText = raw.length
-      ? field.toUpperCase()
-      : (field.match(
-          /(?:^|[,/\s-])([A-Z]{2})(?=$|\s*[,/-]?\s*\d{5}-?\d{3}\b)/,
-        )?.[1] ?? "");
-    for (const code of stateText.match(ufs) ?? []) stateMatches.add(code);
-    const route = supplyRoute([field]);
-    if (route) stateMatches.add(route === "abastecimento_sp" ? "SP" : "RJ");
-  }
-  const rawPostal = [
+  const parsed = addresses.map(explicitDestination);
+  const states = [
+    request?.destination_state,
+    order.destination_state,
+    order.destination_address?.state,
+    order.entrega?.uf,
+  ]
+    .map(clean)
+    .filter(Boolean);
+  const postals = [
     request?.destination_postal_code,
     request?.destination_zip,
     request?.destination_cep,
@@ -173,26 +174,64 @@ export function freightDestination(
   ]
     .map(clean)
     .filter(Boolean);
-  const postal = new Set(
-    (rawPostal.length ? rawPostal : dest).flatMap((s) =>
-      [...s.matchAll(/\b(\d{5})-?(\d{3})\b/g)].map((m) => m[1] + m[2]),
-    ),
-  );
-  return {
-    state: stateMatches.size === 1 ? [...stateMatches][0] : null,
-    postal: postal.size === 1 ? [...postal][0] : null,
-  };
+  let state = states.length
+    ? uniqueDestination(
+        states.map(
+          (v) => BRAZIL_STATES.find((uf) => uf === v.toUpperCase()) ?? null,
+        ),
+      )
+    : uniqueDestination(parsed.map((address) => address.state));
+  // No legado, lojas pelo nome da cidade eram destinos válidos às tarifas de abastecimento.
+  // Só aceite o nome de loja/cidade inteiro. Ruas e bairros homônimos não identificam uma UF.
+  if (
+    !state &&
+    !states.length &&
+    !parsed.some((a) => a.state) &&
+    !isOrderPurpose(order.order_purpose) &&
+    !isOrderPurpose(request?.order_purpose)
+  ) {
+    const names = addresses
+      .map(normalized)
+      .filter((v) =>
+        /^(?:(?:loja|agencia|filial|unidade)\s*(?:[-·:]\s*)?)?(sao paulo|rio de janeiro)$/.test(
+          v,
+        ),
+      );
+    const legacy = supplyRoute(names);
+    state =
+      legacy === "abastecimento_sp"
+        ? "SP"
+        : legacy === "abastecimento_rj"
+          ? "RJ"
+          : null;
+  }
+  const postal = postals.length
+    ? uniqueDestination(
+        postals.map((v) =>
+          /^\d{5}-?\d{3}$/.test(v) ? v.replace("-", "") : null,
+        ),
+      )
+    : uniqueDestination(parsed.map((address) => address.postal));
+  return { state, postal };
 }
 
-function purposeOf(o: DocumentData, r?: DocumentData): FreightRate["purpose"] {
+function purposeOf(
+  order: DocumentData,
+  request?: DocumentData,
+): FreightRate["purpose"] {
+  const explicit = isOrderPurpose(order.order_purpose)
+    ? order.order_purpose
+    : request?.order_purpose;
+  if (isOrderPurpose(explicit)) {
+    if (explicit === "online_sale") return "online";
+    return explicit === "store_replenishment" ? "replenishment" : "delivery";
+  }
   const channels = [
-    o.order_purpose,
-    r?.order_purpose,
-    o.source,
-    o.canal,
-    o.channel,
-    r?.channel,
-    o.sales_channel,
+    order.source,
+    order.canal,
+    order.channel,
+    request?.channel,
+    order.sales_channel,
   ].map(normalized);
   if (
     channels.some((s) =>
@@ -200,7 +239,7 @@ function purposeOf(o: DocumentData, r?: DocumentData): FreightRate["purpose"] {
     )
   )
     return "online";
-  return isStoreReplenishment(o, r) ? "replenishment" : "delivery";
+  return isStoreReplenishment(order, request) ? "replenishment" : "delivery";
 }
 export function quoteFromRateBook(
   rates: FreightRate[],
@@ -232,7 +271,7 @@ export function quoteFromRateBook(
   const best = possible[0];
   if (!best) return blank("missing_rate");
   if ((best.destination_state && !state) || (best.postal_from && !postal))
-    return blank("missing_rate");
+    return blank("missing_destination");
   if (possible[1] && specificity(best) === specificity(possible[1]))
     return blank("ambiguous");
   const basis = best.basis;
@@ -262,7 +301,7 @@ export function quoteFromRateBook(
 
 /** Para o abastecimento já cobrado na armazenagem, use a mesma linha e data-base do fechamento. */
 async function quoteSupply(
-  tx: Transaction,
+  reads: ReturnType<typeof freightPriceReads>,
   db: Firestore,
   customer: string,
   legacy: string,
@@ -282,10 +321,10 @@ async function quoteSupply(
   if (!route || !month) return base;
   const periods = db.collection("billing_periods");
   let period = (
-    await tx.get(periods.doc(billingDocumentId(customer, month)))
+    await reads.doc(periods.doc(billingDocumentId(customer, month)))
   ).data();
   if (!period && customer === legacy)
-    period = (await tx.get(periods.doc(month))).data();
+    period = (await reads.doc(periods.doc(month))).data();
   if (period?.customer_code && period.customer_code !== customer) return base;
   let price: unknown;
   let rateName: string | null = null;
@@ -299,12 +338,12 @@ async function quoteSupply(
   } else {
     const prices = db.collection("billing_price_list");
     const [list, config] = await Promise.all([
-      tx.get(
+      reads.query(
         customer === legacy
           ? prices.where("auto_source", "==", route)
           : prices.where("customer_code", "==", customer),
       ),
-      tx.get(
+      reads.doc(
         db
           .collection("billing_config")
           .doc("customer_" + encodeURIComponent(customer)),
@@ -326,7 +365,7 @@ async function quoteSupply(
     const row = rows[0];
     rateName = clean(row.item);
     if (clean(row.lpu_item_id)) {
-      const tables = await tx.get(
+      const tables = await reads.query(
         db
           .collection(COMERCIAL_PRICE_TABLES)
           .where("customer_code", "==", customer),
@@ -375,6 +414,7 @@ export async function quoteOrderFreight(
   measures: FreightMeasures = {},
   legacy = LEGACY_CUSTOMER_CODE,
   covered?: boolean,
+  reads = freightPriceReads(tx),
 ): Promise<FreightQuote> {
   if (
     order.cancelled_at ||
@@ -387,9 +427,21 @@ export async function quoteOrderFreight(
   const totals = packageFreightMeasures(packages);
   for (const k of ["weight_kg", "volume_m3", "length_cm"] as const)
     if (valid(measures[k])) totals[k] = measures[k];
-  if (covered ?? (await wmsFreightCoverage(tx, db, id, order, request, legacy)))
-    return quoteSupply(
+  if (
+    covered ??
+    (await wmsFreightCoverage(
       tx,
+      db,
+      id,
+      order,
+      request,
+      legacy,
+      undefined,
+      reads,
+    ))
+  )
+    return quoteSupply(
+      reads,
       db,
       customer,
       legacy,
@@ -399,7 +451,7 @@ export async function quoteOrderFreight(
     );
   if (order.freight?.mode === "pickup" || order.entrega?.modo === "retirada")
     return blank("not_applicable");
-  const book = await tx.get(db.collection(freightRateBooks).doc(customer));
+  const book = await reads.doc(db.collection(freightRateBooks).doc(customer));
   return quoteFromRateBook(
     book.get("rates") ?? [],
     book.get("version") ?? 0,

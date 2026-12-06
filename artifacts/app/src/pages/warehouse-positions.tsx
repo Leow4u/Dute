@@ -497,7 +497,7 @@ export default function WarehousePositionsPage() {
       ) : null}
 
       {!loading && !falhou && !empty ? (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="grid grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1fr)_320px]">
           <section className="overflow-hidden rounded-lg border border-border bg-card">
             <div className="flex flex-col gap-3 border-b border-border/60 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-end">
               <div className="flex min-w-0 flex-1 flex-col gap-1">

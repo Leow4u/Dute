@@ -1,3 +1,4 @@
+import { legacyOperationalFreight } from "../api/shared/order-freight-charge.js";
 import { separatelyReviewedFreight, isStoreReplenishment, supplyRoute, supplyRoutes } from "../api/shared/freight-supply.js";
 import type {
   DocumentData,
@@ -305,7 +306,7 @@ export function supplyOrders(
       (o) => !cancelled(o) && (!request || stockOf(o) === stockOf(request)),
     );
     if (candidate.orders.length && !valid.length) continue;
-    if (valid.some(o => o.separatelyReviewedFreight)) continue;
+    if (valid.some(o => o.separatelyReviewedFreight || o.legacyOperationalFreight === "billed")) continue;
     const order = valid[0] ?? request!;
     if (!isStoreReplenishment(order, request)) continue;
     const date = instant(
@@ -328,6 +329,7 @@ export function supplyOrders(
       continue;
     }
     if (
+      valid.some(o => o.legacyOperationalFreight === "uncertain") ||
       maxSupplyWeightKg !== undefined &&
       valid.some(
         (o) => (weights.get(key(stockOf(o), o.id)) ?? 0) > maxSupplyWeightKg,
@@ -343,7 +345,7 @@ export function supplyOrders(
   const metrics: Record<string, number> = {},
     evidence: Record<string, BillingSourceEvidence> = {};
   const description =
-    "Um lançamento por pedido com serviço e destino identificados, na data da solicitação ou da criação do pedido.";
+    "Um lançamento por pedido com serviço e destino identificados, na data da solicitação ou da criação do pedido. Cobranças anteriores de transporte sem discriminação exigem conferência.";
   const limitDescription = maxSupplyWeightKg === undefined
     ? ""
     : ` Pedidos com peso medido acima de ${maxSupplyWeightKg.toLocaleString("pt-BR", { maximumFractionDigits: 20 })} kg exigem conferência.`;
@@ -512,6 +514,7 @@ export async function readBillingOperationalSources(
       "destination",
       "destino",
       "entrega.destino",
+      "entrega.demanda",
       "created_at",
       "data_solic",
       "cancelled_at",
@@ -565,10 +568,11 @@ export async function readBillingOperationalSources(
       requests = union(createdRequests, olderRequests);
 
     const reqById = new Map(requests.map((r) => [r.id, r]));
+    const reqByOrder = new Map(requests.map(r => [text(r.order_id || r.created_entities?.order_id), r]));
     const relevant = orders
       .filter(
         (o) =>
-          isStoreReplenishment(o, reqById.get(text(o.customer_request_id))) &&
+          isStoreReplenishment(o, reqById.get(text(o.customer_request_id)) ?? reqByOrder.get(o.id)) &&
           !cancelled(o),
       )
       .map((o) => o.id);
@@ -579,6 +583,12 @@ export async function readBillingOperationalSources(
     // A decisão autorizada antes da contratação de uma tarifa não muda de origem.
     for(const order of orders) order.separatelyReviewedFreight =
       separatelyReviewedFreight(byOrder.get(order.id), order.id, customer, stockOf(order));
+    const candidates = orders.filter(o => o.entrega?.demanda && !o.separatelyReviewedFreight);
+    for(let i=0;i<candidates.length;i+=20){
+      await Promise.all(candidates.slice(i,i+20).map(async o => {
+        o.legacyOperationalFreight = await legacyOperationalFreight(tx,db,o.id,{...o,customer_code:customer});
+      }));
+    }
     if (maxSupplyWeightKg === undefined) return supplyOrders(period, orders, requests, []);
     const packs = await related(
       base("packages"),

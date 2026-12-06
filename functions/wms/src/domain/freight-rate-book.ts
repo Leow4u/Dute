@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { z } from "genkit";
 import { HttpsError } from "firebase-functions/https";
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
@@ -193,6 +194,14 @@ export async function saveFreightRatesFor(
     )
       return invalid("Um dos estoques não pertence ao cliente.");
     const current = Number(doc.get("version") ?? 0);
+    // Resposta perdida depois da gravação: a mesma edição já produziu sua versão.
+    if (
+      expected_version + 1 === current &&
+      doc.get("updated_by") === actor.uid &&
+      isDeepStrictEqual(doc.get("rates"), rates)
+    ) {
+      return { version: current, rates, stocks };
+    }
     if (expected_version !== current)
       throw new HttpsError(
         "aborted",

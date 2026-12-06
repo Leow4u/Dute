@@ -1,3 +1,4 @@
+import { requestFreightFields, requestFreightIssue } from "./domain/request-freight-fields.js";
 import { localDepotHandlers } from "./local-depot-callables.js";
 import { assertStockAccess as authorizeCustomerStock } from "./domain/customer-stocks.js";
 import { armazenagemApi } from "./api/module.js";
@@ -470,7 +471,7 @@ const MAX_ITENS_DO_PEDIDO = 100;
 const MAX_ANEXOS_DO_PEDIDO = 8;
 
 const CreateCustomerRequestSchema = z.object({
-  order_purpose: z.literal("store_replenishment").optional(),
+  ...requestFreightFields.shape,
   stock_id: z.string().trim().min(1).max(200).optional(),
   type: z.string().default("solicitacao"),
   priority: z.string().default("normal"),
@@ -6841,7 +6842,7 @@ function problemaDoPedido(error: z.ZodError): string {
   const limite = error.issues.find(
     (issue) => issue.code === "too_big" && issue.path.length === 1 && (issue.path[0] === "items" || issue.path[0] === "attachments"),
   );
-  return limite?.message ?? "Pedido inválido: confira os itens e tente de novo.";
+  return limite?.message ?? requestFreightIssue(error.issues[0]?.path[0]) ?? "Pedido inválido: confira os itens e tente de novo.";
 }
 
 /**

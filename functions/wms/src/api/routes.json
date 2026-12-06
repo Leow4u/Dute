@@ -188,6 +188,18 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "order_purpose": {
+          "type": "string",
+          "enum": ["store_replenishment", "online_sale", "other_delivery"]
+        },
+        "destination_state": {
+          "type": "string",
+          "description": "Sigla da UF de destino"
+        },
+        "destination_postal_code": {
+          "type": "string",
+          "pattern": "^\\d{5}-?\\d{3}$"
+        },
         "customer_code": {
           "type": "string",
           "minLength": 1,

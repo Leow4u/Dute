@@ -1,7 +1,7 @@
-import { type DocumentData, type Firestore, type Transaction } from "firebase-admin/firestore";
+import type { DocumentData, Firestore, Transaction } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/https";
 import { freightRequest, wmsFreightCoverage } from "../api/shared/freight-supply.js";
-import { type BillingOrderFreight } from "../billing.js";
+import type { BillingOrderFreight } from "../billing.js";
 import { LEGACY_BILLING_CUSTOMER } from "./billing-scope.js";
 
 function cancelled(row: DocumentData | undefined) {
@@ -33,10 +33,10 @@ export async function readBillingOrderFreights(
     // A demanda antiga às vezes tem o vínculo só do lado da Operação. A NF operacional tem prioridade.
     const [orders, demands, services] = await Promise.all([
       tx.getAll(...ids.map((id) => db.collection("orders").doc(id))),
-      tx.get(db.collection("demands").where("pedido_wms.order_id", "in", ids).select("pedido_wms.order_id")),
-      tx.get(db.collection("service_orders").where("pedido_wms.order_id", "in", ids).select("pedido_wms.order_id")),
+      tx.get(db.collection("demands").where("pedido_wms.order_id", "in", ids).select("customer_code","stock_id","pedido_wms.order_id")),
+      tx.get(db.collection("service_orders").where("pedido_wms.order_id", "in", ids).select("customer_code","stock_id","pedido_wms.order_id")),
     ]);
-    const assigned = new Set([...demands.docs, ...services.docs].map((d) => d.get("pedido_wms.order_id")));
+    const assigned = [...demands.docs, ...services.docs].filter(d => d.get("customer_code") === customer);
     const eligible = await Promise.all(
       group.map(async (doc, i): Promise<BillingOrderFreight | null> => {
         const record = doc.data(),
@@ -53,7 +53,10 @@ export async function readBillingOrderFreights(
             "failed-precondition",
             "Confira o cliente, o estoque e o valor da revisão de frete antes de emitir a fatura.",
           );
-        if (cancelled(order) || assigned.has(doc.id) || order.entrega?.demanda || order.entrega?.os_numeros?.length) return null;
+        const related = assigned.filter(d => d.get("pedido_wms.order_id") === doc.id);
+        if (related.some(d => d.get("stock_id") != null && d.get("stock_id") !== record.stock_id))
+          throw new HttpsError("failed-precondition", "A ordem de serviço e o frete têm estoques de origem diferentes.");
+        if (cancelled(order) || related.length || order.entrega?.demanda || order.entrega?.os_numeros?.length) return null;
         const mode = order.freight?.mode;
         if (mode !== "carrier" && (mode !== "dutelog" || order.entrega?.modo === "dutelog")) return null;
         const shipmentId = order.shipment_id ?? "ship_" + doc.id.replace(/[^\w.-]/g, "_").slice(0, 900);

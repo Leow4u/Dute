@@ -122,3 +122,5 @@ export function estagioDoCadastro(value: unknown): EstagioCadastro {
 }
 
 export { API_PERMISSIONS, API_SCOPES, scopesNeedCustomers, type ApiScope, type WritePolicy } from "./api-permissions.js";
+
+export { BRAZIL_STATES, ORDER_PURPOSES, explicitDestination, isOrderPurpose, type OrderPurpose } from "./order-destination.js";

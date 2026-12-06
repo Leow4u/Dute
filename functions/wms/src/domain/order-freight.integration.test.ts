@@ -35,16 +35,14 @@ beforeEach(async () => {
     `http://${host}/emulator/v1/projects/${projectId}/databases/(default)/documents`,
     { method: "DELETE" },
   );
-  await db
-    .doc("orders/" + id)
-    .set({
-      customer_code: customer,
-      order_number: "DEM-1",
-      source: "online",
-      status: "EM_EXPEDICAO",
-      created_at: when,
-      destination_state: "SP",
-    });
+  await db.doc("orders/" + id).set({
+    customer_code: customer,
+    order_number: "DEM-1",
+    source: "online",
+    status: "EM_EXPEDICAO",
+    created_at: when,
+    destination_state: "SP",
+  });
 });
 after(async () => {
   await deleteApp(app);
@@ -162,14 +160,12 @@ describe("frete único do pedido e revisão", () => {
     assert.equal((await get(fin)).finance?.quote?.status, "missing_measure");
     await save(0, { measurements: { weight_kg: 2.5 } });
     assert.equal((await get(fin)).finance?.quote?.amount_cents, 575);
-    await db
-      .doc("packages/P-1")
-      .set({
-        order_id: id,
-        customer_code: customer,
-        stock_id: "store",
-        weight_kg: 3,
-      });
+    await db.doc("packages/P-1").set({
+      order_id: id,
+      customer_code: customer,
+      stock_id: "store",
+      weight_kg: 3,
+    });
     const calc = await get(fin);
     assert.equal(calc.freight.measurements.weight_kg, 3);
     assert.equal(calc.freight.manual_measurements.weight_kg, 2.5);
@@ -257,29 +253,62 @@ describe("frete único do pedido e revisão", () => {
       ["abastecimento_sp"],
     );
     assert.equal(closed.metrics.abastecimento_sp, 0);
-    await db
-      .doc("billing_periods/Distribuidora_de_Exemplo__2026-03")
-      .set({
-        customer_code: customer,
-        review_snapshot: {
-          evidence: {
-            abastecimento_sp: {
-              references: [{ id, stock_id: "store", quantity: 1 }],
-            },
+    await db.doc("billing_periods/Distribuidora_de_Exemplo__2026-03").set({
+      customer_code: customer,
+      review_snapshot: {
+        evidence: {
+          abastecimento_sp: {
+            references: [{ id, stock_id: "store", quantity: 1 }],
           },
         },
-      });
+      },
+    });
     assert.equal((await get(fin)).finance?.covered_by_wms, true);
+  });
+  it("exclui o frete já faturado pela OS, sinaliza a tarifa incerta e libera após estorno registrado", async () => {
+    const number = "10630",
+      invoice = db.doc("faturas/teste-frete"),
+      revision = db.doc("quotes/10630/revisoes/1");
+    await ref().update({
+      source: "wms",
+      order_purpose: "store_replenishment",
+      entrega: { demanda: number },
+    });
+    await db.doc("demands/" + number).set({
+      customer_code: customer,
+      pedido_wms: { order_id: id },
+      faturamento: { fatura_id: invoice.id },
+      etapa: "faturada",
+    });
+    await invoice.set({
+      customer_code: customer,
+      status: "emitida",
+      demandas: [{ numero: number, rv: 1, valor_cents: 317 }],
+    });
+    await revision.set({
+      customer_code: customer,
+      total_cents: 317,
+      linhas: [{ item: "Transporte do pedido", total_cents: 317 }],
+    });
+    const read = () =>
+      readBillingOperationalSources(db, undefined, customer, "2026-03", [
+        "abastecimento_sp",
+      ]);
+    assert.equal((await read()).metrics.abastecimento_sp, 0);
+    await revision.update({ linhas: [] });
+    const unknown = await read();
+    assert.equal(unknown.evidence.abastecimento_sp.status, "unavailable");
+    assert.equal(unknown.metrics.abastecimento_sp, undefined);
+    await invoice.update({ status: "cancelada" });
+    assert.equal((await read()).metrics.abastecimento_sp, 1);
   });
   it("congela valores aprovados para medição em aprovação e NF sem impedir demais leituras", async () => {
     await ref().update({ entrega: { modo: "dutelog", demanda: "10051" } });
-    await db
-      .doc("demands/10051")
-      .set({
-        customer_code: customer,
-        pedido_wms: { order_id: id },
-        medicao_id: "medicao1",
-      });
+    await db.doc("demands/10051").set({
+      customer_code: customer,
+      pedido_wms: { order_id: id },
+      medicao_id: "medicao1",
+    });
     await db
       .doc("medicoes/medicao1")
       .set({ customer_code: customer, status: "enviada" });
@@ -310,6 +339,76 @@ describe("frete único do pedido e revisão", () => {
     await assert.rejects(
       save(0, { operation: op }, owner),
       code("failed-precondition"),
+    );
+  });
+  it("lista a tarifa automática do pedido sem edição e continua o cursor se o registro anterior for removido", async () => {
+    const rate = {
+      id: "peso-demo",
+      name: "Peso de demonstração",
+      purpose: "all",
+      destination_state: null,
+      stock_id: null,
+      postal_from: null,
+      postal_to: null,
+      valid_from: "2026-01-01",
+      valid_until: null,
+      basis: "weight_kg",
+      bands: [{ up_to: null, flat_cents: 100, unit_cents: 25 }],
+    };
+    await db
+      .doc("freight_rate_books/" + customer)
+      .set({ customer_code: customer, version: 1, rates: [rate] });
+    await db
+      .doc("packages/volume")
+      .set({ customer_code: customer, order_id: id, weight_kg: 4 });
+    const stamp = new Timestamp(Math.floor(Date.parse(when) / 1000), 117000);
+    for (const key of ["stamp-a", "stamp-b"])
+      await db
+        .doc("orders/" + key)
+        .set({ customer_code: customer, created_at: stamp });
+    const options = {
+      customer_code: customer,
+      competencia: "2026-03",
+      limit: 1,
+    };
+    const first = await listOrderFreightsFor(db, fin, options);
+    assert.deepEqual(
+      first.items.map((row) => row.freight.order_id),
+      ["stamp-b"],
+    );
+    const legacy = JSON.parse(
+      Buffer.from(first.next_cursor!, "base64url").toString("utf8"),
+    );
+    delete legacy.position;
+    assert.equal(
+      (
+        await listOrderFreightsFor(db, fin, {
+          ...options,
+          cursor: Buffer.from(JSON.stringify(legacy)).toString("base64url"),
+        })
+      ).items[0].freight.order_id,
+      "stamp-a",
+    );
+    await db.doc("orders/stamp-b").delete();
+    const next = await listOrderFreightsFor(db, fin, {
+      ...options,
+      cursor: first.next_cursor,
+    });
+    assert.equal(next.items[0].freight.order_id, "stamp-a");
+    const last = await listOrderFreightsFor(db, fin, {
+      ...options,
+      cursor: next.next_cursor,
+    });
+    assert.equal(last.items[0].freight.order_id, id);
+    assert.equal(last.items[0].freight.version, 0);
+    assert.deepEqual(
+      last.items[0].finance?.quote,
+      (await get(fin)).finance?.quote,
+    );
+    assert.equal(last.items[0].finance?.quote?.amount_cents, 200);
+    assert.equal(
+      (await db.doc("order_freight_finance/" + id).get()).exists,
+      false,
     );
   });
   it("pagina registros de dois formatos e da data legada sem repetir ou misturar períodos e clientes", async () => {

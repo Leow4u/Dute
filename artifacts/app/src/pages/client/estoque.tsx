@@ -7,7 +7,7 @@ import { flushSync } from "react-dom";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useSearch } from "wouter";
-import { hojeNoPortal, LIMITES, ordemDoTamanho, tamanhoDoCodigo } from "@workspace/dominio";
+import { BRAZIL_STATES, explicitDestination, hojeNoPortal, isOrderPurpose, LIMITES, ordemDoTamanho, tamanhoDoCodigo, type OrderPurpose } from "@workspace/dominio";
 import {
   AlertTriangle,
   ArrowDownWideNarrow,
@@ -19,7 +19,6 @@ import {
   ChevronDown,
   ChevronRight,
   Grid2X2,
-  Info,
   List,
   Package,
   PackageCheck,
@@ -66,6 +65,9 @@ import { useAppUser } from "@/lib/auth";
 import {
   browserCartStorage,
   cartStorageKey,
+  cartPurpose,
+  usesLegacyOrderFields,
+  type OrderCartFields,
   consumirEnvioGuardado,
   envioDoPedido,
   isStoredCartSaved,
@@ -355,7 +357,7 @@ function CatalogoDoEstoque({ stock, connectionNotice }: { stock: PortalStock; co
       // Outra aba pode ter começado outro pedido enquanto este aguardava resposta.
       setCart(restante.cart);
       setCartSeed((atual) => atual + 1);
-      if (!Object.keys(restante.cart).length && !restante.orderName && !restante.destination && !restante.dueAt && !restante.notes) {
+      if (!Object.keys(restante.cart).length && !restante.orderName && !restante.destination && !restante.destinationState && !restante.destinationPostalCode && !restante.orderPurpose && !restante.dueAt && !restante.notes) {
         setCartOpen(false);
         navigate("/portal/pedidos");
       }
@@ -583,6 +585,10 @@ function CatalogoDoEstoque({ stock, connectionNotice }: { stock: PortalStock; co
       cart: draftCart,
       orderName: draft.nome ?? "",
       destination: draft.destino ?? "",
+      destinationState: undefined,
+      destinationPostalCode: undefined,
+      orderPurpose: undefined,
+      envio: undefined,
       dueAt: dueAtFromDraft(draft.prazo, draft.hora),
       notes: draft.observacoes ?? "",
       // O pedido fica ligado ao cartão de onde saiu: enviado aqui, o cartão mostra Enviado.
@@ -1035,7 +1041,7 @@ function CatalogoDoEstoque({ stock, connectionNotice }: { stock: PortalStock; co
           });
         }
 
-        function submitCart(fields: Pick<StoredCart, "orderName" | "destination" | "dueAt" | "notes">) {
+        function submitCart(fields: OrderCartFields) {
           if (queryClient.isMutating({ mutationKey: chaveDoEnvio })) return;
           if (overview.inventory?.outbound_blocked === true) {
             toast({
@@ -1048,7 +1054,7 @@ function CatalogoDoEstoque({ stock, connectionNotice }: { stock: PortalStock; co
           if (cartLines.length === 0) {
             toast({
               title: "Nenhum item selecionado",
-              description: "Selecione ao menos um item para montar o pedido de abastecimento.",
+              description: "Selecione ao menos um item para montar o pedido.",
               variant: "destructive",
             });
             return;
@@ -1064,12 +1070,18 @@ function CatalogoDoEstoque({ stock, connectionNotice }: { stock: PortalStock; co
             toast({
               title: "Informe onde entregar",
               description:
-                "A Dutelog precisa saber para qual agência ou prédio o pedido vai.",
+                "Informe o local que deve receber o pedido.",
               variant: "destructive",
             });
             return;
           }
 
+          const postal = fields.destinationPostalCode?.trim();
+          if (postal && !/^\d{5}-?\d{3}$/.test(postal)) {
+            toast({ title: "Confira o CEP", description: "Informe os oito dígitos do CEP.", variant: "destructive" });
+            document.getElementById("cart-postal")?.focus();
+            return;
+          }
           const requestItems = buildCartRequestItems(cartLines);
           if (requestItems.length === 0) {
             toast({
@@ -1111,9 +1123,18 @@ function CatalogoDoEstoque({ stock, connectionNotice }: { stock: PortalStock; co
           const anterior = guardado?.envio ?? envioDaVisita.current;
           // Reenvios feitos antes de existir a finalidade ou o estoque preservam o pedido original.
           const comEstoque = { ...original, stock_id: stock.id };
-          let pedido: CreateClientRequestPayload = { ...comEstoque, order_purpose: "store_replenishment" };
-          if (anterior?.conteudo === JSON.stringify(comEstoque)) pedido = comEstoque;
-          if (stock.id === "store" && anterior?.conteudo === JSON.stringify(original)) pedido = original;
+          const purpose = fields.orderPurpose ?? (stock.id === "store" ? "store_replenishment" : "other_delivery");
+          const antigoComFinalidade: CreateClientRequestPayload = { ...comEstoque, order_purpose: "store_replenishment" };
+          let pedido: CreateClientRequestPayload = {
+            ...comEstoque, order_purpose: purpose,
+            ...(fields.destinationState ? { destination_state: fields.destinationState } : {}),
+            ...(postal ? { destination_postal_code: postal.replace("-", "") } : {}),
+          };
+          if (anterior && usesLegacyOrderFields(fields)) {
+            for (const legacy of [antigoComFinalidade, comEstoque, ...(stock.id === "store" ? [original] : [])]) {
+              if (anterior.conteudo === JSON.stringify(legacy)) { pedido = legacy; break; }
+            }
+          }
           const envio = envioDoPedido(
             anterior,
             JSON.stringify(pedido),
@@ -1284,7 +1305,7 @@ function CatalogoDoEstoque({ stock, connectionNotice }: { stock: PortalStock; co
               cartQuantity > 0 && "border-primary/20 bg-info-soft text-primary-texto hover:bg-primary/10 active:bg-primary/15 dark:text-info-soft-foreground",
             )}
             aria-expanded={cartOpen}
-            aria-label={`Abrir pedido de abastecimento com ${formatNumber(cartQuantity)} ${cartQuantity === 1 ? "peça" : "peças"}`}
+            aria-label={`Abrir pedido com ${formatNumber(cartQuantity)} ${cartQuantity === 1 ? "peça" : "peças"}`}
             title={cartQuantity > 0 ? `${formatNumber(cartQuantity)} ${cartQuantity === 1 ? "peça" : "peças"} no carrinho` : "Pedido vazio"}
             onClick={() => {
               setCartOpen((current) => !current);
@@ -1432,6 +1453,7 @@ function CatalogoDoEstoque({ stock, connectionNotice }: { stock: PortalStock; co
                 focoAoFechar={() => document.querySelector<HTMLElement>("main h1")}
               >
                 <CartPanel
+                  stockId={stock.id}
                   stockName={managed ? stock.name : undefined}
                   cartKey={cartKey}
                   seed={cartSeed}
@@ -1851,7 +1873,6 @@ export function MarketplaceToolbar({
                 <CatalogRefinements {...refinements} />
               </div>
               <div className="shrink-0 space-y-2 border-t border-border px-5 py-3">
-                <p className="flex items-center gap-2 text-xs text-muted-foreground"><Info className="h-4 w-4 shrink-0" aria-hidden="true" />Filtros aplicados automaticamente</p>
                 <Button type="button" variant="ghost" size="sm" className="-ml-3 text-primary-texto" disabled={!hasActiveFilters} onClick={onClearFilters}>
                   Limpar filtros
                 </Button>
@@ -1906,8 +1927,7 @@ function CatalogRefinements({ stockFilter, filterCounts, categoryFilters, catego
     <div className="space-y-4">
       <StockTypeFilter categories={categories} selectedValues={categoryFilters} onChange={onCategoryFiltersChange} resetKey={filterResetKey} />
       <fieldset className="border-t border-border pt-4">
-        <legend className="sr-only">Cadastro</legend>
-        <p aria-hidden="true" className="mb-2 text-sm font-semibold">Cadastro</p>
+        <legend className="mb-2 text-sm font-semibold">Cadastro</legend>
         <RadioGroup aria-label="Cadastro" value={stockFilter === "arquivados" ? "arquivados" : "ativos"} onValueChange={(value) => onStockFilterChange(value === "arquivados" ? "arquivados" : "todos")}>
           <Label htmlFor={`${scopeId}-ativos`} className="flex min-h-11 cursor-pointer items-center gap-3 font-normal">
             <RadioGroupItem id={`${scopeId}-ativos`} value="ativos" />Ativos
@@ -2783,6 +2803,7 @@ export function problemaDoTamanhoDoPedido(itens: number): string | null {
  * duas colunas, itens à esquerda e dados do pedido à direita.
  */
 export function CartPanel({
+  stockId = "store",
   stockName,
   cartKey,
   seed,
@@ -2799,6 +2820,7 @@ export function CartPanel({
   onRemove,
   onSubmit,
 }: {
+  stockId?: string;
   stockName?: string;
   cartKey: string;
   seed: number;
@@ -2813,10 +2835,13 @@ export function CartPanel({
   onDecrement: (product: StockProduct) => void;
   onQuantityChange: (product: StockProduct, quantity: number) => void;
   onRemove: (product: StockProduct) => void;
-  onSubmit: (fields: Pick<StoredCart, "orderName" | "destination" | "dueAt" | "notes">) => void;
+  onSubmit: (fields: OrderCartFields) => void;
 }) {
   const [orderName, setOrderName] = useState("");
   const [destination, setDestination] = useState("");
+  const [orderPurpose, setOrderPurpose] = useState<OrderPurpose>(stockId === "store" ? "store_replenishment" : "other_delivery");
+  const [destinationState, setDestinationState] = useState("");
+  const [destinationPostalCode, setDestinationPostalCode] = useState("");
   const [dueAt, setDueAt] = useState("");
   const [notes, setNotes] = useState("");
   const [hydratedKey, setHydratedKey] = useState("");
@@ -2833,15 +2858,29 @@ export function CartPanel({
     const stored = readStoredCart(browserCartStorage(), cartKey);
     setOrderName(stored.orderName);
     setDestination(stored.destination);
+    const inferred = explicitDestination(stored.destination);
+    setDestinationState(stored.destinationState || inferred.state || "");
+    setDestinationPostalCode(stored.destinationPostalCode || inferred.postal || "");
+    setOrderPurpose(cartPurpose(stored, stockId));
     setDueAt(stored.dueAt);
     setNotes(stored.notes);
     setHydratedKey(cartKey);
-  }, [cartKey, seed]);
+  }, [cartKey, seed, stockId]);
   useEffect(() => {
     if (!cartKey || hydratedKey !== cartKey) return;
     const storage = browserCartStorage();
-    patchStoredCart(storage, cartKey, { orderName, destination, dueAt, notes });
-  }, [hydratedKey, cartKey, orderName, destination, dueAt, notes]);
+    patchStoredCart(storage, cartKey, { orderName, destination, orderPurpose, destinationState, destinationPostalCode, dueAt, notes });
+  }, [hydratedKey, cartKey, orderName, destination, orderPurpose, destinationState, destinationPostalCode, dueAt, notes]);
+  function changeDestination(next: string) {
+    const previous = explicitDestination(destination);
+    const inferred = explicitDestination(next);
+    const sameAddress = Boolean(next && (next.startsWith(destination) || destination.startsWith(next)));
+    if (inferred.state || !sameAddress || destinationState === previous.state) setDestinationState(inferred.state ?? "");
+    if (inferred.postal || !sameAddress || destinationPostalCode.replace("-", "") === previous.postal) {
+      setDestinationPostalCode(inferred.postal ?? "");
+    }
+    setDestination(next);
+  }
   const totalQuantity = lines.reduce((sum, line) => sum + line.quantity, 0);
   const needle = normalizeSlug(query);
   const shownLines = needle
@@ -2938,6 +2977,16 @@ export function CartPanel({
         />
       </div>
       <div className="space-y-1.5">
+        <Label htmlFor="cart-purpose">Finalidade do pedido</Label>
+        <select id="cart-purpose" disabled={isSubmitting} value={orderPurpose}
+          className="h-11 w-full rounded-md border border-input bg-card px-3 text-sm"
+          onChange={event => { if (isOrderPurpose(event.target.value)) setOrderPurpose(event.target.value); }}>
+          <option value="store_replenishment">Abastecimento</option>
+          <option value="online_sale">Venda online</option>
+          <option value="other_delivery">Outra entrega</option>
+        </select>
+      </div>
+      <div className="space-y-1.5">
         <Label htmlFor="cart-destination">
           Entregar em <span className="text-destructive" aria-hidden="true">*</span>
         </Label>
@@ -2945,10 +2994,27 @@ export function CartPanel({
           id="cart-destination"
           readOnly={isSubmitting}
           value={destination}
-          onChange={(event) => setDestination(event.target.value)}
-          placeholder="Agência ou prédio, cidade e UF"
+          onChange={(event) => changeDestination(event.target.value)}
+          placeholder="Local ou endereço de entrega"
           aria-required="true"
         />
+      </div>
+      <div className="grid grid-cols-[minmax(5rem,1fr)_minmax(0,2fr)] gap-3">
+        <div className="space-y-1.5">
+          <Label htmlFor="cart-state">UF</Label>
+          <select id="cart-state" disabled={isSubmitting} value={destinationState}
+            className="h-11 w-full rounded-md border border-input bg-card px-3 text-sm"
+            onChange={event => setDestinationState(event.target.value)}>
+            <option value="">Selecione</option>
+            {BRAZIL_STATES.map(uf => <option key={uf} value={uf}>{uf}</option>)}
+          </select>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="cart-postal">CEP</Label>
+          <Input id="cart-postal" className="h-11" inputMode="numeric" maxLength={9} readOnly={isSubmitting}
+            value={destinationPostalCode} placeholder="00000-000"
+            onChange={event => setDestinationPostalCode(event.target.value)} />
+        </div>
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="cart-due-at">Para quando</Label>
@@ -3007,7 +3073,7 @@ export function CartPanel({
         rotulo="Enviar pedido para a Dutelog"
         andamento="Enviando o pedido…"
         bloqueado={!isSubmitting && (lines.length === 0 || outboundBlocked)}
-        onClick={() => onSubmit({ orderName, destination, dueAt, notes })}
+        onClick={() => onSubmit({ orderName, destination, orderPurpose, destinationState, destinationPostalCode, dueAt, notes })}
       />
     </div>
   );

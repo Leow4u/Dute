@@ -12,6 +12,7 @@ const medidas = [
 ] as const;
 const numero = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 6 });
 const semCalculo = {
+  missing_destination: "Confira a UF e o CEP do pedido para identificar a tarifa.",
   missing_rate: "Nenhuma tarifa aplicável para este cliente e rota.",
   missing_measure: "Falta uma medida do pedido para calcular a tarifa.",
   ambiguous: "Mais de uma tarifa atende à rota. Revise a tabela do cliente.",

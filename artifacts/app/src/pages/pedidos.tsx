@@ -705,11 +705,11 @@ export default function Pedidos() {
   // A tabela do cancelamento pede um diálogo mais largo.
   const larguraDoDialogo = cn("sm:max-w-[440px]", dialogoVisivel?.kind === "cancel" && "sm:max-w-[560px]");
 
-  /** A entrega do pedido na linha e a ação de definir (ou abrir na Operação), com a Operação liberada. */
-  const freteDoPedido = (order: OrderGroup) => order.orderId && operador
+  const freteDoPedido = (order: OrderGroup) => order.orderId
     ? <AbrirFrete orderId={order.orderId} customer={recordCustomerCode(orderSource(order))} />
     : undefined;
 
+  /** A entrega do pedido na linha e a ação de definir (ou abrir na Operação), com a Operação liberada. */
   const daEntrega = (order: OrderGroup) => {
     if (!OPERACAO_LIBERADO || !order.orderId) return {};
     // Antes de ler as entregas, a linha não oferece "Entrega" (o formulário abriria vazio sobre a entrega que já

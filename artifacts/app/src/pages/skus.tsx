@@ -68,7 +68,7 @@ type SkuFormValues = z.infer<typeof skuSchema>;
 
 /**
  * O nome no padrão de 06/11/2026, como no Cadastro (products.tsx): recusa
- * antes de enviar na criação e quando o nome ou o tamanho mudam na edição.
+ * antes de enviar quando o nome ou o tamanho muda na edição.
  */
 function skuSchemaFor(sku?: { produto?: unknown; tamanho?: unknown }) {
   return skuSchema.superRefine((dados, ctx) => {

@@ -107,6 +107,56 @@ test("estoque, finalidade, endereço e vigência restringem a cotação", () => 
     { state: "SC", postal: "88000123" },
   );
 });
+test("a finalidade estruturada define a tarifa e o logradouro sozinho não identifica o destino", () => {
+  const delivery = { ...base, purpose: "delivery" as const, id: "balcao" };
+  const rates = [base, delivery];
+  assert.equal(
+    quoteFromRateBook(
+      rates,
+      1,
+      { ...order, order_purpose: "other_delivery" },
+      undefined,
+      { weight_kg: 2 },
+    ).rate_id,
+    delivery.id,
+  );
+  assert.equal(
+    quoteFromRateBook(
+      rates,
+      1,
+      { ...order, channel: "Portal do cliente" },
+      { order_purpose: "online_sale" },
+      { weight_kg: 2 },
+    ).rate_id,
+    base.id,
+  );
+  assert.deepEqual(
+    freightDestination({
+      order_purpose: "online_sale",
+      destination: "Rua São Paulo, 49",
+    }),
+    { state: null, postal: null },
+  );
+  assert.deepEqual(
+    freightDestination({
+      order_purpose: "other_delivery",
+      destination: "Rua São Paulo, 49 – Manaus/AM, CEP 00123-456",
+    }),
+    { state: "AM", postal: "00123456" },
+  );
+  assert.deepEqual(freightDestination({ destination: "Loja São Paulo" }), {
+    state: "SP",
+    postal: null,
+  });
+  assert.deepEqual(
+    freightDestination({
+      destination_state: "AM",
+      destination_postal_code: "00123456",
+      destination: "Rua São Paulo, 49",
+    }),
+    { state: "AM", postal: "00123456" },
+  );
+});
 test("tarifa de abastecimento fixa conta o pedido inteiro", () => {
   const fixed: FreightRate = {
     ...base,

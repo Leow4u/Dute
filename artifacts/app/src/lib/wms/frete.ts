@@ -14,6 +14,7 @@ export type MedidasDeFrete = {
 export type CotacaoDeFrete = {
   status:
     | "calculated"
+    | "missing_destination"
     | "missing_rate"
     | "missing_measure"
     | "ambiguous"
@@ -69,7 +70,7 @@ export type FreteDoPedido = {
   finance:
     | (CustosFrete & {
         review_status: "pending" | "approved";
-        quote?: CotacaoDeFrete;
+        quote?: CotacaoDeFrete | null;
         accepted_quote?: TarifaAceita | null;
         covered_by_wms?: boolean;
         locked?: boolean;

@@ -1,3 +1,5 @@
+import { explicitDestination, isOrderPurpose, type OrderPurpose } from "../api/shared/order-destination.js";
+import { requestFreightFields, requestFreightIssue } from "./request-freight-fields.js";
 import { assertFreightCancellationOpen } from "./order-freight.js";
 import { createLocalShipment, replenishmentRef } from "./local-replenishment-shipping.js";
 import { assertStockAccess, DEFAULT_STOCK_ID, readCustomerStock, stockIdOf } from "./customer-stocks.js";
@@ -188,8 +190,9 @@ export type OperationalRequestItem = {
 
 export type CreateOperationalRequestInput = {
   stock_id?: string;
-  order_purpose?: "store_replenishment";
+  order_purpose?: OrderPurpose;
   destination_state?: string;
+  destination_postal_code?: string;
   type: string;
   priority: string;
   title?: string;
@@ -4730,9 +4733,21 @@ export async function createCustomerRequestInTransaction(
   localReplenishment = false,
 ) {
   const kind = requestType(pedido.type);
-  if (pedido.order_purpose && (!kind.outbound || pedido.event_edition_id)) {
-    throw new HttpsError("invalid-argument", "O abastecimento exige um pedido de saída do estoque.");
+  const freightInput = requestFreightFields.safeParse(pedido);
+  if (!freightInput.success) {
+    throw new HttpsError("invalid-argument", requestFreightIssue(freightInput.error.issues[0]?.path[0]) ?? "Confira os dados de entrega.");
   }
+  const freight = freightInput.data;
+  if ((freight.order_purpose || freight.destination_state || freight.destination_postal_code) && (!kind.outbound || pedido.event_edition_id)) {
+    throw new HttpsError("invalid-argument", "A finalidade, a UF e o CEP de entrega são dados do pedido de saída do estoque.");
+  }
+  // Pedidos antigos conservam os campos ausentes. Nos novos, só aproveite UF/CEP inequívocos do endereço.
+  const address = freight.order_purpose && !localReplenishment ? explicitDestination(pedido.destination) : null;
+  const deliveryFields = {
+    order_purpose: localReplenishment ? "store_replenishment" : freight.order_purpose,
+    destination_state: freight.destination_state ?? address?.state ?? undefined,
+    destination_postal_code: freight.destination_postal_code ?? address?.postal ?? undefined,
+  };
   // O pedido de saída não leva custo: o preço do SKU é a base do ad valorem
   // do faturamento, e quem pede, o cliente inclusive, não o muda. O custo
   // entra pelo recebimento, pela contagem e pelo movimento manual.
@@ -4746,7 +4761,7 @@ export async function createCustomerRequestInTransaction(
   const key = { customer: input.customer_code, nonce, ...(localReplenishment ? { local_depot: true } : {}) };
   const requestId = `creq_${digest(key)}`;
   const operationId = `op_request_${digest(key)}`;
-  const inputHash = digest(pedido, 64);
+  const inputHash = digest({ ...pedido, ...freight }, 64);
   const operationRef = db.collection(collections.operations).doc(operationId);
   const requestRef = db.collection(collections.customerRequests).doc(requestId);
   const total = input.items.reduce(
@@ -4933,8 +4948,7 @@ export async function createCustomerRequestInTransaction(
       id: requestId,
       request_number: requestNumber.number,
       local_replenishment: localReplenishment || undefined,
-      order_purpose: localReplenishment ? "store_replenishment" : input.order_purpose,
-      destination_state: input.destination_state,
+      ...deliveryFields,
       customer_code: input.customer_code,
       ...stockFields,
       type: input.type,
@@ -4969,8 +4983,7 @@ export async function createCustomerRequestInTransaction(
       id: requestId,
       request_number: requestNumber.number,
       local_replenishment: localReplenishment || undefined,
-      order_purpose: localReplenishment ? "store_replenishment" : input.order_purpose,
-      destination_state: input.destination_state,
+      ...deliveryFields,
       customer_code: input.customer_code,
       ...stockFields,
       type: input.type,
@@ -5892,13 +5905,7 @@ export async function updateInboundReceiptConferenceTransaction(
     let divergenceCount = 0;
 
     for (const line of input.lines) {
-      const row = rowsById.get(safeDocId(line.inbound_item_id));
-      if (!row) {
-        throw new HttpsError(
-          "not-found",
-          `Linha ${line.inbound_item_id} não pertence ao recebimento.`,
-        );
-      }
+      const row = rowsById.get(line.inbound_item_id)!;
       const receivedQty = number(line.received_qty);
       if (receivedQty < 0) {
         throw new HttpsError(
@@ -6441,10 +6448,8 @@ export async function decideCustomerRequestTransaction(
             [skuSnapshot?.data(), productSnapshot?.data()],
             `O SKU ${existingSku}`,
           );
-          const catalog = skuSnapshot?.data() ?? {};
-          const product = productSnapshot?.data() ?? {};
-          item.photo_urls = catalogPhotos(catalog, product);
-          item.photo_storage_paths = stringList(catalog.photo_storage_paths ?? product.photo_storage_paths);
+          item.photo_urls = targets.photoUrls ?? [];
+          item.photo_storage_paths = targets.photoPaths ?? [];
           continue;
         }
         const clientCode = normalizedIdentity(item.client_item_code || item.sku_code);
@@ -6455,14 +6460,9 @@ export async function decideCustomerRequestTransaction(
           ),
           transaction.get(db.collection(collections.products).doc(stockProductId(customerCode, inboundStockId, clientCode))),
         ]);
-        assertCatalogOwnedBy(
-          customerCode,
-          [
-            ...skuRows.map((row) => row.data),
-            productSnapshot.exists ? productSnapshot.data() : undefined,
-          ],
-          `O código ${clientCode}`,
-        );
+        const catalogRows = [...skuRows.map(row => row.data), productSnapshot.data()];
+        assertCatalogOwnedBy(customerCode, catalogRows, `O código ${clientCode}`);
+        assertCatalogStock(inboundStockId, catalogRows);
         const skuCodes = [
           ...new Set(
             skuRows
@@ -6601,12 +6601,12 @@ export async function decideCustomerRequestTransaction(
         item_count: items.length,
         customer_request_id: requestId,
         ...(eventEditionId ? { event_edition_id: eventEditionId } : {}),
-        ...(request.order_purpose === "store_replenishment" || request.local_replenishment === true
-          ? { order_purpose: "store_replenishment" }
-          : {}),
+        ...(request.local_replenishment === true ? { order_purpose: "store_replenishment" }
+          : isOrderPurpose(request.order_purpose) ? { order_purpose: request.order_purpose } : {}),
         ...scheduledEvent,
         destination: request.destination ?? null,
         ...(request.destination_state ? { destination_state: request.destination_state } : {}),
+        ...(request.destination_postal_code ? { destination_postal_code: request.destination_postal_code } : {}),
         source: "customer_request",
         created_at: FieldValue.serverTimestamp(),
         updated_at: FieldValue.serverTimestamp(),
@@ -6829,6 +6829,7 @@ export async function decideCustomerRequestTransaction(
             brand: item.brand,
             size: nomeNovo?.tamanho ?? item.size,
             color: item.color,
+            primary_photo_url: item.photo_urls?.[0],
             photo_urls: item.photo_urls?.length ? item.photo_urls : undefined,
             photo_storage_paths: item.photo_storage_paths?.length
               ? item.photo_storage_paths

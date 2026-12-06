@@ -296,7 +296,13 @@ function Financeiro({
         ...(accepted &&
         basis === "separate" &&
         accepted.amount_cents === centavosDoFrete(charge)
-          ? { accepted_quote: accepted }
+          ? {
+              accepted_quote: {
+                rate_id: accepted.rate_id,
+                table_version: accepted.table_version,
+                amount_cents: accepted.amount_cents,
+              },
+            }
           : {}),
         quoted_cost_cents: centavosDoFrete(quote),
         actual_cost_cents: centavosDoFrete(cost),

@@ -76,3 +76,30 @@
     min-height: 2.75rem;
   }
 }
+
+/* O catálogo também permite ver preços. Essas duas colunas extras dividem a
+   largura da área disponível com títulos extensos e os dois botões da linha. */
+@media screen and (min-width: 768px) {
+  .tabela-cadastro-produtos {
+    table-layout: fixed;
+  }
+
+  .tabela-cadastro-produtos th,
+  .tabela-cadastro-produtos td {
+    padding-inline: 0.625rem;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .tabela-cadastro-produtos th:nth-child(2) {
+    width: 20%;
+  }
+
+  .tabela-cadastro-produtos td[data-destaque="titulo"] {
+    overflow: visible;
+  }
+
+  .tabela-cadastro-produtos td[data-destaque="acoes"] > div {
+    flex-wrap: wrap;
+  }
+}

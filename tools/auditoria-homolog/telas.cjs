@@ -13,7 +13,7 @@ const PAGES = {
   store: [
     "/portal", "/portal/estoque", "/portal/pedidos", "/portal/recebimentos",
     "/portal/reposicoes", "/portal/recebimentos-locais", "/portal/estoque/saldos",
-    "/portal/faturas", "/portal/documentos", "/portal/agente",
+    "/portal/faturas", "/portal/faturas/relatorio", "/portal/documentos", "/portal/agente",
   ],
   institucional: ["/portal/estoque", "/portal/pedidos"],
   wms: [
@@ -24,7 +24,7 @@ const PAGES = {
     "/dashboard", "/faturamento", "/financeiro", "/financeiro/a-faturar", "/financeiro/a-receber",
     "/financeiro/faturas", "/financeiro/relatorios",
   ],
-  comercial: ["/comercial", "/comercial/orcamentos", "/comercial/contratos"],
+  comercial: ["/comercial", "/comercial/clientes", "/comercial/orcamentos", "/comercial/contratos"],
   operacao: ["/campo"],
   staff: ["/operacao", "/operacao/agenda", "/operacao/demandas"],
   suporte: ["/configuracoes/sistema", "/catalogo"],
@@ -34,7 +34,7 @@ const PAGES = {
 };
 const ROLES = Object.freeze(Object.keys(PAGES));
 const ROUTES = Object.freeze([...new Set(Object.values(PAGES).flat())]);
-const STATES = Object.freeze(["pagina", "filtros", "novo_item", "origem"]);
+const STATES = Object.freeze(["pagina", "filtros", "novo_item", "origem", "aviso_envio", "estoque_minimo", "nova_tarifa"]);
 const STATUSES = Object.freeze([
   "medido", "redirecionada", "sessao_indisponivel", "sem_acesso", "nao_encontrada",
   "falha_leitura", "falha_navegacao", "inconclusiva", "controle_ausente",
@@ -45,6 +45,9 @@ const METRICS = Object.freeze([
   "controlsOffscreenHorizontally", "controlsUnder24", "controlsUnder44", "controlsWithoutName",
   "controlsProbed", "controlsActionable", "controlsNotActionable", "dialogsWithoutName",
   "imagesWithoutAlt", "headingsH1", "paragraphsOver240", "wordsFirstViewport",
+  "recordTablePresent", "recordTablePopulated", "recordTableColumns", "recordTableCards",
+  "recordTableDesktop", "recordTableWidthPx", "recordTableContainerPx", "recordTableClippedCells",
+  "criticalActionPresent", "criticalActionOutside", "serviceReportPresent", "serviceReportWithData",
   "smallTextFirstViewport", "loadingIndicators", "readErrors", "blockedWrites", "unclassifiedRequestsBlocked",
 ]);
 const SUMMARY = Object.freeze([
@@ -60,7 +63,22 @@ const INDICATORS = {
   busy: '[aria-busy="true"],[data-carregando-tela],[data-fantasmas][data-visivel],[data-linha-de-estado][data-estado="carregando"]',
   failed: "[data-falha-na-leitura],[data-falha-na-secao]",
 };
+// Rótulos constantes do produto. A coleta retorna grandezas e presença, sem
+// copiar para os artefatos texto das linhas, quantidades de estoque ou preços.
+const RECORD_TABLE = Object.freeze({
+  "/portal/reposicoes": "Sugestões de reposição",
+  "/portal/estoque/saldos": "Saldos por item",
+  "/estoque/posicoes": "Posições do armazém",
+  "/catalogo": "Cadastro de produtos",
+  "/catalogo/saldos": "SKUs e saldos",
+  "/comercial/contratos": "Tabelas de preços do contrato",
+  "/reports": "Prévia do relatório",
+});
+
 const OPEN_STATES = {
+  "/comercial/clientes": "nova_tarifa",
+  "/portal/recebimentos": "aviso_envio",
+  "/reports": "estoque_minimo",
   "/portal/estoque": "filtros",
   "/faturamento/tabela": "novo_item",
   "/faturamento": "origem",
@@ -122,14 +140,14 @@ async function settle(page, route, timeout = 9000) {
 }
 
 async function contentRoot(page, state) {
-  if (state === "novo_item" || state === "filtros") return page.getByRole("dialog").last();
+  if (state === "novo_item" || state === "filtros" || state === "nova_tarifa") return page.getByRole("dialog").last();
   const main = page.locator('main:visible,[role="main"]:visible').last();
   return await main.count() ? main : page.locator("body");
 }
 
 // Executada dentro do navegador. Somente indicadores numéricos e índices de
 // controles retornam à automação. Conteúdo, nomes acessíveis, URLs e valores não saem da página.
-function geometry(root, {selector, indicators}) {
+function geometry(root, {selector, indicators, tableName, route, state}) {
   const doc = document.documentElement;
   const vw = doc.clientWidth;
   const vh = window.innerHeight;
@@ -197,6 +215,10 @@ function geometry(root, {selector, indicators}) {
     headingsH1: elements('h1,[role="heading"][aria-level="1"]').length,
     paragraphsOver240: elements("p").filter((el) => el.innerText.trim().length > 240).length,
     wordsFirstViewport: 0, smallTextFirstViewport: 0,
+    recordTablePresent: 0, recordTablePopulated: 0, recordTableColumns: 0,
+    recordTableCards: 0, recordTableDesktop: 0, recordTableWidthPx: 0,
+    recordTableContainerPx: 0, recordTableClippedCells: 0, criticalActionPresent: 0,
+    criticalActionOutside: 0, serviceReportPresent: 0, serviceReportWithData: 0,
     loadingIndicators: elements(indicators.busy).length + Number(root.matches(indicators.busy)),
     readErrors: elements(indicators.failed).length + Number(root.matches(indicators.failed)),
     blockedWrites: 0, unclassifiedRequestsBlocked: 0,
@@ -209,6 +231,50 @@ function geometry(root, {selector, indicators}) {
     if (wider) metrics.tablesWiderThanViewport++;
     if (insideScroller || ownScroll) metrics.tablesWithInternalScroll++;
     if (clipped) metrics.tablesClipped++;
+  }
+
+  if (tableName) {
+    const table = elements("table").find((el) => el.getAttribute("aria-label") === tableName);
+    if (table) {
+      metrics.recordTablePresent = 1;
+      metrics.recordTableWidthPx = Math.round(table.getBoundingClientRect().width);
+      metrics.recordTableContainerPx = table.parentElement.clientWidth;
+      // Linhas de espera ou a célula mesclada "nenhum item" não constituem dados.
+      const rows = Array.from(table.tBodies).flatMap((body) => Array.from(body.rows))
+        .filter((row) => visible(row) && row.querySelector("td[data-rotulo]"));
+      if (rows.length) {
+        metrics.recordTablePopulated = 1;
+        metrics.recordTableColumns = rows[0].cells.length;
+        metrics.recordTableCards = Number(rows.every((row) => getComputedStyle(row).display === "grid"));
+        metrics.recordTableDesktop = Number(rows.every((row) => getComputedStyle(row).display === "table-row"));
+        const area = table.parentElement.getBoundingClientRect();
+        for (const row of rows) {
+          for (const cell of row.cells) {
+            const rect = cell.getBoundingClientRect();
+            const scroller = clips(cell);
+            if (!visible(cell) || scroller.clipped || rect.left < Math.max(0, area.left) - 2 || rect.right > Math.min(vw, area.right) + 2) metrics.recordTableClippedCells++;
+          }
+        }
+      }
+    }
+  }
+  const critical = state === "aviso_envio" ? "Adicionar item" : route === "/portal/faturas/relatorio" ? "Salvar PDF" : null;
+  if (critical) {
+    const action = elements("button").find((element) => element.innerText.trim() === critical);
+    if (action) {
+      metrics.criticalActionPresent = 1;
+      const info = clips(action);
+      metrics.criticalActionOutside = Number(info.clipped || info.outside);
+    }
+  }
+  if (route === "/portal/faturas/relatorio") {
+    const report = elements("ul,table").find((el) => ["Valores por serviço", "Valores por serviço e mês"].includes(el.getAttribute("aria-label")));
+    if (report) {
+      metrics.serviceReportPresent = 1;
+      // A listagem também traz Total e Pedidos entregues com valores zerados.
+      const count = report.tagName === "UL" ? report.querySelectorAll(":scope > li").length : report.tBodies[0]?.rows.length;
+      metrics.serviceReportWithData = Number((count || 0) > 2);
+    }
   }
 
   const all = Array.from(root.querySelectorAll(selector));
@@ -269,10 +335,10 @@ function geometry(root, {selector, indicators}) {
   return {metrics, indices};
 }
 
-async function measure(page, state, blocked) {
+async function measure(page, state, blocked, route) {
   const root = await contentRoot(page, state);
   await root.waitFor({state: "visible", timeout: 2500});
-  const {metrics, indices} = await root.evaluate(geometry, {selector: CONTROLS, indicators: INDICATORS});
+  const {metrics, indices} = await root.evaluate(geometry, {selector: CONTROLS, indicators: INDICATORS, tableName: RECORD_TABLE[route], route, state});
   const nameRoles = ["link", "button", "textbox", "searchbox", "spinbutton", "combobox", "checkbox", "radio", "switch", "tab", "menuitem", "option"];
   const names = await Promise.all(nameRoles.map((role) => root.getByRole(role, {name: "", exact: true}).count()));
   metrics.controlsWithoutName = names.reduce((sum, count) => sum + count, 0);
@@ -310,27 +376,63 @@ async function resetViewport(page, size) {
 }
 
 function triggerFor(page, state) {
+  if (state === "aviso_envio") return page.getByRole("button", {name: "Avisar um envio", exact: true});
+  if (state === "estoque_minimo") return page.getByRole("button", {name: /No mínimo ou abaixo/i});
   if (state === "filtros") return page.getByRole("button", {name: /^Filtros(?:,|$)/i});
   if (state === "novo_item") return page.getByRole("button", {name: "Novo item", exact: true});
   return page.locator('main article summary:visible').filter({hasText: /^Ver origem$/i});
 }
 
-async function expandedState(page, state, blocked) {
-  const trigger = triggerFor(page, state).first();
-  if (!await trigger.count()) return {status: "controle_ausente", metrics: null};
+async function freightRateForm(page, blocked, customerCode, route) {
+  if (typeof customerCode !== "string" || !/^DEMO-LOCAL-[A-Z0-9_-]+$/.test(customerCode)) {
+    return {status: "controle_ausente", metrics: null};
+  }
   try {
-    // Estes três controles só abrem/fecham um painel local. Nunca preenche
-    // campos, aplica filtros, confirma, envia pedido ou grava uma configuração.
-    await trigger.click({timeout: 2500});
-    if (state === "origem") await trigger.locator("..").evaluate((el) => {
-      if (el.tagName !== "DETAILS" || !el.open) throw new Error("detalhe-fechado");
-    });
-    const metrics = await measure(page, state, blocked);
+    const search = page.getByRole("searchbox", {name: "Buscar por nome ou CNPJ", exact: true});
+    await search.fill(customerCode, {timeout: 3000});
+    const customer = page.locator("button[aria-pressed]").filter({has: page.getByText(customerCode, {exact: true})});
+    await customer.click({timeout: 5000});
+    const ficha = page.getByRole("region", {name: "Ficha do cliente", exact: true});
+    await ficha.getByRole("heading", {name: customerCode, exact: true}).waitFor({timeout: 3500});
+    await ficha.getByRole("tab", {name: "Dados", exact: true}).click();
+    await ficha.locator("summary").filter({hasText: /^Tarifas de frete do cliente$/}).click();
+    await ficha.getByRole("button", {name: "Nova tarifa", exact: true}).click({timeout: 6500});
+    const dialog = page.getByRole("dialog", {name: "Nova tarifa de frete", exact: true});
+    await dialog.getByRole("textbox", {name: "Nome da tarifa", exact: true}).waitFor({timeout: 3000});
+    await dialog.getByRole("combobox", {name: "Estoque", exact: true}).waitFor({timeout: 3000});
+    const metrics = await measure(page, "nova_tarifa", blocked, route);
     return {status: measuredStatus("medido", metrics), metrics};
   } catch {
     return {status: "inconclusiva", metrics: null};
   } finally {
-    if (state === "origem") {
+    // Descarta o formulário vazio e o filtro local; nunca aciona Salvar.
+    await page.goto(HML + route, {waitUntil: "domcontentloaded", timeout: 15000}).catch(() => {});
+    await settle(page, route, 4000).catch(() => {});
+  }
+}
+
+async function expandedState(page, state, blocked, route, customerCode) {
+  if (state === "nova_tarifa") return freightRateForm(page, blocked, customerCode, route);
+  const trigger = triggerFor(page, state).first();
+  if (!await trigger.count()) return {status: "controle_ausente", metrics: null};
+  try {
+    // Abre somente vistas locais de leitura ou o formulário vazio. Não confirma nem envia.
+    await trigger.click({timeout: 2500});
+    if (state === "origem") await trigger.locator("..").evaluate((el) => {
+      if (el.tagName !== "DETAILS" || !el.open) throw new Error("detalhe-fechado");
+    });
+    if (state === "aviso_envio") await page.getByRole("button", {name: "Adicionar item", exact: true}).waitFor();
+    const metrics = await measure(page, state, blocked, route);
+    return {status: measuredStatus("medido", metrics), metrics};
+  } catch {
+    return {status: "inconclusiva", metrics: null};
+  } finally {
+    if (state === "aviso_envio" || state === "estoque_minimo") {
+      // A abertura substitui a lista ou troca a seleção do relatório. Volta à
+      // rota limpa do mesmo ambiente (o guard de rede permanece instalado).
+      await page.goto(HML + route, {waitUntil: "domcontentloaded", timeout: 15000}).catch(() => {});
+      await settle(page, route, 4000).catch(() => {});
+    } else if (state === "origem") {
       if (await trigger.locator("..").getAttribute("open").catch(() => null) !== null) await trigger.click({timeout: 1500}).catch(() => {});
     } else {
       await page.keyboard.press("Escape").catch(() => {});
@@ -348,7 +450,7 @@ function unavailable(role, route, status) {
     .map((state) => entry(role, route, size, state, status)));
 }
 
-async function visit(page, role, route, writes) {
+async function visit(page, role, route, writes, customerCode) {
   const result = [];
   const startWrites = writes();
   const blocked = () => {
@@ -371,7 +473,7 @@ async function visit(page, role, route, writes) {
       status = await pageStatus(page, route);
       if (status === "inconclusiva") status = await settle(page, route, 1600);
       if (["medido", "falha_leitura", "inconclusiva"].includes(status)) {
-        metrics = await measure(page, "pagina", blocked);
+        metrics = await measure(page, "pagina", blocked, route);
         status = measuredStatus(status, metrics);
       }
     } catch {
@@ -380,7 +482,7 @@ async function visit(page, role, route, writes) {
     result.push(entry(role, route, size, "pagina", status, metrics));
     const extra = OPEN_STATES[route];
     if (extra) {
-      const opened = status === "medido" ? await expandedState(page, extra, blocked) : {status, metrics: null};
+      const opened = status === "medido" ? await expandedState(page, extra, blocked, route, customerCode) : {status, metrics: null};
       result.push(entry(role, route, size, extra, opened.status, opened.metrics));
     }
   }
@@ -434,7 +536,7 @@ async function run(ctx) {
       try {
         await page.route("**/*", guard);
         for (const route of PAGES[role]) {
-          const rows = await visit(page, role, route, () => ({blockedWrites, unclassifiedRequestsBlocked})).catch(() => unavailable(role, route, "falha_navegacao"));
+          const rows = await visit(page, role, route, () => ({blockedWrites, unclassifiedRequestsBlocked}), ctx.customerCode).catch(() => unavailable(role, route, "falha_navegacao"));
           screens.push(...rows);
         }
       } finally {
@@ -457,6 +559,12 @@ async function run(ctx) {
       if (!sampled) throw new Error("sem-tela-medida");
     }, role);
   }
+  await ctx.step("telas-cliente-tarifas-de-frete", async () => {
+    if (!screens.some((s) => s.role === "comercial" && s.route === "/comercial/clientes" &&
+      s.width === 390 && s.state === "nova_tarifa" && s.status === "medido")) {
+      throw new Error("formulario-de-tarifa-nao-verificado");
+    }
+  }, "comercial");
   return report;
 }
 

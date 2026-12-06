@@ -1220,6 +1220,12 @@ const routes: Array<[string | null, RegExp, Handler]> = [
   [null, /^\/api\/billing\/me\/invoices$/, () => ({ items: demoBillingPeriods().filter((period) => period.status !== "aberto").map(publicDemoInvoice) })],
   ["GET", /^\/api\/client\/stocks$/, () => ({ managed: false, stocks: DEMO_STOCKS })],
   [null, /^\/api\/client\/overview$/, () => clientOverview()],
+  ["POST", /^\/api\/client\/stock-data$/, (_m, _params, _method, body) => {
+    if (body?.view === "notifications") return { notifications: [] };
+    if (body?.view === "services" || body?.view === "service") return { services: [], previsao: null };
+    if (body?.view === "freight") return { freight: null };
+    return { inventory: [], orders: [], requests: [], documents: [] };
+  }],
   [null, /^\/api\/agent-dute\/conversations$/, () => ({ conversations: conversations() })],
   [null, /^\/api\/agent-dute\/chat$/, (_m, params) => chatFor(params.get("conversation_id"))],
   [null, /^\/api\/agent-dute\/routines$/, () => ({ routines })],

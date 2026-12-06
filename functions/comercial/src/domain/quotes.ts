@@ -1576,9 +1576,10 @@ async function orcarExecucaoDaOperacao(db: Firestore, caller: ComercialProfile, 
       const { entradas, fora } = separarPelaTabela(servicos, tabela?.precos ?? null, itens);
       if (freight && servicos.length < executadas.length) {
         if (freight.approvedCents !== null) {
+          const cents = String(freight.approvedCents).padStart(3, "0");
           entradas.push({
             origem: "avulso", item: "Frete do pedido", descricao: "Frete do pedido", servico: "transporte",
-            unidade: "pedido", quantidade: "1", preco: (freight.approvedCents / 100).toFixed(2), motivo: "Valor aprovado na revisão do frete",
+            unidade: "pedido", quantidade: "1", preco: `${cents.slice(0, -2)}.${cents.slice(-2)}`, motivo: "Valor aprovado na revisão do frete",
           });
         } else if (!servicos.length) {
           throw new HttpsError("failed-precondition", freight.blockedReason);

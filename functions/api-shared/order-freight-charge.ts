@@ -144,3 +144,79 @@ export function freightMeasurementItems(lines: unknown, numero: string): Documen
       return items.length ? items : [{ total_cents: line.total_cents }];
     });
 }
+
+type LegacyFreight = "none" | "billed" | "uncertain";
+
+/** Examina apenas a demanda da entrega, sua NF e o documento comercial congelado que ela cita. */
+export async function legacyOperationalFreight(
+  tx: Transaction | undefined,
+  db: Firestore,
+  orderId: string,
+  order: DocumentData,
+): Promise<LegacyFreight> {
+  const numero = text(order.entrega?.demanda);
+  if (!numero) return "none";
+  if (!/^\d{5,8}$/.test(numero)) return "uncertain";
+  const read = async (path: string) => {
+    const ref = db.doc(path);
+    return (await (tx ? tx.get(ref) : ref.get())).data();
+  };
+  const customer = text(order.customer_code),
+    stock = text(order.stock_id) || "store";
+  const demand = await read(`demands/${numero}`);
+  if (
+    !demand ||
+    !customer ||
+    demand.customer_code !== customer ||
+    (demand.pedido_wms?.order_id != null && demand.pedido_wms.order_id !== orderId) ||
+    [demand.stock_id, demand.pedido_wms?.stock_id].some((id) => id != null && stock !== id)
+  )
+    return "uncertain";
+
+  const invoiceId = text(demand.faturamento?.fatura_id);
+  const reservation = text(demand.emissao_nf?.id);
+  if (!invoiceId && !reservation) return ["faturada", "paga"].includes(demand.etapa) ? "uncertain" : "none";
+  let invoiceRow: DocumentData | undefined;
+  if (invoiceId) {
+    if (invoiceId.includes("/")) return "uncertain";
+    const invoice = await read(`faturas/${invoiceId}`);
+    if (!invoice || invoice.customer_code !== customer) return "uncertain";
+    if (invoice.status === "cancelada" && !reservation) return "none";
+    if (!["emitida", "enviada", "paga"].includes(invoice.status)) return "uncertain";
+    invoiceRow = rows(invoice.demandas).find((r) => r.numero === numero);
+    if (!invoiceRow || !Number.isSafeInteger(invoiceRow.valor_cents) || invoiceRow.valor_cents < 0) return "uncertain";
+    if (invoiceRow.valor_cents === 0) return "none";
+  }
+
+  // Medição e RV são alternativas: usamos a origem que a NF registrou, ou a comprometida pela reserva.
+  const measurement = invoiceRow ? text(invoiceRow.medicao_id) : text(demand.medicao_id);
+  let items: DocumentData[];
+  let total: number;
+  if (measurement) {
+    if (measurement.includes("/")) return "uncertain";
+    const data = await read(`medicoes/${measurement}`);
+    if (!data || data.customer_code !== customer || data.status !== "aprovada") return "uncertain";
+    const matched = rows(data.linhas).filter((line) => line.demanda_numero === numero);
+    if (!matched.length || matched.some((line) => !Number.isSafeInteger(line.total_cents))) return "uncertain";
+    total = matched.reduce((sum, line) => sum + line.total_cents, 0);
+    items = freightMeasurementItems(matched, numero);
+  } else {
+    const revision = invoiceRow ? invoiceRow.rv : demand.validacao?.rv;
+    if (!Number.isSafeInteger(revision) || revision < 0) return "uncertain";
+    const data = await read(`quotes/${numero}/revisoes/${revision}`);
+    if (!data || (data.customer_code != null && data.customer_code !== customer)) return "uncertain";
+    total = data.total_cents;
+    items = rows(data.linhas);
+  }
+  if (!Number.isSafeInteger(total) || total < 0 || (invoiceRow && invoiceRow.valor_cents !== total)) return "uncertain";
+  if (total === 0) return "none";
+  if (
+    !items.length ||
+    items.some((line) => !Number.isSafeInteger(line.total_cents)) ||
+    items.reduce((sum, line) => sum + line.total_cents, 0) !== total
+  )
+    return "uncertain";
+  const charged = items.filter((line) => line.total_cents > 0);
+  if (charged.some(isTransport)) return invoiceRow ? "billed" : "uncertain";
+  return charged.every(isAuxiliaryService) ? "none" : "uncertain";
+}

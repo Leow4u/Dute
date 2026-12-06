@@ -1,3 +1,4 @@
+import type { OrderPurpose } from "@workspace/dominio";
 import { isPublishedPortalInvoice } from "@workspace/dominio";
 import type { ReactNode } from "react";
 import { useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
@@ -226,6 +227,9 @@ export type ClientRequestItem = string | ClientRequestItemObject;
 
 export type ClientRequest = {
   stock_id?: string;
+  order_purpose?: OrderPurpose;
+  destination_state?: string;
+  destination_postal_code?: string;
   destination?: string;
   due_at?: string;
   cancelamento_pendente?: boolean;
@@ -525,7 +529,9 @@ export type ClientRequestAttachment = {
 
 export type CreateClientRequestPayload = {
   stock_id?: string;
-  order_purpose?: "store_replenishment";
+  order_purpose?: OrderPurpose;
+  destination_state?: string;
+  destination_postal_code?: string;
   type: "retirada" | "recebimento" | "ajuste" | "suporte";
   priority?: string;
   title?: string;

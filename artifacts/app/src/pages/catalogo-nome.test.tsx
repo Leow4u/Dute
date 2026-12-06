@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * O nome do produto no Catálogo, pelo padrão de 06/11/2026
  * (docs/mockups/NomeWmsCatalogo.dc.html): o tamanho fica no campo Tamanho,
- * que sai do fim do código no produto novo, e o nome é o mesmo em todos os
+ * separado do nome, e o nome é o mesmo em todos os
  * tamanhos. O formulário recusa antes de enviar o nome que repete ou
  * contradiz o tamanho do código, mas só quando o nome ou o tamanho mudam:
  * editar a cor de um produto cujo nome antigo ainda tem o tamanho salva.
