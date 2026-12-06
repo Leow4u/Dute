@@ -9,6 +9,7 @@ import type {
 } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/https";
 import { BRAZIL_STATES, explicitDestinationStates, isOrderPurpose } from "./order-destination.js";
+import { billingLineForMonth, billingTermsForMonth } from "./supply-activation.js";
 
 export const supplyRoutes = ["abastecimento_sp", "abastecimento_rj"] as const;
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -149,6 +150,77 @@ export function freightPriceReads(tx: Transaction) {
   };
 }
 
+/** Resolve as linhas de rota da competência tanto para cobertura quanto para cotação. */
+export async function supplyTariffRows(
+  reads: ReturnType<typeof freightPriceReads>,
+  db: Firestore,
+  customer: string,
+  legacyCustomer: string,
+  month: string | null,
+  routes: readonly string[],
+  hasInvoiceSnapshot = false,
+) {
+  const config = (
+    await reads.doc(
+      db
+        .collection("billing_config")
+        .doc("customer_" + encodeURIComponent(customer)),
+    )
+  ).data();
+  if (config && config.customer_code !== customer)
+    throw new HttpsError(
+      "failed-precondition",
+      "A configuração de cobrança não pertence ao pedido.",
+    );
+  const { policy, previousLines } = billingTermsForMonth(config, month);
+  // Uma ativação nunca acrescenta cobertura a uma fatura já emitida sem a rota.
+  if (hasInvoiceSnapshot && config?.supply_activation)
+    return { rows: [] as DocumentData[], policy };
+  const applicable = routes.filter(
+    (route) =>
+      !policy ||
+      (Array.isArray(policy.sources) &&
+        policy.sources.includes(route) &&
+        (!month ||
+          ((!policy.vigente_de || month >= policy.vigente_de) &&
+            (!policy.vigente_ate || month <= policy.vigente_ate)))),
+  );
+  if (!applicable.length) return { rows: [] as DocumentData[], policy };
+  const prices = db.collection("billing_price_list");
+  const selected = await reads.query(
+    customer === legacyCustomer
+      ? prices.where("auto_source", "in", applicable)
+      : prices.where("customer_code", "==", customer),
+  );
+  const documents = new Map<string, DocumentData>(
+    selected.docs.map((doc) => [doc.id, doc.data()]),
+  );
+  // No legado, a consulta por fonte atual pode não encontrar uma linha que possuía a rota antiga.
+  if (customer === legacyCustomer) {
+    const missing = previousLines.filter(
+      (line) =>
+        line.auto_source &&
+        applicable.includes(line.auto_source) &&
+        !documents.has(line.document_id),
+    );
+    for (const doc of await Promise.all(
+      missing.map((line) => reads.doc(prices.doc(line.document_id))),
+    )) {
+      if (doc.exists) documents.set(doc.id, doc.data()!);
+    }
+  }
+  const rows = [...documents]
+    .map(([id, row]) => billingLineForMonth(row, id, previousLines))
+    .filter(
+      (row) =>
+        (text(row.customer_code) || legacyCustomer) === customer &&
+        row.ativo !== false &&
+        !row.archived &&
+        applicable.includes(row.auto_source),
+    );
+  return { rows, policy };
+}
+
 export async function wmsFreightCoverage(
   tx: Transaction,
   db: Firestore,
@@ -227,45 +299,8 @@ export async function wmsFreightCoverage(
     )
   )
     return "wms_supply";
-  const config = (
-    await reads.doc(
-      db
-        .collection("billing_config")
-        .doc("customer_" + encodeURIComponent(customer)),
-    )
-  ).data();
-  if (config && config.customer_code !== customer)
-    throw new HttpsError(
-      "failed-precondition",
-      "A configuração de cobrança não pertence ao pedido.",
-    );
-  const policy = config?.operational_policy;
-  const applicable = routes.filter(
-    (r) =>
-      !policy ||
-      (Array.isArray(policy.sources) &&
-        policy.sources.includes(r) &&
-        (!month ||
-          ((!policy.vigente_de || month >= policy.vigente_de) &&
-            (!policy.vigente_ate || month <= policy.vigente_ate)))),
-  );
-  if (!applicable.length) return null;
-  const prices = db.collection("billing_price_list");
-  const selected = await reads.query(
-    customer === legacyCustomer
-      ? prices.where("auto_source", "in", applicable)
-      : prices.where("customer_code", "==", customer),
-  );
-  const covered = selected.docs.some((d) => {
-    const row = d.data();
-    return (
-      (text(row.customer_code) || legacyCustomer) === customer &&
-      row.ativo !== false &&
-      !row.archived &&
-      applicable.includes(row.auto_source)
-    );
-  });
-  return covered ? "wms_supply" : null;
+  const {rows} = await supplyTariffRows(reads, db, customer, legacyCustomer, month, routes, Array.isArray(lines));
+  return rows.length ? "wms_supply" : null;
 }
 
 /** Check both generations of WMS request linkage, including requests with a one-way reference. */

@@ -5,7 +5,7 @@ import {
   Timestamp,
   type Firestore,
 } from "firebase-admin/firestore";
-import type { BillingSourceEvidence } from "../billing.js";
+import type { BillingGroup, BillingReviewLine, BillingSourceEvidence } from "../billing.js";
 import { customerBillingConfigId } from "./billing-customer-policy.js";
 import { billingDocumentId } from "./billing-scope.js";
 
@@ -25,20 +25,24 @@ const snapshot = () =>
   db
     .collection("billing_operational_snapshots")
     .doc(billingDocumentId(customer, P));
-async function preview() {
+async function preview(competencia = P) {
   const data = await wms.getBillingPreview.run({
     auth: { uid: "qa-finance", token: {} },
     rawRequest: {},
-    data: { customer_code: customer, competencia: P },
+    data: { customer_code: customer, competencia },
   } as never);
   return data as {
-    grupos: { itens: { auto_source: string; qtde: number }[] }[];
+    grupos: BillingGroup[];
+    review_items: BillingReviewLine[];
+    total_cents: number;
+    ad_valorem_rate: number;
+    status: string;
     evidence: Record<string, BillingSourceEvidence>;
   };
 }
 const totals = (p: Awaited<ReturnType<typeof preview>>) =>
   Object.fromEntries(
-    p.grupos.flatMap((g) => g.itens.map((i) => [i.auto_source, i.qtde])),
+    p.grupos.flatMap((g) => g.itens.map((i) => [String(i.auto_source), i.qtde])),
   );
 const add = (ref: string, row: Record<string, unknown>) =>
   db.doc(ref).set({ customer_code: customer, stock_id: "store", ...row });
@@ -314,4 +318,203 @@ describe("Apuração das regras operacionais do cliente", () => {
     );
     assert.equal((await snapshot().get()).get("usage.custo_estoque"), 567);
   });
+});
+
+describe("Vigência das origens de abastecimento na prévia", () => {
+  for (const policyWasConfigured of [false, true]) {
+    it(`altera somente as rotas a partir do corte, com política anterior ${policyWasConfigured ? "configurada" : "ausente"}`, async (t) => {
+      t.mock.timers.enable({
+        apis: ["Date"],
+        now: new Date("2026-10-23T12:00:00Z"),
+      });
+      const prior = "2026-09",
+        issued = "2026-08";
+      const config = db
+        .collection("billing_config")
+        .doc(customerBillingConfigId(customer));
+      const otherSources = sources.slice(0, 3);
+      const previousPolicy = policyWasConfigured
+        ? { sources: otherSources, insured_stock_ids: ["store"] }
+        : null;
+      const routes = [
+        {
+          document_id: "item3",
+          auto_source: null,
+          unidade: "viagem SP",
+          source: "abastecimento_sp",
+        },
+        {
+          document_id: "item4",
+          auto_source: null,
+          unidade: "viagem RJ",
+          source: "abastecimento_rj",
+        },
+      ];
+      const historical = db
+        .collection("billing_periods")
+        .doc(billingDocumentId(customer, issued));
+      const historicalLine = {
+        price_list_id: 4,
+        item: "SP",
+        unidade: "viagem SP",
+        qtde: 6,
+        valor_unit: 8.25,
+        total: 49.5,
+        total_cents: 4950,
+        auto: false,
+        auto_source: null,
+      };
+      await Promise.all([
+        config.set({
+          customer_code: customer,
+          ...(previousPolicy ? { operational_policy: previousPolicy } : {}),
+        }),
+        db.doc("billing_config/default").set({ ad_valorem_rate: 0.0065 }),
+        historical.set({
+          customer_code: customer,
+          competencia: issued,
+          status: "emitido",
+          invoice_snapshot: {
+            competencia: issued,
+            issued_at: "2026-09-01T12:00:00Z",
+            total_cents: 4950,
+            total: 49.5,
+            grupos: [
+              { grupo: "Tarifas", itens: [historicalLine], total: 49.5 },
+            ],
+            linhas: [historicalLine],
+          },
+        }),
+        add("client_inventory/sku", { sku_code: "DEMO", qty_on_hand: 200 }),
+        add("catalog_prices/sku", { sku_code: "DEMO", preco_unit: 3 }),
+        ...routes.map((route, i) =>
+          db
+            .doc("billing_price_list/" + route.document_id)
+            .update({
+              auto_source: null,
+              unidade: route.unidade,
+              valor_unit: i === 0 ? 8.25 : 9.75,
+            }),
+        ),
+      ]);
+      for (const competencia of [prior, P]) {
+        const instant = competencia + "-12T12:00:00Z";
+        await Promise.all([
+          add("movements/in-" + competencia, {
+            source: "wms_receiving",
+            qtde: 15,
+            occurred_at: instant,
+          }),
+          add("cycle_counts/count-" + competencia, {
+            ...count,
+            counted_qty: 76,
+            occurred_at: instant,
+          }),
+          add("billing_manual/" + billingDocumentId(customer, competencia), {
+            competencia,
+            items: [
+              { price_list_id: 4, qtde: 3 },
+              { price_list_id: 5, qtde: 2 },
+            ],
+            review_items: [
+              {
+                price_list_id: 2,
+                override_qty: 7,
+                internal_note: "Conferência das peças",
+              },
+            ],
+          }),
+          ...["SP", "RJ"].map((uf) =>
+            add("customer_requests/" + uf + competencia, {
+              ...supply,
+              destination_state: uf,
+              created_at: instant,
+            }),
+          ),
+        ]);
+      }
+      const periods = () =>
+        Promise.all([preview(prior), preview(P), preview(issued)]);
+      const [oldBefore, thisBefore, issuedBefore] = await periods();
+      function line(result: Awaited<ReturnType<typeof preview>>, id: number) {
+        const item = result.grupos
+          .flatMap((group) => group.itens)
+          .find((row) => row.price_list_id === id);
+        assert.ok(item, `Linha ${id} ausente na prévia`);
+        return item;
+      }
+      for (const result of [oldBefore, thisBefore]) {
+        assert.equal(result.ad_valorem_rate, 0.0065);
+        assert.equal(line(result, 2).qtde, 7);
+        assert.equal(line(result, 4).qtde, 3);
+        assert.equal(line(result, 5).qtde, 2);
+        assert.equal(line(result, 4).auto, false);
+        assert.equal(line(result, 5).auto, false);
+      }
+      assert.equal(line(thisBefore, 1).qtde, 600);
+      assert.equal(issuedBefore.total_cents, 4950);
+      const frozenBefore = await historical.get();
+      const changes = db.batch();
+      changes.set(
+        config,
+        {
+          operational_policy: {
+            ...previousPolicy,
+            sources,
+            max_supply_weight_kg: 350,
+          },
+          supply_activation: {
+            effective_month: P,
+            previous_policy: previousPolicy,
+            lines: routes,
+            inherited_sources: policyWasConfigured ? [] : otherSources,
+          },
+        },
+        { merge: true },
+      );
+      for (const route of routes) {
+        changes.update(db.doc("billing_price_list/" + route.document_id), {
+          auto_source: route.source,
+          unidade: "pedido",
+        });
+      }
+      await changes.commit();
+
+      const [oldAfter, thisAfter, issuedAfter] = await periods();
+      assert.deepEqual(
+        oldAfter,
+        oldBefore,
+        "A prévia da competência anterior deve continuar idêntica",
+      );
+      assert.deepEqual(issuedAfter, issuedBefore);
+      const frozenAfter = await historical.get();
+      assert.deepEqual(frozenAfter.data(), frozenBefore.data());
+      assert.ok(frozenAfter.updateTime!.isEqual(frozenBefore.updateTime!));
+      assert.equal(thisAfter.ad_valorem_rate, thisBefore.ad_valorem_rate);
+      for (const [index, source] of otherSources.entries()) {
+        const id = index + 1;
+        assert.deepEqual(line(thisAfter, id), line(thisBefore, id), source);
+        assert.deepEqual(
+          thisAfter.evidence[source],
+          thisBefore.evidence[source],
+          source,
+        );
+        assert.deepEqual(
+          thisAfter.review_items.find((i) => i.price_list_id === id),
+          thisBefore.review_items.find((i) => i.price_list_id === id),
+          source,
+        );
+      }
+      for (const [index, route] of routes.entries()) {
+        const id = index + 4;
+        const row = line(thisAfter, id);
+        assert.equal(row.auto_source, route.source);
+        assert.equal(row.unidade, "pedido");
+        assert.equal(row.valor_unit, line(thisBefore, id).valor_unit);
+        assert.equal(row.qtde, 1);
+        assert.equal(row.total_cents, index === 0 ? 825 : 975);
+        assert.equal(thisAfter.evidence[route.source]?.status, "verified");
+      }
+    });
+  }
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { billingPolicyFrom, effectiveBillingSource } from "./billing-customer-policy.js";
+import { billingPolicyFrom, effectiveBillingSource, inheritedSourcesAfterPolicyEdit } from "./billing-customer-policy.js";
 
 import {
   billingMovementDirection,
@@ -121,4 +121,15 @@ it("aplica só as fontes vigentes do cliente e conserva o cálculo dos cadastros
   assert.equal(outside, null);
   assert.equal(effectiveBillingSource("inventario_pecas", true, outside), null);
   assert.equal(effectiveBillingSource("mov_entrada_pecas", false, null), "mov_entrada_pecas");
+});
+
+it("trocar a taxa ou o peso conserva fontes herdadas; desmarcar e depois religar opta pela apuração nova", () => {
+  const config = {supply_activation:{effective_month:"2026-04", previous_policy:null, lines:[], inherited_sources:["ad_valorem","mov_entrada_pecas"]}};
+  assert.equal(inheritedSourcesAfterPolicyEdit(config, ["ad_valorem","mov_entrada_pecas","abastecimento_rj"]), null);
+  assert.deepEqual(inheritedSourcesAfterPolicyEdit(config, ["ad_valorem","abastecimento_rj"]), ["ad_valorem"]);
+  const edited = {supply_activation:{...config.supply_activation,inherited_sources:["ad_valorem"]}};
+  assert.equal(inheritedSourcesAfterPolicyEdit(edited, ["ad_valorem","mov_entrada_pecas","abastecimento_rj"]), null);
+  assert.deepEqual(inheritedSourcesAfterPolicyEdit(edited, []), []);
+  assert.equal(inheritedSourcesAfterPolicyEdit({}, ["ad_valorem"]), null);
+  assert.throws(() => billingPolicyFrom({supply_activation:{...config.supply_activation,effective_month:"2026-99"}}, "2026-03"));
 });

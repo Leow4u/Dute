@@ -4,7 +4,7 @@ import { before, beforeEach, describe, it } from "node:test";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 
 import { competenciaFromDate, emissionAvailableFrom, type BillingSourceEvidence } from "./billing.js";
-import { customerBillingConfigId } from "./domain/billing-customer-policy.js";
+import { customerBillingConfigId, loadBillingCustomerSettings } from "./domain/billing-customer-policy.js";
 import { billingDocumentId } from "./domain/billing-scope.js";
 import {
   completeInboundBoxReceipt,
@@ -1213,4 +1213,29 @@ describe("tabela de preços e taxa pelo cliente ativo", () => {
     assert.equal((await previa({competencia: SETEMBRO, customer_code: account})).ad_valorem_rate, 0.016);
     assert.equal((await previa({competencia: SETEMBRO, customer_code: BTG})).ad_valorem_rate, old?.ad_valorem_rate);
   });
+});
+
+it("a edição financeira preserva o corte e a seleção de fontes herdadas até desmarcar o serviço", async () => {
+  const account = "DEMO-VIGENCIA-COBRANCA";
+  const config = db.collection("billing_config").doc(customerBillingConfigId(account));
+  const marker = {
+    effective_month: "2026-09",
+    previous_policy: null,
+    lines: [{document_id: "rota-sp", auto_source:null, unidade:"Serviço", source:"abastecimento_sp"}],
+    inherited_sources: ["ad_valorem"],
+  };
+  const sources = ["ad_valorem", "abastecimento_sp"];
+  await config.set({customer_code:account, operational_policy:{sources}, supply_activation:marker});
+  const save = (id: string, settings: Record<string, unknown>) => chamar(wms.mutateManagedEntity,"fin",{
+    resource:"billing_config",action:"update",id:"default",idempotency_key:id,
+    data:{customer_code:account,...settings},
+  });
+  await save("ajustar-taxas",{ad_valorem_rate:0.009, operational_policy:{sources}});
+  assert.deepEqual((await config.get()).get("supply_activation"),marker);
+  await save("desmarcar", {operational_policy:{sources:["abastecimento_sp"]}});
+  assert.deepEqual((await config.get()).get("supply_activation"),{...marker,inherited_sources:[]});
+  await save("marcar", {operational_policy:{sources}});
+  assert.deepEqual((await config.get()).get("supply_activation"),{...marker,inherited_sources:[]});
+  assert.deepEqual((await loadBillingCustomerSettings(db,account,"2026-10")).measuredSources,sources);
+  assert.deepEqual((await loadBillingCustomerSettings(db,account,"2026-08")).measuredSources,[]);
 });

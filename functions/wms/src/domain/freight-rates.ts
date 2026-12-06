@@ -13,6 +13,7 @@ import {
   isStoreReplenishment,
   supplyDestinationState,
   supplyRoute,
+  supplyTariffRows,
   wmsFreightCoverage,
 } from "../api/shared/freight-supply.js";
 import {
@@ -300,30 +301,9 @@ async function quoteSupply(
     price = rows[0].valor_unit;
     rateName = clean(rows[0].item);
   } else {
-    const prices = db.collection("billing_price_list");
-    const [list, config] = await Promise.all([
-      reads.query(
-        customer === legacy
-          ? prices.where("auto_source", "==", route)
-          : prices.where("customer_code", "==", customer),
-      ),
-      reads.doc(
-        db
-          .collection("billing_config")
-          .doc("customer_" + encodeURIComponent(customer)),
-      ),
-    ]);
-    const limit = config.get("operational_policy.max_supply_weight_kg");
+    const {rows, policy} = await supplyTariffRows(reads, db, customer, legacy, month, [route]);
+    const limit = policy?.max_supply_weight_kg;
     if (valid(limit) && valid(weight) && weight > limit) return base;
-    const rows = list.docs
-      .map((d) => d.data())
-      .filter(
-        (row) =>
-          (clean(row.customer_code) || legacy) === customer &&
-          row.auto_source === route &&
-          row.ativo !== false &&
-          !row.archived,
-      );
     if (rows.length !== 1)
       return { ...base, status: rows.length ? "ambiguous" : "missing_rate" };
     const row = rows[0];

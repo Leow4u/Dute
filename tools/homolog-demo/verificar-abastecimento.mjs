@@ -1,29 +1,12 @@
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { assertHomolog, PROJECT } from "./runner.mjs";
-import {
-  BILLING_SERVICES,
-  normalizedBillingName,
-  readBillingPilot,
-} from "./tarifas-btg.mjs";
-import {
-  freightMonth,
-  freightPriceReads,
-  supplyRoutes,
-} from "../../functions/wms/lib/api/shared/freight-supply.js";
-import { billingCustomerOf } from "../../functions/wms/lib/billing.js";
+import { readBillingPilot } from "./tarifas-btg.mjs";
+import { readSupplyCatalog } from "./abastecimento-cadastro.mjs";
+import { freightMonth } from "../../functions/wms/lib/api/shared/freight-supply.js";
 import { loadBillingCustomerSettings } from "../../functions/wms/lib/domain/billing-customer-policy.js";
 import { supplyOrders } from "../../functions/wms/lib/domain/billing-operational-sources.js";
-import {
-  COMERCIAL_PRICE_TABLES,
-  dataBaseDaCompetencia,
-  precoNaTabela,
-  tabelaDoComercialLida,
-} from "../../functions/wms/lib/domain/billing-price-tables.js";
-import {
-  LEGACY_BILLING_CUSTOMER,
-  resolveBillingDocument,
-} from "../../functions/wms/lib/domain/billing-scope.js";
+import { LEGACY_BILLING_CUSTOMER } from "../../functions/wms/lib/domain/billing-scope.js";
 import { DEFAULT_STOCK_ID } from "../../functions/wms/lib/domain/customer-stocks.js";
 import { quoteOrderFreight } from "../../functions/wms/lib/domain/freight-rates.js";
 
@@ -37,20 +20,6 @@ function reference(raw, customer) {
   } catch {
     return { status: "invalida" };
   }
-}
-
-function registeredPrice(row, tables, date) {
-  if (!row) return null;
-  let value = row.valor_unit;
-  if (typeof row.lpu_item_id === "string" && row.lpu_item_id.trim()) {
-    const result = precoNaTabela(tables, row.lpu_item_id.trim(), date);
-    if (result.tipo !== "preco") return null;
-    value = result.preco;
-  }
-  if (value == null || String(value).trim() === "") return null;
-  if (typeof value !== "string" && typeof value !== "number") return null;
-  const cents = Math.round((Number(value) + Number.EPSILON) * 100);
-  return Number.isSafeInteger(cents) && cents >= 0 ? cents : null;
 }
 
 function routeStatus(open, sourceCount, enabled, sample, positive, weightOK) {
@@ -73,49 +42,11 @@ export async function verifySupply(
   const ref = reference(rawPilot, customer);
   return db.runTransaction(
     async (tx) => {
-      // Como a prévia, inclui linhas antigas sem customer_code. Só lê campos da LPU.
-      const [settings, prices, periodRef] = await Promise.all([
+      const [settings, catalog] = await Promise.all([
         loadBillingCustomerSettings(db, customer, month, tx),
-        tx.get(
-          db
-            .collection("billing_price_list")
-            .select(
-              "customer_code",
-              "billing_rule",
-              "item",
-              "auto_source",
-              "ativo",
-              "archived",
-            ),
-        ),
-        resolveBillingDocument(db, "billing_periods", customer, month, tx),
+        readSupplyCatalog(db, tx, customer, month),
       ]);
-      const period = (await tx.get(periodRef.ref)).data() ?? {};
-      if (period.customer_code && period.customer_code !== customer)
-        throw new Error("competencia_invalida");
-      const open =
-        (period.status ?? "aberto") === "aberto" &&
-        period.invoice_snapshot == null;
-      const rows = prices.docs.filter(
-        (doc) =>
-          billingCustomerOf(
-            doc.get("customer_code"),
-            LEGACY_BILLING_CUSTOMER,
-          ) === customer &&
-          doc.get("ativo") !== false &&
-          !doc.get("archived"),
-      );
-      const reads = freightPriceReads(tx);
-      const tables = async () =>
-        (
-          await reads.query(
-            db
-              .collection(COMERCIAL_PRICE_TABLES)
-              .where("customer_code", "==", customer),
-          )
-        ).docs.flatMap(
-          (doc) => tabelaDoComercialLida(doc.id, doc.data()) ?? [],
-        );
+      const { open, reads } = catalog;
       const limit = settings.policy?.max_supply_weight_kg;
       const weightStatus =
         limit == null
@@ -124,44 +55,8 @@ export async function verifySupply(
             ? "configurado_350_kg"
             : "configurado_outro_limite";
       const routes = [];
-      for (const source of supplyRoutes) {
+      for (const { source, sourced, cents, conflict } of catalog.routes) {
         const state = source === "abastecimento_sp" ? "SP" : "RJ";
-        const rule = BILLING_SERVICES.find((service) => service.key === source);
-        const sourced = rows.filter((doc) => doc.get("auto_source") === source);
-        const tagged = rows.filter(
-          (doc) =>
-            doc.get("billing_rule") === source && !doc.get("auto_source"),
-        );
-        const otherRule = BILLING_SERVICES.find(
-          (service) =>
-            supplyRoutes.includes(service.key) && service.key !== source,
-        );
-        const named = rows.filter((doc) => {
-          const name = normalizedBillingName(doc.get("item"));
-          return (
-            !doc.get("billing_rule") &&
-            !doc.get("auto_source") &&
-            rule.matches.test(name) &&
-            !otherRule.matches.test(name)
-          );
-        });
-        const candidates = sourced.length
-          ? sourced
-          : tagged.length
-            ? tagged
-            : named;
-        // O preço só é lido para uma linha unívoca e já atribuída ao cliente.
-        const row =
-          candidates.length === 1
-            ? (await reads.doc(candidates[0].ref)).data()
-            : undefined;
-        const cents = registeredPrice(
-          row,
-          typeof row?.lpu_item_id === "string" && row.lpu_item_id.trim()
-            ? await tables()
-            : [],
-          dataBaseDaCompetencia(month),
-        );
         const enabled = settings.policy?.sources.includes(source) === true;
         const order = {
           id: "simulacao-em-memoria-" + state,
@@ -211,7 +106,7 @@ export async function verifySupply(
         const perOrder = !!(
           open &&
           enabled &&
-          sourced.length === 1 &&
+          sourced === 1 &&
           sample?.measured &&
           sample.quoted
         );
@@ -221,16 +116,12 @@ export async function verifySupply(
           : null;
         routes.push({
           uf: state,
-          estado: routeStatus(
-            open,
-            sourced.length,
-            enabled,
-            sample,
-            positive,
-            weightOK,
-          ),
+          estado:
+            conflict && sourced
+              ? "fonte_ambigua"
+              : routeStatus(open, sourced, enabled, sample, positive, weightOK),
           medicao_por_pedido_habilitada: enabled,
-          fonte_automatica_unica: sourced.length === 1,
+          fonte_automatica_unica: sourced === 1,
           valor_cadastrado_positivo: positive,
           por_pedido: perOrder,
           cotacao_positiva: sample?.amount == null ? null : sample.amount > 0,
