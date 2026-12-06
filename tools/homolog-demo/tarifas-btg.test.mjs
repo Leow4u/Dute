@@ -518,6 +518,22 @@ test(
         "recebimento_caixas",
       );
       assert.equal((await setupFrete()).estado, "ja_ativo");
+      const stale = await provisionBilling(db, {
+        pilot: {
+          ...pilotoComFrete,
+          prices: { ...pilotoComFrete.prices, recebimento_peca: 3.27 },
+        },
+        now: dataDoCorte,
+        apply: true,
+      });
+      assert.match(
+        stale.find((report) => report.code === first).conflicts.join(" "),
+        /tarifa de recebimento por peça já ativada/,
+      );
+      assert.equal(
+        (await db.doc("billing_price_list/entrada").get()).get("valor_unit"),
+        pilotoComFrete.prices.recebimento_peca,
+      );
       assert.equal((await receiptSetup(db, params)).estado, "confirmado");
     } finally {
       await deleteApp(app);

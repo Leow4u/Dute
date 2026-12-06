@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { assertHomolog, PROJECT } from "./runner.mjs";
+import { readReceiptActivation } from "../../functions/wms/lib/api/shared/supply-activation.js";
 import {
   isLegacyFurniturePieceLine,
   isStoragePalletLine,
@@ -449,6 +450,20 @@ export async function provisionBilling(
       const config = configs[index].data() ?? {};
       if (configs[index].exists && config.customer_code !== code)
         conflicts.push("A configuração anterior não pertence ao cliente.");
+      const pieceId = readReceiptActivation(config)?.lines.find(
+        (line) => line.source === "mov_entrada_pecas",
+      )?.document_id;
+      if (
+        pieceId &&
+        changes.some(
+          (change) =>
+            change.id === pieceId && Object.hasOwn(change.data, "valor_unit"),
+        )
+      ) {
+        conflicts.push(
+          "A referência do piloto diverge da tarifa de recebimento por peça já ativada.",
+        );
+      }
       const policy = config.operational_policy;
       if (
         (policy?.vigente_de && policy.vigente_de > competencia) ||

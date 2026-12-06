@@ -178,4 +178,28 @@ it("aplica as duas medidas de recebimento na vigência e preserva cada etapa ant
   assert.deepEqual(billingTermsForMonth(sameMonth, "2026-11"), oldest);
   assert.deepEqual(billingTermsForMonth(sameMonth, "2026-12"), current);
   assert.deepEqual(inheritedSourcesAfterPolicyEdit(config, ["mov_entrada_pecas", "recebimento_caixas"]), {receipt_activation:{inherited_sources:[]}});
+
+  const beforeFreight = { sources: ["ad_valorem", "mov_entrada_pecas", "recebimento_caixas"] };
+  const receiptFirst = {
+    operational_policy: receiptPolicy,
+    supply_activation: { ...supply, effective_month: receipt.effective_month, previous_policy: beforeFreight,
+      previous_inherited_sources: ["ad_valorem"], inherited_sources: ["ad_valorem"] },
+    receipt_activation: { ...receipt, previous_policy: null, previous_inherited_sources: [], inherited_sources: ["ad_valorem"] },
+  };
+  const beforeBoth = billingTermsForMonth(receiptFirst, "2026-11");
+  assert.equal(beforeBoth.policy, null);
+  assert.deepEqual(beforeBoth.inheritedSources, []);
+  assert.equal(billingLineForMonth(pieces, "pieces", beforeBoth.previousLines).ativo, false);
+  assert.equal(billingLineForMonth(freight, "sp", beforeBoth.previousLines).auto_source, null);
+  assert.deepEqual(billingTermsForMonth(receiptFirst, "2026-12"), current);
+  assert.deepEqual(inheritedSourcesAfterPolicyEdit(receiptFirst, ["recebimento_caixas"]), {supply_activation:{inherited_sources:[]}});
+  const noInherited = { ...receiptFirst, supply_activation: { ...receiptFirst.supply_activation, previous_inherited_sources: [], inherited_sources: [] } };
+  assert.equal(billingTermsForMonth(noInherited, "2026-11").policy, null);
+
+  const freightInJanuary = { ...receiptFirst, supply_activation: { ...receiptFirst.supply_activation, effective_month: "2027-01" } };
+  const onlyReceipts = billingTermsForMonth(freightInJanuary, "2026-12");
+  assert.deepEqual(onlyReceipts.policy, beforeFreight);
+  assert.deepEqual(onlyReceipts.inheritedSources, ["ad_valorem"]);
+  assert.equal(billingLineForMonth(pieces, "pieces", onlyReceipts.previousLines).ativo, true);
+  assert.equal(billingLineForMonth(freight, "sp", onlyReceipts.previousLines).auto_source, null);
 });

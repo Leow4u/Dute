@@ -44,7 +44,8 @@ function readActivation(
     ) ||
     !Array.isArray(activation.lines) ||
     !sourceList(activation.inherited_sources) ||
-    (field === "receipt_activation" &&
+    ((field === "receipt_activation" ||
+      activation.previous_inherited_sources !== undefined) &&
       !sourceList(activation.previous_inherited_sources))
   ) {
     throw new Error("Configuração de vigência da cobrança inválida.");
@@ -68,12 +69,21 @@ function readActivation(
     }
     ids.add(line.document_id);
   }
-  if (
-    field === "supply_activation" &&
-    activation.previous_policy !== null &&
-    activation.inherited_sources.length
-  ) {
-    throw new Error("Fontes herdadas da cobrança inválidas.");
+  if (field === "supply_activation") {
+    if (activation.previous_inherited_sources !== undefined) {
+      if (
+        !config?.receipt_activation ||
+        config.receipt_activation.effective_month > activation.effective_month
+      )
+        throw new Error(
+          "Histórico de recebimento anterior ao abastecimento inválido.",
+        );
+    } else if (
+      activation.previous_policy !== null &&
+      activation.inherited_sources.length
+    ) {
+      throw new Error("Fontes herdadas da cobrança inválidas.");
+    }
   }
   return activation;
 }
@@ -90,15 +100,22 @@ export function readReceiptActivation(
   return readActivation(config, "receipt_activation");
 }
 
-// Em uma mesma competência, o recebimento é ativado depois do abastecimento.
 function activationsNewestFirst(config: DocumentData | undefined) {
   const entries: Array<{ field: ActivationField; activation: Activation }> = [];
   for (const field of ["receipt_activation", "supply_activation"] as const) {
     const activation = readActivation(config, field);
     if (activation) entries.push({ field, activation });
   }
-  return entries.sort((a, b) =>
-    b.activation.effective_month.localeCompare(a.activation.effective_month),
+  // O frete posterior ao recebimento registra as fontes anteriores, inclusive a lista vazia.
+  const lastInMonth =
+    config?.supply_activation?.previous_inherited_sources !== undefined
+      ? "supply_activation"
+      : "receipt_activation";
+  return entries.sort(
+    (a, b) =>
+      b.activation.effective_month.localeCompare(
+        a.activation.effective_month,
+      ) || Number(b.field === lastInMonth) - Number(a.field === lastInMonth),
   );
 }
 
