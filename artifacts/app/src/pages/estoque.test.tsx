@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { JSDOM } from "jsdom";
 import { renderToStaticMarkup } from "react-dom/server";
+import { Router } from "wouter";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { StockToolbar } from "@/components/stock/stock-workbench";
@@ -12,7 +13,7 @@ import type { LocalComDatas } from "@/lib/datas-de-entrada";
 import { functionRoute } from "@/lib/functions-api";
 import { textosDaTela, textosForaDaLista } from "@/test/textos";
 
-import { ItemList, LinhaDoMovimento, SecaoDoGiro, SecaoOndeEsta, buscarDatasDaFicha } from "./estoque";
+import { AgendaDoItem, ItemList, LinhaDoMovimento, SecaoDoGiro, SecaoOndeEsta, buscarDatasDaFicha } from "./estoque";
 import { payloadDaMovimentacao } from "./movements";
 
 /**
@@ -52,6 +53,29 @@ function lista(selectedKey?: string) {
 }
 
 describe("Estoque na v3", () => {
+  it("o espelho segue disponível na lista e a ficha apresenta cada compromisso com seu período", () => {
+    const janeiro = {
+      sku_code: "BTG-000227", event_id: "sol-jan", event_name: "Necton janeiro", event_edition_id: "edicao-jan",
+      quantity: 1, separation_date: "2027-01-26", return_date: "2027-01-31", return_buffer_days: 1, deficit_qty: 0,
+    };
+    const fevereiro = { ...janeiro, event_id: "sol-fev", event_name: "Evento fevereiro", event_edition_id: null,
+      separation_date: "2027-02-15", return_date: "2027-02-18", deficit_qty: 1 };
+    const espelho = item("000227", { clientCode: "MAT-014", name: "Espelho", onHand: 1, available: 1, agendamentos: [janeiro, fevereiro] });
+    const html = renderToStaticMarkup(<ItemList items={[espelho]} onSelect={() => undefined} />);
+    const linha = new JSDOM(html).window.document.querySelector("button")!;
+    expect(linha.textContent).toContain("2 eventos agendados");
+    expect(linha.textContent).not.toContain("reservados");
+    expect(linha.lastElementChild?.textContent).toContain("1");
+    const htmlFicha = renderToStaticMarkup(<Router ssrPath="/estoque"><AgendaDoItem agendamentos={espelho.agendamentos} /></Router>);
+    const ficha = new JSDOM(htmlFicha).window.document;
+    expect(ficha.querySelectorAll("li")).toHaveLength(2);
+    expect(ficha.querySelectorAll("a")).toHaveLength(1);
+    expect(ficha.querySelector("a")?.getAttribute("href")).toBe("/eventos/edicao?id=edicao-jan");
+    expect(ficha.body.textContent).toMatch(/1 unidade agendada.*26\/01\/2027.*31\/01\/2027.*Conferência de 1 dia/);
+    expect(ficha.querySelectorAll("li")[1]?.textContent).toContain("Falta 1 unidade para esta edição.");
+    expect(renderToStaticMarkup(<AgendaDoItem />)).toBe("");
+  });
+
   it("a tela está na lista da v3; o Mapa, as Posições e as Etiquetas, ainda não", () => {
     expect(telaDoWmsNaV3("/estoque")).toBe(true);
     for (const tela of ["/estoque/mapa", "/estoque/posicoes", "/estoque/etiquetas"]) expect(telaDoWmsNaV3(tela), tela).toBe(false);

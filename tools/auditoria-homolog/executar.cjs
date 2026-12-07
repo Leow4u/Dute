@@ -154,7 +154,7 @@ async function atStage(stage, work) {
 function diagnostic(error) {
   const details = {};
   if (stages.has(error?.auditStage)) details.stage = error.auditStage;
-  const names = [...suites, ...optionalSuites, "foto-de-campo", "reserva-carrinho", "executar"];
+  const names = [...suites, ...optionalSuites, "foto-de-campo", "reserva-carrinho", "reserva-retorno", "executar"];
   for (const frame of String(error?.stack ?? "")
     .split("\n")
     .slice(1)) {

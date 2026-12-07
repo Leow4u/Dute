@@ -6,6 +6,7 @@
  */
 
 import type { GiroDoItem } from "./memoria/parados";
+import type { AgendamentoDoEstoque } from "./wms/agendamentos-do-estoque";
 
 type AnyRecord = Record<string, unknown>;
 
@@ -20,6 +21,7 @@ export type StockItem = {
   detail: string;
   onHand: number;
   reserved: number;
+  agendamentos?: AgendamentoDoEstoque[];
   available: number;
   unitCost?: number;
   /** Mínimo cadastrado na ficha; sem ele o item nunca é "baixo". */

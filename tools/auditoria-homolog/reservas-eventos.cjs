@@ -3,6 +3,7 @@
 const assert = require("node:assert/strict");
 const { spec } = require("../homolog-estoque-local/fixture.cjs");
 const { testarPedidoDaRoupa } = require("./reserva-carrinho.cjs");
+const { testarImpactoDoRetorno } = require("./reserva-retorno.cjs");
 
 const limite = { timeout: 35000 };
 const etiqueta = "Edição de treinamento";
@@ -206,6 +207,7 @@ async function run(ctx) {
     assert.deepEqual((body.result ?? body.data).items, [{ sku_code: ctx.item.sku, quantity: 1, available: 1 }]);
     assert.equal((body.result ?? body.data).message, "");
     await aviso.waitFor({ ...limite, state: "hidden" });
+    await dialogo.getByText("Disponível no período · 1", { exact: true }).waitFor(limite);
     await ctx.capture(page, "reservas-evento-quantidade-disponivel", dialogo);
     await dialogo.getByRole("button", { name: "Pronto", exact: true }).click();
     // Aguarda o autosave da quantidade ajustada antes de voltar a ensaiar o conflito no servidor.
@@ -268,6 +270,132 @@ async function run(ctx) {
     assert.equal(previa.message, "");
     assert.equal(previa.items[0]?.available, comprometida + 1);
   }, "staff");
+  await testarAdocaoEMudancaDeEndereco(ctx, inicio, fim);
+  await testarImpactoDoRetorno(ctx, somarDias(hoje, -1), inicio, fim);
 }
 
-module.exports = { run };
+async function testarAdocaoEMudancaDeEndereco(ctx, inicio, fim) {
+  const { clientScopedInventoryId } = await import("../../functions/wms/lib/domain/operations.js");
+  const fixture = spec(ctx.runId);
+  assert.equal(ctx.customerCode, fixture.customerCode);
+  assert.equal(ctx.marker, fixture.marker);
+  assert.equal(ctx.storeId, "store");
+  const cliente = { customer_code: ctx.customerCode, stock_id: ctx.storeId };
+  const sku = "QA-" + ctx.runId.toUpperCase() + "-ESPELHO";
+  const item = { sku_code: sku, client_item_code: sku, product_name: "Espelho de treinamento", quantity: 1 };
+  const origem = fixture.position;
+  const corredor = "QA" + fixture.item.sku.slice(5, 17);
+  const destino = corredor + "-01";
+  const caixa = "CX-9" + ctx.runId.replace(/\D/g, "").padStart(6, "0");
+  const id = ctx.marker + "-avulso";
+  const pedido = "ord_" + id;
+  const edicao = id + "-edicao";
+  const chave = (etapa) => id + "-" + etapa;
+  const vinculo = { ...cliente, customer_request_id: id, order_id: pedido };
+  const saldo = { ...cliente, ...item, qty_on_hand: 1, qty_reserved: 1, qty_available: 0 };
+  const prateleira = ctx.db.doc("stock_balances/" + id);
+  const inventario = ctx.db.collection("client_inventory").doc(clientScopedInventoryId(ctx.customerCode, sku));
+  const historico = ctx.db.doc("movements/" + id);
+  const pedidoOriginal = ctx.db.doc("orders/" + pedido);
+  const tarefa = ctx.db.doc("pick_tasks/" + id);
+  const estoque = () => ctx.db.collection("stock_balances").where("sku_code", "==", sku).get();
+  const movimentos = () => ctx.db.collection("movements").where("sku_code", "==", sku).get();
+  const reservaAntiga = ctx.db.doc("stock_reservations/" + id);
+  const passado = somarDias(inicio, -38) + "T15:00:00.000Z";
+  ctx.trackQuery("stock_balances", "sku_code", sku);
+  ctx.trackQuery("operational_operations", "actor.uid", ctx.users.wms.uid);
+
+  // Simula somente o histórico de entrada e aprovação. As três transições sob teste usam as callables publicadas.
+  const preparou = await ctx.step("reservas-preparar-avulso-aprovado-com-endereco-original", async () => {
+    const posicao = await ctx.db.doc("warehouse_positions/" + origem).get();
+    assert.equal(posicao.get("customer_code"), ctx.customerCode);
+    assert.equal(posicao.get("demoSeed"), ctx.marker);
+    const instante = new Date(passado);
+    const registros = [
+      ["warehouse_positions/" + destino, { ...cliente, code: destino, aisle: corredor, shelf: 1,
+        sequence: 2, status: "active", length_m: 1.8, depth_m: 0.75, height_m: 0.65 }],
+      ["warehouse_boxes/" + caixa, { ...cliente, id: caixa, code: caixa, status: "stored", location_id: origem,
+        length_m: 0.4, width_m: 0.5, height_m: 0.3, gross_weight_kg: 2,
+        origin: { kind: "receipt", receipt_id: id }, lines: [{ ...item, counted_qty: 1 }], unit_count: 1, line_count: 1, sku_codes: [sku] }],
+      ["skus/" + sku, { ...cliente, sku_code: sku, cod_btg: sku, cod_cliente: sku, produto: item.product_name,
+        estoque_atual: 1, estoque_reservado: 1, estoque_disponivel: 0 }],
+      [inventario.path, saldo], [prateleira.path, { ...saldo, location_id: origem }],
+      [historico.path, { ...cliente, sku_code: sku, type: "inventory.received", tipo_mov: "ENTRADA",
+        quantity: 1, qty_before: 0, qty_after: 1, location_id: origem, occurred_at: passado, created_at: instante }],
+      ["customer_requests/" + id, { ...cliente, id, status: "approved", type: "retirada", items: [{ ...item, location_id: origem }],
+        reserved_quantity_total: 1, stock_reservation_status: "reserved", created_entities: { order_id: pedido, pick_task_id: id } }],
+      ["client_request_status/" + id, { ...cliente, reserved_quantity_total: 1, status: "approved" }],
+      [pedidoOriginal.path, { ...vinculo, status: "PENDENTE", order_number: id, created_at: instante }],
+      [tarefa.path, { ...vinculo, status: "planned", picked_units: 0 }],
+      ["order_items/" + id, { ...vinculo, ...item, location_id: origem, status: "open", picked_qty: 0 }],
+      ["pick_lines/" + id, { ...vinculo, ...item, pick_task_id: id, location_id: origem, status: "open", qty_picked: 0 }],
+      [reservaAntiga.path, { ...vinculo, ...item, location_id: origem, status: "reserved", reserved_qty: 1 }],
+      ["client_event_editions/" + edicao, { ...cliente, status: "enviado", edicao: 2, pedido: null, itens: [],
+        event_name: "Feira do espelho " + ctx.runId, label: etiqueta, cronograma: [
+          { tipo: "entrega_no_local", previsto: { data: somarDias(inicio, 1), hora: "08:00" } },
+          { tipo: "evento", previsto: { data: somarDias(inicio, 2) } },
+          { tipo: "retorno_ao_estoque", previsto: { data: fim } },
+        ] }],
+    ];
+    for (const [caminho, dados] of registros) await ctx.create(caminho, dados);
+  }, "staff");
+  if (!preparou) return;
+
+  let compromisso;
+  const adotou = await ctx.step("reservas-adotar-sem-baixa-e-preservar-historico", async () => {
+    const historicoOriginal = (await historico.get()).data();
+    const args = { edition_id: edicao, request_id: id, idempotency_key: chave("adotar") };
+    const resultado = await ctx.call("staff", "adoptOrderIntoEdition", args);
+    assert.equal(resultado.status, "confirmado");
+    assert.equal(resultado.order_id, pedido);
+    assert.deepEqual(await ctx.call("staff", "adoptOrderIntoEdition", args), resultado);
+    const original = await pedidoOriginal.get();
+    assert.equal(original.get("event_edition_id"), edicao);
+    assert.equal(original.get("created_at").toDate().toISOString(), passado);
+    assert.equal((await tarefa.get()).get("status"), "planned");
+    assert.equal((await tarefa.get()).get("picked_units"), 0);
+    assert.deepEqual((await historico.get()).data(), historicoOriginal);
+    assert.equal((await movimentos()).size, 1);
+    for (const ref of [prateleira, inventario]) {
+      const doc = await ref.get();
+      assert.deepEqual([doc.get("qty_on_hand"), doc.get("qty_reserved"), doc.get("qty_available")], [1, 0, 1]);
+    }
+    assert.equal((await reservaAntiga.get()).exists, false);
+    const agenda = await unidade(ctx, "event_reservations", "event_edition_id", edicao);
+    assert.deepEqual([agenda.get("status"), agenda.get("sku_code"), agenda.get("quantity"), agenda.get("physical_qty"),
+      agenda.get("separation_date"), agenda.get("return_date")], ["scheduled", sku, 1, 0, inicio, fim]);
+    const painel = await ctx.call("wms", "listScheduledStockEvents", cliente);
+    assert.deepEqual(painel.items.filter((entrada) => entrada.sku_code === sku), [{
+      sku_code: sku, event_id: id, event_edition_id: edicao, event_name: agenda.get("event_name"),
+      quantity: 1, separation_date: inicio, return_date: fim, return_buffer_days: 1, deficit_qty: 0,
+    }]);
+    compromisso = agenda.ref;
+  }, "staff");
+  if (!adotou) return;
+
+  const moveu = await ctx.step("reservas-mover-caixa-com-unidade-ainda-agendada", async () => {
+    const resultado = await ctx.call("wms", "moveWarehouseBox", { customer_code: ctx.customerCode,
+      box_code: caixa, from_location_id: origem, to_location_id: destino, idempotency_key: chave("mover") });
+    assert.equal(resultado.units, 1);
+    assert.equal((await ctx.db.doc("warehouse_boxes/" + caixa).get()).get("location_id"), destino);
+    const saldos = (await estoque()).docs;
+    assert.equal(saldos.reduce((soma, doc) => soma + doc.get("qty_on_hand"), 0), 1);
+    assert.equal(saldos.find((doc) => doc.get("location_id") === destino)?.get("qty_available"), 1);
+    const agendada = await compromisso.get();
+    assert.deepEqual([agendada.get("status"), agendada.get("physical_qty")], ["scheduled", 0]);
+  }, "wms");
+  if (!moveu) return;
+
+  await ctx.step("reservas-iniciar-separacao-no-endereco-novo", async () => {
+    await ctx.call("wms", "advanceWarehouseTask", { task_uid: "picking:" + id, expected_status: "planned",
+      idempotency_key: chave("separar") });
+    const linhas = await ctx.db.collection("pick_lines").where("pick_task_id", "==", id).get();
+    assert.deepEqual(linhas.docs.map((linha) => [linha.get("sku_code"), linha.get("location_id"), linha.get("qty_to_pick")]), [[sku, destino, 1]]);
+    const fisica = await unidade(ctx, "stock_reservations", "order_id", pedido);
+    assert.deepEqual([fisica.get("location_id"), fisica.get("reserved_qty")], [destino, 1]);
+    const emSeparacao = await compromisso.get();
+    assert.deepEqual([emSeparacao.get("status"), emSeparacao.get("physical_qty")], ["picking", 1]);
+  }, "wms");
+}
+
+module.exports = { run, testarAdocaoEMudancaDeEndereco };

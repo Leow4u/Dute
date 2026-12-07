@@ -1,4 +1,5 @@
 import { AvisoDaEdicao } from "@/features/eventos/aviso-da-reserva";
+import { ImpactoDoRetorno } from "@/features/eventos/impacto-do-retorno";
 import { useState, type ReactNode } from "react";
 import { ArrowLeft, Camera, Check, FileText, Paperclip, Trash2 } from "lucide-react";
 import { Link } from "wouter";
@@ -345,6 +346,7 @@ function Pronta({ props, estado }: { props: PropsDaFicha; estado: Extract<Estado
         }
       />
       <AvisoDaEdicao edicao={edicao} />
+      {opera ? <ImpactoDoRetorno edicao={edicao} /> : null}
       <FaixaAoVivo leitura={leitura} />
       {envio}
 
