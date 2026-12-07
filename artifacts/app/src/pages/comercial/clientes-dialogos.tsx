@@ -34,6 +34,7 @@ import {
   formDoContato,
   formDoLocal,
   marcarAviso,
+  mascaraCnpj,
   nomesParecidos,
   problemaDoCodigo,
   type AvisoDaIdentidade,
@@ -204,8 +205,8 @@ export function NovoProspectDialog({
               <Input
                 id="prospect-cnpj"
                 value={form.cnpj}
-                onChange={(event) => setForm((atual) => ({ ...atual, cnpj: event.target.value }))}
-                maxLength={20}
+                onChange={(event) => setForm((atual) => ({ ...atual, cnpj: mascaraCnpj(event.target.value) }))}
+                maxLength={18}
                 inputMode="text"
                 autoComplete="off"
               />
@@ -280,7 +281,7 @@ export function EditarCadastroDialog({
                 <Input id="cadastro-razao" value={form.razaoSocial} onChange={muda("razaoSocial")} maxLength={160} />
               </Campo>
               <Campo id="cadastro-cnpj" rotulo="CNPJ">
-                <Input id="cadastro-cnpj" value={form.cnpj} onChange={muda("cnpj")} maxLength={20} autoComplete="off" />
+                <Input id="cadastro-cnpj" value={form.cnpj} onChange={(event) => setForm((atual) => ({ ...atual, cnpj: mascaraCnpj(event.target.value) }))} maxLength={18} autoComplete="off" />
               </Campo>
             </>
           ) : (

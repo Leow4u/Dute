@@ -10,6 +10,7 @@ import {
   contratoVigente,
   filtrarCadastros,
   formatarCnpj,
+  mascaraCnpj,
   type CadastroComercial,
   type ContratoResumo,
 } from "@/lib/comercial/clientes";
@@ -208,8 +209,8 @@ export function NovoOrcamentoDialog({
                   <Input
                     id="prospect-cnpj"
                     value={prospect.cnpj}
-                    onChange={(evento) => setEstado((atual) => ({ ...atual, prospect: { ...prospect, cnpj: evento.target.value } }))}
-                    maxLength={20}
+                    onChange={(evento) => setEstado((atual) => ({ ...atual, prospect: { ...prospect, cnpj: mascaraCnpj(evento.target.value) } }))}
+                    maxLength={18}
                     autoComplete="off"
                   />
                 </Campo>

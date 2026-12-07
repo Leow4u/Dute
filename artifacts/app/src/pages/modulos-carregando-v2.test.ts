@@ -126,6 +126,7 @@ const ROTULOS_COM_RETICENCIA = [
   "Dispensando…",
   "Duplicando…",
   "Emitindo pela Omie…",
+  "Encerrando o contrato…",
   "Enviando ao cliente…",
   "Enviando o arquivo…",
   "Enviando para aprovação…",
