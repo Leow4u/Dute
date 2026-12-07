@@ -148,7 +148,20 @@ test("a CLI lista o manifesto completo em dry-run sem abrir conexões de rede", 
     const lines = result.stdout.trim().split(/\r?\n/);
     assert.match(lines[0], /dry-run/);
     const paths = lines.slice(1).map((line) => line.split(/\s+/)[0]);
-    assert.deepEqual(paths.sort(), entries.map(({ path }) => path).sort());
+    const {
+      caminhoDaTabelaAntigaIris,
+      caminhoDoEventoDaTabelaIris,
+      caminhoDoReciboDaTabelaIris,
+    } = await import("./tabela-iris.mjs");
+    const esperados = entries.map(({ path }) => path);
+    if (flags.includes("--apagar")) {
+      esperados.push(
+        caminhoDaTabelaAntigaIris,
+        caminhoDoReciboDaTabelaIris,
+        caminhoDoEventoDaTabelaIris,
+      );
+    }
+    assert.deepEqual(paths.sort(), esperados.sort());
   }
 });
 

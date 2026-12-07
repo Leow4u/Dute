@@ -29,6 +29,7 @@ function document(path) {
 test("o manifesto tem caminhos únicos e só inclui coleções de dados da demonstração", () => {
   const collections = new Set([
     "customers",
+    "contracts",
     "lpu_items",
     "price_tables",
     "client_profiles",
@@ -85,6 +86,32 @@ test("as OS em etapas distintas usam a demanda, os veículos e a equipe de demon
       assert.equal(document(`vehicles/${veiculo_id}`).placa, placa);
     }
   }
+});
+
+test("DEMO-IRIS tem um contrato e a tabela aponta para ele", () => {
+  const contrato = document("contracts/ct_demo_iris");
+  assert.equal(contrato.customer_code, "DEMO-IRIS");
+  assert.match(contrato.nome, /^DEMO-/);
+  const tabelas = collection("price_tables");
+  assert.equal(tabelas.length, 1);
+  assert.equal(tabelas[0].contract_id, contrato.id);
+  assert.equal(tabelas[0].customer_code, "DEMO-IRIS");
+  assert.deepEqual(contrato.renovacao, {
+    tipo: "automatica",
+    aviso_dias: 60,
+    oposicao_ate_dias: 30,
+  });
+  assert.deepEqual(contrato.reajuste, {
+    tipo: "indice",
+    indice: "IPCA",
+    data_base: "12-01",
+  });
+  assert.deepEqual(contrato.pagamento, {
+    tipo: "dias_apos_nf",
+    faixas: [],
+    dias: 30,
+    texto: null,
+  });
 });
 
 test("cadastros, módulos e demandas do cliente atendem aos cenários da homologação", () => {
