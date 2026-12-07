@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { RESERVA_POR_PERIODO } from "@/lib/eventos/reserva";
-import { callStock } from "./customer-stocks";
+import { listarAgendamentosDoEstoque } from "./eventos";
 import { ORIGINAL_STOCK_ID } from "./stock-scope";
 
 export type AgendamentoDoEstoque = {
@@ -19,7 +19,7 @@ export function useAgendamentosDoEstoque(customerCode: string, enabled: boolean)
   return useQuery({
     queryKey: ["eventos", "agendamentos-do-estoque", customerCode, ORIGINAL_STOCK_ID],
     enabled: RESERVA_POR_PERIODO && enabled && Boolean(customerCode),
-    queryFn: () => callStock<{ items: AgendamentoDoEstoque[] }>("listScheduledStockEvents", {
+    queryFn: () => listarAgendamentosDoEstoque({
       customer_code: customerCode, stock_id: ORIGINAL_STOCK_ID,
     }),
     staleTime: 60_000,
