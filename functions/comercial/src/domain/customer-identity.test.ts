@@ -124,15 +124,15 @@ describe("cópias literais do WMS", () => {
     assert.equal(isProspect({ stage: "PROSPECT" }), true);
     assert.equal(isProspect({}), false);
     assert.equal(isProspect(null), false);
-    assert.equal(canonicalCustomerCode("BTG Pactual"), canonicalCustomerCode("BTG-PACTUAL"));
-    assert.equal(canonicalCustomerCode("Itaú"), "ITAU");
+    assert.equal(canonicalCustomerCode("DEMO-Banco Vale"), canonicalCustomerCode("DEMO-BANCO-VALE"));
+    assert.equal(canonicalCustomerCode("DEMO-Áurora"), "DEMOAURORA");
     assert.equal(cnpjRoot("12.345.678/0001-95"), "12345678");
     assert.equal(cnpjRoot("00.000.000/0000-00"), null);
-    assert.equal(safeDocId("BTG Pactual"), "BTG_Pactual");
-    assert.equal(safeDocId("ITAU-UNIBANCO"), "ITAU-UNIBANCO");
+    assert.equal(safeDocId("DEMO-Banco Vale"), "DEMO-Banco_Vale");
+    assert.equal(safeDocId("DEMO-BANCO-AURORA"), "DEMO-BANCO-AURORA");
     assert.match(
-      String(customerIdentityConflict({ code: "ITAU", documentId: "ITAU" }, [{ id: "Ita_", data: { code: "Itaú", name: "Itaú" } }])),
-      /O código ITAU já é do cliente Itaú \(cadastrado como Itaú\)/,
+      String(customerIdentityConflict({ code: "DEMO-AURORA", documentId: "DEMO-AURORA" }, [{ id: "DEMO-_urora", data: { code: "DEMO-Áurora", name: "DEMO-Banco Aurora" } }])),
+      /O código DEMO-AURORA já é do cliente DEMO-Banco Aurora \(cadastrado como DEMO-Áurora\)/,
     );
   });
 });
@@ -140,9 +140,9 @@ describe("cópias literais do WMS", () => {
 describe("código do cliente", () => {
   it("sugerido pelo nome: sem acento, com hífen e sem o sufixo societário", () => {
     for (const [nome, codigo] of [
-      ["Itaú Unibanco S.A.", "ITAU-UNIBANCO"],
-      ["Banco Safra S/A", "BANCO-SAFRA"],
-      ["BTG Pactual", "BTG-PACTUAL"],
+      ["DEMO-Banco Aurora S.A.", "DEMO-BANCO-AURORA"],
+      ["DEMO-Banco Horizonte S/A", "DEMO-BANCO-HORIZONTE"],
+      ["DEMO-Banco Vale", "DEMO-BANCO-VALE"],
       ["Construtora Ômega Ltda.", "CONSTRUTORA-OMEGA"],
       ["Padaria São João ME", "PADARIA-SAO-JOAO"],
       ["  dutelog  ", "DUTELOG"],
@@ -169,15 +169,15 @@ describe("código do cliente", () => {
   });
 
   it("o informado vale, em maiúsculas; sem ele, o sugerido", () => {
-    assert.equal(codigoDoNovoCadastro("itau", "Itaú Unibanco S.A."), "ITAU");
-    assert.equal(codigoDoNovoCadastro(" ITAU-2 ", "x"), "ITAU-2");
-    assert.equal(codigoDoNovoCadastro(undefined, "Itaú Unibanco S.A."), "ITAU-UNIBANCO");
-    assert.equal(codigoDoNovoCadastro("", "Banco Safra"), "BANCO-SAFRA");
+    assert.equal(codigoDoNovoCadastro("demo-aurora", "DEMO-Banco Aurora S.A."), "DEMO-AURORA");
+    assert.equal(codigoDoNovoCadastro(" DEMO-AURORA-2 ", "x"), "DEMO-AURORA-2");
+    assert.equal(codigoDoNovoCadastro(undefined, "DEMO-Banco Aurora S.A."), "DEMO-BANCO-AURORA");
+    assert.equal(codigoDoNovoCadastro("", "DEMO-Banco Horizonte"), "DEMO-BANCO-HORIZONTE");
   });
 
   it("código fora do formato é invalid-argument, sem troca silenciosa", async () => {
-    for (const codigo of ["A", "-ITAU", "ITAU UNIBANCO", "ITAÚ", "ITAU_X", "ITAU.SA", "ABCDEFGHIJKLMNOPQRSTU"]) {
-      await rejeita(() => codigoDoNovoCadastro(codigo, "Itaú"), "invalid-argument", /Código do cliente inválido/);
+    for (const codigo of ["A", "-DEMO-AURORA", "DEMO AURORA", "DEMO-ÁURORA", "DEMO-AURORA_X", "DEMO-AURORA.SA", "ABCDEFGHIJKLMNOPQRSTU"]) {
+      await rejeita(() => codigoDoNovoCadastro(codigo, "DEMO-Áurora"), "invalid-argument", /Código do cliente inválido/);
     }
     await rejeita(() => codigoDoNovoCadastro("", "!!"), "invalid-argument", /Informe o código/);
   });
@@ -206,18 +206,18 @@ describe("CNPJ do cadastro", () => {
 
 describe("cadastro que o WMS opera", () => {
   it("sigla, projeção ou a BTG legada: a identidade fica em Configurações › Clientes", () => {
-    assert.equal(cadastroDoWms({ code: "ITAU", sku_prefix: "ITAU" }, false), true);
-    assert.equal(cadastroDoWms({ code: "ITAU" }, true), true);
+    assert.equal(cadastroDoWms({ code: "DEMO-AURORA", sku_prefix: "AURORA" }, false), true);
+    assert.equal(cadastroDoWms({ code: "DEMO-AURORA" }, true), true);
     assert.equal(cadastroDoWms({ code: "BTG Pactual" }, false), true);
     assert.equal(cadastroDoWms({ customer_code: "BTG-PACTUAL" }, false), true);
-    assert.equal(cadastroDoWms({ code: "ITAU", stage: "prospect", sku_prefix: "  " }, false), false);
+    assert.equal(cadastroDoWms({ code: "DEMO-AURORA", stage: "prospect", sku_prefix: "  " }, false), false);
     assert.equal(cadastroDoWms({ code: "BTG" }, false), false);
   });
 
   it("entity_id do evento a partir do id do WMS", () => {
-    assert.equal(entityIdDoCadastro("ITAU-UNIBANCO"), "ITAU-UNIBANCO");
-    assert.equal(entityIdDoCadastro("BTG_Pactual"), "BTG_Pactual");
-    assert.equal(entityIdDoCadastro("Ita__S.A."), "Ita__S_A_");
+    assert.equal(entityIdDoCadastro("DEMO-BANCO-AURORA"), "DEMO-BANCO-AURORA");
+    assert.equal(entityIdDoCadastro("DEMO-Banco_Vale"), "DEMO-Banco_Vale");
+    assert.equal(entityIdDoCadastro("DEMO-_urora_S.A."), "DEMO-_urora_S_A_");
   });
 });
 

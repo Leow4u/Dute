@@ -107,8 +107,8 @@ h1,h2,h3,p{margin:0}
     <a class="nav on" href="ComClientes.dc.html" aria-current="page"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>Clientes</a>
     <a class="nav agent" href="ComFila.dc.html"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 17l.8 2.2L22 20l-2.2.8L19 23l-.8-2.2L16 20l2.2-.8z"/></svg>Agent Dute</a>
     <div style="margin-top: auto; padding: 14px 10px 0; border-top: 1px solid rgba(255,255,255,.1); display: flex; align-items: center; gap: 12px">
-      <span class="av">GU</span>
-      <div style="min-width: 0"><div style="font-weight: 700; font-size: 14.5px">Guilherme</div><div style="font-size: 12.5px; color: rgba(255,255,255,.55)">Comercial</div></div>
+      <span class="av">TE</span>
+      <div style="min-width: 0"><div style="font-weight: 700; font-size: 14.5px">Téo Exemplo</div><div style="font-size: 12.5px; color: rgba(255,255,255,.55)">Comercial</div></div>
     </div>
   </aside>
   <div class="main">
@@ -237,157 +237,157 @@ h1,h2,h3,p{margin:0}
 class Component extends DCLogic {
   constructor(...args) {
     super(...args);
-    this.state = { sel: 'itau', seg: 'todos', q: '' };
+    this.state = { sel: 'aurora', seg: 'todos', q: '' };
     this.C = [
       {
-        id: 'itau', ini: 'IT', nome: 'Itaú Unibanco', razao: 'Itaú Unibanco S.A.', cnpj: '00.000.001/0001-00', cidade: 'São Paulo/SP',
+        id: 'aurora', ini: 'AU', nome: 'DEMO-Banco Aurora', razao: 'DEMO-Banco Aurora S.A.', cnpj: '00.000.001/0001-00', cidade: 'São Paulo/SP',
         desde: 'Cliente desde 2019', prospect: false, armaz: false,
-        contratoLista: 'Contrato até 30/06/2027', contrato: 'Contrato até 30/06/2027 · LPU Itaú v2.0',
+        contratoLista: 'Contrato até 30/06/2027', contrato: 'Contrato até 30/06/2027 · LPU DEMO-Banco Aurora v2.0',
         dem: 128, aberto: 7, fat: 'R$ 1.312.480,00',
         locais: [
-          { sigla: 'CEIC-OS', nome: 'CEIC – Torre Olavo Setubal', end: 'Pça. Alfredo Egydio de Souza Aranha, 100 · Jabaquara', dem: 41, un: '10071', ud: '19/10/2026' },
-          { sigla: 'CEIC-TC', nome: 'CEIC – Torre Conceição', end: 'Pça. Alfredo Egydio de Souza Aranha, 100 · Jabaquara', dem: 22, un: '10069', ud: '16/10/2026' },
-          { sigla: 'CEIC-EV', nome: 'CEIC – Torre Eudoro Villela', end: 'Pça. Alfredo Egydio de Souza Aranha, 100 · Jabaquara', dem: 9, un: '10058', ud: '07/10/2026' },
-          { sigla: 'CAT', nome: 'CAT – Centro Administrativo Tatuapé', end: 'R. Santa Virgínia, 299 · Tatuapé', dem: 18, un: '10067', ud: '15/10/2026' },
-          { sigla: 'CEA', nome: 'CEA (Aço)', end: 'Av. do Estado, 5.533 · Cambuci', dem: 14, un: '10064', ud: '14/10/2026' },
-          { sigla: 'FL3400', nome: 'Faria Lima 3400', end: 'Av. Brig. Faria Lima, 3.400 · Itaim Bibi', dem: 19, un: '10045 – RV02', ud: '14/10/2026' },
-          { sigla: 'CLUBE', nome: 'Itaú Clube', end: 'R. Pres. Antônio Cândido, 70 · Alto da Lapa', dem: 5, un: 'nº legado 9898', ud: '22/09/2026' }
+          { sigla: 'PAR-A', nome: 'Parque Aurora – Torre A', end: 'Rua de Exemplo A, 100 · Polo Norte', dem: 41, un: '10071', ud: '19/10/2026' },
+          { sigla: 'PAR-B', nome: 'Parque Aurora – Torre B', end: 'Rua de Exemplo A, 100 · Polo Norte', dem: 22, un: '10069', ud: '16/10/2026' },
+          { sigla: 'PAR-C', nome: 'Parque Aurora – Torre C', end: 'Rua de Exemplo A, 100 · Polo Norte', dem: 9, un: '10058', ud: '07/10/2026' },
+          { sigla: 'CAL', nome: 'CAL – Centro Administrativo Leste', end: 'Rua de Exemplo B, 120 · Polo Leste', dem: 18, un: '10067', ud: '15/10/2026' },
+          { sigla: 'PSU', nome: 'Polo Sul (Oficinas)', end: 'Avenida de Exemplo A, 300 · Polo Sul', dem: 14, un: '10064', ud: '14/10/2026' },
+          { sigla: 'POE', nome: 'Polo Oeste', end: 'Avenida de Exemplo B, 80 · Polo Oeste', dem: 19, un: '10045 – RV02', ud: '14/10/2026' },
+          { sigla: 'CLUBE', nome: 'Clube Aurora', end: 'Rua de Exemplo C, 90 · Polo Oeste', dem: 5, un: 'nº legado 9898', ud: '22/09/2026' }
         ],
         contatos: [
-          { emp: 'Itaú Unibanco', tipo: 'Cliente', pessoas: [
-            { nome: 'Renata Okubo', papel: 'Gestora do cliente', polos: 'CEIC-OS · CEIC-TC · CEIC-EV' },
-            { nome: 'Marcos Teixeira', papel: 'Compras · pedido e aceite', polos: 'Todos os locais' }
+          { emp: 'DEMO-Banco Aurora', tipo: 'Cliente', pessoas: [
+            { nome: 'Ada Exemplo', papel: 'Gestora do cliente', polos: 'PAR-A · PAR-B · PAR-C' },
+            { nome: 'Noel Exemplo', papel: 'Compras · pedido e aceite', polos: 'Todos os locais' }
           ] },
-          { emp: 'Souza & Lopes', tipo: 'Gerenciadora', pessoas: [
-            { nome: 'Camila Duarte', papel: 'Gerenciadora', polos: 'CEIC-OS · CEIC-TC' },
-            { nome: 'Paulo Henrique Lins', papel: 'Gerenciador', polos: 'CEIC-EV' }
+          { emp: 'DEMO-Gestão Brisa', tipo: 'Gerenciadora', pessoas: [
+            { nome: 'Lia Exemplo', papel: 'Gerenciadora', polos: 'PAR-A · PAR-B' },
+            { nome: 'Ivan Exemplo', papel: 'Gerenciador', polos: 'PAR-C' }
           ] },
-          { emp: 'MGE', tipo: 'Gerenciadora', pessoas: [
-            { nome: 'Otávio Nunes', papel: 'Gerenciador', polos: 'CAT' },
-            { nome: 'Bianca Rocha', papel: 'Gerenciadora', polos: 'CEA' }
+          { emp: 'DEMO-Gestão Girassol', tipo: 'Gerenciadora', pessoas: [
+            { nome: 'Rui Exemplo', papel: 'Gerenciador', polos: 'CAL' },
+            { nome: 'Inês Exemplo', papel: 'Gerenciadora', polos: 'PSU' }
           ] },
-          { emp: 'Hass & Megale', tipo: 'Gerenciadora', pessoas: [
-            { nome: 'Juliana Prates', papel: 'Gerenciadora', polos: 'FL3400' }
+          { emp: 'DEMO-Gestão Nuvem', tipo: 'Gerenciadora', pessoas: [
+            { nome: 'Eva Exemplo', papel: 'Gerenciadora', polos: 'POE' }
           ] },
-          { emp: 'Cushman & Wakefield', tipo: 'Gerenciadora', pessoas: [
-            { nome: 'Beatriz Lemos', papel: 'Gerenciadora', polos: 'CLUBE' }
+          { emp: 'DEMO-Gestão Cedro', tipo: 'Gerenciadora', pessoas: [
+            { nome: 'Iara Exemplo', papel: 'Gerenciadora', polos: 'CLUBE' }
           ] }
         ]
       },
       {
-        id: 'btg', ini: 'BT', nome: 'BTG Pactual', razao: 'Banco BTG Pactual S.A.', cnpj: '00.000.002/0001-00', cidade: 'São Paulo/SP',
+        id: 'vale', ini: 'VA', nome: 'DEMO-Banco Vale', razao: 'DEMO-Banco Vale S.A.', cnpj: '00.000.002/0001-00', cidade: 'São Paulo/SP',
         desde: 'Cliente desde 2024', prospect: false, armaz: true,
         contratoLista: 'Renovação automática', contrato: 'Contrato · renovação automática · IPCA em 01/07',
         dem: 23, aberto: 3, fat: 'R$ 486.210,00',
         locais: [
-          { sigla: 'FL3477', nome: 'Sede Faria Lima 3477', end: 'Av. Brig. Faria Lima, 3.477 · Itaim Bibi', dem: 14, un: '10068', ud: '16/10/2026' },
-          { sigla: 'JK', nome: 'Escritório JK', end: 'Av. Pres. Juscelino Kubitschek, 1.909 · Vila Nova Conceição', dem: 4, un: 'nº legado 9871', ud: '18/09/2026' },
-          { sigla: 'RJ-BOT', nome: 'Rio de Janeiro · Botafogo', end: 'Praia de Botafogo, 501 · Rio de Janeiro/RJ', dem: 5, un: '10059', ud: '08/10/2026' }
+          { sigla: 'PVA', nome: 'Sede Polo Vale', end: 'Avenida de Exemplo C, 100 · Polo Vale', dem: 14, un: '10068', ud: '16/10/2026' },
+          { sigla: 'SUL', nome: 'Escritório Sul', end: 'Rua de Exemplo D, 20 · Polo Sul', dem: 4, un: 'nº legado 9871', ud: '18/09/2026' },
+          { sigla: 'RJ-LES', nome: 'Rio de Janeiro · Polo Leste', end: 'Rua de Exemplo E, 40 · Rio de Janeiro/RJ', dem: 5, un: '10059', ud: '08/10/2026' }
         ],
         contatos: [
-          { emp: 'BTG Pactual', tipo: 'Cliente', pessoas: [
-            { nome: 'Felipe Arantes', papel: 'Gestor do cliente', polos: 'FL3477 · JK' },
-            { nome: 'Larissa Moura', papel: 'Suprimentos · portal do fornecedor', polos: 'Todos os locais' }
+          { emp: 'DEMO-Banco Vale', tipo: 'Cliente', pessoas: [
+            { nome: 'Eli Exemplo', papel: 'Gestor do cliente', polos: 'PVA · SUL' },
+            { nome: 'Mila Exemplo', papel: 'Suprimentos · portal do fornecedor', polos: 'Todos os locais' }
           ] },
-          { emp: 'Cushman & Wakefield', tipo: 'Gerenciadora', pessoas: [
-            { nome: 'Tiago Rezende', papel: 'Gerenciador', polos: 'RJ-BOT' }
+          { emp: 'DEMO-Gestão Cedro', tipo: 'Gerenciadora', pessoas: [
+            { nome: 'Caio Exemplo', papel: 'Gerenciador', polos: 'RJ-LES' }
           ] }
         ]
       },
       {
-        id: 'safra', ini: 'SF', nome: 'Banco Safra', razao: 'Banco Safra S.A.', cnpj: '00.000.003/0001-00', cidade: 'São Paulo/SP',
+        id: 'horizonte', ini: 'HO', nome: 'DEMO-Banco Horizonte', razao: 'DEMO-Banco Horizonte S.A.', cnpj: '00.000.003/0001-00', cidade: 'São Paulo/SP',
         desde: 'Cliente desde 2022', prospect: false, armaz: false,
         contratoLista: 'Medição mensal', contrato: 'Contrato · medição mensal · vigência a confirmar',
         dem: 46, aberto: 5, fat: 'R$ 392.640,00',
         locais: [
-          { sigla: 'PAU', nome: 'Sede Paulista', end: 'Av. Paulista, 2.100 · Bela Vista', dem: 31, un: '10066', ud: '15/10/2026' },
-          { sigla: 'AUG', nome: 'Agência Augusta', end: 'R. Augusta, 1.508 · Consolação', dem: 9, un: '10063', ud: '13/10/2026' },
-          { sigla: 'BER', nome: 'Centro Administrativo Berrini', end: 'Av. Eng. Luís Carlos Berrini, 1.376 · Brooklin', dem: 6, un: '10057', ud: '06/10/2026' }
+          { sigla: 'CTR', nome: 'Sede Central', end: 'Avenida de Exemplo D, 60 · Polo Central', dem: 31, un: '10066', ud: '15/10/2026' },
+          { sigla: 'LES', nome: 'Agência Leste', end: 'Rua de Exemplo F, 70 · Polo Leste', dem: 9, un: '10063', ud: '13/10/2026' },
+          { sigla: 'SUL', nome: 'Centro Administrativo Sul', end: 'Avenida de Exemplo E, 90 · Polo Sul', dem: 6, un: '10057', ud: '06/10/2026' }
         ],
         contatos: [
-          { emp: 'Banco Safra', tipo: 'Cliente', pessoas: [
-            { nome: 'Eduardo Vasques', papel: 'Gestor do cliente', polos: 'PAU · AUG · BER' },
-            { nome: 'Simone Carvalho', papel: 'Medição mensal', polos: 'PAU' }
+          { emp: 'DEMO-Banco Horizonte', tipo: 'Cliente', pessoas: [
+            { nome: 'Theo Exemplo', papel: 'Gestor do cliente', polos: 'CTR · LES · SUL' },
+            { nome: 'Luma Exemplo', papel: 'Medição mensal', polos: 'CTR' }
           ] },
-          { emp: 'MGE', tipo: 'Gerenciadora', pessoas: [
-            { nome: 'Otávio Nunes', papel: 'Gerenciador', polos: 'BER' }
+          { emp: 'DEMO-Gestão Girassol', tipo: 'Gerenciadora', pessoas: [
+            { nome: 'Rui Exemplo', papel: 'Gerenciador', polos: 'SUL' }
           ] }
         ]
       },
       {
-        id: 'bradesco', ini: 'BR', nome: 'Bradesco', razao: 'Banco Bradesco S.A.', cnpj: '00.000.004/0001-00', cidade: 'Osasco/SP',
+        id: 'litoral', ini: 'LI', nome: 'DEMO-Banco Litoral', razao: 'DEMO-Banco Litoral S.A.', cnpj: '00.000.004/0001-00', cidade: 'Osasco/SP',
         desde: 'Cliente desde 08/2026', prospect: false, armaz: false,
         contratoLista: 'Sem contrato', contrato: '',
         dem: 3, aberto: 1, fat: 'R$ 21.760,00',
         locais: [
-          { sigla: 'CDD', nome: 'Cidade de Deus', end: 'Núcleo Cidade de Deus, s/nº · Vila Yara · Osasco/SP', dem: 3, un: '10061', ud: '10/10/2026' }
+          { sigla: 'PMA', nome: 'Polo Mar', end: 'Alameda de Exemplo A, 30 · Osasco/SP', dem: 3, un: '10061', ud: '10/10/2026' }
         ],
         contatos: [
-          { emp: 'Bradesco', tipo: 'Cliente', pessoas: [
-            { nome: 'Mônica Ferraz', papel: 'Gestora do cliente', polos: 'CDD' }
+          { emp: 'DEMO-Banco Litoral', tipo: 'Cliente', pessoas: [
+            { nome: 'Cora Exemplo', papel: 'Gestora do cliente', polos: 'PMA' }
           ] },
-          { emp: 'Hass & Megale', tipo: 'Gerenciadora', pessoas: [
-            { nome: 'Diego Matsuda', papel: 'Gerenciador', polos: 'CDD' }
+          { emp: 'DEMO-Gestão Nuvem', tipo: 'Gerenciadora', pessoas: [
+            { nome: 'Ravi Exemplo', papel: 'Gerenciador', polos: 'PMA' }
           ] }
         ]
       },
       {
-        id: 'andrade', ini: 'AL', nome: 'Andrade & Lemos Advocacia', razao: 'Andrade & Lemos Sociedade de Advogados', cnpj: '00.000.005/0001-00', cidade: 'São Paulo/SP',
+        id: 'mirante', ini: 'MI', nome: 'DEMO-Jurídico Mirante', razao: 'DEMO-Jurídico Mirante Ltda.', cnpj: '00.000.005/0001-00', cidade: 'São Paulo/SP',
         desde: 'Cliente desde 10/2026', prospect: false, armaz: false,
         contratoLista: 'Sem contrato', contrato: '',
         dem: 1, aberto: 1, fat: 'R$ 0,00',
         locais: [
-          { sigla: 'PAU', nome: 'Escritório Paulista', end: 'Av. Paulista, 1.842 · Bela Vista', dem: 1, un: '10049', ud: '20/10/2026' },
-          { sigla: 'FUN', nome: 'Escritório Funchal', end: 'R. Funchal, 418 · Vila Olímpia', dem: 1, un: '10049', ud: '20/10/2026' }
+          { sigla: 'CTR', nome: 'Escritório Central', end: 'Avenida de Exemplo F, 200 · Polo Oeste', dem: 1, un: '10049', ud: '20/10/2026' },
+          { sigla: 'EST', nome: 'Escritório Leste', end: 'Rua de Exemplo G, 210 · Polo Leste', dem: 1, un: '10049', ud: '20/10/2026' }
         ],
         contatos: [
-          { emp: 'Andrade & Lemos', tipo: 'Cliente', pessoas: [
-            { nome: 'Helena Brandão', papel: 'Gestora do cliente', polos: 'PAU · FUN' }
+          { emp: 'DEMO-Jurídico Mirante', tipo: 'Cliente', pessoas: [
+            { nome: 'Nina Exemplo', papel: 'Gestora do cliente', polos: 'CTR · EST' }
           ] }
         ]
       },
       {
-        id: 'sbf', ini: 'SB', nome: 'Grupo SBF', razao: 'Grupo SBF S.A.', cnpj: '00.000.006/0001-00', cidade: 'São Paulo/SP',
+        id: 'trilhas', ini: 'TR', nome: 'DEMO-Grupo Trilhas', razao: 'DEMO-Grupo Trilhas S.A.', cnpj: '00.000.006/0001-00', cidade: 'São Paulo/SP',
         desde: 'Prospect desde 09/2026', prospect: true, armaz: false,
         contratoLista: 'Sem contrato', contrato: '',
         dem: 1, aberto: 1, fat: '—',
         locais: [
-          { sigla: 'SEDE', nome: 'Sede administrativa', end: 'Av. Dra. Ruth Cardoso, 7.221 · Pinheiros', dem: 1, un: '10052', ud: '14/10/2026' }
+          { sigla: 'SEDE', nome: 'Sede administrativa', end: 'Avenida de Exemplo G, 50 · Polo Norte', dem: 1, un: '10052', ud: '14/10/2026' }
         ],
         contatos: [
-          { emp: 'Grupo SBF', tipo: 'Cliente', pessoas: [
-            { nome: 'Aline Prado', papel: 'Facilities', polos: 'SEDE' }
+          { emp: 'DEMO-Grupo Trilhas', tipo: 'Cliente', pessoas: [
+            { nome: 'Luna Exemplo', papel: 'Facilities', polos: 'SEDE' }
           ] }
         ]
       },
       {
-        id: 'vertice', ini: 'VE', nome: 'Vértice Engenharia', razao: 'Vértice Engenharia e Projetos Ltda.', cnpj: '00.000.007/0001-00', cidade: 'Barueri/SP',
+        id: 'vento', ini: 'VE', nome: 'DEMO-Engenharia Vento', razao: 'DEMO-Engenharia Vento Ltda.', cnpj: '00.000.007/0001-00', cidade: 'Barueri/SP',
         desde: 'Prospect desde 10/2026', prospect: true, armaz: false,
         contratoLista: 'Sem contrato', contrato: '',
         dem: 0, aberto: 0, fat: '—',
         locais: [
-          { sigla: 'ALP', nome: 'Escritório Alphaville', end: 'Al. Rio Negro, 585 · Alphaville · Barueri/SP', dem: 0, un: '—', ud: '' }
+          { sigla: 'OES', nome: 'Escritório Oeste', end: 'Alameda de Exemplo B, 10 · Barueri/SP', dem: 0, un: '—', ud: '' }
         ],
         contatos: [
-          { emp: 'Vértice Engenharia', tipo: 'Cliente', pessoas: [
-            { nome: 'Fábio Guedes', papel: 'Administrativo', polos: 'ALP' }
+          { emp: 'DEMO-Engenharia Vento', tipo: 'Cliente', pessoas: [
+            { nome: 'Nico Exemplo', papel: 'Administrativo', polos: 'OES' }
           ] }
         ]
       },
       {
-        id: 'novarota', ini: 'NR', nome: 'Nova Rota Seguros', razao: 'Nova Rota Seguros S.A.', cnpj: '00.000.008/0001-00', cidade: 'Campinas/SP',
+        id: 'nascente', ini: 'NA', nome: 'DEMO-Seguros Nascente', razao: 'DEMO-Seguros Nascente S.A.', cnpj: '00.000.008/0001-00', cidade: 'Campinas/SP',
         desde: 'Prospect desde 10/2026', prospect: true, armaz: false,
         contratoLista: 'Sem contrato', contrato: '',
         dem: 1, aberto: 1, fat: '—',
         locais: [
-          { sigla: 'CPS', nome: 'Sede Campinas', end: 'Av. José de Souza Campos, 900 · Cambuí · Campinas/SP', dem: 1, un: '10070', ud: '19/10/2026' }
+          { sigla: 'CPS', nome: 'Sede Campinas', end: 'Avenida de Exemplo H, 150 · Campinas/SP', dem: 1, un: '10070', ud: '19/10/2026' }
         ],
         contatos: [
-          { emp: 'Nova Rota Seguros', tipo: 'Cliente', pessoas: [
-            { nome: 'Patrícia Lacerda', papel: 'Gestora do cliente', polos: 'CPS' }
+          { emp: 'DEMO-Seguros Nascente', tipo: 'Cliente', pessoas: [
+            { nome: 'Lena Exemplo', papel: 'Gestora do cliente', polos: 'CPS' }
           ] },
-          { emp: 'Souza & Lopes', tipo: 'Gerenciadora', pessoas: [
-            { nome: 'Camila Duarte', papel: 'Gerenciadora', polos: 'CPS' }
+          { emp: 'DEMO-Gestão Brisa', tipo: 'Gerenciadora', pessoas: [
+            { nome: 'Lia Exemplo', papel: 'Gerenciadora', polos: 'CPS' }
           ] }
         ]
       }
@@ -395,7 +395,7 @@ class Component extends DCLogic {
   }
   renderVals() {
     const s = this.state || {};
-    const sel = s.sel || 'itau';
+    const sel = s.sel || 'aurora';
     const seg = s.seg || 'todos';
     const q = s.q || '';
     const norm = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');

@@ -65,7 +65,7 @@ h1,h2,h3,p,dl,dd{margin:0}
   <header style="flex: 0 0 auto; height: 56px; background: #161616; color: #fff; display: flex; align-items: center; gap: 8px; padding: 0 12px">
     <a href="ComFila.dc.html" aria-label="Voltar" style="width: 36px; height: 36px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: #fff"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></a>
     <img src="/_blob/51b94b624eef7c9daa70d9dd1cfb5330" alt="Dutelog Soluções Logísticas" style="width: 112px; height: auto; display: block">
-    <span style="margin-left: auto; width: 32px; height: 32px; border-radius: 50%; background: rgba(255,255,255,.14); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px">L</span>
+    <span style="margin-left: auto; width: 32px; height: 32px; border-radius: 50%; background: rgba(255,255,255,.14); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px">I</span>
   </header>
 
   <div style="flex: 0 0 auto; display: flex; align-items: center; gap: 10px; padding: 14px 16px 10px">
@@ -91,11 +91,11 @@ h1,h2,h3,p,dl,dd{margin:0}
       </div>
       <h2 style="font-size: 16px; font-weight: 700; line-height: 1.35">Mudança de layout · 12º andar</h2>
       <dl class="kv">
-        <dt>Cliente</dt><dd>Itaú Unibanco</dd>
-        <dt>Para</dt><dd>Renata Moura · Souza &amp; Lopes</dd>
-        <dt>Ref.</dt><dd>CE8977</dd>
-        <dt>Local</dt><dd>CEIC – Torre Olavo Setubal</dd>
-        <dt>Orçou</dt><dd>Guilherme · 20/10 16:40</dd>
+        <dt>Cliente</dt><dd>DEMO-Banco Aurora</dd>
+        <dt>Para</dt><dd>Flora Exemplo · DEMO-Gestão Brisa</dd>
+        <dt>Ref.</dt><dd>REF-D04</dd>
+        <dt>Local</dt><dd>Parque Aurora – Torre A</dd>
+        <dt>Orçou</dt><dd>Téo Exemplo · 20/10 16:40</dd>
       </dl>
       <div style="border-top: 1px solid #F0F0ED; padding-top: 12px; display: flex; align-items: flex-end; gap: 12px">
         <div>
@@ -105,7 +105,7 @@ h1,h2,h3,p,dl,dd{margin:0}
         <a href="ComDocumento.dc.html" class="btn btn-s btn-sm" style="margin-left: auto"><svg class="ic-s" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>PDF</a>
       </div>
       <div style="display: flex; flex-wrap: wrap; gap: 6px">
-        <span class="pill">LPU Itaú v2.0 · Comercial</span>
+        <span class="pill">LPU DEMO-Banco Aurora v2.0 · Comercial</span>
         <span class="pill">Data-base 14/10/2026</span>
         <span class="pill">9 linhas</span>
       </div>
@@ -117,7 +117,7 @@ h1,h2,h3,p,dl,dd{margin:0}
         <div class="mk-h"><span class="pill m-alt">Alterado</span><span class="mk-t">1 linha com preço alterado</span></div>
         <div class="mk-i">Transporte dedicado VUC até 2,5 t · VG</div>
         <div class="mk-v"><b>R$ 980,00</b><s>R$ 860,00</s><span class="muted">tabela</span></div>
-        <div class="mk-m"><span>Motivo</span>Espera de 2 h na doca do CEIC</div>
+        <div class="mk-m"><span>Motivo</span>Espera de 2 h na doca do Parque Aurora</div>
       </div>
       <div class="mk">
         <div class="mk-h"><span class="pill">Avulso</span><span class="mk-t">1 item avulso</span></div>
@@ -126,7 +126,7 @@ h1,h2,h3,p,dl,dd{margin:0}
       </div>
       <div class="mk">
         <div class="mk-h"><span class="pill m-aju">Ajuste</span><span class="mk-t">Ajuste −R$ 500,00</span></div>
-        <div class="mk-m"><span>Motivo</span>Arredondamento combinado com a Souza &amp; Lopes</div>
+        <div class="mk-m"><span>Motivo</span>Arredondamento combinado com a DEMO-Gestão Brisa</div>
       </div>
     </section>
 
@@ -171,7 +171,7 @@ class Component extends DCLogic {
   }
   renderVals() {
     const st = (this.state && this.state.st) || '';
-    const msgs = { apr: 'Aprovado 17:05', env: 'Aprovado e enviado 17:05', dev: 'Devolvido ao Guilherme' };
+    const msgs = { apr: 'Aprovado 17:05', env: 'Aprovado e enviado 17:05', dev: 'Devolvido ao Téo Exemplo' };
     return {
       pending: st === '',
       done: st !== '',

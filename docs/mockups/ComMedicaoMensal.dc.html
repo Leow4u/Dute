@@ -88,8 +88,8 @@ h1,h2,h3,h4,p{margin:0}
     <a class="nav" href="ComClientes.dc.html"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>Clientes</a>
     <a class="nav agent" href="ComFila.dc.html"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 17l.8 2.2L22 20l-2.2.8L19 23l-.8-2.2L16 20l2.2-.8z"/></svg>Agent Dute</a>
     <div style="margin-top: auto; padding: 14px 10px 0; border-top: 1px solid rgba(255,255,255,.1); display: flex; align-items: center; gap: 12px">
-      <span class="av">G</span>
-      <div style="min-width: 0"><div style="font-weight: 700; font-size: 14.5px">Guilherme</div><div style="font-size: 12.5px; color: rgba(255,255,255,.55)">Comercial</div></div>
+      <span class="av">T</span>
+      <div style="min-width: 0"><div style="font-weight: 700; font-size: 14.5px">Téo Exemplo</div><div style="font-size: 12.5px; color: rgba(255,255,255,.55)">Comercial</div></div>
     </div>
   </aside>
   <div class="main">
@@ -102,10 +102,10 @@ h1,h2,h3,h4,p{margin:0}
       <button type="button" class="cp on" aria-pressed="true"><b>Outubro/2026</b><span class="badge {{ stCls }}">{{ stLabel }}</span><span class="sub">{{ total }}</span></button>
     </div>
 
-    <section class="card" aria-label="Medição Banco Safra outubro de 2026" style="padding: 20px 22px; display: flex; flex-direction: column; gap: 18px">
+    <section class="card" aria-label="Medição DEMO-Banco Horizonte outubro de 2026" style="padding: 20px 22px; display: flex; flex-direction: column; gap: 18px">
       <div style="display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap">
         <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap">
-          <h2 style="font-size: 22px; font-weight: 800; letter-spacing: -.01em">Banco Safra · Outubro/2026</h2>
+          <h2 style="font-size: 22px; font-weight: 800; letter-spacing: -.01em">DEMO-Banco Horizonte · Outubro/2026</h2>
           <span class="badge {{ stCls }}">{{ stLabel }}</span>
         </div>
         <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
@@ -119,14 +119,14 @@ h1,h2,h3,h4,p{margin:0}
         <div class="fact"><span>Competência</span><b>Outubro/2026</b><i>01 a 31/10</i></div>
         <div class="fact"><span>Contrato</span><b>LPU de transporte</b><i>Medição mensal</i></div>
         <div class="fact"><span>Demandas</span><b>7</b><i>01/10 a 20/10</i></div>
-        <div class="fact"><span>Total</span><b>{{ total }}</b><i>LPU Safra 2026</i></div>
+        <div class="fact"><span>Total</span><b>{{ total }}</b><i>LPU DEMO-Banco Horizonte 2026</i></div>
         <div class="fact"><span>Envio até</span><b>01/11/2026</b><i>em 12 dias</i></div>
       </div>
     </section>
 
     <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
       <section class="card" aria-label="Demandas do mês" style="flex: 2.4 1 600px; min-width: 0; display: flex; flex-direction: column; gap: 12px; overflow: hidden">
-        <div class="ct"><h3>Demandas do mês</h3><span class="pill">LPU Safra 2026 · diárias e viagens</span></div>
+        <div class="ct"><h3>Demandas do mês</h3><span class="pill">LPU DEMO-Banco Horizonte 2026 · diárias e viagens</span></div>
         <div style="overflow-x: auto">
           <table class="tbl">
             <thead><tr><th>OS · solicitação</th><th>Frete</th><th>Veículo · ajudantes</th><th>Origem → destino · mercadoria</th><th class="r">Valor</th></tr></thead>
@@ -135,7 +135,7 @@ h1,h2,h3,h4,p{margin:0}
                 <td><a class="os" href="ComOrcamento.dc.html">OS 10031-01</a><span class="sub">29/09 · Infraestrutura</span></td>
                 <td><b>01/10 · qui</b></td>
                 <td><b>VUC × 1</b><span class="sub">2 ajudantes · seg–sex</span></td>
-                <td><b>Sede Paulista → Agência Augusta</b><span class="sub">18 caixas de arquivo</span></td>
+                <td><b>Sede Central → Agência Leste</b><span class="sub">18 caixas de arquivo</span></td>
                 <td class="r"><b>R$ 1.180,00</b></td>
               </tr>
               <tr class="flag">
@@ -145,7 +145,7 @@ h1,h2,h3,h4,p{margin:0}
                   <sc-if value="{{ fix }}" hint-placeholder-val="{{ false }}"><div class="fl"><span class="pill">Tarifa de sábado</span></div></sc-if>
                 </td>
                 <td><b>3/4 × 1</b><span class="sub">3 ajudantes · {{ jan2 }}</span></td>
-                <td><b>Agência Augusta → Sede Paulista</b><span class="sub">14 cadeiras e 2 armários altos</span></td>
+                <td><b>Agência Leste → Sede Central</b><span class="sub">14 cadeiras e 2 armários altos</span></td>
                 <td class="r"><b>{{ v2 }}</b>
                   <sc-if value="{{ notFix }}" hint-placeholder-val="{{ true }}"><div class="fl"><button type="button" class="btn btn-s btn-sm" onClick="{{ applySab }}">Aplicar sábado</button></div></sc-if>
                 </td>
@@ -154,14 +154,14 @@ h1,h2,h3,h4,p{margin:0}
                 <td><a class="os" href="ComOrcamento.dc.html">OS 10036-01</a><span class="sub">05/10 · Agências</span></td>
                 <td><b>07/10 · qua</b></td>
                 <td><b>VUC × 2</b><span class="sub">4 ajudantes · seg–sex</span></td>
-                <td><b>Agência Pinheiros → Depósito Barueri</b><span class="sub">26 cadeiras e 6 gaveteiros</span></td>
+                <td><b>Agência Norte → Depósito Central</b><span class="sub">26 cadeiras e 6 gaveteiros</span></td>
                 <td class="r"><b>R$ 2.360,00</b></td>
               </tr>
               <tr class="flag">
                 <td><a class="os" href="ComOrcamento.dc.html">OS 10038-01</a><span class="sub">08/10 · Arquivo</span></td>
                 <td><b>12/10 · seg</b><span class="sub">feriado</span></td>
                 <td><b>Truck × 1</b><span class="sub">4 ajudantes · dom/feriado</span></td>
-                <td><b>Sede Paulista → Arquivo Jundiaí</b><span class="sub">120 caixas de arquivo</span>
+                <td><b>Sede Central → Arquivo Regional</b><span class="sub">120 caixas de arquivo</span>
                   <div class="fl"><span class="badge f-amb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>Rota fora da tabela</span></div>
                 </td>
                 <td class="r"><b>R$ 3.254,00</b></td>
@@ -170,21 +170,21 @@ h1,h2,h3,h4,p{margin:0}
                 <td><a class="os" href="ComOrcamento.dc.html">OS 10040-01</a><span class="sub">13/10 · Infraestrutura</span></td>
                 <td><b>15/10 · qui</b></td>
                 <td><b>3/4 × 1</b><span class="sub">2 ajudantes · seg–sex</span></td>
-                <td><b>Agência Moema → Sede Paulista</b><span class="sub">8 cadeiras e 2 armários altos</span></td>
+                <td><b>Agência Sul → Sede Central</b><span class="sub">8 cadeiras e 2 armários altos</span></td>
                 <td class="r"><b>R$ 1.450,00</b></td>
               </tr>
               <tr>
                 <td><a class="os" href="ComOrcamento.dc.html">OS 10043-01</a><span class="sub">15/10 · Facilities</span></td>
                 <td><b>18/10 · dom</b></td>
                 <td><b>VUC × 1</b><span class="sub">2 ajudantes · dom/feriado</span></td>
-                <td><b>Sede Paulista → Agência Vila Olímpia</b><span class="sub">40 caixas de material</span></td>
+                <td><b>Sede Central → Agência Jardim</b><span class="sub">40 caixas de material</span></td>
                 <td class="r"><b>R$ 1.572,00</b></td>
               </tr>
               <tr>
                 <td><a class="os" href="ComOrcamento.dc.html">OS 10046-01</a><span class="sub">16/10 · Agências</span></td>
                 <td><b>20/10 · ter</b></td>
                 <td><b>Truck × 1</b><span class="sub">3 ajudantes · seg–sex</span></td>
-                <td><b>Depósito Barueri → Agência Faria Lima</b><span class="sub">30 estações de trabalho</span></td>
+                <td><b>Depósito Central → Agência Oeste</b><span class="sub">30 estações de trabalho</span></td>
                 <td class="r"><b>R$ 2.190,00</b></td>
               </tr>
             </tbody>
