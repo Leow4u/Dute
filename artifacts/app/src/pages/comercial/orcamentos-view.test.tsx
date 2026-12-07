@@ -179,7 +179,7 @@ function ficha(overrides: Partial<FilaViewProps> = {}) {
   return tela(overrides).querySelector("aside")!;
 }
 
-function texto(elemento: Element) {
+function texto(elemento: Node) {
   return elemento.textContent?.replace(/\s+/g, " ").trim() ?? "";
 }
 
