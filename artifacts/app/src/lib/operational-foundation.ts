@@ -194,7 +194,9 @@ export function buildDerivedStockBalances(skus: AnyOperationalRecord[]) {
     const unitCost = Number(sku.preco_unit ?? sku.custo_unit ?? 0);
     return {
       id: `bal_${slug(sku.cod_btg ?? sku.id)}`,
-      customer_code: DEFAULT_CUSTOMER.code,
+      customer_code: sku.customer_code || DEFAULT_CUSTOMER.code,
+      stock_id: sku.stock_id,
+      stock_name: sku.stock_name,
       client_item_code: String(sku.cod_cliente ?? ""),
       sku_code: String(sku.cod_btg ?? sku.id),
       product_name: String(sku.produto ?? ""),
@@ -215,7 +217,9 @@ export function buildDerivedStockBalances(skus: AnyOperationalRecord[]) {
 export function buildDerivedOrderItems(orders: AnyOperationalRecord[]) {
   return orders.map((order) => ({
     id: `item_${slug(order.id ?? order.num_pedido)}_1`,
-    customer_code: DEFAULT_CUSTOMER.code,
+    customer_code: order.customer_code || DEFAULT_CUSTOMER.code,
+    stock_id: order.stock_id,
+    stock_name: order.stock_name,
     order_id: String(order.id),
     order_number: String(order.num_pedido ?? order.id),
     sku_code: String(order.cod_sku ?? ""),
@@ -231,12 +235,15 @@ export function buildDerivedInboundReceipts(movements: AnyOperationalRecord[]) {
   const byReceipt = new Map<string, AnyOperationalRecord>();
 
   for (const movement of movements) {
-    if (Number(movement.sinal ?? 0) <= 0) continue;
+    if (movement.furniture_stock_id || Number(movement.sinal ?? 0) <= 0) continue;
     const receiptNumber = String(movement.doc_nf || `MOV-${movement.id}`);
-    const id = `inb_${slug(receiptNumber)}`;
+    const suffix = [movement.customer_code !== DEFAULT_CUSTOMER.code ? movement.customer_code : null, movement.stock_id !== "store" ? movement.stock_id : null].filter(Boolean).map(slug);
+    const id = ["inb", slug(receiptNumber), ...suffix].join("_");
     const current = byReceipt.get(id) ?? {
       id,
-      customer_code: DEFAULT_CUSTOMER.code,
+      customer_code: movement.customer_code || DEFAULT_CUSTOMER.code,
+      stock_id: movement.stock_id,
+      stock_name: movement.stock_name,
       receipt_number: receiptNumber,
       status: "received",
       received_at: movement.data ?? null,
@@ -261,7 +268,9 @@ export function buildDerivedPickTasks(orders: AnyOperationalRecord[]) {
     )
     .map((order) => ({
       id: `pick_${slug(order.id ?? order.num_pedido)}`,
-      customer_code: DEFAULT_CUSTOMER.code,
+      customer_code: order.customer_code || DEFAULT_CUSTOMER.code,
+      stock_id: order.stock_id,
+      stock_name: order.stock_name,
       order_id: String(order.id),
       order_number: String(order.num_pedido ?? order.id),
       status: String(order.status ?? "PENDENTE").toUpperCase() === "SEPARACAO" ? "in_progress" : "planned",
@@ -278,7 +287,9 @@ export function buildDerivedPackTasks(orders: AnyOperationalRecord[]) {
     .filter((order) => Number(order.qtd_sep ?? 0) > 0 || ["FATURADO", "ENTREGUE"].includes(String(order.status ?? "").toUpperCase()))
     .map((order) => ({
       id: `pack_${slug(order.id ?? order.num_pedido)}`,
-      customer_code: DEFAULT_CUSTOMER.code,
+      customer_code: order.customer_code || DEFAULT_CUSTOMER.code,
+      stock_id: order.stock_id,
+      stock_name: order.stock_name,
       order_id: String(order.id),
       order_number: String(order.num_pedido ?? order.id),
       status: String(order.status ?? "").toUpperCase() === "ENTREGUE" ? "completed" : "ready",
@@ -305,10 +316,11 @@ export function buildOperationalFoundationSnapshot(input: {
 }): OperationalFoundationSnapshot {
   const derivedLocations = buildDerivedLocations(input.skus);
   const derivedStockBalances = buildDerivedStockBalances(input.skus);
-  const derivedOrderItems = buildDerivedOrderItems(input.orders);
+  const legacyOrders = input.orders.filter((order) => order.source !== "furniture_shipment");
+  const derivedOrderItems = buildDerivedOrderItems(legacyOrders);
   const derivedInboundReceipts = buildDerivedInboundReceipts(input.movements);
-  const derivedPickTasks = buildDerivedPickTasks(input.orders);
-  const derivedPackTasks = buildDerivedPackTasks(input.orders);
+  const derivedPickTasks = buildDerivedPickTasks(legacyOrders);
+  const derivedPackTasks = buildDerivedPackTasks(legacyOrders);
   const openOrders = input.orders.filter((order) =>
     ["PENDENTE", "SEPARACAO", "ABERTO"].includes(String(order.status ?? "").toUpperCase()),
   );

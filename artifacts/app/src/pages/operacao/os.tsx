@@ -1,3 +1,4 @@
+import { AbrirFrete } from "@/features/warehouse-ops/order-freight";
 import { useEffect, useRef, useState } from "react";
 import { Ban, ClipboardCheck, ClipboardPen, ImagePlus, Printer, RotateCcw } from "lucide-react";
 import { collection, doc } from "firebase/firestore";
@@ -250,6 +251,11 @@ export default function PaginaOs() {
   return (
     <OsView
       estado={estado}
+      origemDoPedido={ficha && demanda.item?.pedidoWms && demanda.item.customerCode === ficha.customerCode ? (
+        <div className="flex flex-wrap items-center gap-2 text-sm"><span>Pedido de origem {demanda.item.pedidoWms.numero}</span>
+          <AbrirFrete orderId={demanda.item.pedidoWms.id} customer={ficha.customerCode} />
+        </div>
+      ) : undefined}
       leitura={novaTentativaDe([os])}
       linhaDoTempo={OS_AO_VIVO_LIBERADA}
       rastreamento={

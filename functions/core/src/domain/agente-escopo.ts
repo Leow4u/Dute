@@ -1,3 +1,4 @@
+import { assegurarAgenteDoNucleo } from "./agente-estoque-gerenciado.js";
 import type { Firestore } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/https";
 import { z } from "zod";
@@ -49,6 +50,7 @@ const codigoDoCliente = z
 
 const PedidoDeEscopo = z.object({
   customer_code: codigoDoCliente.nullish(),
+  stock_id: z.string().trim().min(1).max(120).optional(),
   modulo: z.enum(MODULOS_DO_AGENTE, { errorMap: () => ({ message: "Módulo inválido." }) }),
 });
 
@@ -94,16 +96,19 @@ async function acessoDoCliente(db: Firestore, customerCode: string): Promise<{ m
   const acesso = await db.collection(CLIENT_ACCESS_COLLECTION).doc(customerCode).get();
   return {
     modulos: contractedModulesFrom(acesso.exists ? acesso.get("modules") : undefined),
-    portalAtivo: !acesso.exists || acesso.get("portal_ativo") !== false,
+    portalAtivo: !acesso.exists || (acesso.get("portal_ativo") !== false && acesso.get("furniture_enabled") !== true),
   };
 }
 
 /** O escopo da conversa: o cliente, o módulo e os módulos da pessoa. Recusa o que não vale. */
 export async function escopoDoAgente(db: Firestore, caller: CoreProfile, data: unknown): Promise<EscopoDoAgente> {
+  await assegurarAgenteDoNucleo(db, caller);
   const pedido = interpretarEscopo(data);
   let customerCode: string;
   let cadastro: Registro | null;
   if (caller.role === "cliente") {
+    // O portal com divisões usa as callables do WMS. O núcleo atende somente o STORE legado.
+    if (pedido.stock_id && pedido.stock_id !== "store") throw new HttpsError("permission-denied", "Abra o Agent Dute pelo estoque autorizado no portal.");
     customerCode = caller.customerCode ?? "";
     if (!customerCode) throw new HttpsError("permission-denied", "Login de cliente sem cliente.");
     if (pedido.customer_code && pedido.customer_code !== customerCode) throw new HttpsError("permission-denied", "O cliente fala só do próprio cadastro.");

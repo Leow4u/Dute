@@ -1,3 +1,5 @@
+import { assertFreightChargeLines, freightMeasurementItems, readOrderFreightCharge } from "../api/shared/order-freight-charge.js";
+import { LEGACY_CUSTOMER_CODE } from "./customer-identity.js";
 import { FieldValue, type DocumentReference, type Firestore, type Transaction } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/https";
 import { z } from "zod";
@@ -732,6 +734,21 @@ function mudarSituacao(gravacao: Gravacao, medicao: Dados, status: StatusMedicao
   };
 }
 
+async function conferirFretes(
+  { transaction, db }: Gravacao,
+  linhas: LinhaDaMedicao[],
+  demandas: ReadonlyMap<string, Dados>,
+  customerCode: string,
+) {
+  await Promise.all([...demandas].map(async ([numero, demanda]) => {
+    const freight = await readOrderFreightCharge(transaction, db, numero, demanda, LEGACY_CUSTOMER_CODE);
+    if (!freight) return;
+    if (demanda.customer_code !== customerCode) throw new HttpsError("failed-precondition", "A entrega pertence a outro cliente.");
+    const total = linhas.filter((linha) => linha.demanda_numero === numero).reduce((soma, linha) => soma + linha.total_cents, 0);
+    assertFreightChargeLines(freight, freightMeasurementItems(linhas, numero), total);
+  }));
+}
+
 /**
  * Enviar ao cliente o que a pessoa viu: as linhas são precificadas de novo só
  * para conferir. Se alguma mudou de preço desde a última gravação (uma tabela
@@ -752,6 +769,10 @@ async function enviar(gravacao: Gravacao, id: string, medicao: Dados): Promise<T
   }
   const linhas = emOrdem(gravadas);
   const resumo = resumoDasLinhas(linhas);
+  if (resumo.demandas.length) {
+    const snapshots = await transaction.getAll(...resumo.demandas.map((numero) => demandRef(db, numero)));
+    await conferirFretes(gravacao, linhas, new Map(snapshots.map((doc) => [doc.id, doc.data() ?? {}])), texto(medicao.customer_code));
+  }
   const patch = { ...mudarSituacao(gravacao, medicao, "enviada"), enviada_em: gravacao.iso, envio: { em: gravacao.iso, por_uid: gravacao.caller.uid } };
   transaction.update(medicaoRef(db, id), patch);
   const event = createComercialEvent(transaction, db, {
@@ -801,6 +822,7 @@ async function aprovar(gravacao: Gravacao, id: string, medicao: Dados, input: Ap
   const numeros = demandasDaMedicao(linhas);
   const refs = numeros.flatMap((numero) => [demandRef(db, numero), quoteRef(db, numero)]);
   const snapshots = refs.length ? await transaction.getAll(...refs) : [];
+  await conferirFretes(gravacao, linhas, new Map(numeros.map((numero, i) => [numero, snapshots[i * 2].data() ?? {}])), code);
   const alvo = { id, customer_code: code, contrato_id: texto(medicao.contrato_id) };
 
   // Escritas.

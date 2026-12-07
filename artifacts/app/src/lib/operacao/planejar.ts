@@ -179,8 +179,24 @@ export function problemasDoPlano(form: FormularioDoPlano, saldo: readonly LinhaD
 }
 
 /**
- * O veículo no dia da revisão preventiva (parte 3.13b): agendando, a OS do
- * dia não leva o veículo; o servidor recusa do mesmo jeito.
+ * O que impede gravar. A revisão preventiva do veículo vale também no
+ * rascunho, quando a data está preenchida. Sem data, essa conferência não fala.
+ */
+export function impedimentosDoPlano(
+  form: FormularioDoPlano,
+  saldo: readonly LinhaDoSaldo[],
+  hoje: string,
+  agendar: boolean,
+  veiculos: readonly VeiculoDaLista[],
+  unico?: string,
+): string[] {
+  const doPlano = unico === "A vistoria" ? problemasDaVistoriaNoPlano(form, hoje, agendar) : problemasDoPlano(form, saldo, hoje, agendar);
+  return [...doPlano, ...revisoesNoPlano(form, veiculos, unico)];
+}
+
+/**
+ * O veículo no dia da revisão preventiva (parte 3.13b): a OS do dia não leva
+ * o veículo; o servidor recusa do mesmo jeito.
  */
 export function revisoesNoPlano(form: FormularioDoPlano, veiculos: readonly VeiculoDaLista[], unico = "A OS"): string[] {
   const porId = new Map(veiculos.map((veiculo) => [veiculo.id, veiculo]));
@@ -237,8 +253,9 @@ function contato(valor: { nome: string; telefone: string }) {
 }
 
 /**
- * O pedido para `saveServiceOrder` (action `plan`). Agendando, cada OS leva a
- * janela; no rascunho, sem janela (fica Para agendar). Só as linhas com
+ * O pedido para `saveServiceOrder` (action `plan`). A data preenchida vai na
+ * janela, no rascunho e ao agendar. `agendar` false deixa a OS aberta (Para
+ * agendar); `agendar` true pede o status agendada. Só as linhas com
  * quantidade entram.
  */
 export function pedidoDoPlano(
@@ -253,6 +270,7 @@ export function pedidoDoPlano(
   const contatos = contatoOrigem || contatoDestino ? { ...(contatoOrigem ? { origem: contatoOrigem } : {}), ...(contatoDestino ? { destino: contatoDestino } : {}) } : undefined;
   return {
     action: "plan",
+    agendar,
     idempotency_key: idempotencyKey,
     demanda,
     ordens: form.ordens.map((os, indice) => ({
@@ -260,7 +278,7 @@ export function pedidoDoPlano(
         const valor = quantidade(os.itens[linha.id]) ?? 0;
         return valor > 0 ? [{ id: linha.id, planejado: deMilesimos(valor) }] : [];
       }),
-      ...(agendar && os.data ? { janela: { data: os.data, inicio: os.inicio || null, fim: os.fim || null } } : {}),
+      ...(os.data ? { janela: { data: os.data, inicio: os.inicio || null, fim: os.fim || null } } : {}),
       equipe: form.equipe
         .filter((pessoa) => pessoa.ordens.includes(indice))
         .map((pessoa) => ({ colaborador_id: pessoa.colaboradorId, ...(pessoa.papel ? { papel: pessoa.papel } : {}) })),
@@ -291,18 +309,20 @@ export function problemasDaVistoriaNoPlano(form: FormularioDoPlano, hoje: string
 }
 
 /**
- * O pedido para `saveServiceOrder` (action `survey`). Agendando, leva a
- * janela; no rascunho, a vistoria fica Para agendar. O contato é o do local
- * de origem, onde se faz a vistoria.
+ * O pedido para `saveServiceOrder` (action `survey`). A data preenchida vai
+ * na janela. `agendar` false deixa a vistoria aberta (Para agendar); `agendar`
+ * true pede o status agendada. O contato é o do local de origem, onde se faz
+ * a vistoria.
  */
 export function pedidoDaVistoria(form: FormularioDoPlano, demanda: string, idempotencyKey: string, agendar: boolean): Record<string, unknown> {
   const os = form.ordens[0];
   const contatoOrigem = contato(form.contatoOrigem);
   return {
     action: "survey",
+    agendar,
     idempotency_key: idempotencyKey,
     demanda,
-    ...(agendar && os?.data ? { janela: { data: os.data, inicio: os.inicio || null, fim: os.fim || null } } : {}),
+    ...(os?.data ? { janela: { data: os.data, inicio: os.inicio || null, fim: os.fim || null } } : {}),
     equipe: form.equipe
       .filter((pessoa) => pessoa.ordens.includes(0))
       .map((pessoa) => ({ colaborador_id: pessoa.colaboradorId, ...(pessoa.papel ? { papel: pessoa.papel } : {}) })),

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { collection } from "firebase/firestore";
 import { useLocation } from "wouter";
 
@@ -27,12 +27,13 @@ import { novaTentativaDe, useLeitura, useNomes } from "@/lib/comercial/leitura";
 import { classificarErro, payloadCriar } from "@/lib/comercial/montar";
 import {
   contarSegmentos,
-  filtrarFila,
   hrefDoOrcamento,
   itemDaFila,
+  itensVisiveisDaFila,
   orcamentoDaFicha,
   segmentoInicial,
   type ItemDaFila,
+  type OrdemDaFila,
   type SegmentoDaFila,
 } from "@/lib/comercial/orcamentos";
 import { useAppUser } from "@/lib/auth";
@@ -80,10 +81,12 @@ export default function ComercialOrcamentosPage() {
   const agora = useAgora();
   const [segmento, setSegmento] = useState<SegmentoDaFila | null>(null);
   const [busca, setBusca] = useState("");
+  const [ordem, setOrdem] = useState<OrdemDaFila>("tempo");
   const [selecionadoNumero, setSelecionadoNumero] = useState<string | null>(null);
   /** O orçamento que está na ficha: não troca sozinho quando a fila muda (orcamentoDaFicha). */
   const [naFicha, setNaFicha] = useState<string | null>(null);
   const [fichaAberta, setFichaAberta] = useState(false);
+  const retornoDaFila = useRef<{ main: HTMLElement; idDaLinha: string; topo: number } | null>(null);
   const [dialogo, setDialogo] = useState<Dialogo | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -116,10 +119,31 @@ export default function ComercialOrcamentosPage() {
   const segmentoAtual: SegmentoDaFila = segmento ?? "todas";
 
   const visiveis = useMemo(
-    () => filtrarFila(itens, segmentoAtual, busca).flatMap((grupo) => grupo.itens),
-    [itens, segmentoAtual, busca],
+    () => itensVisiveisDaFila(itens, segmentoAtual, busca, ordem),
+    [itens, segmentoAtual, busca, ordem],
   );
   const selecionado = orcamentoDaFicha(itens, visiveis, selecionadoNumero, naFicha);
+  const fichaVisivelNoCelular = fichaAberta && estado === "pronto" && selecionado !== null;
+
+  useLayoutEffect(() => {
+    const retorno = retornoDaFila.current;
+    if (!retorno) return;
+    if (!window.matchMedia?.(TELA_ESTREITA).matches) {
+      retornoDaFila.current = null;
+      return;
+    }
+    const { main, idDaLinha, topo } = retorno;
+    if (fichaVisivelNoCelular) {
+      main.scrollTop = 0;
+      main.querySelector<HTMLElement>("[data-voltar-fila]")?.focus({ preventScroll: true });
+      return;
+    }
+    const linha = document.getElementById(idDaLinha);
+    main.scrollTop = linha ? topo : 0;
+    const alvo = linha ?? main.querySelector<HTMLElement>("[data-busca-fila]");
+    alvo?.focus({ preventScroll: true });
+    retornoDaFila.current = null;
+  }, [fichaVisivelNoCelular]);
   // Guarda o que a ficha mostra, depois que a fila abriu no segmento do papel.
   const numeroNaFicha = segmento === null ? null : (selecionado?.numero ?? null);
   useEffect(() => {
@@ -158,6 +182,27 @@ export default function ComercialOrcamentosPage() {
     setErro(null);
     setDialogo({ chave: novaChave(), prospectChave: novaChave(), modo });
   };
+
+  function limparSelecao() {
+    setSelecionadoNumero(null);
+    setNaFicha(null);
+    setFichaAberta(false);
+  }
+
+  function selecionarOrcamento(numero: string) {
+    setSelecionadoNumero(numero);
+    if (!window.matchMedia?.(TELA_ESTREITA).matches) {
+      setFichaAberta(false);
+      return;
+    }
+    // O shell rola o main. Capture a posição antes de a ficha esconder a lista.
+    const linha = document.getElementById(`orcamentos-linha-${encodeURIComponent(numero)}`);
+    if (linha) {
+      const main = linha.closest("main") ?? document.documentElement;
+      retornoDaFila.current = { main, idDaLinha: linha.id, topo: main.scrollTop };
+    }
+    setFichaAberta(true);
+  }
 
   async function criar(novo: NovoOrcamento) {
     if (!dialogo) return;
@@ -235,28 +280,23 @@ export default function ComercialOrcamentosPage() {
         estado={estado}
         leitura={novaTentativaDe([demandas, orcamentos])}
         itens={itens}
+        visiveis={visiveis}
+        ordem={ordem}
+        onOrdem={setOrdem}
         agora={agora}
         segmento={segmentoAtual}
         onSegmento={(proximo) => {
           setSegmento(proximo);
-          setNaFicha(null);
-          setFichaAberta(false);
+          limparSelecao();
         }}
         busca={busca}
         onBusca={(valor) => {
           setBusca(valor);
-          setNaFicha(null);
+          limparSelecao();
         }}
         selecionado={selecionado}
-        onSelecionar={(numero) => {
-          setSelecionadoNumero(numero);
-          // No celular, a fila abre a ficha (no computador, ela já está ao lado).
-          setFichaAberta(true);
-          if (typeof window !== "undefined" && window.matchMedia?.(TELA_ESTREITA).matches) {
-            window.scrollTo({ top: 0, behavior: "smooth" });
-          }
-        }}
-        fichaAberta={fichaAberta}
+        onSelecionar={selecionarOrcamento}
+        fichaAberta={fichaVisivelNoCelular}
         onVoltar={() => setFichaAberta(false)}
         contexto={contexto}
         onNovo={() => abrirNovo("orcamento")}

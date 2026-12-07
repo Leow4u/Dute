@@ -1,5 +1,5 @@
 import { ArrowLeft, ChevronRight, Printer, Scale } from "lucide-react";
-import { Link } from "wouter";
+import { CountStockLink as Link } from "@/components/estoques/count-stock-link";
 
 import { FalhaDoClienteAtivo } from "@/components/layout/falha-do-cliente-ativo";
 import { Badge } from "@/components/ui/badge";

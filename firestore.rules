@@ -214,7 +214,8 @@ service cloud.firestore {
     // campo, o portal segue ligado.
     function portalAtivoDe(customerCode) {
       return !exists(clientAccessDocDe(customerCode))
-        || get(clientAccessDocDe(customerCode)).data.get('portal_ativo', true) != false;
+        || (get(clientAccessDocDe(customerCode)).data.get('portal_ativo', true) != false
+          && get(clientAccessDocDe(customerCode)).data.get('furniture_enabled', false) != true);
     }
 
     function portalAtivo() {
@@ -229,6 +230,20 @@ service cloud.firestore {
 
     function isOwnProjectionWith(module) {
       return isOwnProjection() && module in contractedModules();
+    }
+
+    // Ao ativar os estoques, os dados de armazenagem passam pela callable que
+    // consulta as permissões vigentes. Uma query antiga por cliente não prova
+    // qual estoque está liberado, especialmente para registros sem stock_id.
+    function legacyPortalStockReads() {
+      return !exists(/databases/$(database)/documents/client_access/$(profileCustomerCode())/stocks/store);
+    }
+
+    function canReadOriginalStockEvents() {
+      let original = /databases/$(database)/documents/client_access/$(profileCustomerCode())/stocks/store;
+      return isOwnProjectionWith('wms')
+        && get(userDoc()).data.get('directory_hidden', false) != true
+        && (!exists(original) || request.auth.uid in get(original).data.get('allowed_user_ids', []));
     }
 
     function optionalStringField(field) {
@@ -381,6 +396,7 @@ service cloud.firestore {
           || (isSupport() && isSupportEventType(request.resource.data.type))
           || (
             isOwnCustomerCode(request.resource.data.customer_code)
+            && portalAtivo()
             && request.resource.data.type in ['portal.request_created', 'customer.message_sent']
           )
         );
@@ -409,7 +425,7 @@ service cloud.firestore {
     }
 
     function hasOwnChatCustomerScope(data) {
-      return !isCustomer() || (isOwnCustomerCode(data.customer_code) && portalAtivo());
+      return !isCustomer() || (isOwnCustomerCode(data.customer_code) && portalAtivo() && legacyPortalStockReads());
     }
 
     // Mesmo motivo de canReadOwnMessage(): checagem de formato na leitura
@@ -624,7 +640,9 @@ service cloud.firestore {
     }
 
     match /client_invoices/{invoiceId} {
-      allow read: if canReadBilling() || isOwnProjectionWith('financeiro');
+      allow read: if canReadBilling() || (isOwnProjectionWith('financeiro') &&
+        (resource.data.status in ['emitido', 'emitida', 'issued', 'pago', 'paga', 'paid'] ||
+         (resource.data.status == 'historico' && resource.data.payment_status == 'paid')));
       allow create, update, delete: if false;
     }
 
@@ -739,7 +757,7 @@ service cloud.firestore {
     match /operational_notifications/{notificationId} {
       allow read: if canReadObservability()
         || (
-          isOwnProjection()
+          (isOwnProjection() && legacyPortalStockReads())
           && resource.data.keys().hasAll(['status', 'audience'])
           && resource.data.status in ['approved', 'sent']
           && resource.data.audience == 'client'
@@ -891,7 +909,10 @@ service cloud.firestore {
     // (client_access); a tela dele entra na Fase 4 (parte 2.7 da Fase 2).
     // O campo lê a OS em que está escalado (parte 3.4b).
     match /service_orders/{orderId} {
-      allow read: if canReadServiceOrders() || isOwnProjectionWith('operacao') || isEscaladoNaOs();
+      // O portal consulta as OS pelo servidor, que resolve inclusive o
+      // vínculo de fretes legados na demanda e no pedido de origem.
+      allow read: if canReadServiceOrders() || isEscaladoNaOs();
+      allow get: if isOwnProjectionWith('operacao') && resource.data.get('portal_origin', '') == 'operacao';
       allow create, update, delete: if false;
     }
 
@@ -903,7 +924,7 @@ service cloud.firestore {
     match /client_os_previsao/{numero} {
       function osPropriaEmCurso() {
         let os = get(/databases/$(database)/documents/service_orders/$(numero)).data;
-        return isOwnCustomerCode(os.customer_code) && os.status == 'em_execucao';
+        return isOwnCustomerCode(os.customer_code) && os.get('portal_origin', '') == 'operacao' && os.status == 'em_execucao';
       }
 
       function previsaoPublicavel() {
@@ -937,7 +958,10 @@ service cloud.firestore {
     // operational_notifications do WMS são outra coisa: os rascunhos do Agent
     // Dute, internos e com aprovação.
     match /client_notifications/{avisoId} {
-      allow read: if isPrivileged() || isOwnProjection();
+      // Avisos de serviços WMS legados só carregavam o número da OS. A
+      // callable resolve a origem antes de liberar título ou link no sino.
+      allow read: if isPrivileged() || (isOwnProjection()
+        && resource.data.modelo in ['nf_emitida', 'pedido_do_portal']);
       allow create, update, delete: if false;
     }
 
@@ -971,7 +995,7 @@ service cloud.firestore {
     }
 
     match /client_request_status/{requestId} {
-      allow read: if canReadOperations() || isOwnProjectionWith('wms');
+      allow read: if canReadOperations() || (isOwnProjectionWith('wms') && legacyPortalStockReads());
       allow create, update, delete: if false;
     }
 
@@ -981,7 +1005,7 @@ service cloud.firestore {
     }
 
     match /client_order_tracking/{orderId} {
-      allow read: if canReadOperations() || isOwnProjectionWith('wms');
+      allow read: if canReadOperations() || (isOwnProjectionWith('wms') && legacyPortalStockReads());
       allow create, update, delete: if false;
     }
 
@@ -990,18 +1014,18 @@ service cloud.firestore {
     // Armazenagem mostra todos os clientes; o cliente lê os próprios, com a
     // armazenagem no contrato. Só as callables do WMS gravam.
     match /client_events/{eventId} {
-      allow read: if canReadOperations() || isOwnProjectionWith('wms');
+      allow read: if canReadOperations() || canReadOriginalStockEvents();
       allow create, update, delete: if false;
     }
 
     match /client_event_editions/{editionId} {
-      allow read: if canReadOperations() || isOwnProjectionWith('wms');
+      allow read: if canReadOperations() || canReadOriginalStockEvents();
       allow create, update, delete: if false;
     }
 
     // O dinheiro da edição: quem lê valores e o próprio cliente. O wms não lê.
     match /client_event_prices/{editionId} {
-      allow read: if canReadPrices() || isOwnProjectionWith('wms');
+      allow read: if canReadPrices() || canReadOriginalStockEvents();
       allow create, update, delete: if false;
     }
 
@@ -1016,7 +1040,7 @@ service cloud.firestore {
     }
 
     match /client_inventory/{inventoryId} {
-      allow read: if canReadForBilling() || isOwnProjectionWith('wms');
+      allow read: if canReadForBilling() || (isOwnProjectionWith('wms') && legacyPortalStockReads());
       allow create, update, delete: if false;
     }
 
@@ -1192,11 +1216,11 @@ service cloud.firestore {
     }
 
     match /client_documents/{documentId} {
-      // isOwnProjection() confere apenas customer_code — sem checar
+      // (isOwnProjection() && legacyPortalStockReads()) confere apenas customer_code — sem checar
       // visibilidade, arquivar um documento nao revogava o acesso do cliente.
       allow read: if canReadDocumentInternally()
         || (
-          isOwnProjectionWith('wms')
+          (isOwnProjectionWith('wms') && legacyPortalStockReads())
           && resource.data.keys().hasAll(['customer_visible'])
           && resource.data.customer_visible == true
         );
@@ -1217,7 +1241,7 @@ service cloud.firestore {
     // Valor de mercadoria. A operação não lê. O cliente lê o próprio.
     match /catalog_prices/{priceId} {
       allow read: if hasAnyRole(['owner', 'admin', 'financeiro'])
-        || isOwnProjection();
+        || (isOwnProjection() && legacyPortalStockReads());
       allow create, update, delete: if false;
     }
 

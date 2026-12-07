@@ -51,6 +51,7 @@ beforeEach(async () => {
   const host = process.env.FIRESTORE_EMULATOR_HOST;
   if (!host) throw new Error("FIRESTORE_EMULATOR_HOST não definido.");
   await fetch(`http://${host}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, { method: "DELETE" });
+  await db.collection("users").doc(cliente.uid).set(cliente);
   const position = (code: string, shelf: number) =>
     db.collection("warehouse_positions").doc(code).set({ code, aisle: "A", shelf, sequence: shelf, length_m: 1.8, depth_m: 0.75, height_m: 0.5, customer_code: BTG, status: "active" });
   const balance = (id: string, skuCode: string, productName: string, locationId: string, quantity: number) =>
@@ -719,6 +720,7 @@ describe("o registro dos momentos da edição do evento", () => {
   it("10. o wms registra e salva a equipe na edição de outro cliente: a equipe opera todos os clientes, e o evento leva o cliente da edição", async () => {
     const ITAU = "Itaú";
     const clienteDoItau = { uid: "client-itau", email: "eventos@itau.com.br", name: "Eventos Itaú", role: "cliente", customer_code: ITAU };
+    await db.collection("users").doc(clienteDoItau.uid).set(clienteDoItau);
     await db.collection("customers").doc("Itau").set({ code: ITAU, customer_code: ITAU, name: "Itaú Unibanco", sku_prefix: "ITAU", status: "active" });
     const criada = await saveEventEditionTransaction(
       db,

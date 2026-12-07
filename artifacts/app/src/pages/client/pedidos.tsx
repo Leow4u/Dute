@@ -1,23 +1,27 @@
 import { useState, type ReactNode } from "react";
-import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { nomeSemTamanho, tamanhoDoProduto } from "@workspace/dominio";
-import { ArrowLeft, Check, ChevronRight, PackageOpen, Truck } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, PackageOpen } from "lucide-react";
 import { Link } from "wouter";
 
 import { Button } from "@/components/ui/button";
+import { FreteDoPedido } from "./frete-do-pedido";
 import { StatusDoPedido } from "@/components/portal/status-do-pedido";
 import { PageHeader } from "@/components/ui/page-header";
+import { CarregandoNaRegiao } from "@/components/ui/carregando-na-regiao";
+import { FalhaNaSecao } from "@/components/ui/falha-na-secao";
 import { useToast } from "@/hooks/use-toast";
 import { ORDER_STEPS, orderStepIndex, splitOrders, type OrderView } from "@/lib/orders";
 import { useAgoraDoPortal } from "@/lib/portal/use-agora";
-import { orderProofs, type PortalDocument } from "@/lib/portal-documents";
+import { usePortalStock } from "@/lib/portal/stock-context";
+import { orderProofs, portalDocuments, type PortalDocument } from "@/lib/portal-documents";
 import { variantLabel } from "@/lib/stock-variants";
 import { cn } from "@/lib/utils";
 
-import { atualizarHistorico } from "./cache-do-pedido";
+import { atualizarHistorico, cancelarLeiturasDoPedido, invalidarLeiturasDoPedido } from "./cache-do-pedido";
 import { ConfirmacaoNaLinha } from "./confirmacao-na-linha";
 import { DocumentList } from "./documentos";
-import { ClientDataBoundary, clientOverviewQueryKey, fetchJson, getOrders, getRequests, type ClientOverview } from "./shared";
+import { ClientDataBoundary, clientOrderDocumentsQueryKey, ordersKey, overviewKey, fetchJson, getOrders, getRequests, type ClientOverview } from "./shared";
 
 /**
  * Pedidos do portal: o que a BTG pediu do estoque e onde está cada entrega.
@@ -37,15 +41,18 @@ function detalheSemRepetirOSelo(detail: string): string {
 
 export function ClientePedidos() {
   const now = useAgoraDoPortal();
+  const { stocks } = usePortalStock();
   const [selected, setSelected] = useState<string | null>(null);
   return (
-    <ClientDataBoundary titulo="Pedidos">
+    <ClientDataBoundary titulo="Pedidos" view="orders">
       {(overview) => {
-        const pedidos = overview.request_history ?? getRequests(overview);
+        const stockNames = new Map(stocks.map(stock => [stock.id, stock.name]));
+        const visible = (rows: Record<string, unknown>[]) => rows
+          .filter(row => stockNames.has(String(row.stock_id || "store")))
+          .map(row => ({ ...row, stock_name: row.stock_name || stockNames.get(String(row.stock_id || "store")) }));
         const { active, history } = splitOrders(
-          // Mantém o botão que disparou o cancelamento na linha, com foco e indicador, até a resposta.
-          pedidos.map((pedido) => pedido.cancelamento_pendente ? { ...pedido, status: "open" } : pedido),
-          (overview.order_tracking ?? getOrders(overview)) as Record<string, unknown>[],
+          visible((overview.request_history ?? getRequests(overview)).map(pedido => pedido.cancelamento_pendente ? { ...pedido, status: "open" } : pedido)),
+          visible((overview.order_tracking ?? getOrders(overview)) as Record<string, unknown>[]),
           now,
         );
         const current = [...active, ...history].find((view) => view.id === selected);
@@ -79,6 +86,12 @@ function Section({ label, children }: { label: string; children: ReactNode }) {
 // ------------------------------------------------------------------ lista
 
 function OrderList({ active, history, onOpen }: { active: OrderView[]; history: OrderView[]; onOpen: (id: string) => void }) {
+  const { stock, loading, error } = usePortalStock();
+  if (!stock) return (
+    <Page>
+      <PageHeader title="Pedidos" description={loading ? "Consultando os estoques liberados…" : error?.message || "Nenhum estoque liberado. Fale com o responsável pelo seu acesso."} />
+    </Page>
+  );
   return (
     <Page>
       <PageHeader
@@ -117,7 +130,7 @@ function OrderList({ active, history, onOpen }: { active: OrderView[]; history: 
                 >
                   <span className="min-w-0">
                     <span className="font-semibold">{view.number}</span>
-                    <span className="ml-3 text-foreground/80">{[view.title, view.summary].filter(Boolean).join(" · ")}</span>
+                    <span className="ml-3 text-foreground/80">{[view.stockName, view.title, view.summary].filter(Boolean).join(" · ")}</span>
                     <span className={cn("block truncate text-xs", view.stage === "rejected" ? "text-destructive-soft-foreground" : "text-muted-foreground")}>
                       {view.detail}
                     </span>
@@ -185,7 +198,7 @@ function ActiveCard({ view, onOpen }: { view: OrderView; onOpen: () => void }) {
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <button type="button" data-pedido={view.id} className="group text-left" onClick={onOpen}>
           <span className="font-semibold group-hover:underline">{view.number}</span>
-          <span className="ml-2 text-sm text-muted-foreground">{[view.title, view.summary].filter(Boolean).join(" · ")}</span>
+          <span className="ml-2 text-sm text-muted-foreground">{[view.stockName, view.title, view.summary].filter(Boolean).join(" · ")}</span>
         </button>
         <span className="text-sm text-muted-foreground">
           {view.destination ? (
@@ -207,12 +220,6 @@ function ActiveCard({ view, onOpen }: { view: OrderView; onOpen: () => void }) {
         <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
           <StatusDoPedido stage={view.stage} overdue={view.overdue} />
           <span>{view.detail}</span>
-          {view.delivery ? (
-            <span className="inline-flex items-center gap-1">
-              <Truck className="h-3.5 w-3.5" />
-              {view.delivery}
-            </span>
-          ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-6 sm:ml-auto">
           {view.canCancel ? <CancelOrder view={view} /> : null}
@@ -227,6 +234,7 @@ function ActiveCard({ view, onOpen }: { view: OrderView; onOpen: () => void }) {
 }
 
 function CancelOrder({ view }: { view: OrderView }) {
+  const { accessKey } = usePortalStock();
   const [confirming, setConfirming] = useState(false);
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -235,11 +243,11 @@ function CancelOrder({ view }: { view: OrderView }) {
   const cancel = useMutation({
     mutationKey: chave,
     onMutate: async () => {
-      const cliente = queryClient.getQueryData<ClientOverview>(clientOverviewQueryKey)?.customer?.code;
-      await queryClient.cancelQueries({ queryKey: clientOverviewQueryKey });
+      const cliente = queryClient.getQueryData<ClientOverview>(accessKey ? ordersKey(accessKey) : overviewKey())?.customer?.code;
+      await cancelarLeiturasDoPedido(queryClient);
       atualizarHistorico(queryClient, cliente, (pedidos) => pedidos.map((pedido) =>
         pedido.id === view.id ? { ...pedido, status: "cancelled", reserva_no_cache: pedido.reserva_no_cache === "reservar" ? undefined : "liberar", cancelamento_pendente: true } : pedido,
-      ));
+      ), accessKey);
       return { cliente };
     },
     mutationFn: () => fetchJson(`/api/client/orders/${encodeURIComponent(view.id)}/cancel`, {
@@ -250,16 +258,16 @@ function CancelOrder({ view }: { view: OrderView }) {
     onSuccess: (_resposta, _variaveis, contexto) => {
       atualizarHistorico(queryClient, contexto?.cliente, (pedidos) => pedidos.map((pedido) =>
         pedido.id === view.id ? { ...pedido, status: "cancelled", updated_at: new Date().toISOString(), cancelamento_pendente: false } : pedido,
-      ));
+      ), accessKey);
       setConfirming(false);
       toast({ title: `${view.number} cancelado`, description: "As peças reservadas voltaram para o seu estoque." });
-      void queryClient.invalidateQueries({ queryKey: clientOverviewQueryKey });
+      void invalidarLeiturasDoPedido(queryClient);
     },
     onError: (error, _variaveis, contexto) => {
       atualizarHistorico(queryClient, contexto?.cliente, (pedidos) => pedidos.map((pedido) =>
         pedido.id === view.id && pedido.cancelamento_pendente ? { ...pedido, status: "open", reserva_no_cache: pedido.reserva_no_cache === "liberar" ? undefined : "reservar", cancelamento_pendente: false } : pedido,
-      ));
-      void queryClient.invalidateQueries({ queryKey: clientOverviewQueryKey });
+      ), accessKey);
+      void invalidarLeiturasDoPedido(queryClient);
       toast({ title: "Não foi possível cancelar", description: error instanceof Error ? error.message : "", variant: "destructive" });
     },
   });
@@ -303,7 +311,7 @@ function OrderDetail({ view, proofs, onBack }: { view: OrderView; proofs: Portal
             {view.number ? <>{view.number} <span className="text-lg font-normal text-muted-foreground">· {view.title}</span></> : view.title}
           </h1>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            {[detalheSemRepetirOSelo(view.detail), view.destination ? `para ${view.destination}` : ""].filter(Boolean).join(" · ")}
+            {[`Estoque de origem: ${view.stockName}`, detalheSemRepetirOSelo(view.detail), view.destination ? `para ${view.destination}` : ""].filter(Boolean).join(" · ")}
           </p>
         </div>
         <div className="flex flex-col items-start gap-3">
@@ -315,14 +323,11 @@ function OrderDetail({ view, proofs, onBack }: { view: OrderView; proofs: Portal
       {!closed ? (
         <section className="rounded-lg border border-border bg-card px-5 py-4">
           <Steps view={view} withDates />
-          {view.delivery ? (
-            <p className="mt-3 inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Truck className="h-3.5 w-3.5" />
-              {view.delivery}
-            </p>
-          ) : null}
+
         </section>
       ) : null}
+
+      {view.stage !== "sending" ? <FreteDoPedido id={view.id} /> : null}
 
       {view.dueDetail || view.notes ? (
         <dl className="grid gap-3 rounded-lg border border-border bg-card px-5 py-4 text-sm sm:grid-cols-[auto_1fr] sm:gap-x-6">
@@ -331,12 +336,7 @@ function OrderDetail({ view, proofs, onBack }: { view: OrderView; proofs: Portal
         </dl>
       ) : null}
 
-      {proofs.length ? (
-        <section className="flex flex-col gap-2">
-          <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Comprovante de entrega</h2>
-          <DocumentList rows={proofs} />
-        </section>
-      ) : null}
+      {view.stage !== "sending" ? <ComprovantesDoPedido id={view.id} anteriores={proofs} /> : null}
 
       <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
         <section className="min-w-0 max-w-full rounded-lg border border-border bg-card px-5 py-4">
@@ -417,4 +417,32 @@ function OrderDetail({ view, proofs, onBack }: { view: OrderView; proofs: Portal
       </div>
     </Page>
   );
+}
+
+function ComprovantesDoPedido({ id, anteriores }: { id: string; anteriores: PortalDocument[] }) {
+  const { accessKey, loading, error, managed } = usePortalStock();
+  const consulta = useQuery({
+    queryKey: [...clientOrderDocumentsQueryKey, accessKey, id],
+    enabled: Boolean(id && accessKey && !loading && !error),
+    staleTime: 60_000,
+    refetchInterval: managed ? 30_000 : false,
+    queryFn: ({ signal }) => fetchJson<{ documents: Record<string, unknown>[] }>("/api/client/stock-data", {
+      method: "POST", headers: { "Content-Type": "application/json" }, signal,
+      body: JSON.stringify({ view: "order_documents", request_id: id }),
+    }),
+  });
+  if (loading || error) return null;
+  if (accessKey && consulta.isError) {
+    return <FalhaNaSecao mensagem="Não foi possível consultar o comprovante de entrega." tentando={consulta.isFetching} onTentar={() => void consulta.refetch()} />;
+  }
+  if (accessKey && consulta.isPending) {
+    return <CarregandoNaRegiao rotulo="Consultando o comprovante de entrega…" onTentar={() => void consulta.refetch()} />;
+  }
+  const rows = accessKey ? portalDocuments(consulta.data?.documents ?? [], [], []) : anteriores;
+  return rows.length ? (
+    <section className="flex flex-col gap-2">
+      <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Comprovante de entrega</h2>
+      <DocumentList rows={rows} />
+    </section>
+  ) : null;
 }

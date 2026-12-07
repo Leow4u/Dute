@@ -92,6 +92,15 @@ async function vencer(id: string) {
 }
 
 describe("a rotina da pessoa", () => {
+  it("ao ativar a gestão por estoque, o núcleo deixa a rotina do portal para o WMS", async () => {
+    const { id } = await saveDuteRoutineFor(db, cliente, rotina(), agora);
+    await vencer(id);
+    await db.doc("client_access/ITAU/stocks/store").set({ name: "STORE", allowed_user_ids: [] });
+    await assert.rejects(listDuteRoutinesFor(db, cliente, { modulo: "wms" }), {code: "permission-denied"});
+    assert.deepEqual(await pegarRotinasVencidas(db, AGORA), []);
+    assert.equal((await doc("agent_routines", id))?.next_run_at, "2026-10-23T14:00:00.000Z");
+  });
+
   it("pelo cartão: o id vem da mensagem, a mensagem guarda a rotina e repetir não cria outra", async () => {
     const criada = await saveDuteRoutineFor(db, cliente, rotina({ agent_message_id: "msg_agent_1" }), agora);
     const id = `rot_${createHash("sha256").update("agent_draft_msg_agent_1").digest("hex").slice(0, 20)}`;

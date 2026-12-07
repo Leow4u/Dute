@@ -19,6 +19,7 @@ import {
   shiftCompetencia,
   type ClosedInvoice,
 } from "@/lib/billing-insights";
+import { storagePalletLabel } from "@/lib/invoice-view";
 import { useAgoraDoPortal } from "@/lib/portal/use-agora";
 import { useAppUser } from "@/lib/auth";
 import { hojeIso } from "@/lib/operacao/fila";
@@ -276,8 +277,14 @@ function ServiceBars({ invoice }: { invoice: ClosedInvoice }) {
           </span>
           <span className="text-right tabular-nums">{moneyShort(service.total)}</span>
           <span className="text-right text-xs tabular-nums text-muted-foreground">{Math.round((service.total / total) * 100)}%</span>
+          {invoice.pallets?.group === service.key && (
+            <span className="col-span-full text-xs text-muted-foreground">{storagePalletLabel(invoice.pallets)}</span>
+          )}
         </li>
       ))}
+      {invoice.pallets && !services.some((service) => service.key === invoice.pallets?.group) && (
+        <li className="text-xs text-muted-foreground">Armazenagem · {storagePalletLabel(invoice.pallets)}</li>
+      )}
     </ul>
   );
 }

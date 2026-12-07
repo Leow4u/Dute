@@ -15,6 +15,7 @@ import {
   isCompetencia,
   monthLabel,
 } from "@/lib/billing-insights";
+import { storagePalletLabel } from "@/lib/invoice-view";
 
 import { ClientDataBoundary, formatMoney, getInvoices, getOrders } from "./shared";
 import { MonthlyBars } from "./billing-charts";
@@ -79,6 +80,18 @@ export function ClienteRelatorio() {
         const valid = Boolean(start && end && start <= end);
         const report = valid ? billingReport(invoices, deliveries, start, end) : null;
         const period = report ? `${monthLabel(start, true)} a ${monthLabel(end, true)}` : "";
+        const monthlyMoney = (amount: number) => amount ? formatMoney(amount) : "—";
+        const serviceRows = report ? [
+          ...report.services.map((service) => ({
+            key: "service-" + service.label,
+            label: service.label,
+            byMonth: service.byMonth.map(monthlyMoney),
+            total: formatMoney(service.total),
+            className: "border-b border-slate-100",
+          })),
+          { key: "total", label: "Total", byMonth: report.monthTotals.map(monthlyMoney), total: formatMoney(report.total), className: "border-t-[1.5px] border-slate-800 font-semibold" },
+          { key: "delivered", label: "Pedidos entregues", byMonth: report.delivered.map(String), total: String(report.deliveredTotal), className: "text-slate-500" },
+        ] : [];
         const generatedBy = user?.fullName?.split(/\s+/)[0] || user?.primaryEmailAddress?.emailAddress || "";
         return (
           <main className="h-full min-h-0 w-full overflow-y-auto px-4 py-5 sm:px-6 lg:px-8">
@@ -104,7 +117,7 @@ export function ClienteRelatorio() {
                     </select>
                   </div>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex min-w-0 flex-wrap gap-2">
                   {/* A planilha que o servidor gera: o gerúndio aos 300 ms, sem desabilitar (carregamento v2, parte 13f). */}
                   <BotaoDeAcao
                     variant="outline"
@@ -128,7 +141,7 @@ export function ClienteRelatorio() {
                   {available.length ? "Escolha um período válido: o mês inicial antes do final." : "Nenhuma fatura fechada para gerar o relatório."}
                 </p>
               ) : (
-                <article className="print-area rounded-md bg-white p-8 text-sm text-slate-800 sm:p-10">
+                <article className="print-area min-w-0 rounded-md bg-white p-4 text-sm text-slate-800 sm:p-10 print:p-8">
                   <header className="flex items-start justify-between border-b-2 border-slate-800 pb-3">
                     <div>
                       <div className="text-xl font-black tracking-[0.12em] text-[#e3262c]">DUTELOG</div>
@@ -164,62 +177,74 @@ export function ClienteRelatorio() {
                   </div>
 
                   <h2 className="mt-8 text-xs font-semibold uppercase tracking-wider text-slate-500">Por serviço</h2>
-                  <div className="mt-2 overflow-x-auto">
-                    <table className="w-full text-xs">
+                  <ul aria-label="Valores por serviço" className="mt-2 divide-y divide-slate-200 md:hidden print:hidden">
+                    {serviceRows.map((row) => (
+                      <li key={row.key}>
+                        <details>
+                          <summary className="min-h-11 cursor-pointer py-2">
+                            <span className="ms-1 inline-flex w-[calc(100%-1.6rem)] items-baseline justify-between gap-2 align-top">
+                              <span className="min-w-0 break-words font-medium">{row.label}</span>
+                              <strong className="tabular-nums">{row.total}</strong>
+                              <span className="sr-only"> · Ver valores por mês</span>
+                            </span>
+                          </summary>
+                          <dl className="mb-3 grid grid-cols-2 gap-x-4 gap-y-2 ps-4 text-xs">
+                            {report.months.map((month, index) => (
+                              <div key={month}>
+                                <dt className="text-slate-500">{monthLabel(month)}</dt>
+                                <dd className="break-words font-medium tabular-nums">{row.byMonth[index]}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                        </details>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="mt-2 hidden overflow-x-auto md:block print:block">
+                    <table aria-label="Valores por serviço e mês" className="w-full text-xs">
                       <thead>
                         <tr className="border-b border-slate-200 text-left text-xs uppercase text-slate-500">
-                          <th className="py-1.5 pr-2 font-semibold">Serviço</th>
+                          <th scope="col" className="py-1.5 pr-2 font-semibold">Serviço</th>
                           {report.months.map((month) => (
-                            <th key={month} className="py-1.5 pr-2 text-right font-semibold">{monthLabel(month)}</th>
+                            <th scope="col" key={month} className="py-1.5 pr-2 text-right font-semibold">{monthLabel(month)}</th>
                           ))}
-                          <th className="py-1.5 text-right font-semibold">Total</th>
+                          <th scope="col" className="py-1.5 text-right font-semibold">Total</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {report.services.map((service) => (
-                          <tr key={service.label} className="border-b border-slate-100">
-                            <td className="py-1.5 pr-2">{service.label}</td>
-                            {service.byMonth.map((value, index) => (
-                              <td key={report.months[index]} className="py-1.5 pr-2 text-right tabular-nums">{value ? formatMoney(value) : "—"}</td>
+                        {serviceRows.map((row) => (
+                          <tr key={row.key} className={row.className}>
+                            <td className="py-1.5 pr-2">{row.label}</td>
+                            {row.byMonth.map((value, index) => (
+                              <td key={report.months[index]} className="py-1.5 pr-2 text-right tabular-nums">{value}</td>
                             ))}
-                            <td className="py-1.5 text-right tabular-nums">{formatMoney(service.total)}</td>
+                            <td className="py-1.5 text-right tabular-nums">{row.total}</td>
                           </tr>
                         ))}
-                        <tr className="border-t-[1.5px] border-slate-800 font-semibold">
-                          <td className="py-1.5 pr-2">Total</td>
-                          {report.monthTotals.map((value, index) => (
-                            <td key={report.months[index]} className="py-1.5 pr-2 text-right tabular-nums">{value ? formatMoney(value) : "—"}</td>
-                          ))}
-                          <td className="py-1.5 text-right tabular-nums">{formatMoney(report.total)}</td>
-                        </tr>
-                        <tr className="text-slate-500">
-                          <td className="py-1.5 pr-2">Pedidos entregues</td>
-                          {report.delivered.map((value, index) => (
-                            <td key={report.months[index]} className="py-1.5 pr-2 text-right tabular-nums">{value}</td>
-                          ))}
-                          <td className="py-1.5 text-right tabular-nums">{report.deliveredTotal}</td>
-                        </tr>
                       </tbody>
                     </table>
                   </div>
 
                   <h2 className="mt-8 text-xs font-semibold uppercase tracking-wider text-slate-500">Faturas do período</h2>
-                  <table className="mt-2 w-full text-xs">
+                  <table aria-label="Faturas do período" className="tabela-registros mt-2 w-full text-xs">
                     <thead>
                       <tr className="border-b border-slate-200 text-left text-xs uppercase text-slate-500">
-                        <th className="py-1.5 pr-2 font-semibold">Competência</th>
-                        <th className="py-1.5 pr-2 font-semibold">Emissão</th>
-                        <th className="py-1.5 pr-2 font-semibold">Situação</th>
-                        <th className="py-1.5 text-right font-semibold">Valor</th>
+                        <th scope="col" className="py-1.5 pr-2 font-semibold">Competência</th>
+                        <th scope="col" className="py-1.5 pr-2 font-semibold">Emissão</th>
+                        <th scope="col" className="py-1.5 pr-2 font-semibold">Situação</th>
+                        <th scope="col" className="py-1.5 text-right font-semibold">Valor</th>
                       </tr>
                     </thead>
                     <tbody>
                       {report.invoices.map((invoice) => (
                         <tr key={invoice.competencia} className="border-b border-slate-100">
-                          <td className="py-1.5 pr-2">{monthLabel(invoice.competencia, true)}</td>
-                          <td className="py-1.5 pr-2">{dateText(invoice.issuedAt)}</td>
-                          <td className="py-1.5 pr-2">{invoice.status === "paga" ? `Paga${invoice.paidAt ? ` em ${dateText(invoice.paidAt)}` : ""}` : PORTAL_INVOICE_LABEL[invoice.status]}</td>
-                          <td className="py-1.5 text-right tabular-nums">{formatMoney(invoice.total)}</td>
+                          <td data-rotulo="Competência" data-destaque="titulo" className="py-1.5 pr-2">
+                            {monthLabel(invoice.competencia, true)}
+                            {invoice.pallets && <span className="block text-xs text-slate-600">{storagePalletLabel(invoice.pallets)}</span>}
+                          </td>
+                          <td data-rotulo="Emissão" className="py-1.5 pr-2">{dateText(invoice.issuedAt)}</td>
+                          <td data-rotulo="Situação" className="py-1.5 pr-2">{invoice.status === "paga" ? `Paga${invoice.paidAt ? ` em ${dateText(invoice.paidAt)}` : ""}` : PORTAL_INVOICE_LABEL[invoice.status]}</td>
+                          <td data-rotulo="Valor" className="py-1.5 text-right tabular-nums">{formatMoney(invoice.total)}</td>
                         </tr>
                       ))}
                     </tbody>

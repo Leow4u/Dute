@@ -1,3 +1,4 @@
+import { useCountStockId } from "@/components/estoques/count-stock-link";
 import { useMemo, useState } from "react";
 import { useSearch } from "wouter";
 
@@ -31,18 +32,19 @@ export default function PaginaRodadaDaContagem() {
   const { code, isLoading: clienteCarregando, falhou: clienteFalhou } = useActiveCustomer();
   // Sem o cliente ativo confirmado, nada é lido com o cliente padrão: o customer_code é a fronteira.
   const cliente = clienteCarregando || clienteFalhou ? null : code;
+  const stockId = useCountStockId(code);
   const [agora] = useState(() => new Date());
   const busca = rodadaDaBusca(useSearch());
-  const rodadas = useRodadasDaContagem(cliente);
+  const rodadas = useRodadasDaContagem(cliente, stockId);
   // A rodada da busca (o "Ver" das anteriores) ou a aberta do cliente; a pedida que não é a aberta abre só leitura.
   const registrada = busca ? (rodadas.registradas.find((candidata) => candidata.id === busca) ?? null) : null;
   const pedida = busca ? (registrada ?? (rodadas.aberta?.id === busca ? rodadas.aberta : null)) : null;
   const rodada = busca ? pedida : rodadas.aberta;
   const somenteLeitura = Boolean(busca) && pedida?.id !== rodadas.aberta?.id;
-  const leitura = useContagemPorCaixa(cliente);
+  const leitura = useContagemPorCaixa(cliente, stockId);
   // As mesmas caixas que a folha já lê (a mesma chave): a rodada precisa também das que ela esvaziou.
-  const caixas = useCaixasDoCliente(cliente);
-  const daRodada = useLeiturasDaRodada(cliente, rodada?.id ?? null, SEM_CATALOGO);
+  const caixas = useCaixasDoCliente(cliente, stockId);
+  const daRodada = useLeiturasDaRodada(cliente, rodada?.id ?? null, SEM_CATALOGO, stockId);
 
   const resumo = useMemo(
     () =>

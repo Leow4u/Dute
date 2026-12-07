@@ -267,7 +267,7 @@
       "problema": "Entrega no local está antes de Coleta no cliente"
     },
     {
-      "caso": "a lista com a entrega antes da coleta: a coleta das 05:00 vem depois da entrega das 08:30",
+      "caso": "a coleta das 05:00 e a entrega das 08:30 valem em qualquer posição da lista",
       "momentos": [
         { "tipo": "entrega_no_local", "data": "2027-01-28", "hora": "08:30" },
         { "tipo": "coleta_no_cliente", "data": "2027-01-28", "hora": "05:00" },
@@ -278,7 +278,7 @@
         { "tipo": "entrega_de_volta", "data": "2027-02-02", "hora": "10:00" }
       ],
       "contexto": { "comItensDoEstoque": true, "comColeta": true },
-      "problema": "Coleta no cliente está antes de Entrega no local"
+      "problema": null
     },
     {
       "caso": "o mesmo dia e a mesma hora valem",

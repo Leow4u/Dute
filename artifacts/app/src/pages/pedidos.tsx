@@ -26,7 +26,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { BlocoSemConexao, ErroNaLeitura } from "@/components/ui/erro-na-leitura";
+import { BlocoSemConexao, ErroNaLeitura, FalhaNaLeitura } from "@/components/ui/erro-na-leitura";
 import { BotaoAtualizar, LinhaDeEstado } from "@/components/ui/linha-de-estado";
 import { AvisoDeEspera } from "@/components/ui/aviso-de-espera";
 import { Progresso, type ItemDoProgresso } from "@/components/ui/progresso";
@@ -52,6 +52,7 @@ import {
   pedidoCancelavel,
   voltasDoPedido,
 } from "@/features/warehouse-ops/cancel-order";
+import { AbrirFrete } from "@/features/warehouse-ops/order-freight";
 import { FormularioDaEntregaView } from "@/features/warehouse-ops/order-delivery";
 import { ExceptionDialog, useWarehouseTaskActions } from "@/features/warehouse-ops/task-actions";
 import { TaskDetailPanel } from "@/features/warehouse-ops/task-detail";
@@ -67,7 +68,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
+import { recordCustomerCode } from "@/lib/active-customer";
 import { useActiveCustomer } from "@/lib/active-customer-context";
+import { recordStockId, stockDisplayName } from "@/lib/wms/stock-scope";
 import { useAppUser } from "@/lib/auth";
 import { useAnuncio } from "@/lib/carregando/anunciador";
 import { useContagemLembrada, type ContagensDaLista } from "@/lib/carregando/contagem-lembrada";
@@ -108,7 +111,7 @@ import { cn } from "@/lib/utils";
 import { erroDaResposta } from "@/lib/erro-da-resposta";
 import {
   type LineConfirmationMap,
-  type WarehouseOpsResponse,
+  orderQueuesQuery,
   type WarehouseTask,
   lineConfirmationKey,
   normalizeQueues,
@@ -127,13 +130,15 @@ import {
   type FormularioDaEntrega,
 } from "@/lib/warehouse-ops/entrega";
 import { groupWarehouseOrders, queueTasks, type OrderGroup } from "@/lib/warehouse-ops/orders";
+import { orderApprovalRequestsQuery } from "@/lib/warehouse-ops/order-approval-requests";
 import {
   buildBalanceValidation,
+  approvalBalanceUrls,
+  fetchPendingApprovalBalances,
   formatRequestAge,
   requestSummary,
   requestTitle,
   type CustomerRequest,
-  type StockBalance,
 } from "./customer-requests";
 
 const numberFormatter = new Intl.NumberFormat("pt-BR");
@@ -193,6 +198,11 @@ function orderItems(order: OrderGroup) {
   return order.pick?.items ?? order.pack?.items ?? order.ship?.items ?? [];
 }
 
+function orderSource(order: OrderGroup) {
+  const tasks = [order.pick, order.pack, order.ship];
+  return tasks.find((task) => task?.stock_name || task?.stock_id) ?? order.pick ?? order.pack ?? order.ship;
+}
+
 /** "116 itens · 3.335 un. · 42 volumes · lacre 88231": a linha do pedido e o diálogo de cancelar. */
 export function orderMeta(order: OrderGroup) {
   const items = orderItems(order);
@@ -200,6 +210,7 @@ export function orderMeta(order: OrderGroup) {
   const seal = order.ship?.seal_code ?? order.pack?.seal_code;
   const volumes = Number(order.ship?.package_count ?? order.pack?.package_count ?? 0) || 0;
   return [
+    `Estoque de origem · ${stockDisplayName(orderSource(order) ?? {})}`,
     items.length ? `${items.length} ${items.length === 1 ? "item" : "itens"}` : null,
     units ? `${numberFormatter.format(units)} un.` : null,
     volumes ? textoDeVolumes(volumes) : null,
@@ -308,27 +319,40 @@ export default function Pedidos() {
   const entregaPorPedido = useMemo(() => new Map((entregas.itens ?? []).map((item) => [item.id, item.entrega])), [entregas.itens]);
   const entregaDe = (order: OrderGroup): EntregaDoPedido | null => (order.orderId ? entregaPorPedido.get(order.orderId) ?? null : null);
 
+  const approvalRead = useQuery({
+    ...orderApprovalRequestsQuery,
+    enabled: decider,
+    refetchInterval: 60_000,
+  });
+  // A desconexão conserva o último retrato. Uma recusa de acesso o retira até
+  // uma nova leitura autorizada, mesmo que haja uma tentativa sem rede depois.
+  const accessDenied = useRef(false);
+  const approvalErrorStatus = (approvalRead.error as { status?: number } | null)?.status;
+  if (approvalRead.isSuccess) accessDenied.current = false;
+  if (approvalErrorStatus === 401 || approvalErrorStatus === 403) accessDenied.current = true;
+  const requests = decider && !accessDenied.current ? approvalRead : { ...approvalRead, data: undefined };
   const ops = useQuery({
-    queryKey: ["warehouse-ops"],
-    queryFn: () => fetchJson<WarehouseOpsResponse>("/api/warehouse/ops"),
+    ...orderQueuesQuery,
     refetchInterval: 60_000,
     refetchOnWindowFocus: false,
   });
-  const requests = useQuery({
-    queryKey: ["customer-requests"],
-    queryFn: () =>
-      fetchJson<{ items: CustomerRequest[] }>("/api/customer-requests?limit=200"),
-    enabled: decider,
-    refetchInterval: 60_000,
-  });
+  const balanceUrls = useMemo(() => approvalBalanceUrls(requests.data?.items ?? []), [requests.data?.items]);
+  const snapshotBalances = requests.data?.approval_balances;
   const balances = useQuery({
-    queryKey: ["stock-balances", "customer-requests"],
-    queryFn: () =>
-      fetchJson<{ items: StockBalance[] }>("/api/stock-balances?limit=500"),
-    enabled: decider,
-    refetchInterval: 120_000,
+    queryKey: ["stock-balances", "customer-requests", balanceUrls],
+    queryFn: () => fetchPendingApprovalBalances(balanceUrls),
+    enabled: decider && balanceUrls.length > 0,
+    initialData: snapshotBalances,
+    initialDataUpdatedAt: requests.dataUpdatedAt,
+    staleTime: 60_000,
+    refetchInterval: snapshotBalances ? false : 120_000,
     retry: 1,
   });
+  // A fila traz o saldo da aprovação na mesma resposta. Uma movimentação posterior pode
+  // invalidar a consulta dos códigos: depois da releitura, vale o dado mais recente.
+  const snapshotIsLatest = snapshotBalances !== undefined &&
+    requests.dataUpdatedAt >= Math.max(balances.dataUpdatedAt, balances.errorUpdatedAt);
+  const approvalBalances = snapshotIsLatest ? snapshotBalances : balances.data;
 
   // Aprovar e recusar por linha (carregamento v2, momento 4): aprovar a 1042
   // deixa as outras livres, e a linha decidida fica na fila enquanto o botão
@@ -365,7 +389,7 @@ export default function Pedidos() {
     [queue.pick, queue.deliver, queue.delivered],
   );
   const chavesParaAprovar = useMemo(() => (decider ? queue.approve.map((request) => request.id) : []), [decider, queue.approve]);
-  const paraAprovar = useListaSemSaltos(chavesParaAprovar, { pronta: lida, palco });
+  const paraAprovar = useListaSemSaltos(chavesParaAprovar, { pronta: Boolean(requests.data), palco });
   const naFilaDeAprovar = useMemo(() => new Set(paraAprovar.chaves), [paraAprovar.chaves]);
   const chavesParaSeparar = useMemo(
     () => queue.pick.filter((order) => !order.requestId || !naFilaDeAprovar.has(order.requestId)).map((order) => order.key),
@@ -375,7 +399,7 @@ export default function Pedidos() {
     const requestId = pedidos.get(key)?.requestId;
     return Boolean(requestId && aprovadasAqui.current.has(requestId));
   };
-  const paraSeparar = useListaSemSaltos(chavesParaSeparar, { pronta: lida, palco, realcar: aprovadoAqui });
+  const paraSeparar = useListaSemSaltos(chavesParaSeparar, { pronta: Boolean(ops.data), palco, realcar: aprovadoAqui });
   // Do mesmo jeito, o pedido separado só entra em "Para entregar" quando a linha dele deixou "Para separar";
   // e o entregue (ou o que a releitura tirou) sai dela sem salto.
   const naFilaDeSeparar = useMemo(() => new Set(paraSeparar.chaves), [paraSeparar.chaves]);
@@ -383,7 +407,7 @@ export default function Pedidos() {
     () => queue.deliver.filter((order) => !naFilaDeSeparar.has(order.key)).map((order) => order.key),
     [queue.deliver, naFilaDeSeparar],
   );
-  const paraEntregar = useListaSemSaltos(chavesParaEntregar, { pronta: lida, palco });
+  const paraEntregar = useListaSemSaltos(chavesParaEntregar, { pronta: Boolean(ops.data), palco });
   const entries = useMemo(() => queueEntries(normalizeQueues(ops.data?.queues)), [ops.data?.queues]);
   const actions = useWarehouseTaskActions({
     findEntry: (taskId) => entries.find((entry) => entry.task.id === taskId),
@@ -626,7 +650,7 @@ export default function Pedidos() {
     if (conferindoEntrega) return;
     setConferindoEntrega(true);
     try {
-      const lida = await queryClient.fetchQuery({ queryKey: ["warehouse-ops"], queryFn: () => fetchJson<WarehouseOpsResponse>("/api/warehouse/ops"), staleTime: 0 });
+      const lida = await queryClient.fetchQuery({ ...orderQueuesQuery, staleTime: 0 });
       const saida = queueTasks(lida, "expedition").find((tarefa) => String(tarefa.id) === String(order.ship?.id ?? ""));
       const status = String(saida?.status ?? "");
       if (status === "delivered") {
@@ -698,6 +722,10 @@ export default function Pedidos() {
   // A tabela do cancelamento pede um diálogo mais largo.
   const larguraDoDialogo = cn("sm:max-w-[440px]", dialogoVisivel?.kind === "cancel" && "sm:max-w-[560px]");
 
+  const freteDoPedido = (order: OrderGroup) => order.orderId
+    ? <AbrirFrete orderId={order.orderId} customer={recordCustomerCode(orderSource(order))} />
+    : undefined;
+
   /** A entrega do pedido na linha e a ação de definir (ou abrir na Operação), com a Operação liberada. */
   const daEntrega = (order: OrderGroup) => {
     if (!OPERACAO_LIBERADO || !order.orderId) return {};
@@ -751,17 +779,23 @@ export default function Pedidos() {
   // "Nenhum pedido para…" (docs/plataforma/diagnostico-carregamento.md,
   // decisão 6 de 06/11/2026). Com a lista já lida, a falha de uma atualização
   // não a apaga.
-  const semLeitura = (opsNaTela.isError && !ops.data) || (decider && requestsNaTela.isError && !requests.data);
+  const falhaNasFilas = opsNaTela.isError && !ops.data;
+  const falhaNasSolicitacoes = decider && requestsNaTela.isError && !requests.data;
+  const semLeitura = falhaNasFilas || falhaNasSolicitacoes;
+  // Com ao menos uma seção lida, o erro e a nova tentativa ficam junto da seção que falhou.
+  const falhaDaTela = view === "delivered"
+    ? falhaNasFilas
+    : semLeitura && !ops.data && (!decider || !requests.data);
   // Sem rede, a lista que já estava fica, com a hora da leitura; sem nada
   // lido, o aviso (decisão 2 do celular).
-  const semRede = semConexaoNaLeitura(ops, ...(decider ? [requests] : []));
+  const semRede = semConexaoNaLeitura(opsNaTela, ...(decider && view === "open" ? [requestsNaTela] : []));
   const relendo = ops.isFetching || requests.isFetching;
   // A linha de estado sob o título e o Atualizar (carregamento v2, parte 7b):
   // a releitura automática de 60 s não mostra nada; o Atualizar só mostra a
   // espera quando a pessoa toca nele; a volta do app ao primeiro plano relê
   // com a barra no topo do primeiro cartão. Os saldos da validação relêem
   // junto do toque.
-  const leiturasDaLista = decider ? [opsNaTela, requestsNaTela] : [opsNaTela];
+  const leiturasDaLista = decider && view === "open" ? [opsNaTela, requestsNaTela] : [opsNaTela];
   // O toque no Atualizar também assina de novo o "Para quando" que o servidor recusou, em cada linha (parte 13m).
   const [novaTentativaDoPrazo, setNovaTentativaDoPrazo] = useState(0);
   const atualizarLista = useAtualizarLista(leiturasDaLista, () => {
@@ -791,7 +825,8 @@ export default function Pedidos() {
       : null;
   const contagem = useContagemLembrada("pedidos", codeProvavel ?? cliente.code, contagensLidas);
   const fantasmas = (grupo: string, acoes: 0 | 1 | 2, ordem: number, forma: Pick<CarregandoDoGrupo, "atalho" | "acoesAbaixo"> = {}) =>
-    lendo ? { linhas: contagem.linhas(grupo), acoes, ordem, ...forma } : undefined;
+    (grupo === "aprovar" ? requestsNaTela.isLoading : opsNaTela.isLoading)
+      ? { linhas: contagem.linhas(grupo), acoes, ordem, ...forma } : undefined;
   const resumo =
     view === "delivered"
       ? resumoDaLista([{ quantos: queue.delivered.length, um: "entregue", varios: "entregues" }], "Nenhuma entrega recente")
@@ -804,7 +839,7 @@ export default function Pedidos() {
           "Nenhum pedido em aberto",
         );
   const naCascata = { separar: decider ? paraAprovar.chaves.length : 0, entregar: (decider ? paraAprovar.chaves.length : 0) + paraSeparar.chaves.length };
-  const listaOcupada = lendo ? { "aria-busy": true, "aria-describedby": idDaLinha } : {};
+  const listaOcupada = { "aria-busy": true, "aria-describedby": idDaLinha } as const;
 
   return (
     <div ref={palco.ref} className="mx-auto flex max-w-5xl flex-col gap-6 pb-24">
@@ -850,9 +885,9 @@ export default function Pedidos() {
 
       {/* A falta com a lista lida fica na linha de estado, sob o título; a primeira leitura, também, com a lista
           na forma final, com as linhas-fantasma. */}
-      {!lendo && semRede && semRede.lidaEm === null ? (
+      {falhaDaTela && semRede && semRede.lidaEm === null ? (
         <BlocoSemConexao tentando={relendo} onTentar={refreshAll} focoAoSair={idDaLinha} />
-      ) : !lendo && semLeitura ? (
+      ) : falhaDaTela ? (
         <ErroNaLeitura
           mensagem="Não consegui carregar os pedidos."
           tentando={relendo}
@@ -860,16 +895,16 @@ export default function Pedidos() {
           focoAoSair={idDaLinha}
         />
       ) : view === "delivered" ? (
-        <div className="flex flex-col gap-6" {...listaOcupada}>
+        <div className="flex flex-col gap-6" {...(opsNaTela.isLoading && listaOcupada)}>
           <QueueGroup
             title="Entregues"
-            count={lendo ? null : queue.delivered.length}
+            count={opsNaTela.isLoading ? null : queue.delivered.length}
             empty="Nenhuma entrega recente."
             barraDoTopo={barraDoTopo}
             carregando={fantasmas("entregues", 0, 0)}
           >
             {queue.delivered.map((order) => (
-              <OrderRow key={order.key} order={order} icon={Check} tone="done" />
+              <OrderRow key={order.key} order={order} icon={Check} tone="done" frete={freteDoPedido(order)} />
             ))}
           </QueueGroup>
           {COORDINATION_NAV_ROLES.includes(user?.publicMetadata.role as (typeof COORDINATION_NAV_ROLES)[number]) ? (
@@ -879,163 +914,175 @@ export default function Pedidos() {
           ) : null}
         </div>
       ) : (
-        <div className="flex flex-col gap-6" {...listaOcupada}>
-          {decider ? (
-            <QueueGroup
-              title="Para aprovar"
-              count={lendo ? null : paraAprovar.chaves.length}
-              carregando={fantasmas("aprovar", 2, 0)}
-              rolarContagem
-              contagemNaArvore={paraAprovar.quantasFicam}
-              semSaltos
-              listaRef={paraAprovar.ref}
-              tituloRef={paraAprovar.titulo}
-              barraDoTopo={barraDoTopo}
-              empty={
-                <>
-                  {ordersGroupEmpty("approve")}{" "}
-                  <Link href="/solicitacoes" className="font-semibold text-primary-texto hover:underline">
-                    Ver solicitações
-                  </Link>
-                </>
-              }
-            >
-              {paraAprovar.chaves.map((id) => {
-                const request = solicitacoes.get(id);
-                return (
-                  <LinhaDaFila key={id} lista={paraAprovar} chave={id}>
-                    {request ? (
-                      <LinhaParaAprovar
-                        request={request}
-                        validation={buildBalanceValidation(request, balances.data?.items, balances.isLoading, Boolean(balances.error))}
-                        linhas={linhas}
-                        variant={variante(`approve:${request.id}`)}
-                        onAprovar={() => decidir(request, "aprovar")}
-                        onRecusar={() => {
-                          // Sem resposta, o Recusar é o "Conferir": relê, sem abrir o diálogo.
-                          if (linhas.estado(request.id, "recusar") === "sem-resposta") {
-                            decidir(request, "recusar");
-                            return;
-                          }
-                          setRejectReason("");
-                          lembrarDaLinha(request.id);
-                          setDialog({ kind: "reject", request });
-                        }}
-                      />
-                    ) : null}
-                  </LinhaDaFila>
-                );
-              })}
-            </QueueGroup>
+        <div className="flex flex-col gap-6">
+          {falhaNasSolicitacoes ? (
+            <FalhaNaLeitura leitura={requestsNaTela} mensagem="Não consegui carregar as solicitações para aprovar." focoAoSair={idDaLinha} />
+          ) : decider ? (
+            <div {...(requestsNaTela.isLoading && listaOcupada)}>
+              <QueueGroup
+                title="Para aprovar"
+                count={requestsNaTela.isLoading ? null : paraAprovar.chaves.length}
+                carregando={fantasmas("aprovar", 2, 0)}
+                rolarContagem
+                contagemNaArvore={paraAprovar.quantasFicam}
+                semSaltos
+                listaRef={paraAprovar.ref}
+                tituloRef={paraAprovar.titulo}
+                barraDoTopo={barraDoTopo}
+                empty={
+                  <>
+                    {ordersGroupEmpty("approve")}{" "}
+                    <Link href="/solicitacoes" className="font-semibold text-primary-texto hover:underline">
+                      Ver solicitações
+                    </Link>
+                  </>
+                }
+              >
+                {paraAprovar.chaves.map((id) => {
+                  const request = solicitacoes.get(id);
+                  return (
+                    <LinhaDaFila key={id} lista={paraAprovar} chave={id}>
+                      {request ? (
+                        <LinhaParaAprovar
+                          request={request}
+                          validation={buildBalanceValidation(request, approvalBalances, balances.isLoading, !snapshotIsLatest && Boolean(balances.error))}
+                          linhas={linhas}
+                          variant={variante(`approve:${request.id}`)}
+                          onAprovar={() => decidir(request, "aprovar")}
+                          onRecusar={() => {
+                            // Sem resposta, o Recusar é o "Conferir": relê, sem abrir o diálogo.
+                            if (linhas.estado(request.id, "recusar") === "sem-resposta") {
+                              decidir(request, "recusar");
+                              return;
+                            }
+                            setRejectReason("");
+                            lembrarDaLinha(request.id);
+                            setDialog({ kind: "reject", request });
+                          }}
+                        />
+                      ) : null}
+                    </LinhaDaFila>
+                  );
+                })}
+              </QueueGroup>
+            </div>
           ) : null}
 
-          <QueueGroup
-            title="Para separar"
-            count={lendo ? null : paraSeparar.chaves.length}
-            carregando={fantasmas("separar", operador ? 1 : 0, decider ? 1 : 0, { acoesAbaixo: true })}
-            cascata={naCascata.separar}
-            rolarContagem
-            contagemNaArvore={paraSeparar.quantasFicam}
-            semSaltos
-            listaRef={paraSeparar.ref}
-            tituloRef={paraSeparar.titulo}
-            barraDoTopo={decider ? undefined : barraDoTopo}
-            empty={ordersGroupEmpty("pick")}
-          >
-            {paraSeparar.chaves.map((key) => {
-              const order = pedidos.get(key);
-              return (
-                <LinhaDaFila key={key} lista={paraSeparar} chave={key}>
-                  {order ? (
-                    <OrderRow
-                      order={order}
-                      icon={Package}
-                      tone="pick"
-                      paraQuando={paraQuandoDoPedido(order, requests.data?.items)}
-                      eventoDaFila={eventoDoPedido(order, requests.data?.items)}
-                      lerParaQuando={!decider}
-                      novaTentativaDoPrazo={novaTentativaDoPrazo}
-                      // O pedido por separar abre com os itens; o que já está em separação, fechado (a bancada mostra).
-                      defaultOpen={!separacaoComecou(order.pick, order.pick?.items ?? [])}
-                      listaHref={hrefDaListaDeSeparacao(order.key)}
-                      onTreat={operador ? () => setTreating(order) : undefined}
-                      {...daEntrega(order)}
-                      menu={menuDo(order)}
-                      // "Separar" abre a bancada do pedido; com a separação começada, "Continuar" (parte 2).
-                      action={
-                        operador ? (
-                          <Button asChild variant={variante(`pick:${order.key}`)} data-foco-da-linha="">
-                            <Link href={hrefDaBancada(order.key)}>{separacaoComecou(order.pick, order.pick?.items ?? []) ? "Continuar" : "Separar"}</Link>
-                          </Button>
-                        ) : undefined
-                      }
-                    />
-                  ) : null}
-                </LinhaDaFila>
-              );
-            })}
-          </QueueGroup>
+          {falhaNasFilas ? (
+            <FalhaNaLeitura leitura={opsNaTela} mensagem="Não consegui carregar os pedidos." focoAoSair={idDaLinha} />
+          ) : (
+            <div className="flex flex-col gap-6" {...(opsNaTela.isLoading && listaOcupada)}>
+              <QueueGroup
+                title="Para separar"
+                count={opsNaTela.isLoading ? null : paraSeparar.chaves.length}
+                carregando={fantasmas("separar", operador ? 1 : 0, decider ? 1 : 0, { acoesAbaixo: true })}
+                cascata={naCascata.separar}
+                rolarContagem
+                contagemNaArvore={paraSeparar.quantasFicam}
+                semSaltos
+                listaRef={paraSeparar.ref}
+                tituloRef={paraSeparar.titulo}
+                barraDoTopo={decider ? undefined : barraDoTopo}
+                empty={ordersGroupEmpty("pick")}
+              >
+                {paraSeparar.chaves.map((key) => {
+                  const order = pedidos.get(key);
+                  return (
+                    <LinhaDaFila key={key} lista={paraSeparar} chave={key}>
+                      {order ? (
+                        <OrderRow
+                          frete={freteDoPedido(order)}
+                          order={order}
+                          icon={Package}
+                          tone="pick"
+                          paraQuando={paraQuandoDoPedido(order, requests.data?.items)}
+                          eventoDaFila={eventoDoPedido(order, requests.data?.items)}
+                          lerParaQuando={!decider}
+                          novaTentativaDoPrazo={novaTentativaDoPrazo}
+                          // O pedido por separar abre com os itens; o que já está em separação, fechado (a bancada mostra).
+                          defaultOpen={!separacaoComecou(order.pick, order.pick?.items ?? [])}
+                          listaHref={hrefDaListaDeSeparacao(order.key)}
+                          onTreat={operador ? () => setTreating(order) : undefined}
+                          {...daEntrega(order)}
+                          menu={menuDo(order)}
+                          // "Separar" abre a bancada do pedido; com a separação começada, "Continuar" (parte 2).
+                          action={
+                            operador ? (
+                              <Button asChild variant={variante(`pick:${order.key}`)} data-foco-da-linha="">
+                                <Link href={hrefDaBancada(order.key)}>{separacaoComecou(order.pick, order.pick?.items ?? []) ? "Continuar" : "Separar"}</Link>
+                              </Button>
+                            ) : undefined
+                          }
+                        />
+                      ) : null}
+                    </LinhaDaFila>
+                  );
+                })}
+              </QueueGroup>
 
-          <QueueGroup
-            title="Para entregar"
-            count={lendo ? null : paraEntregar.chaves.length}
-            carregando={fantasmas("entregar", operador ? 1 : 0, decider ? 2 : 1, { atalho: true, acoesAbaixo: true })}
-            cascata={naCascata.entregar}
-            rolarContagem
-            contagemNaArvore={paraEntregar.quantasFicam}
-            semSaltos
-            listaRef={paraEntregar.ref}
-            tituloRef={paraEntregar.titulo}
-            empty={ordersGroupEmpty("deliver")}
-          >
-            {paraEntregar.chaves.map((key) => {
-              const order = pedidos.get(key);
-              return (
-                <LinhaDaFila key={key} lista={paraEntregar} chave={key}>
-                  {order ? (
-                    <OrderRow
-                      order={order}
-                      icon={Truck}
-                      tone="deliver"
-                      paraQuando={paraQuandoDoPedido(order, requests.data?.items)}
-                      eventoDaFila={eventoDoPedido(order, requests.data?.items)}
-                      lerParaQuando={!decider}
-                      novaTentativaDoPrazo={novaTentativaDoPrazo}
-                      onTreat={operador ? () => setTreating(order) : undefined}
-                      {...(order.stage === "enviar" ? daEntrega(order) : {})}
-                      volumes={volumesDoPedidoNaFila(order)}
-                      menu={menuDo(order)}
-                      action={
-                        operador ? (
-                          <Button
-                            type="button"
-                            variant={variante(`deliver:${order.key}`)}
-                            disabled={busy}
-                            data-foco-da-linha=""
-                            onClick={() => {
-                              setReceivedBy("");
-                              // Na retirada pelo cliente, quem leva e a placa vêm da entrega do pedido.
-                              const saida = saidaPelaEntrega(entregaDe(order));
-                              if (saida) {
-                                setDriver(saida.motorista);
-                                setPlate(saida.placa);
-                              }
-                              lembrarDaLinha(order.key);
-                              zerarEntrega();
-                              setDialog({ kind: "deliver", order });
-                            }}
-                          >
-                            <Check className="size-4" />
-                            Entregue
-                          </Button>
-                        ) : undefined
-                      }
-                    />
-                  ) : null}
-                </LinhaDaFila>
-              );
-            })}
-          </QueueGroup>
+              <QueueGroup
+                title="Para entregar"
+                count={opsNaTela.isLoading ? null : paraEntregar.chaves.length}
+                carregando={fantasmas("entregar", operador ? 1 : 0, decider ? 2 : 1, { atalho: true, acoesAbaixo: true })}
+                cascata={naCascata.entregar}
+                rolarContagem
+                contagemNaArvore={paraEntregar.quantasFicam}
+                semSaltos
+                listaRef={paraEntregar.ref}
+                tituloRef={paraEntregar.titulo}
+                empty={ordersGroupEmpty("deliver")}
+              >
+                {paraEntregar.chaves.map((key) => {
+                  const order = pedidos.get(key);
+                  return (
+                    <LinhaDaFila key={key} lista={paraEntregar} chave={key}>
+                      {order ? (
+                        <OrderRow
+                          frete={freteDoPedido(order)}
+                          order={order}
+                          icon={Truck}
+                          tone="deliver"
+                          paraQuando={paraQuandoDoPedido(order, requests.data?.items)}
+                          eventoDaFila={eventoDoPedido(order, requests.data?.items)}
+                          lerParaQuando={!decider}
+                          novaTentativaDoPrazo={novaTentativaDoPrazo}
+                          onTreat={operador ? () => setTreating(order) : undefined}
+                          {...(order.stage === "enviar" ? daEntrega(order) : {})}
+                          volumes={volumesDoPedidoNaFila(order)}
+                          menu={menuDo(order)}
+                          action={
+                            operador ? (
+                              <Button
+                                type="button"
+                                variant={variante(`deliver:${order.key}`)}
+                                disabled={busy}
+                                data-foco-da-linha=""
+                                onClick={() => {
+                                  setReceivedBy("");
+                                  // Na retirada pelo cliente, quem leva e a placa vêm da entrega do pedido.
+                                  const saida = saidaPelaEntrega(entregaDe(order));
+                                  if (saida) {
+                                    setDriver(saida.motorista);
+                                    setPlate(saida.placa);
+                                  }
+                                  lembrarDaLinha(order.key);
+                                  zerarEntrega();
+                                  setDialog({ kind: "deliver", order });
+                                }}
+                              >
+                                <Check className="size-4" />
+                                Entregue
+                              </Button>
+                            ) : undefined
+                          }
+                        />
+                      ) : null}
+                    </LinhaDaFila>
+                  );
+                })}
+              </QueueGroup>
+            </div>
+          )}
         </div>
       )}
 
@@ -1157,7 +1204,7 @@ export default function Pedidos() {
               <DialogHeader>
                 <DialogTitle>Cancelar pedido {dialogoVisivel.order.orderNumber}</DialogTitle>
                 <p className="text-sm font-medium text-muted-foreground">
-                  {[cliente.name, orderMeta(dialogoVisivel.order)].filter(Boolean).join(" · ")}
+                  {[recordCustomerCode(orderSource(dialogoVisivel.order)), orderMeta(dialogoVisivel.order)].filter(Boolean).join(" · ")}
                 </p>
               </DialogHeader>
               <CancelarPedidoView
@@ -1346,16 +1393,13 @@ function LinhaParaAprovar({
   // travados, e o apoio diz "Conferindo saldo…" em tinta, só aos 300 ms. O ícone de alerta e o âmbar são da falta de
   // saldo, da demora e da falta de rede, nunca da espera.
   const conferindoSaldo = validation.status === "checking" && !ocupada;
-  // A espera que apareceu fica pelo menos 500 ms (seção 3), com os botões travados junto: o saldo que chega logo depois
-  // dos 300 ms não pisca o apoio nem a lista. Antes de 300 ms, a trava vale, mas o botão não esmaece.
-  const esperaDoSaldo = useEspera(conferindoSaldo, { segurarMinimo: true });
-  const esperandoSaldo = !ocupada && (conferindoSaldo || esperaDoSaldo.visivel);
+  const esperaDoSaldo = useEspera(conferindoSaldo);
   const resumo = requestSummary(request);
   const idade = formatRequestAge(request.created_at);
   // No lugar do resumo, sem mudar a altura da linha: o resumo continua ocupando o lugar, escondido, e a espera fica por
   // cima, numa linha de 20 px. Trocar um pelo outro tirava 19 px de cada linha no celular e a devolvia na chegada.
   const apoioDoSaldo =
-    esperandoSaldo && esperaDoSaldo.visivel ? (
+    conferindoSaldo && esperaDoSaldo.visivel ? (
       <span className="grid">
         <span aria-hidden="true" className="invisible col-start-1 row-start-1">
           {resumo}
@@ -1368,13 +1412,13 @@ function LinhaParaAprovar({
       </span>
     ) : undefined;
   // A linha ocupada mantém os botões, mesmo que a releitura mude a validação do saldo.
-  const comAcoes = validation.canApprove || ocupada || esperandoSaldo;
+  const comAcoes = validation.canApprove || ocupada || conferindoSaldo;
   // Com o foco no botão travado pelo saldo, o saldo que chega com falta tira os botões: o foco vai ao "Ver itens" que
   // entra no lugar deles, nunca ao body (WCAG 2.4.3).
   const daLinha = useRef<HTMLDivElement>(null);
   // A solicitação do evento leva à ficha da edição (eventos, parte 8), só com a liberação.
   const evento = <LinkDoEvento editionId={request.event_edition_id} />;
-  const focoAoSairDoSaldo = esperandoSaldo ? () => daLinha.current?.querySelector<HTMLElement>("[data-ver-itens]") : undefined;
+  const focoAoSairDoSaldo = conferindoSaldo ? () => daLinha.current?.querySelector<HTMLElement>("[data-ver-itens]") : undefined;
 
   return (
     <div ref={daLinha} className="relative">
@@ -1411,8 +1455,8 @@ function LinhaParaAprovar({
                 andamento="Recusando…"
                 sucesso="Recusado"
                 erro="Não recusado"
-                bloqueado={(ocupada && recusar === "repouso") || esperandoSaldo}
-                esmaecido={!esperandoSaldo || esperaDoSaldo.visivel}
+                bloqueado={(ocupada && recusar === "repouso") || conferindoSaldo}
+                esmaecido={!conferindoSaldo || esperaDoSaldo.visivel}
                 focoAoSair={focoAoSairDoSaldo}
                 onClick={onRecusar}
               />
@@ -1426,8 +1470,8 @@ function LinhaParaAprovar({
                 andamento="Aprovando…"
                 sucesso="Aprovado"
                 erro="Não aprovado"
-                bloqueado={(ocupada && aprovar === "repouso") || esperandoSaldo}
-                esmaecido={!esperandoSaldo || esperaDoSaldo.visivel}
+                bloqueado={(ocupada && aprovar === "repouso") || conferindoSaldo}
+                esmaecido={!conferindoSaldo || esperaDoSaldo.visivel}
                 focoAoSair={focoAoSairDoSaldo}
                 onClick={onAprovar}
               />
@@ -1515,6 +1559,7 @@ export function OrderRow({
   tone,
   action,
   secondary,
+  frete,
   menu,
   detail,
   paraQuando: paraQuandoDaFila,
@@ -1532,6 +1577,7 @@ export function OrderRow({
   action?: ReactNode;
   /** A ação de definir a entrega (parte 4.5c), ao lado da principal. */
   secondary?: ReactNode;
+  frete?: ReactNode;
   /** O "⋯" do pedido (Cancelar pedido, pergunta 59), depois das ações. */
   menu?: ReactNode;
   /** A entrega do pedido em uma linha. */
@@ -1629,7 +1675,7 @@ export function OrderRow({
           ) : undefined
         }
         actions={
-          imprimir || volumes || acoes || menu || evento ? (
+          imprimir || volumes || acoes || menu || evento || frete ? (
             <>
               {evento}
               {imprimir}
@@ -1647,6 +1693,7 @@ export function OrderRow({
                 </>
               ) : null}
               {acoes}
+              {frete}
               {menu}
             </>
           ) : null
@@ -1654,7 +1701,7 @@ export function OrderRow({
         actionsClassName={volumes ? "hidden sm:flex sm:flex-wrap sm:justify-end" : "hidden sm:flex"}
       />
       {/* A caixa só aparece enquanto o pedido está para separar: depois, o item já saiu dela. */}
-      {open && items.length && !volumes ? <ItemList items={items} cliente={order.stage === "separar" ? order.pick?.customer_code : undefined} /> : null}
+      {open && items.length && !volumes ? <ItemList items={items} clienteDoPedido={recordCustomerCode(orderSource(order))} stockId={recordStockId(orderSource(order))} cliente={order.stage === "separar" ? order.pick?.customer_code : undefined} /> : null}
       {/* No celular os botões vêm depois da lista do que separar. */}
       {acoes || menu || evento ? (
         <div className="flex flex-col gap-4 px-4 pb-4 pt-3 sm:hidden">
@@ -1664,7 +1711,7 @@ export function OrderRow({
         </div>
       ) : null}
       {/* As caixas que o pedido abriu e que ainda estão com a etiqueta velha: a última linha do pedido. */}
-      {volumes ? <EtiquetasDeCaixaDoPedido items={items} cliente={order.pick?.customer_code ?? order.ship?.customer_code} pedido={order.orderId ?? order.key} /> : null}
+      {volumes ? <EtiquetasDeCaixaDoPedido items={items} stockId={recordStockId(orderSource(order))} cliente={order.pick?.customer_code ?? order.ship?.customer_code} pedido={order.orderId ?? order.key} /> : null}
     </div>
   );
 }
@@ -1674,10 +1721,10 @@ export function OrderRow({
  * .dc.html): as caixas que o pedido abriu e cuja etiqueta não é a do saldo de
  * agora, com "Imprimir". Sem caixa para trocar, nada.
  */
-function EtiquetasDeCaixaDoPedido({ items, cliente, pedido }: { items: NonNullable<WarehouseTask["items"]>; cliente?: string | null; pedido: string }) {
+function EtiquetasDeCaixaDoPedido({ items, cliente, stockId, pedido }: { items: NonNullable<WarehouseTask["items"]>; cliente?: string | null; stockId: string; pedido: string }) {
   // Só lê as caixas do cliente quando alguma linha do pedido saiu de caixa.
   const saiuDeCaixa = items.some((item) => item.separated_boxes?.length);
-  const caixas = useCaixasDoCliente(saiuDeCaixa ? cliente : null);
+  const caixas = useCaixasDoCliente(saiuDeCaixa ? cliente : null, stockId);
   const paraTrocar = useMemo(() => (caixas.data ? etiquetasParaTrocar(items, caixas.data) : []), [items, caixas.data]);
   // Com o pedido junto, a volta das etiquetas é ao pedido.
   return <AvisoDeEtiquetasDeCaixa quantas={paraTrocar.length} href={paraTrocar.length ? labelsUrl({ boxes: paraTrocar.map((caixa) => caixa.code), order: pedido }) : null} />;
@@ -1732,10 +1779,10 @@ export { codigosDoItem } from "@/lib/warehouse-ops/lista-de-separacao";
  * unidades e, em cada linha, a foto, o nome com o tamanho ("Polo Masculino
  * Piquet Preto · GG"), os códigos, a caixa onde o item está e a quantidade.
  */
-export function ItemList({ items, cliente }: { items: NonNullable<WarehouseTask["items"]>; cliente?: string | null }) {
+export function ItemList({ items, cliente, clienteDoPedido, stockId }: { items: NonNullable<WarehouseTask["items"]>; cliente?: string | null; clienteDoPedido?: string; stockId?: string }) {
   // Mesma foto do Estoque: quem separa confere o item pela imagem.
-  const photoFor = useItemPhotos();
-  const grupos = useListaDeSeparacao(items, cliente);
+  const photoFor = useItemPhotos(true, clienteDoPedido ?? cliente, stockId);
+  const grupos = useListaDeSeparacao(items, cliente, stockId);
   return (
     <div className="border-t border-border/50 bg-muted/30 px-4 pb-2 md:px-5 md:pl-[4.6rem]">
       {grupos.map((grupo) => (

@@ -15,6 +15,7 @@ type Registro = Record<string, unknown>;
 const estado = vi.hoisted(() => ({
   demandas: [] as Array<Record<string, unknown>>,
   orcamentos: [] as Array<Record<string, unknown>>,
+  envioPendente: null as Promise<void> | null,
   chamadas: [] as Array<{ nome: string; dados: Record<string, unknown> }>,
 }));
 
@@ -28,6 +29,7 @@ vi.mock("@/lib/comercial/api", async (original) => ({
   ...(await original<typeof import("@/lib/comercial/api")>()),
   chamarComercial: async (nome: string, dados: Record<string, unknown>) => {
     estado.chamadas.push({ nome, dados });
+    if (estado.envioPendente) await estado.envioPendente;
     return { numero: dados.numero, status: "enviado", etapa: "aguardando_cliente", edicao: 5, rv: 0 };
   },
 }));
@@ -45,6 +47,7 @@ vi.mock("@/lib/comercial/leitura", () => ({
   useDocumento: () => ({ dados: null, erro: false }),
 }));
 
+import { Anunciador, INTERVALO_DO_ANUNCIO_MS } from "@/lib/carregando/anunciador";
 import ComercialOrcamentosPage from "./orcamentos";
 import { rotuloDoBotao } from "@/test/botoes";
 
@@ -97,11 +100,11 @@ function orcamento(numero: string, extra: Registro = {}): Registro {
 }
 
 let raiz: Root | null = null;
-let container: HTMLDivElement | null = null;
+let container: HTMLElement | null = null;
 
 async function mostrar() {
-  await act(async () => raiz!.render(<ComercialOrcamentosPage />));
-  await act(async () => raiz!.render(<ComercialOrcamentosPage />));
+  const pagina = <><Anunciador /><ComercialOrcamentosPage /></>;
+  await act(async () => raiz!.render(pagina));
 }
 
 function naFicha(): string {
@@ -113,12 +116,14 @@ function botao(texto: string): HTMLButtonElement | undefined {
 }
 
 beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   window.history.replaceState({}, "", "/comercial/orcamentos");
   // A 10045 espera há mais tempo: a fila de "Para enviar" abre nela.
   estado.demandas = [demanda("10045", { etapa_desde: "2026-10-21T10:00:00.000Z" }), demanda("10050")];
   estado.orcamentos = [orcamento("10045"), orcamento("10050")];
   estado.chamadas = [];
-  container = document.createElement("div");
+  estado.envioPendente = null;
+  container = document.createElement("main");
   document.body.appendChild(container);
   raiz = createRoot(container);
 });
@@ -128,9 +133,28 @@ afterEach(() => {
   container?.remove();
   raiz = null;
   container = null;
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe("a ficha ao lado da fila do Comercial", () => {
+  it("uma transmissão em andamento exibe o gerúndio e ignora toques repetidos", async () => {
+    vi.useFakeTimers();
+    let recusar!: (motivo: Error) => void;
+    estado.envioPendente = new Promise<void>((_, rejeitar) => { recusar = rejeitar; });
+    await mostrar();
+    const enviar = botao("Enviar ao cliente")!;
+    act(() => enviar.click());
+    expect(enviar.getAttribute("aria-disabled")).toBe("true");
+    expect(enviar.disabled).toBe(false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(350); });
+    expect(botao("Enviando ao cliente…")).toBe(enviar);
+    expect(enviar.getAttribute("aria-busy")).toBe("true");
+    act(() => enviar.click());
+    expect(estado.chamadas).toHaveLength(1);
+    await act(async () => recusar(new Error("O orçamento mudou.")));
+  });
+
   it("o orçamento que outra pessoa enviou fica na ficha, e o envio de um clique não vai para o vizinho", async () => {
     await mostrar();
     expect(naFicha()).toBe("10045");
@@ -143,5 +167,87 @@ describe("a ficha ao lado da fila do Comercial", () => {
     expect(naFicha()).toBe("10045");
     expect(botao("Enviar ao cliente")).toBeUndefined();
     expect(estado.chamadas).toEqual([]);
+  });
+});
+
+describe("navegação na carteira", () => {
+  function lista() {
+    return container!.querySelector('section[aria-label="Orçamentos"]')!;
+  }
+
+  function linhas() {
+    return Array.from(lista().querySelectorAll<HTMLButtonElement>("button[aria-pressed]"));
+  }
+
+  it("mantém a ficha no mesmo orçamento quando muda a ordenação", async () => {
+    estado.demandas = [demanda("10045", { customer_name: "Zeta", etapa_desde: "2026-10-20T09:00:00.000Z" }), demanda("10050", { customer_name: "Alfa" })];
+    estado.orcamentos = [orcamento("10045"), orcamento("10050", { total_cents: 2_000_000 })];
+    await mostrar();
+    expect(linhas()[0].textContent).toContain("10045");
+    const ordenar = lista().querySelector<HTMLSelectElement>('[aria-label="Ordenar orçamentos"]')!;
+    for (const [escolha, primeiro] of [["valor", "10050"], ["tempo", "10045"], ["cliente", "10050"]]) {
+      act(() => {
+        ordenar.value = escolha;
+        ordenar.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(linhas()[0].textContent).toContain(primeiro);
+      expect(naFicha()).toBe("10045");
+    }
+  });
+
+  it("no celular, abre a ficha da linha escolhida e volta para a lista", async () => {
+    vi.stubGlobal("matchMedia", (consulta: string) => ({ matches: consulta === "(max-width: 1023px)" }));
+    await mostrar();
+    container!.scrollTop = 320;
+    const segunda = linhas()[1];
+    act(() => segunda.click());
+    expect(naFicha()).toBe("10050");
+    expect(container!.scrollTop).toBe(0);
+    expect(document.activeElement).toBe(botao("Voltar"));
+    act(() => botao("Voltar")!.click());
+    expect(container!.scrollTop).toBe(320);
+    expect(document.activeElement).toBe(segunda);
+  });
+
+  it("permite escolher uma etapa vazia no menu e voltar à carteira pelo estado vazio", async () => {
+    await mostrar();
+    const etapas = container!.querySelector('[role="group"][aria-label="Etapa"]')!;
+    const menu = etapas.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!;
+    expect(menu.textContent).toContain("Mais etapas");
+    await act(async () => {
+      menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    const aprovar = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((el) => el.textContent?.includes("Para aprovar"));
+    expect(aprovar).toBeDefined();
+    act(() => aprovar!.click());
+    expect(lista().querySelector("h2")?.textContent).toBe("Nenhum orçamento para aprovar");
+    const voltar = Array.from(lista().querySelectorAll("button")).find((el) => el.textContent === "Ver todos os 2 orçamentos");
+    expect(voltar).toBeDefined();
+    act(() => voltar!.click());
+    expect(linhas()).toHaveLength(2);
+    expect(etapas.querySelector('[aria-pressed="true"]')?.textContent).toContain("Todos");
+  });
+
+  it("anuncia a busca sem resultado e mantém o segmento ao limpar", async () => {
+    vi.useFakeTimers();
+    await mostrar();
+    const busca = lista().querySelector<HTMLInputElement>('[aria-label="Buscar orçamento"]')!;
+    const valorNativo = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    act(() => {
+      valorNativo.call(busca, "sem correspondência");
+      busca.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(lista().querySelector("h2")?.textContent).toBe("Nenhum resultado para esta busca");
+    await act(async () => { await vi.advanceTimersByTimeAsync(INTERVALO_DO_ANUNCIO_MS); });
+    const anunciador = container!.querySelector("[data-anunciador]")!;
+    expect(anunciador.textContent).toBe("Nenhum resultado para esta busca");
+    const limpar = Array.from(lista().querySelectorAll("button")).find((el) => el.textContent === "Limpar busca");
+    expect(limpar).toBeDefined();
+    act(() => limpar!.click());
+    await act(async () => { await vi.advanceTimersByTimeAsync(INTERVALO_DO_ANUNCIO_MS); });
+    expect(anunciador.textContent).toBe("2 orçamentos");
+    expect(busca.value).toBe("");
+    expect(linhas()).toHaveLength(2);
+    expect(container!.querySelector('[role="group"][aria-label="Etapa"] [aria-pressed="true"]')?.textContent).toContain("Para enviar");
   });
 });

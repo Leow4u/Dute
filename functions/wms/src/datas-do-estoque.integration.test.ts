@@ -125,6 +125,25 @@ describe("as datas de entrada do estoque (getStockDates)", () => {
     assert.deepEqual(await datas("cliente-itau", { sku_code: SKU }), { datas: [{ desde: "2026-10-25", pecas: 7 }] });
   });
 
+  it("filtra saldos e datas pelo estoque liberado, mesmo com o SKU conhecido", async () => {
+    const db = getFirestore();
+    const code = "AG-MULTI";
+    const stock = db.collection("client_access").doc(BTG).collection("stocks").doc("institucional");
+    await stock.set({ customer_code: BTG, stock_id: "institucional", name: "INSTITUCIONAL", allowed_user_ids: ["cliente-btg"] });
+    try {
+      await db.collection("stock_balances").doc("saldo-ag-multi").set({
+        customer_code: BTG, stock_id: "institucional", sku_code: code, location_id: "B-01", qty_on_hand: 9, qty_reserved: 0,
+      });
+      assert.deepEqual((await datas("cliente-btg", { sku_code: code })).datas, []);
+      const response = await datas("cliente-btg", { sku_code: code, stock_id: "institucional" });
+      assert.equal(response.datas.reduce((total, row) => total + row.pecas, 0), 9);
+      await stock.update({ allowed_user_ids: [] });
+      await assert.rejects(datas("cliente-btg", { sku_code: code, stock_id: "institucional" }), { code: "permission-denied" });
+    } finally {
+      await stock.delete();
+    }
+  });
+
   it("a equipe recebe também por prateleira, a de data livre mais antiga primeiro, e o RECEBIMENTO sem data", async () => {
     const resposta = await datas("wms-a", { customer_code: BTG, sku_code: SKU });
     assert.deepEqual(resposta.locais, [

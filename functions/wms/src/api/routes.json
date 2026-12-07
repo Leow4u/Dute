@@ -1,6 +1,14 @@
 [
   {
     "method": "GET",
+    "path": "/api/v1/armazenagem/mobiliario",
+    "scope": "armazenagem:ler",
+    "summary": "Consultar estoques por área e obras autorizadas com chave pessoal",
+    "responseFields": ["stocks", "projects", "balances", "receipts", "reservations", "shipments", "services", "history"],
+    "customerRequired": true
+  },
+  {
+    "method": "GET",
     "path": "/api/v1/armazenagem/catalogo",
     "scope": "armazenagem:ler",
     "summary": "Consultar catalogo",
@@ -82,6 +90,8 @@
     "scope": "armazenagem:ler",
     "summary": "Consultar recebimentos",
     "responseFields": [
+      "stock_id",
+      "stock_name",
       "customer_code",
       "receipt_number",
       "supplier",
@@ -91,6 +101,8 @@
       "priority",
       "qty_expected",
       "qty_received",
+      "box_count",
+      "confirmed_box_count",
       "item_count",
       "created_at",
       "updated_at"
@@ -145,6 +157,8 @@
     "scope": "armazenagem:ler",
     "summary": "Consultar recebimentos",
     "responseFields": [
+      "stock_id",
+      "stock_name",
       "customer_code",
       "receipt_number",
       "supplier",
@@ -154,6 +168,8 @@
       "priority",
       "qty_expected",
       "qty_received",
+      "box_count",
+      "confirmed_box_count",
       "item_count",
       "created_at",
       "updated_at",
@@ -188,6 +204,18 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "order_purpose": {
+          "type": "string",
+          "enum": ["store_replenishment", "online_sale", "other_delivery"]
+        },
+        "destination_state": {
+          "type": "string",
+          "description": "Sigla da UF de destino"
+        },
+        "destination_postal_code": {
+          "type": "string",
+          "pattern": "^\\d{5}-?\\d{3}$"
+        },
         "customer_code": {
           "type": "string",
           "minLength": 1,
@@ -505,6 +533,12 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "confirmed_box_count": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Total físico de caixas na conferência por linha. Omitir preserva a contagem anterior. Enviar null remove a confirmação e zero confirma um recebimento sem caixas."
+        },
         "expected_status": {
           "type": "string",
           "minLength": 1,

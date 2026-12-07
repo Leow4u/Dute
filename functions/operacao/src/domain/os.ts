@@ -233,14 +233,18 @@ const contatos = z
   .strict()
   .optional();
 
+/** true põe a OS agendada; false guarda a janela e deixa aberta (Para agendar). Sem o campo, a janela ainda agenda. */
+const agendar = z.boolean().optional();
+
 const Criar = z.object({ action: z.literal("create"), idempotency_key: chave, demanda }).strict();
 
-/** Abrir a vistoria da demanda (parte 3.11a): a OS sem itens, já agendada quando vem com a janela. */
+/** Abrir a vistoria da demanda (parte 3.11a): a OS sem itens. Com agendar true, já nasce agendada. */
 const AbrirVistoria = z
   .object({
     action: z.literal("survey"),
     idempotency_key: chave,
     demanda,
+    agendar,
     janela: janela.nullable().optional(),
     equipe: equipePedida.optional(),
     veiculos: veiculosPedidos.optional(),
@@ -265,6 +269,7 @@ const Planejar = z
     action: z.literal("plan"),
     idempotency_key: chave,
     demanda,
+    agendar,
     ordens: z.array(OrdemDoPlano).min(1, "Planeje ao menos uma OS.").max(MAX_OS_POR_PLANO, `Planeje até ${MAX_OS_POR_PLANO} OS de uma vez.`),
   })
   .strict();
@@ -751,9 +756,21 @@ export type NovaOs = {
   equipe_uids: string[];
   veiculos: VeiculoDaOs[];
   instrucoes: string | null;
+  /** true agenda; false guarda a janela e fica aberta. Sem o campo, a janela ainda agenda. */
+  agendar?: boolean;
 };
 
-/** A OS nova: agendada quando já tem a janela, aberta (Para agendar) sem ela. */
+/** agendar true põe agendada; false fica aberta mesmo com janela. Sem o campo, a janela agenda. */
+function statusAoNascer(janela: JanelaDaOs | null, agendar: boolean | undefined): "aberta" | "agendada" {
+  if (agendar === true) {
+    if (!janela) invalid("Informe a data.");
+    return "agendada";
+  }
+  if (agendar === false) return "aberta";
+  return janela ? "agendada" : "aberta";
+}
+
+/** A OS nova. Só agendar true põe agendada; o rascunho guarda a janela e fica aberta. */
 export function novaOs(entrada: NovaOs): OsGravada {
   if (entrada.numero !== numeroDaOs(entrada.demanda, entrada.seq)) throw new HttpsError("internal", "O número da OS não confere com a demanda.");
   if (entrada.itens.length === 0) throw new HttpsError("internal", "A OS nasce com ao menos um item.");
@@ -764,7 +781,7 @@ export function novaOs(entrada: NovaOs): OsGravada {
     customer_code: entrada.customer_code,
     cliente_nome: entrada.cliente_nome,
     tipo: "servico",
-    status: entrada.janela ? "agendada" : "aberta",
+    status: statusAoNascer(entrada.janela, entrada.agendar),
     escopo_rv: entrada.escopo_rv,
     itens: entrada.itens,
     servicos: servicosDosItens(entrada.itens),
@@ -789,7 +806,7 @@ export function novaVistoria(entrada: Omit<NovaOs, "itens" | "escopo_rv">): OsGr
     customer_code: entrada.customer_code,
     cliente_nome: entrada.cliente_nome,
     tipo: "vistoria",
-    status: entrada.janela ? "agendada" : "aberta",
+    status: statusAoNascer(entrada.janela, entrada.agendar),
     escopo_rv: null,
     itens: [],
     servicos: ["vistoria"],

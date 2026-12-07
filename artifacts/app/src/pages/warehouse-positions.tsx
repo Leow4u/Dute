@@ -497,7 +497,7 @@ export default function WarehousePositionsPage() {
       ) : null}
 
       {!loading && !falhou && !empty ? (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="grid grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1fr)_320px]">
           <section className="overflow-hidden rounded-lg border border-border bg-card">
             <div className="flex flex-col gap-3 border-b border-border/60 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-end">
               <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -558,44 +558,44 @@ export default function WarehousePositionsPage() {
                 </Select>
               </div>
             </div>
-            <div className="overflow-x-auto">
-              <Table className="min-w-[880px] whitespace-nowrap">
+            <div className="@container/posicoes">
+              <Table aria-label="Posições do armazém" className="tabela-registros">
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Código</TableHead>
-                    <TableHead>Rua</TableHead>
-                    <TableHead>Prat.</TableHead>
-                    <TableHead>Comprimento</TableHead>
-                    <TableHead>Largura</TableHead>
-                    <TableHead>Altura</TableHead>
-                    <TableHead>Peso máx.</TableHead>
-                    <TableHead>Seq.</TableHead>
-                    <TableHead>Zona</TableHead>
-                    <TableHead>Situação</TableHead>
-                    <TableHead>Observações</TableHead>
-                    {canEdit ? <TableHead className="text-right">Ações</TableHead> : null}
+                    <TableHead scope="col">Código</TableHead>
+                    <TableHead scope="col">Rua</TableHead>
+                    <TableHead scope="col">Prat.</TableHead>
+                    <TableHead scope="col">Comprimento</TableHead>
+                    <TableHead scope="col">Largura</TableHead>
+                    <TableHead scope="col">Altura</TableHead>
+                    <TableHead scope="col">Peso máx.</TableHead>
+                    <TableHead scope="col">Seq.</TableHead>
+                    <TableHead scope="col">Zona</TableHead>
+                    <TableHead scope="col">Situação</TableHead>
+                    <TableHead scope="col">Observações</TableHead>
+                    {canEdit ? <TableHead scope="col" className="text-right">Ações</TableHead> : null}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {filtered.map((position) => (
                     <TableRow key={position.code}>
-                      <TableCell className="font-semibold">{position.code}</TableCell>
-                      <TableCell>{position.aisle}</TableCell>
-                      <TableCell>{position.shelf}</TableCell>
-                      <TableCell>{formatMeters(position.length_m)}</TableCell>
-                      <TableCell>{formatMeters(position.depth_m)}</TableCell>
-                      <TableCell>{formatMeters(position.height_m)}</TableCell>
-                      <TableCell>{formatKilos(position.max_weight_kg)}</TableCell>
-                      <TableCell>{position.sequence ?? "—"}</TableCell>
-                      <TableCell className={cn(!position.customer_code && "text-muted-foreground")}>
+                      <TableCell data-rotulo="Código" data-destaque="titulo" className="font-semibold">{position.code}</TableCell>
+                      <TableCell data-rotulo="Rua">{position.aisle}</TableCell>
+                      <TableCell data-rotulo="Prateleira">{position.shelf}</TableCell>
+                      <TableCell data-rotulo="Comprimento" className="whitespace-nowrap">{formatMeters(position.length_m)}</TableCell>
+                      <TableCell data-rotulo="Largura" className="whitespace-nowrap">{formatMeters(position.depth_m)}</TableCell>
+                      <TableCell data-rotulo="Altura" className="whitespace-nowrap">{formatMeters(position.height_m)}</TableCell>
+                      <TableCell data-rotulo="Peso máximo">{formatKilos(position.max_weight_kg)}</TableCell>
+                      <TableCell data-rotulo="Sequência">{position.sequence ?? "—"}</TableCell>
+                      <TableCell data-rotulo="Zona" className={cn("wrap-anywhere", !position.customer_code && "text-muted-foreground")}>
                         {position.customer_code || "sem cliente"}
                       </TableCell>
-                      <TableCell>{statusBadge(position.status)}</TableCell>
-                      <TableCell className="max-w-64 truncate text-muted-foreground" title={position.notes ?? undefined}>
+                      <TableCell data-rotulo="Situação" data-destaque="resumo">{statusBadge(position.status)}</TableCell>
+                      <TableCell data-rotulo="Observações" data-destaque="longo" className="max-w-64 wrap-anywhere text-muted-foreground">
                         {position.notes || ""}
                       </TableCell>
                       {canEdit ? (
-                        <TableCell className="text-right">
+                        <TableCell data-rotulo="Ações" data-destaque="acoes" className="text-right">
                           <div className="flex justify-end gap-1">
                             <Button variant="ghost" size="icon" aria-label={`Editar ${position.code}`} onClick={() => openEdit(position)}>
                               <Pencil className="size-4" />

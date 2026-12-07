@@ -26,6 +26,11 @@ import {
   type WriteRoute,
 } from "./contract.js";
 
+/** A agenda lista quem tem dia e não é rascunho. A OS aberta guarda a data e continua Para agendar. */
+export function osEntraNaAgenda(status: unknown, dia: unknown): boolean {
+  return status !== "aberta" && typeof dia === "string";
+}
+
 const Collections = {
   demandas: "demands",
   os: "service_orders",
@@ -126,7 +131,7 @@ export async function readResource(
   const rows = page.filter((snap) => {
     if (filters.status && snap.get("status") !== filters.status) return false;
     const day = snap.get("janela.data");
-    if (kind === "agenda" && typeof day !== "string") return false;
+    if (kind === "agenda" && !osEntraNaAgenda(snap.get("status"), day)) return false;
     if ((filters.from || filters.to) && typeof day !== "string") return false;
     return (
       (!filters.from || day >= filters.from) &&

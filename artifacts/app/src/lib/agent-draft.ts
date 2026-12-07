@@ -176,22 +176,32 @@ function tabStorage(): DraftStorage | undefined {
   return typeof window === "undefined" ? undefined : window.sessionStorage;
 }
 
-export function saveDraft(draft: AgentDraft, storage = tabStorage()) {
+/** O rascunho em trânsito acompanha a pessoa, os acessos e o estoque que abriu o cartão. */
+export function draftScope(accessKey: string | undefined, stockId: string) {
+  return accessKey ? JSON.stringify([accessKey, stockId]) : undefined;
+}
+
+function draftKey(scope?: string) {
+  return scope ? `${STORAGE_KEY}.${scope}` : STORAGE_KEY;
+}
+
+export function saveDraft(draft: AgentDraft, storage = tabStorage(), scope?: string) {
   try {
-    storage?.setItem(STORAGE_KEY, JSON.stringify(draft));
+    storage?.setItem(draftKey(scope), JSON.stringify(draft));
   } catch {
     // Sem storage (aba privada): a tela abre vazia, como antes.
   }
 }
 
 /** Lê e apaga o rascunho guardado, se for do tipo esperado. */
-export function takeDraft<T extends AgentDraft["tipo"]>(tipo: T, storage = tabStorage()): Extract<AgentDraft, { tipo: T }> | null {
+export function takeDraft<T extends AgentDraft["tipo"]>(tipo: T, storage = tabStorage(), scope?: string): Extract<AgentDraft, { tipo: T }> | null {
   try {
-    const raw = storage?.getItem(STORAGE_KEY);
+    const key = draftKey(scope);
+    const raw = storage?.getItem(key);
     if (!raw) return null;
     const draft = parseDraft(JSON.parse(raw));
     if (draft?.tipo !== tipo) return null;
-    storage?.removeItem(STORAGE_KEY);
+    storage?.removeItem(key);
     return draft as Extract<AgentDraft, { tipo: T }>;
   } catch {
     return null;
@@ -259,7 +269,7 @@ export function withLiveAvailability(form: OrderForm, availableBySku: Map<string
   return {
     ...form,
     linhas: form.linhas.map((line) =>
-      availableBySku.has(line.sku_code) ? { ...line, disponivel: Math.max(0, availableBySku.get(line.sku_code) ?? 0) } : line,
+      ({ ...line, disponivel: Math.max(0, availableBySku.get(line.sku_code) ?? 0) }),
     ),
   };
 }

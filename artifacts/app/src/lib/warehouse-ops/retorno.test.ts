@@ -9,7 +9,7 @@ const RETORNO = { customer_code: "BTG Pactual", order_number: "PED-0118", retorn
 describe("o retorno a receber", () => {
   it("só o a receber, com a OS e quando chegou", () => {
     const retorno = retornoAReceber("ord_118", RETORNO)!;
-    expect(retorno).toEqual({ orderId: "ord_118", numero: "PED-0118", customerCode: "BTG Pactual", os: "10050-02", chegouEm: "2026-10-30T21:40:00.000Z" });
+    expect(retorno).toEqual({ orderId: "ord_118", numero: "PED-0118", customerCode: "BTG Pactual", stockName: "STORE", os: "10050-02", chegouEm: "2026-10-30T21:40:00.000Z" });
     expect(detalheDoRetorno(retorno)).toBe("OS 10050-02 · chegou Sex 30/10 18:40");
     expect(retornoAReceber("ord_118", { ...RETORNO, retorno: { ...RETORNO.retorno, status: "recebido" } })).toBeNull();
     expect(retornoAReceber("ord_118", { customer_code: "BTG Pactual" })).toBeNull();

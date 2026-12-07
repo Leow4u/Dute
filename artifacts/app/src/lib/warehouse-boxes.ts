@@ -53,6 +53,7 @@ export type BoxOrigin = {
 };
 
 export type WarehouseBox = {
+  stock_id?: string;
   code: string;
   customer_code: string;
   status: string;
@@ -352,6 +353,7 @@ export function warehouseBoxFromRecord(record: AnyRecord): WarehouseBox {
   const refusal = record.refusal && typeof record.refusal === "object" ? (record.refusal as AnyRecord) : null;
   return {
     code: text(record.code || record.id).toUpperCase(),
+    ...(text(record.stock_id) ? { stock_id: text(record.stock_id) } : {}),
     customer_code: text(record.customer_code),
     status: text(record.status) || "stored",
     location_id: text(record.location_id).toUpperCase(),

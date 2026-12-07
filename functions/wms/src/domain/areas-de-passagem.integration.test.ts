@@ -69,6 +69,7 @@ after(async () => {
 beforeEach(async () => {
   const host = process.env.FIRESTORE_EMULATOR_HOST;
   const response = await fetch(`http://${host}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, { method: "DELETE" });
+  await db.collection("users").doc(cliente.uid).set(cliente);
   assert.equal(response.ok, true, await response.text());
   const posicao = (code: string, shelf: number) =>
     db.collection("warehouse_positions").doc(code).set({ code, aisle: code.slice(0, 1), shelf, sequence: shelf, length_m: 1.8, depth_m: 0.75, height_m: 0.5, customer_code: BTG, status: "active" });
