@@ -81,10 +81,11 @@ async function verificar(db) {
 // cadastros de outras equipes não façam uma demonstração incompleta passar.
 async function verificarPopular(db) {
   const { tabelaIris, itensIris } = await import("./catalogo.mjs");
-  const { iris } = await import("./comercial-financeiro.mjs");
+  const { iris, contratoIris } = await import("./comercial-financeiro.mjs");
   const { DEMO_SEED } = await import("./perfis.mjs");
-  const [cliente, tabela, ...itens] = await db.getAll(
+  const [cliente, contrato, tabela, ...itens] = await db.getAll(
     db.doc(iris.path),
+    db.doc(contratoIris.path),
     db.doc(`price_tables/${tabelaIris.id}`),
     ...itensIris.map(({ id }) => db.doc(`lpu_items/${id}`)),
   );
@@ -97,11 +98,23 @@ async function verificarPopular(db) {
         cnpj(cliente.get("document")) === cnpj(iris.data.document),
     ],
     [
+      "Contrato DEMO-IRIS",
+      contrato.get("demoSeed") === DEMO_SEED &&
+        contrato.get("customer_code") === "DEMO-IRIS" &&
+        contrato.get("id") === contratoIris.data.id,
+    ],
+    [
       "Tabela de preços ativa do cliente DEMO-IRIS",
       tabela.get("demoSeed") === DEMO_SEED &&
-        ["customer_code", "status", "vigente_de", "vigente_ate", "moeda"].every(
-          (campo) => tabela.get(campo) === tabelaIris[campo],
-        ) &&
+        tabela.get("contract_id") === contratoIris.data.id &&
+        [
+          "customer_code",
+          "status",
+          "vigente_de",
+          "vigente_ate",
+          "moeda",
+          "validade_dias",
+        ].every((campo) => tabela.get(campo) === tabelaIris[campo]) &&
         isDeepStrictEqual(tabela.get("precos"), tabelaIris.precos),
     ],
     [

@@ -273,10 +273,10 @@ function LinhaDoCadastro({
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-extrabold">{cadastro.nome}</span>
         <span className="block truncate text-xs font-semibold text-muted-foreground">{detalhe}</span>
-        {cadastro.estagio === "prospect" || cadastro.armazenagem ? (
+        {cadastro.estagio === "prospect" || cadastro.moduloArmazenagem ? (
           <span className="mt-1.5 flex flex-wrap gap-1.5">
             {cadastro.estagio === "prospect" ? <SeloProspect /> : null}
-            {cadastro.armazenagem ? <SeloArmazenagem /> : null}
+            {cadastro.moduloArmazenagem ? <SeloArmazenagem /> : null}
           </span>
         ) : null}
       </span>
@@ -593,7 +593,7 @@ function Ficha(props: ClientesViewProps & { selecionado: CadastroComercial }) {
           ) : null}
           <div className="mt-2.5 flex flex-wrap items-center gap-2">
             {prospect ? <SeloProspect /> : null}
-            {cadastro.armazenagem ? <SeloArmazenagem /> : null}
+            {cadastro.moduloArmazenagem ? <SeloArmazenagem /> : null}
             {contratos === "carregando" ? null : contratos === "erro" ? (
               <Pill>Erro ao ler contratos</Pill>
             ) : linkDoVigente ? (

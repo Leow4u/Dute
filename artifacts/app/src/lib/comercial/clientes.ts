@@ -89,6 +89,8 @@ export type CadastroComercial = {
   estagio: EstagioCadastro;
   /** Tem sigla do SKU ou é a BTG: a identidade se edita em Configurações › Clientes. */
   armazenagem: boolean;
+  /** Selo da lista: módulo wms explícito, ou o cadastro legado da BTG sem o campo. */
+  moduloArmazenagem: boolean;
   cidade: string | null;
   uf: string | null;
   responsavelUid: string | null;
@@ -107,6 +109,20 @@ function arquivado(data: Registro): boolean {
  */
 function temArmazenagem(data: Registro): boolean {
   if (canonicalSkuPrefix(texto(data.sku_prefix))) return true;
+  const legado = canonico(LEGACY_CUSTOMER_CODE);
+  return [data.code, data.customer_code].some((code) => canonico(code) === legado);
+}
+
+/**
+ * Selo Armazenagem da lista de clientes. O módulo wms explícito conta.
+ * Sem o campo, só o cadastro legado da BTG. A sigla do SKU não entra:
+ * ela continua só na trava de identidade (temArmazenagem).
+ */
+export function temModuloArmazenagem(data: Registro): boolean {
+  if (Array.isArray(data.modules)) {
+    const modulos = data.modules.map((modulo) => (typeof modulo === "string" ? modulo.trim().toLowerCase() : ""));
+    return modulos.includes("wms");
+  }
   const legado = canonico(LEGACY_CUSTOMER_CODE);
   return [data.code, data.customer_code].some((code) => canonico(code) === legado);
 }
@@ -140,6 +156,7 @@ export function cadastroDoDocumento(id: string, data: Registro): CadastroComerci
     cnpj: opcional(data.document),
     estagio: estagioDoCadastro(data.stage),
     armazenagem: temArmazenagem(data),
+    moduloArmazenagem: temModuloArmazenagem(data),
     cidade: opcional(comercial.cidade),
     uf: opcional(comercial.uf),
     responsavelUid: opcional(comercial.responsavel_uid),

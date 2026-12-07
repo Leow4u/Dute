@@ -147,12 +147,12 @@ describe("conferência no Firestore emulado", () => {
   }
 
   it("confere a carga comercial DEMO sem exigir usuários e detecta preços divergentes", async () => {
-    const { iris } = await import("./comercial-financeiro.mjs");
+    const { iris, contratoIris } = await import("./comercial-financeiro.mjs");
     const { catalogoComercial, tabelaIris } = await import("./catalogo.mjs");
     const { DEMO_SEED } = await import("./perfis.mjs");
     await preparar(
       Object.fromEntries(
-        [iris, ...catalogoComercial].map(({ path, data }) => [
+        [iris, contratoIris, ...catalogoComercial].map(({ path, data }) => [
           path,
           { ...data, demoSeed: DEMO_SEED },
         ]),
