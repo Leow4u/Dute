@@ -1,8 +1,9 @@
-import { collection, doc, query, where } from "firebase/firestore";
+import { useConsultaDeOs } from "./consulta-de-os";
+import { collection, query, where } from "firebase/firestore";
 
-import { fichaDaLeitura, type FichaDaOs } from "../operacao/ficha-da-os";
+import type { FichaDaOs } from "../operacao/ficha-da-os";
 import type { FaltaAoVivo } from "../operacao/leitura";
-import { useDocumentoDoPortal, useLeituraDoPortal } from "./leitura-do-portal";
+import { useLeituraDoPortal } from "./leitura-do-portal";
 import { nfDoPortal, type NfDoPortal } from "./servicos";
 import { solicitacaoDoPortal, type SolicitacaoDoPortal } from "./solicitacao";
 
@@ -19,22 +20,13 @@ import { solicitacaoDoPortal, type SolicitacaoDoPortal } from "./solicitacao";
 type NovaTentativa = { tentando: boolean; tentar: () => void } & FaltaAoVivo;
 
 export function useOsDoCliente(customerCode: string | null | undefined, ligado: boolean): { os: FichaDaOs[] | null; erro: boolean } & NovaTentativa {
-  const codigo = customerCode?.trim() || null;
-  const leitura = useLeituraDoPortal(
-    ligado && codigo ? `portal:service_orders:${codigo}` : null,
-    (db) => query(collection(db, "service_orders"), where("customer_code", "==", codigo)),
-    fichaDaLeitura,
-  );
-  return { os: leitura.itens, erro: leitura.erro, tentando: leitura.tentando, tentar: leitura.tentar, falta: leitura.falta, lidaEm: leitura.lidaEm };
+  return useConsultaDeOs(!!customerCode && ligado);
 }
 
 /** Escuta apenas a previsão da OS aberta e em execução do contrato atual. */
 export function usePrevisaoDaOs(codigo: string | null, numero: string | null) {
-  return useDocumentoDoPortal(
-    codigo && numero ? `portal:client_os_previsao:${codigo}:${numero}` : null,
-    (db) => doc(db, "client_os_previsao", numero!),
-    (_id, dados) => dados.customer_code === codigo && typeof dados.previsao_chegada === "string" ? dados.previsao_chegada : null,
-  );
+  const consulta = useConsultaDeOs(!!codigo && !!numero, numero || undefined);
+  return { ...consulta, item: consulta.previsao };
 }
 
 export function useNfsDoCliente(customerCode: string | null | undefined, ligado: boolean): { nfs: NfDoPortal[] | null; erro: boolean } & NovaTentativa {

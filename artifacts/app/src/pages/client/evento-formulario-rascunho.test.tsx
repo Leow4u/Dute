@@ -5,9 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Route, Router, Switch } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 
+import { CAMPOS_DO_MOMENTO, ROTULO_DO_OUTRO } from "@/lib/eventos/rotulos";
 import type { EventoView, PrecoDaEdicao } from "@/lib/eventos/leitura";
-import type { EdicaoView, ResultadoDoSalvar } from "@/lib/eventos/tipos";
-import { edicao as edicaoDeTeste, edicaoDaNecton, produtosDaNecton } from "@/test/eventos-necton";
+import type { EdicaoView, ResultadoDoSalvar, TipoDeMomento } from "@/lib/eventos/tipos";
+import { edicao as edicaoDeTeste, edicaoDaNecton, momento, produtosDaNecton } from "@/test/eventos-necton";
 
 /**
  * O rascunho da edição no portal (spec, "As telas › Portal"; Review Focus da
@@ -196,14 +197,22 @@ function servidor(mudanca: () => void) {
   });
 }
 
+const novaEtapa = () => container!.querySelector<HTMLFieldSetElement>('fieldset[aria-label="Nova etapa"]');
+
 const campo = (seletor: string) => {
-  const achado = container!.querySelector<HTMLInputElement>(seletor);
+  const achado = novaEtapa()?.querySelector<HTMLInputElement>(seletor) ?? container!.querySelector<HTMLInputElement>(seletor);
   if (!achado) throw new Error(`Sem o campo ${seletor}`);
   return achado;
 };
 
+async function abrirDetalhesDo(alvo: Element) {
+  const detalhes = alvo.closest("details");
+  if (detalhes && !detalhes.open) await act(async () => detalhes.querySelector("summary")!.click());
+}
+
 async function digitar(seletor: string, valor: string) {
   const alvo = campo(seletor);
+  await abrirDetalhesDo(alvo);
   await act(async () => {
     const prototipo = alvo instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(prototipo, "value")!.set!.call(alvo, valor);
@@ -235,7 +244,7 @@ async function recusar(chamada: Chamada<unknown> | undefined, code: string, mess
 
 function botao(rotulo: string): HTMLButtonElement {
   const achado = Array.from(container!.querySelectorAll<HTMLButtonElement>("button")).find(
-    (item) => item.textContent?.trim() === rotulo || item.querySelector(".botao-acao-camada[data-atual]")?.textContent?.trim() === rotulo,
+    (item) => item.getAttribute("aria-label") === rotulo || item.textContent?.trim() === rotulo || item.querySelector(".botao-acao-camada[data-atual]")?.textContent?.trim() === rotulo,
   );
   if (!achado) throw new Error(`Sem o botão ${rotulo}`);
   return achado;
@@ -248,7 +257,26 @@ function link(rotulo: string): HTMLAnchorElement {
 }
 
 async function clicar(rotulo: string) {
-  await act(async () => botao(rotulo).click());
+  const alvo = botao(rotulo);
+  await abrirDetalhesDo(alvo);
+  await act(async () => alvo.click());
+}
+
+async function escolherTipoDeEtapa(tipo: TipoDeMomento) {
+  await clicar("Adicionar etapa");
+  const seletor = novaEtapa()!.querySelector<HTMLSelectElement>("#tipo-da-etapa")!;
+  await act(async () => {
+    seletor.value = tipo;
+    seletor.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
+async function adicionarEtapa(tipo: TipoDeMomento, data: string, nome?: string) {
+  await escolherTipoDeEtapa(tipo);
+  if (nome) await digitar(`[aria-label="${ROTULO_DO_OUTRO}"]`, nome);
+  await digitar(`[aria-label="${CAMPOS_DO_MOMENTO[tipo].data}"]`, data);
+  await clicar("Adicionar ao cronograma");
+  expect(novaEtapa()).toBeNull();
 }
 
 function salvo(edicao: EdicaoView, extra: Partial<EdicaoView> = {}): ResultadoDoSalvar {
@@ -291,7 +319,14 @@ afterEach(() => {
 });
 
 describe("o nascimento a partir da edição anterior", () => {
-  const origem = { ...NECTON, status: "fechado" as const };
+  const origem = {
+    ...NECTON,
+    status: "fechado" as const,
+    cronograma: [
+      momento("outro", { data: "2027-01-27", hora: "15:00" }, { rotulo: "Teste de som" }),
+      NECTON.cronograma.find((linha) => linha.tipo === "evento")!,
+    ],
+  };
   const rota = `/portal/eventos/novo?a_partir_de=${origem.id}`;
 
   it("espera o valor declarado, cria uma vez em StrictMode e grava a primeira data só no rascunho novo", async () => {
@@ -310,7 +345,8 @@ describe("o nascimento a partir da edição anterior", () => {
     await responder(estado.salvar[0], { id: nova.id, edicao: 1, created: true, edition: nova });
     expect(memoria.history).toEqual([`/portal/eventos/edicao?id=${nova.id}`]);
     const datas = [...container!.querySelectorAll<HTMLInputElement>('input[placeholder="dd/mm/aaaa"]')];
-    expect(datas).toHaveLength(7);
+    expect(datas).toHaveLength(origem.cronograma.length);
+    expect(campo(`[aria-label="${ROTULO_DO_OUTRO}"]`).value).toBe("Teste de som");
     expect(datas.every((data) => data.value === "")).toBe(true);
     const horas = [...container!.querySelectorAll<HTMLInputElement>('input[type="time"]')];
     expect(horas.some((hora) => hora.value === origem.cronograma[0].previsto.hora)).toBe(true);
@@ -508,6 +544,18 @@ describe("o salvamento automático", () => {
     expect(textoDe("header")).not.toContain("Salvo");
   });
 
+  it.each(["mover", "remover"])("a recusa de data depois de %s a etapa não aponta para uma vizinha", async (acao) => {
+    await abrirANecton();
+    const seletor = '[aria-label="Data do evento"]';
+    await digitar(seletor, "03052028");
+    await clicar("Salvar rascunho");
+    if (acao === "mover") await clicar("Mover Evento para cima");
+    else await clicar("Remover Evento");
+    await recusar(estado.salvar[0], "invalid-argument", "Data inválida");
+    const invalidas = Array.from(container!.querySelectorAll('input[aria-invalid="true"]')).map((input) => input.getAttribute("aria-label"));
+    expect(invalidas).toEqual(acao === "mover" ? ["Data do evento"] : []);
+  });
+
   it("mantém a data incompleta ou impossível junto ao campo para correção", async () => {
     await abrirANecton();
     const seletor = '[aria-label="Data do evento"]';
@@ -568,7 +616,7 @@ describe("o salvamento automático", () => {
     expect(estado.toasts).toEqual([]);
   });
 
-  it("apagar a data da Montagem que tem um documento da Dutelog ligado: a frase sob o cronograma, sem o toast; a data volta do documento vivo e a gravação seguinte leva a Montagem pelo id", async () => {
+  it.each(["apagar a data", "remover a etapa"])("%s da montagem com documento vinculado restaura a etapa e preserva seu ID na próxima gravação", async (acao) => {
     const comDocumento: EdicaoView = {
       ...NECTON,
       documentos: [
@@ -577,7 +625,8 @@ describe("o salvamento automático", () => {
     };
     estado.viva.set(NECTON.id, comDocumento);
     await abrirANecton();
-    await digitar('[aria-label="Data da montagem"]', "");
+    if (acao === "remover a etapa") await clicar("Remover Montagem");
+    else await digitar('[aria-label="Data da montagem"]', "");
     await avancar(1_000);
     expect((ultimoPatch().patch.cronograma as Array<{ tipo: string }>).some((momento) => momento.tipo === "montagem")).toBe(false);
     await recusar(estado.salvar[0], "failed-precondition", "Montagem já tem registro e não sai do cronograma");
@@ -597,6 +646,115 @@ describe("o salvamento automático", () => {
     await responder(estado.salvar[0], salvo(NECTON, { edicao: 4 }));
     expect(textoDe("header")).toMatch(/Salvo \d{2}:\d{2}/);
     expect(container!.querySelector("#evento-cronograma-problema")).toBeNull();
+  });
+});
+
+describe("as etapas escolhidas para a edição", () => {
+  it("mantém a linha em edição durante a criação do rascunho e só a grava após a confirmação", async () => {
+    estado.viva = new Map();
+    await abrir("/portal/eventos/novo");
+    await digitar("#evento-nome", "Encontro da equipe");
+    await sair("#evento-nome");
+    await escolherTipoDeEtapa("outro");
+    await digitar(`[aria-label="${ROTULO_DO_OUTRO}"]`, "Boas-vindas");
+    await digitar('[aria-label="Data do outro momento"]', "28012027");
+    const nova = edicaoDeTeste({ id: NECTON.id, event_id: CAPA.id, event_name: "Encontro da equipe", edicao: 1, cronograma: [] });
+    await responder(estado.salvar[0], { id: nova.id, edicao: 1, created: true, edition: nova });
+    await avancar(1_001);
+    expect(memoria.history.at(-1)).toBe(`/portal/eventos/edicao?id=${nova.id}`);
+    expect(novaEtapa()).not.toBeNull();
+    expect(campo(`[aria-label="${ROTULO_DO_OUTRO}"]`).value).toBe("Boas-vindas");
+    expect(campo('[aria-label="Data do outro momento"]').value).toBe("28/01/2027");
+    expect(estado.salvar).toHaveLength(1);
+    await clicar("Adicionar ao cronograma");
+    await avancar(1_001);
+    expect(estado.salvar).toHaveLength(2);
+    expect(ultimoPatch().patch.cronograma).toEqual([expect.objectContaining({ tipo: "outro", rotulo: "Boas-vindas", data: "2027-01-28" })]);
+  });
+
+  it.each(["Salvar rascunho", "Enviar para a Dutelog"])("%s inclui a linha já preenchida no cronograma", async (acao) => {
+    await abrirANecton();
+    await escolherTipoDeEtapa("outro");
+    await digitar(`[aria-label="${ROTULO_DO_OUTRO}"]`, "Sessão de perguntas");
+    await digitar('[aria-label="Data do outro momento"]', "29012027");
+    await clicar(acao);
+    expect(novaEtapa()).toBeNull();
+    expect(ultimoPatch().patch.cronograma).toContainEqual(expect.objectContaining({ tipo: "outro", rotulo: "Sessão de perguntas", data: "2027-01-29" }));
+    const personalizada = momento("outro", { data: "2027-01-29" }, { rotulo: "Sessão de perguntas" });
+    await responder(estado.salvar[0], salvo(NECTON, { edicao: 4, cronograma: [...NECTON.cronograma, personalizada] }));
+    expect(estado.enviar).toHaveLength(acao === "Enviar para a Dutelog" ? 1 : 0);
+  });
+
+  it.each(["Salvar rascunho", "Enviar para a Dutelog"])("%s aponta o campo da linha incompleta e mantém o conteúdo digitado", async (acao) => {
+    await abrirANecton();
+    await escolherTipoDeEtapa("outro");
+    await digitar(`[aria-label="${ROTULO_DO_OUTRO}"]`, "Passagem de som");
+    await clicar(acao);
+    expect(novaEtapa()).not.toBeNull();
+    expect(document.activeElement).toBe(campo('[aria-label="Data do outro momento"]'));
+    expect(campo('[aria-label="Data do outro momento"]').getAttribute("aria-invalid")).toBe("true");
+    expect(campo(`[aria-label="${ROTULO_DO_OUTRO}"]`).value).toBe("Passagem de som");
+    expect(estado.salvar).toHaveLength(0);
+    expect(estado.enviar).toHaveLength(0);
+  });
+
+  it("a nova etapa fica no cronograma e pode ser cancelada sem alterar o rascunho", async () => {
+    await abrirANecton();
+    await escolherTipoDeEtapa("outro");
+    const secao = container!.querySelector('[aria-labelledby="secao-cronograma"]')!;
+    expect(secao.contains(novaEtapa())).toBe(true);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await digitar(`[aria-label="${ROTULO_DO_OUTRO}"]`, "Sessão extra");
+    await digitar('[aria-label="Data do outro momento"]', "27012027");
+    await clicar("Cancelar");
+    await avancar(1_001);
+    expect(novaEtapa()).toBeNull();
+    expect(secao.querySelectorAll("details")).toHaveLength(NECTON.cronograma.length);
+    expect(estado.salvar).toHaveLength(0);
+    expect(memoria.history.at(-1)).toBe(`/portal/eventos/edicao?id=${NECTON.id}`);
+  });
+
+  it("só acrescenta a etapa personalizada quando ela tem nome e data válida", async () => {
+    await abrir("/portal/eventos/novo");
+    await escolherTipoDeEtapa("outro");
+    const confirmar = () => clicar("Adicionar ao cronograma");
+    await digitar(`[aria-label="${ROTULO_DO_OUTRO}"]`, "Ensaio técnico");
+    await digitar('[aria-label="Data do outro momento"]', "31022027");
+    await confirmar();
+    expect(novaEtapa()).not.toBeNull();
+    await digitar(`[aria-label="${ROTULO_DO_OUTRO}"]`, "");
+    await digitar('[aria-label="Data do outro momento"]', "28012027");
+    await confirmar();
+    expect(novaEtapa()).not.toBeNull();
+    await digitar(`[aria-label="${ROTULO_DO_OUTRO}"]`, "Ensaio técnico");
+    await confirmar();
+    expect(novaEtapa()).toBeNull();
+    expect(container!.querySelectorAll('[aria-labelledby="secao-cronograma"] details')).toHaveLength(1);
+    expect(container!.querySelector("aside")?.textContent).toContain("Ensaio técnico");
+  });
+
+  it("salva a nova ordem por ID, retira só a etapa escolhida e reabre o mesmo cronograma", async () => {
+    const montagem = NECTON.cronograma.find((linha) => linha.tipo === "montagem")!;
+    const evento = NECTON.cronograma.find((linha) => linha.tipo === "evento")!;
+    const oficina = momento("outro", { data: "2027-01-28", hora: "13:00" }, { rotulo: "Oficina", id: "mo_000000ab" });
+    estado.viva.set(NECTON.id, { ...NECTON, cronograma: [montagem, evento, oficina] });
+    await abrirANecton();
+    await clicar("Mover Oficina para cima");
+    await clicar("Remover Montagem");
+    await avancar(1_000);
+    const gravadas = ultimoPatch().patch.cronograma as { id: string }[];
+    expect(gravadas.map((etapa) => etapa.id)).toEqual([oficina.id, evento.id]);
+    const edicao = { ...NECTON, edicao: 4, cronograma: [oficina, evento] };
+    await responder(estado.salvar[0], salvo(edicao));
+    act(() => raiz?.unmount());
+    container?.remove();
+    estado.viva.set(NECTON.id, edicao);
+    await abrirANecton();
+    const etapas = [...container!.querySelectorAll('[aria-labelledby="secao-cronograma"] details > summary')];
+    expect(etapas).toHaveLength(2);
+    expect(etapas[0].textContent).toContain("Oficina");
+    expect(etapas[1].textContent).toContain("Evento");
+    expect(container!.querySelector('input[aria-label="Data da montagem"]')).toBeNull();
   });
 });
 
@@ -691,9 +849,7 @@ describe("os achados da revisão final", () => {
 
   it("o id que o servidor dá ao outro momento volta à linha: a segunda gravação o leva", async () => {
     await abrirANecton();
-    await clicar("Outro momento");
-    await digitar('[aria-label="Rótulo do outro momento"]', "Ensaio");
-    await digitar('[aria-label="Data do outro momento"]', "2027-01-27");
+    await adicionarEtapa("outro", "27012027", "Ensaio");
     await avancar(1_000);
     const primeiro = (ultimoPatch().patch.cronograma as Array<{ id?: string; tipo: string }>).find((momento) => momento.tipo === "outro");
     expect(primeiro).toMatchObject({ rotulo: "Ensaio" });
@@ -709,7 +865,7 @@ describe("os achados da revisão final", () => {
     estado.viva = new Map();
     await abrir("/portal/eventos/novo");
     await digitar("#evento-nome", "Feira de Investimentos");
-    await digitar('[aria-label="Data da montagem"]', "2027-01-28");
+    await adicionarEtapa("montagem", "28012027");
     await sair("#evento-nome");
     const nascida = edicaoDeTeste({
       id: "ced_00000000000000c7",

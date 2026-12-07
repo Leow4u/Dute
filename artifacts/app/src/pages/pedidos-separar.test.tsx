@@ -139,7 +139,7 @@ function filaDePedidos(separado: boolean) {
 /** O cliente das consultas com a fila e o cadastro que as fotos dos itens leram (a mesma chave do Estoque). */
 function cliente(separado = false) {
   const consultas = new QueryClient();
-  consultas.setQueryData(["warehouse-ops"], filaDePedidos(separado));
+  consultas.setQueryData(["warehouse-ops", "orders"], filaDePedidos(separado));
   consultas.setQueryData(["estoque", "skus"], { items: CADASTRO });
   consultas.setQueryData(["stock-balances", "estoque"], { items: [] });
   consultas.setQueryData(["estoque", "products"], { items: [] });

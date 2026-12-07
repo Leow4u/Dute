@@ -128,6 +128,26 @@ describe("a Operação, sem valor", () => {
     ]);
   });
 
+  it("a OS aberta com data não entra na agenda; a mesma, depois de agendada, entra", async () => {
+    const rascunho = {
+      id: "10052-01",
+      numero: "10052-01",
+      customer_code: "DEMO",
+      demanda: "10052",
+      tipo: "servico",
+      status: "aberta",
+      janela: { data: "2026-10-27", inicio: "09:00", fim: "12:00" },
+      servicos: ["transporte"],
+    };
+    const dados = { ...DADOS, service_orders: { ...DADOS.service_orders, "10052-01": rascunho } };
+    const periodo = { de: "2026-10-27", ate: "2026-10-27" };
+    const antes = await rodarCom(dados, "agenda", escopo("interno", "DEMO"), periodo);
+    assert.deepEqual(antes.agenda, []);
+    const agendada = { ...rascunho, status: "agendada", edicao: 2 };
+    const depois = await rodarCom({ ...dados, service_orders: { ...dados.service_orders, "10052-01": agendada } }, "agenda", escopo("interno", "DEMO"), periodo);
+    assert.deepEqual(depois.agenda.map((os: Record<string, unknown>) => [os.numero, os.situacao, os.dia]), [["10052-01", "Agendada", "2026-10-27"]]);
+  });
+
   it("a agenda do período sem a cancelada; a equipe e o veículo só para a equipe Dutelog", async () => {
     const daEquipe = await rodar("agenda", escopo("interno"));
     assert.deepEqual(daEquipe.agenda, [

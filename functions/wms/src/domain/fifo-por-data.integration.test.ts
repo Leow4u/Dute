@@ -52,6 +52,7 @@ after(async () => {
 beforeEach(async () => {
   const host = process.env.FIRESTORE_EMULATOR_HOST;
   const response = await fetch(`http://${host}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, { method: "DELETE" });
+  await db.collection("users").doc(cliente.uid).set(cliente);
   assert.equal(response.ok, true, await response.text());
   await Promise.all([
     db.collection("customers").doc("BTG_Pactual").set({ code: BTG, customer_code: BTG, name: BTG, sku_prefix: "BTG", status: "active" }),
@@ -329,6 +330,7 @@ describe("o pedido sai pela data de guarda mais antiga (FIFO por data, parte 4)"
     // Pela abertura, B-01 e C-01 são de 15/10 (empate: B-01), antes da chegada de 16/10 em A-01.
     // Só o started_at explica B-01: pelo created_at, ou pelo dia da primeira entrada da
     // abertura, A-01 empataria em 16/10 e sairia na frente pela ordem do location_id.
+    await db.doc("users/client-itau").set({ role: "cliente", customer_code: ITAU });
     const clienteItau: OperationalActor = { uid: "client-itau", name: "Compras Itaú", role: "cliente", customer_code: ITAU };
     const criado = await pedir([{ quantity: 30 }], "fifo-e", clienteItau, ITAU, sku);
     assert.deepEqual(await reservas("customer_request_id", criado.id), { "B-01": 30 });

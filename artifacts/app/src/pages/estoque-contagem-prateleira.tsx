@@ -1,3 +1,4 @@
+import { useCountStockId } from "@/components/estoques/count-stock-link";
 import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useSearch } from "wouter";
@@ -51,7 +52,13 @@ function focarDepois(id: string) {
 }
 
 export default function PaginaPrateleiraDaContagem() {
+  const { code } = useActiveCustomer();
+  const stockId = useCountStockId(code);
   const posicao = posicaoDaBusca(useSearch());
+  return <BancadaDoEstoque key={[code, stockId, posicao].join(":")} stockId={stockId} posicao={posicao} />;
+}
+
+function BancadaDoEstoque({ stockId, posicao }: { stockId: string; posicao: string | null }) {
   const { code, isLoading: clienteCarregando, falhou: clienteFalhou } = useActiveCustomer();
   // Sem o cliente ativo confirmado, nada é lido com o cliente padrão: o customer_code é a fronteira.
   const cliente = clienteCarregando || clienteFalhou ? null : code;
@@ -60,11 +67,11 @@ export default function PaginaPrateleiraDaContagem() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   // A rodada aberta do cliente: a recontagem leva o `round_id` dela; sem rodada, nada se conta.
-  const rodadas = useRodadasDaContagem(cliente);
+  const rodadas = useRodadasDaContagem(cliente, stockId);
   const rodada = rodadas.aberta?.id ?? null;
   // O dia da tela, para a hora das recontagens: a de outro dia sai com o dia.
   const [agora] = useState(() => new Date());
-  const leitura = useBancadaDaPrateleira(cliente, posicao, rodada);
+  const leitura = useBancadaDaPrateleira(cliente, posicao, rodada, stockId);
 
   const [emContagem, setEmContagem] = useState<string | null>(null);
   const [digitado, setDigitado] = useState<ContagemDigitada>(CONTAGEM_EM_BRANCO);
@@ -89,7 +96,7 @@ export default function PaginaPrateleiraDaContagem() {
     mutationFn: ({ caixa: alvo, digitado: contado }: Pedido) => {
       const entrada = cliente && posicao && rodada ? entradaDaRecontagem({ cliente, posicao, rodada }, alvo, contado) : null;
       if (!entrada) return Promise.reject(new Error("Conte todos os itens da caixa."));
-      return tentativa.enviar({ caixa: alvo.code, itens: alvo.itens.map((item) => item.sku), digitado: contado }, () => entrada, (corpo) => recontarCaixa(corpo));
+      return tentativa.enviar({ caixa: alvo.code, itens: alvo.itens.map((item) => item.sku), digitado: contado }, () => ({ ...entrada, stock_id: stockId }), (corpo) => recontarCaixa(corpo));
     },
     onSuccess: (resposta, { caixa: alvo }) => {
       const recontagem = recontagemDaResposta(resposta, { quem: user?.fullName || user?.primaryEmailAddress?.emailAddress || "—", quando: new Date().toISOString(), catalogo: leitura.catalogo });

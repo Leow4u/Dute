@@ -460,6 +460,7 @@ export function OsView({
   hoje,
   urls,
   acoes,
+  origemDoPedido,
   painel,
   anexarFotos,
   envioDasFotos,
@@ -477,6 +478,7 @@ export function OsView({
   urls: Readonly<Record<string, string>>;
   /** As ações do cabeçalho (Registrar andamento, parte 3.7e). */
   acoes?: ReactNode;
+  origemDoPedido?: ReactNode;
   /** O painel aberto de Registrar andamento (parte 3.7e). */
   painel?: ReactNode;
   /** Anexar fotos à OS, no cartão das fotos (parte 3.7e). */
@@ -532,6 +534,7 @@ export function OsView({
               </span>
             ))}
           </p>
+          {origemDoPedido}
         </div>
         {acoes ? <div className="flex shrink-0 flex-wrap gap-2">{acoes}</div> : null}
       </header>

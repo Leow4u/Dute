@@ -1,3 +1,5 @@
+import { stockIdOf } from "./customer-stocks.js";
+import { assertLegacyStockWritable } from "./furniture-legacy.js";
 import { randomUUID } from "node:crypto";
 
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
@@ -105,6 +107,7 @@ export async function linkInboundNoticeTransaction(
   const receiptRef = db.collection("inbound_receipts").doc(receiptId);
 
   return db.runTransaction(async (transaction) => {
+    await assertLegacyStockWritable(transaction, db, customerCode);
     const receiptSnap = await transaction.get(receiptRef);
     if (!receiptSnap.exists) throw new HttpsError("not-found", "Chegada não encontrada.");
     const receipt = receiptSnap.data() ?? {};
@@ -138,6 +141,7 @@ export async function linkInboundNoticeTransaction(
     if (requestId) {
       if (!requestSnap?.exists) throw new HttpsError("not-found", "Aviso não encontrado.");
       request = requestSnap.data() ?? {};
+      if (stockIdOf(receipt) !== stockIdOf(request)) throw new HttpsError("failed-precondition", "O aviso e a chegada devem pertencer ao mesmo estoque.");
       const noticeProblem = shipmentNoticeProblem(request, customerCode);
       if (noticeProblem) throw new HttpsError("failed-precondition", noticeProblem);
       const other = linkedSnap?.docs.find(

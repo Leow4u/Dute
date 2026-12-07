@@ -6,7 +6,7 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, LayoutGrid, PackageOpen, Printer, X } from "lucide-react";
 import { Link, useLocation } from "wouter";
 
@@ -24,6 +24,9 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Skeleton } from "@/components/ui/skeleton";
 import { useOpeningInventorySession } from "@/features/warehouse-ops/opening-inventory-status";
 import { ShelfVolumeSummary } from "@/features/warehouse-ops/shelf-volume-summary";
+import { useFurniture } from "@/lib/furniture";
+import { relerDoZero } from "@/lib/carregando/reler-do-zero";
+import { FurnitureMap } from "./furniture-operations/map";
 import { useIsDesktop } from "@/hooks/use-desktop";
 import { cn } from "@/lib/utils";
 import { useActiveCustomer } from "@/lib/active-customer-context";
@@ -87,7 +90,32 @@ function zoneLabel(zone: ZoneFilter) {
   return zone === "all" ? "todas as zonas" : zone === null ? "sem cliente" : zone;
 }
 
+function FurnitureMapForCustomer({ customer }: { customer: string }) {
+  const client = useQueryClient();
+  const snapshot = useLeituraComFalha(useFurniture(customer));
+  const [allZones, setAllZones] = useState(false);
+  if (snapshot.isError) return <FalhaNaLeitura leitura={snapshot} mensagem="Não consegui carregar o mapa de mobiliário." />;
+  if (!snapshot.data) return <CarregandoNaRegiao rotulo="Carregando o mapa de mobiliário…" continuaARota onTentar={() => relerDoZero(client, [["furniture", customer]])} />;
+  if (!snapshot.data.enabled) return <WarehouseShelvesMap />;
+  if (allZones) {
+    return (
+      <div className="grid gap-4">
+        <Button variant="outline" className="w-fit" onClick={() => setAllZones(false)}>Voltar ao mobiliário de {customer}</Button>
+        <WarehouseShelvesMap />
+      </div>
+    );
+  }
+  return <FurnitureMap snapshot={snapshot.data} customer={customer} showAll={() => setAllZones(true)} />;
+}
+
 export default function WarehouseMapPage() {
+  const { active, code } = useActiveCustomer();
+  return active.profile?.furnitureEnabled
+    ? <FurnitureMapForCustomer key={code} customer={code} />
+    : <WarehouseShelvesMap />;
+}
+
+function WarehouseShelvesMap() {
   const [, navigate] = useLocation();
   const desktop = useIsDesktop();
   const { code: activeCustomerCode, active: activeCustomer } = useActiveCustomer();

@@ -12,8 +12,25 @@ export const GRUPOS: Record<string, { label: string; emoji: string }> = {
 export const AUTO_LABELS: Record<string, string> = {
   ad_valorem: "% do estoque",
   mov_entrada_pecas: "Entradas (peças)",
+  recebimento_caixas: "Recebimento (caixas)",
   mov_saida_pecas: "Saídas (peças)",
   mov_count: "Nº de movimentações",
+  inventario_pecas: "Inventário (peças)",
+  abastecimento_sp: "Abastecimento SP (pedidos)",
+  abastecimento_rj: "Abastecimento RJ (pedidos)",
+  mobiliario_peca_dia: "Armazenagem por peça-dia",
+  mobiliario_posicao_dia: "Armazenagem por posição-dia",
+  mobiliario_viagem: "Viagens despachadas",
+  mobiliario_manutencao: "Manutenções concluídas",
+};
+
+export const FONTES_OPERACIONAIS = ["ad_valorem", "mov_entrada_pecas", "recebimento_caixas", "inventario_pecas", "abastecimento_sp", "abastecimento_rj"] as const;
+
+export const UNIDADES_MOBILIARIO: Readonly<Partial<Record<string, string>>> = {
+  mobiliario_peca_dia: "peça-dia",
+  mobiliario_posicao_dia: "posição-dia",
+  mobiliario_viagem: "viagem",
+  mobiliario_manutencao: "serviço",
 };
 
 export const STATUS_META: Record<string, { label: string; className: string }> = {

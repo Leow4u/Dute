@@ -48,6 +48,7 @@ export type AcoesDosContratos = {
 };
 
 export type ContratosViewProps = {
+  tarifasDeFrete?: ReactNode;
   estado: "carregando" | "erro" | "pronto";
   contratos: Contrato[];
   /** Cadastro (`customers`): nome e razão social do cliente de cada contrato. */
@@ -418,14 +419,14 @@ function Tabelas({
         <Vazio>Nenhuma tabela</Vazio>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-sm">
+          <table aria-label="Tabelas de preços do contrato" className="tabela-registros w-full border-collapse text-sm">
             <thead>
               <tr className="bg-background text-left text-xs font-extrabold uppercase tracking-wider text-muted-foreground">
-                <th className="whitespace-nowrap border-b border-border px-5 py-2.5">Tabela</th>
-                <th className="whitespace-nowrap border-b border-border px-3 py-2.5">Variante</th>
-                <th className="whitespace-nowrap border-b border-border px-3 py-2.5">Situação</th>
-                <th className="whitespace-nowrap border-b border-border px-3 py-2.5 text-right">Itens</th>
-                <th className="whitespace-nowrap border-b border-border px-5 py-2.5">Vigência</th>
+                <th scope="col" className="whitespace-nowrap border-b border-border px-5 py-2.5">Tabela</th>
+                <th scope="col" className="whitespace-nowrap border-b border-border px-3 py-2.5">Variante</th>
+                <th scope="col" className="whitespace-nowrap border-b border-border px-3 py-2.5">Situação</th>
+                <th scope="col" className="whitespace-nowrap border-b border-border px-3 py-2.5 text-right">Itens</th>
+                <th scope="col" className="whitespace-nowrap border-b border-border px-5 py-2.5">Vigência</th>
               </tr>
             </thead>
             <tbody>
@@ -434,16 +435,16 @@ function Tabelas({
                 const encerrada = situacao.tom === "neutro";
                 return (
                   <tr key={tabela.id} className="border-b border-muted last:border-b-0">
-                    <td className={cn("whitespace-nowrap px-5 py-3 font-extrabold", encerrada && "text-muted-foreground")}>
+                    <td data-rotulo="Tabela" data-destaque="titulo" className={cn("whitespace-nowrap px-5 py-3 font-extrabold", encerrada && "text-muted-foreground")}>
                       {tabela.nome}
                       {tabela.codigo ? <span className="mt-0.5 block text-xs font-semibold text-muted-foreground">{tabela.codigo}</span> : null}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-3 font-semibold">{tabela.variante || "—"}</td>
-                    <td className="whitespace-nowrap px-3 py-3">
+                    <td data-rotulo="Variante" className="whitespace-nowrap px-3 py-3 font-semibold">{tabela.variante || "—"}</td>
+                    <td data-rotulo="Situação" data-destaque="resumo" className="whitespace-nowrap px-3 py-3">
                       <Selo selo={situacao} />
                     </td>
-                    <td className="whitespace-nowrap px-3 py-3 text-right font-semibold tabular-nums">{tabela.itens}</td>
-                    <td className={cn("whitespace-nowrap px-5 py-3 font-semibold", encerrada && "text-muted-foreground")}>
+                    <td data-rotulo="Itens" className="whitespace-nowrap px-3 py-3 text-right font-semibold tabular-nums">{tabela.itens}</td>
+                    <td data-rotulo="Vigência" className={cn("whitespace-nowrap px-5 py-3 font-semibold", encerrada && "text-muted-foreground")}>
                       {periodoDaTabela(tabela)}
                     </td>
                   </tr>
@@ -561,6 +562,7 @@ function Ficha(props: ContratosViewProps & { selecionado: Contrato }) {
       <Alertas contrato={contrato} hoje={hoje} />
       <Condicoes contrato={contrato} hoje={hoje} />
       <Tabelas tabelas={tabelas} leitura={props.releituras?.tabelas} hoje={hoje} ocupado={ocupado} onAdicionar={somenteLeitura ? undefined : acoes.adicionarTabela} />
+      {props.tarifasDeFrete}
       <div className="flex flex-wrap items-start gap-5">
         <Aditivos aditivos={aditivos} leitura={props.releituras?.aditivos} />
         <Documentos contrato={contrato} />

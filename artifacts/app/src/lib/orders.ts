@@ -134,6 +134,7 @@ function stepDate(tracking: AnyRecord | undefined, statuses: string[]) {
 
 export type OrderView = {
   id: string;
+  stockName: string;
   number: string;
   title: string;
   stage: OrderStage;
@@ -189,6 +190,7 @@ export function orderView(request: AnyRecord, tracking?: AnyRecord, now = new Da
   const due = parseDate(typeof dueAt === "string" && /^\d{4}-\d{2}-\d{2}$/.test(dueAt) ? dueAt + "T12:00:00Z" : dueAt);
   return {
     id: text(request.id),
+    stockName: text(request.stock_name) || text(tracking?.stock_name),
     number: orderNumber(request, tracking),
     title: orderTitle(request),
     stage,

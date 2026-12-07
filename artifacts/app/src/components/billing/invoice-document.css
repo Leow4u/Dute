@@ -1,0 +1,74 @@
+/* No celular, a mesma tabela apresenta cada serviço com seus valores rotulados. */
+@media screen and (max-width: 639px) {
+  .invoice-sheet {
+    min-width: 0;
+    padding: 1rem;
+    overflow-wrap: anywhere;
+  }
+
+  .invoice-sheet > header {
+    gap: 0.75rem;
+  }
+
+  .invoice-sheet > header img {
+    width: min(36%, 8rem);
+    height: auto;
+  }
+
+  .invoice-services,
+  .invoice-services tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .invoice-services thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .invoice-group,
+  .invoice-service {
+    display: grid;
+    align-items: start;
+    gap: 0.375rem 0.875rem;
+  }
+
+  .invoice-group {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 0.5rem 0.375rem;
+  }
+
+  .invoice-service {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 0.625rem 0.375rem;
+  }
+
+  .invoice-services td {
+    min-width: 0;
+    padding: 0;
+  }
+
+  .invoice-service td:first-child {
+    grid-column: 1 / -1;
+    font-weight: 600;
+  }
+
+  .invoice-service td[data-cell-label] {
+    text-align: left;
+  }
+
+  .invoice-service td[data-cell-label]::before {
+    display: block;
+    content: attr(data-cell-label);
+    color: #475569;
+    font-size: 0.75rem;
+  }
+
+  .invoice-sheet .invoice-total {
+    width: 100%;
+    min-width: 0;
+  }
+}

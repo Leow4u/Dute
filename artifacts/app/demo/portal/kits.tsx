@@ -22,7 +22,7 @@ export function DemoKits() {
   const { toast } = useToast();
   const [, navigate] = useLocation();
 
-  if (overview.isLoading || kits.isLoading || !overview.data) return <ClientModuleLoading title="Carregando kits" />;
+  if (overview.isLoading || kits.isLoading || !overview.data) return <ClientModuleLoading titulo="Kits" rotulo="Carregando kits…" />;
 
   const items = getInventoryItems(overview.data);
   const availableBySku = new Map<string, number>();

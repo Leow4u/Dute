@@ -340,6 +340,17 @@ function describeCodes(codes: string[]) {
   return `${codes[0]} a ${codes[codes.length - 1]} (${codes.length})`;
 }
 
+/** A guarda por área usa o mesmo endereço físico do WMS. Conferimos o
+ * estoque do cliente atual da posição antes de removê-la ou trocar sua zona. */
+async function assertNoFurnitureAtPosition(transaction: Transaction, db: Firestore, customer: unknown, code: string) {
+  if (typeof customer !== "string" || !customer || customer.includes("/")) return;
+  const balances = await transaction.get(db.collection("furniture_accounts").doc(customer)
+    .collection("balances").where("location", "==", code).select("quantity"));
+  if (balances.docs.some(balance => Number(balance.get("quantity")) > 0)) {
+    throw new HttpsError("failed-precondition", `Mova o saldo do estoque por área da posição ${code} antes de removê-la ou trocar sua zona.`);
+  }
+}
+
 /** Lê tudo primeiro (o Firestore exige), depois grava posições e um evento. */
 async function upsertInTransaction(
   transaction: Transaction,
@@ -354,6 +365,12 @@ async function upsertInTransaction(
     transaction.getAll(...refs),
     transaction.get(collection.orderBy("sequence", "desc").limit(1)),
   ]);
+  await Promise.all(positions.map((position, index) => {
+    const before = snapshots[index]!;
+    if (before.exists && position.customer_code !== undefined && position.customer_code !== before.get("customer_code")) {
+      return assertNoFurnitureAtPosition(transaction, db, before.get("customer_code"), position.code);
+    }
+  }));
   let nextSequence = Number(lastSequence.docs[0]?.data()?.sequence ?? 0) + 1;
 
   const created: string[] = [];
@@ -528,6 +545,7 @@ export async function deleteWarehousePosition(
       transaction.get(db.collection("stock_balances").where("location_id", "==", code)),
     ]);
     if (!snapshot.exists) throw new HttpsError("not-found", `Posição ${code} não encontrada.`);
+    await assertNoFurnitureAtPosition(transaction, db, snapshot.get("customer_code"), code);
     const occupied = balances.docs.some((row) => {
       const data = row.data();
       return Number(data.qty_on_hand ?? 0) > 0 || Number(data.qty_reserved ?? 0) > 0;

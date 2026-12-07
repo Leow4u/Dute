@@ -5,6 +5,9 @@ import { after, before, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from "@firebase/rules-unit-testing";
+import { initializeApp, deleteApp } from "firebase-admin/app";
+import { getStorage } from "firebase-admin/storage";
+import { readConferencePhoto } from "./domain/product-photo.js";
 import { doc, setDoc } from "firebase/firestore";
 
 /**
@@ -94,6 +97,27 @@ describe("fotos do produto no Storage", () => {
     for (const uid of SOBEM) await assertSucceeds(subir(uid, `sobe-${uid}.jpg`));
     for (const uid of [...SO_LEEM, ...DE_FORA]) await assertFails(subir(uid, `nao-sobe-${uid}.jpg`));
     await assertFails(testEnvironment.unauthenticatedContext().storage().ref(caminho("anonimo.jpg")).put(JPEG, { contentType: "image/jpeg" }).then((snapshot) => snapshot));
+  });
+
+  it("foto sintética enviada pelo operador pode ser lida na conferência; conteúdo divergente é recusado", async () => {
+    const img = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+bFRsAAAAASUVORK5CYII=", "base64");
+    const path = "product-photos/DEMO/inbi_recebimento_01/2026-11/" + Date.now() + "-caderno.png";
+    const image = storage("wms-a").ref(path);
+    await assertSucceeds(image.put(new Uint8Array(img), {contentType: "image/png"}).then(snapshot => snapshot));
+    const admin = initializeApp({ projectId: PROJECT_ID }, "conferencia-foto");
+    try {
+      const bucket = getStorage(admin).bucket(image.bucket);
+      const url = await readConferencePhoto(bucket, path);
+      const res = await fetch(url);
+      assert.equal(res.status, 200);
+      assert.deepEqual(Buffer.from(await res.arrayBuffer()), img);
+      const wrongPath = path.replace("caderno.png", "documento.png");
+      await assertSucceeds(storage("wms-a").ref(wrongPath).put(new TextEncoder().encode("%PDF-arquivo demonstrativo"), {contentType:"image/png"}).then(snapshot => snapshot));
+      await assert.rejects(readConferencePhoto(bucket, wrongPath), {code:"invalid-argument"});
+      await assert.rejects(readConferencePhoto(bucket, path + ".ausente"), {code:"failed-precondition"});
+    } finally {
+      await deleteApp(admin);
+    }
   });
 
   it("a equipe interna lê; o cliente, os papéis de fora, o acesso removido e quem não entrou, não", async () => {

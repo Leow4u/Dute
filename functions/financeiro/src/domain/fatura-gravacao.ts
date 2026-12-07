@@ -1,3 +1,5 @@
+import { assertFreightChargeLines, freightMeasurementItems, readOrderFreightCharge } from "../api/shared/order-freight-charge.js";
+import { LEGACY_BILLING_CUSTOMER } from "./armazenagem.js";
 import { FieldValue, type DocumentReference, type DocumentSnapshot, type Firestore, type Transaction } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/https";
 
@@ -251,6 +253,16 @@ export async function lerParaFaturar(
       valor_cents: valorNaMedicao(demanda.numero, dadosDaMedicao.get(medicao) ?? null),
     })),
   ];
+
+  const snaps = [...pedidaSnaps, ...daMedicaoSnaps];
+  await Promise.all(naFatura.map(async (entry, index) => {
+    const freight = await readOrderFreightCharge(transaction, db, entry.numero, snaps[index].data() ?? {}, LEGACY_BILLING_CUSTOMER);
+    if (!freight) return;
+    const lines = entry.medicao_id
+      ? freightMeasurementItems(dadosDaMedicao.get(entry.medicao_id)?.linhas, entry.numero)
+      : lidas.get(entry.numero)?.linhas;
+    assertFreightChargeLines(freight, lines, entry.valor_cents);
+  }));
 
   return {
     cliente,

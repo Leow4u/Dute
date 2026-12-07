@@ -56,6 +56,9 @@ describe("as datas de entrada do item no portal", () => {
     const route = functionRoute("/api/client/inventory/dates/BTG-000214", "GET");
     expect(route?.name).toBe("getStockDates");
     expect(await route?.payload("/api/client/inventory/dates/BTG-000214")).toEqual({ sku_code: "BTG-000214" });
+    expect(await route?.payload("/api/client/inventory/dates/BTG-000214", { headers: { "x-stock-id": "institucional" } })).toEqual({
+      sku_code: "BTG-000214", stock_id: "institucional",
+    });
     expect(functionRoute("/api/client/inventory/dates/BTG-000214", "POST")).toBeNull();
 
     const chamadas: string[] = [];

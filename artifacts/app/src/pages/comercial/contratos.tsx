@@ -25,6 +25,7 @@ import { ROTA_CONTRATOS, contratoDaBusca } from "@/lib/comercial/navegacao";
 import { payloadDaTabela } from "@/lib/comercial/tabela-do-contrato";
 
 import { ContratoDialog, RegistrarAditivoDialog } from "./contratos-dialogos";
+import { TarifasDeFreteDoCliente } from "./tarifas-de-frete";
 import { ContratosView } from "./contratos-view";
 import { TabelaDoContratoDialog } from "./tabela-do-contrato-dialog";
 
@@ -168,6 +169,15 @@ export default function ComercialContratosPage({ somenteLeitura = false, rotaBas
         }}
         selecionado={selecionado}
         onSelecionar={selecionar}
+        tarifasDeFrete={selecionado && (
+          <TarifasDeFreteDoCliente
+            key={selecionado.dados.customer_code}
+            customerCode={selecionado.dados.customer_code}
+            nomeCliente={clientes.find((cliente) => cliente.code === selecionado.dados.customer_code)?.nome || selecionado.dados.customer_code}
+            hoje={hoje}
+            somenteLeitura={somenteLeitura}
+          />
+        )}
         tabelas={carga(tabelas)}
         aditivos={carga(aditivos)}
         releituras={{ tabelas, aditivos }}

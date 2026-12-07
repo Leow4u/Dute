@@ -19,18 +19,24 @@ type Consulta = { colecao: string; restricoes: Restricao[] };
 
 type Servido = { id: string; data: () => Record<string, unknown> };
 
-const { lidas, servidos } = vi.hoisted(() => ({
+const { lidas, servidos, auth } = vi.hoisted(() => ({
   lidas: [] as Consulta[],
+  auth: { currentUser: null as { uid: string } | null },
   /** O que cada coleção devolve; sem entrada, nada. */
   servidos: {} as Record<string, Servido[]>,
 }));
 
-vi.mock("./firebase", () => ({ firebaseAuth: null, firestore: {} }));
+vi.mock("./firebase", () => ({ firebaseAuth: auth, firestore: {} }));
 vi.mock("./functions-api", () => ({ callFunctionsApi: vi.fn(async () => null) }));
 vi.mock("firebase/firestore", async (importOriginal) => {
   const original = await importOriginal<typeof import("firebase/firestore")>();
   return {
     ...original,
+    doc: (_db: unknown, caminho: string, id: string) => ({ caminho, id }),
+    getDoc: async ({ caminho, id }: { caminho: string; id: string }) => {
+      const entry = servidos[caminho]?.find(row => row.id === id);
+      return { exists: () => Boolean(entry), data: () => entry?.data() };
+    },
     collection: (_db: unknown, caminho: string) => ({ caminho }),
     documentId: () => "__name__",
     where: (campo: unknown, op: string) => ({ tipo: "where", campo: String(campo), op }),
@@ -50,6 +56,7 @@ vi.mock("firebase/firestore", async (importOriginal) => {
 });
 
 import { installCloudApi } from "./cloud-api";
+import { LEGACY_CUSTOMER_CODE } from "./active-customer";
 import { GRUPOS_DA_AGENDA, consultaDaAgenda } from "./eventos/agenda";
 import { consultaDasEdicoesDoCliente, consultaDosEventosDoCliente, consultaDosPrecosDoCliente } from "./eventos/leitura";
 import { documentsListUrl } from "./document-rows";
@@ -130,6 +137,7 @@ const CONSULTAS_DAS_TELAS: Array<[tela: string, caminho: string]> = [
 
 beforeEach(() => {
   lidas.length = 0;
+  auth.currentUser = null;
   for (const colecao of Object.keys(servidos)) delete servidos[colecao];
   vi.stubGlobal("window", { fetch: vi.fn(), location: { origin: "https://dute.test" } });
   installCloudApi();
@@ -162,6 +170,59 @@ describe("o índice de cada consulta das telas", () => {
       expect.arrayContaining(["inbound_items", "pick_lines", "order_items", "stock_reservations"]),
     );
     expect(lidas.map(indiceQueFalta).filter(Boolean)).toEqual([]);
+  });
+
+  it("Estoque: limita o que o servidor lê a cada dimensão explícita e dispensa a contagem à parte", async () => {
+    const client = "Outro cliente";
+    const rows = [
+      { id: "antigo" },
+      { id: "principal", customer_code: LEGACY_CUSTOMER_CODE, stock_id: "store" },
+      { id: "institucional", customer_code: LEGACY_CUSTOMER_CODE, stock_id: "secundario" },
+      { id: "novo", customer_code: client, stock_id: "store" },
+      { id: "externo", customer_code: client, stock_id: "secundario" },
+    ];
+    const scopes: Array<[string, string, string[], string[]]> = [
+      [LEGACY_CUSTOMER_CODE, "store", [], ["antigo", "principal"]],
+      [LEGACY_CUSTOMER_CODE, "secundario", ["stock_id"], ["institucional"]],
+      [client, "store", ["customer_code"], ["novo"]],
+      [client, "secundario", ["customer_code", "stock_id"], ["externo"]],
+    ];
+
+    for (const [path, collection] of [["skus", "skus"], ["products", "products"], ["stock-balances", "stock_balances"]]) {
+      // O mock entrega até as linhas de outros estoques; a camada de compatibilidade também deve preservar o escopo.
+      servidos[collection] = rows.map(row => ({ id: row.id, data: () => row }));
+      for (const [customer, stock, fields, ids] of scopes) {
+        lidas.length = 0;
+        const params = new URLSearchParams({ view: "stock-items", limit: "2000", customer_code: customer, stock_id: stock });
+        const response = await window.fetch(`/api/${path}?${params}`);
+        expect(response.status).toBe(200);
+        const page = await response.json();
+        expect(page.items.map((row: {id: string}) => row.id)).toEqual(ids);
+        expect(lidas).toHaveLength(1);
+        expect(lidas[0].restricoes.filter(r => r.tipo === "where").map(r => r.campo)).toEqual(fields);
+        expect(indiceQueFalta(lidas[0])).toBeNull();
+      }
+    }
+  });
+
+  it("Estoque: aplica à tabela de preços do administrador o mesmo escopo compatível com cadastros antigos", async () => {
+    auth.currentUser = { uid: "admin-teste" };
+    servidos.users = [{ id: "admin-teste", data: () => ({ role: "admin" }) }];
+    const scopes: Array<[string, string, string[]]> = [
+      [LEGACY_CUSTOMER_CODE, "store", []],
+      [LEGACY_CUSTOMER_CODE, "institucional", ["stock_id"]],
+      ["Outro cliente", "store", ["customer_code"]],
+      ["Outro cliente", "institucional", ["customer_code", "stock_id"]],
+    ];
+    for (const [customer, stock, fields] of scopes) {
+      lidas.length = 0;
+      const params = new URLSearchParams({ view: "stock-items", customer_code: customer, stock_id: stock });
+      const response = await window.fetch(`/api/products?${params}`);
+      expect(response.status).toBe(200);
+      const prices = lidas.find(read => read.colecao === "catalog_prices");
+      expect(prices?.restricoes.filter(r => r.tipo === "where").map(r => r.campo)).toEqual(fields);
+      expect(lidas.map(indiceQueFalta).filter(Boolean)).toEqual([]);
+    }
   });
 
   // Os Eventos (eventos, parte 1; spec, "Regras do Firestore, índices e

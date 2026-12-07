@@ -192,19 +192,32 @@ export function portalStatusFor(template: OperationTemplateKey, requested: unkno
   return requested === "inactive" ? "inactive" : "active";
 }
 
-/** Mensagem do primeiro problema do formulário, ou null quando pode salvar. */
-export function customerFormProblem(form: CustomerForm, mode: FormMode): string | null {
-  if (!form.name.trim()) return "Informe o nome do cliente.";
+export type CustomerFormIssue = {
+  field: "name" | "code" | "sku_prefix" | "operation_template" | "modules" | "primary_contact_email";
+  message: string;
+};
+
+/** Primeiro campo que precisa de correção antes de salvar o cadastro. */
+export function customerFormIssue(form: CustomerForm, mode: FormMode): CustomerFormIssue | null {
+  if (!form.name.trim()) return { field: "name", message: "Informe o nome do cliente." };
   if (mode === "create" && !form.code.trim()) {
-    return "Informe o código operacional do cliente.";
+    return { field: "code", message: "Informe o código operacional do cliente." };
   }
   const prefix = skuPrefixProblem(form.sku_prefix);
-  if (prefix) return prefix;
-  if (!operationTemplate(form.operation_template)) return "Escolha o modelo de operação.";
-  if (!form.modules.length) return "Marque ao menos um módulo contratado.";
+  if (prefix) return { field: "sku_prefix", message: prefix };
+  if (!operationTemplate(form.operation_template)) {
+    return { field: "operation_template", message: "Escolha o modelo de operação." };
+  }
+  if (!form.modules.length) return { field: "modules", message: "Marque ao menos um módulo contratado." };
   const email = form.primary_contact_email.trim();
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return "E-mail do contato inválido.";
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { field: "primary_contact_email", message: "E-mail do contato inválido." };
+  }
   return null;
+}
+
+export function customerFormProblem(form: CustomerForm, mode: FormMode): string | null {
+  return customerFormIssue(form, mode)?.message ?? null;
 }
 
 /**

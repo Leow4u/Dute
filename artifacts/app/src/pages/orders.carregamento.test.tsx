@@ -144,7 +144,7 @@ describe("Pedidos legado, antes de ler", () => {
     expect(
       textosForaDaLista(semAnunciador(), [
         "Pedidos", "Carregando pedidos…", "Pedidos / linhas", "Itens solicitados", "Em aberto", "Concluídos",
-        "Todos", "Pendente", "Separação", "Entregue", "Cancelado", "Nº Pedido", "Data", "Cliente / Canal", "Produto",
+        "Todos", "Pendente", "Separação", "Entregue", "Cancelado", "Nº Pedido", "Data", "Cliente / Canal", "Estoque de origem", "Produto",
         "Progresso", "Status", "Atualizar Status", "Buscar por número do pedido", "Mostrar", "Filtros", "Anterior", "Próximo",
       ]),
     ).toEqual([]);

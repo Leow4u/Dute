@@ -9,6 +9,7 @@ import { useLocation } from "wouter";
 import { BotaoDeAcao } from "@/components/ui/botao-de-acao";
 import {
   draftHref,
+  draftScope,
   parseDraftSent,
   saveDraft,
   shipmentFormFromDraft,
@@ -19,6 +20,9 @@ import {
   type ShipmentForm,
   type ShipmentFormLine,
 } from "@/lib/agent-draft";
+import { chaveNoAlvo } from "@/lib/agente/cliente";
+import { useClienteDoAgente } from "@/lib/agente/contexto";
+import { usePortalStock, type PortalStock } from "@/lib/portal/stock-context";
 import { cn } from "@/lib/utils";
 import { clientOverviewQueryKey, createClientRequest } from "@/pages/client/shared";
 
@@ -39,21 +43,31 @@ const SITUATION: Record<ShipmentFormLine["situacao"], { label: string; tone: str
   codigo_a_definir: { label: "código a definir", tone: "bg-warning-soft text-warning-soft-foreground" },
 };
 
-export function ShipmentDraftCard({ draft, messageId, sent: sentValue }: { draft: ShipmentDraft; messageId?: string; sent?: unknown }) {
+type ShipmentDraftProps = { draft: ShipmentDraft; messageId?: string; sent?: unknown };
+
+export function ShipmentDraftCard(props: ShipmentDraftProps) {
+  const { stock } = usePortalStock();
+  if (!stock) return null;
+  return <StockShipmentDraftCard key={stock.id} {...props} stock={stock} />;
+}
+
+function StockShipmentDraftCard({ stock, draft, messageId, sent: sentValue }: ShipmentDraftProps & { stock: PortalStock }) {
+  const { accessKey } = usePortalStock();
   const [form, setForm] = useState<ShipmentForm>(() => shipmentFormFromDraft(draft));
   const [sent, setSent] = useState<DraftSent | null>(() => parseDraftSent(sentValue));
   const [, navigate] = useLocation();
+  const agente = useClienteDoAgente();
   const queryClient = useQueryClient();
   const problem = shipmentFormProblem(form, hojeNoPortal());
   const pieces = form.linhas.reduce((sum, line) => sum + line.quantidade, 0);
 
   const send = useMutation({
-    mutationFn: () => createClientRequest(shipmentPayloadFromForm(form, messageId ?? "")),
+    mutationFn: () => createClientRequest({ ...shipmentPayloadFromForm(form, messageId ?? ""), stock_id: stock.id }),
     onSuccess: async (request) => {
       setSent({ request_id: String(request.id ?? ""), request_number: String(request.request_number ?? ""), sent_at: new Date().toISOString() });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: clientOverviewQueryKey }),
-        queryClient.invalidateQueries({ queryKey: ["agent-dute-chat"] }),
+        queryClient.invalidateQueries({ queryKey: chaveNoAlvo(agente, ["agent-dute-chat"]) }),
       ]);
     },
   });
@@ -84,6 +98,7 @@ export function ShipmentDraftCard({ draft, messageId, sent: sentValue }: { draft
         <PackagePlus className="mt-0.5 h-4 w-4 shrink-0 text-agent" aria-hidden="true" />
         <div className="min-w-0">
           <p className="text-sm font-semibold">Aviso de envio pronto para enviar</p>
+          <p className="text-xs text-muted-foreground">Estoque de destino: {stock.name}</p>
           <p className="text-xs text-muted-foreground">
             Confira e ajuste antes de enviar · {integer.format(form.linhas.length)} {form.linhas.length === 1 ? "item" : "itens"} ·{" "}
             {integer.format(pieces)} {pieces === 1 ? "peça" : "peças"}
@@ -211,7 +226,7 @@ export function ShipmentDraftCard({ draft, messageId, sent: sentValue }: { draft
           onClick={() => {
             // Ligado à mensagem: o aviso enviado pela tela Envios marca este cartão como enviado.
             const next: ShipmentDraft = { tipo: "envio", ...form, mensagem: messageId ?? draft.mensagem };
-            saveDraft(next);
+            saveDraft(next, undefined, draftScope(accessKey, stock.id));
             navigate(draftHref(next));
           }}
           className="text-sm font-medium text-primary-texto hover:underline"

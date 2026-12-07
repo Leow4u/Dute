@@ -38,6 +38,7 @@ export const CycleCountFieldsSchema = z
     mode: z.enum(["cycle", "opening"]).default("cycle"),
     session_id: z.string().trim().optional(),
     customer_code: z.string().trim().optional(),
+    stock_id: z.string().trim().min(1).max(128).optional(),
     // Opcional: produto novo na abertura vem sem SKU, gerado na transação.
     sku_code: z.string().trim().optional(),
     client_item_code: z.string().trim().optional(),

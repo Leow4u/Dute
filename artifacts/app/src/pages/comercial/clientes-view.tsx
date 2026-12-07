@@ -60,6 +60,7 @@ export type AcoesDaTela = {
 };
 
 export type ClientesViewProps = {
+  tarifasDeFrete?: ReactNode;
   estado: "carregando" | "erro" | "pronto";
   cadastros: CadastroComercial[];
   contratos: Carga<ContratoResumo>;
@@ -643,7 +644,12 @@ function Ficha(props: ClientesViewProps & { selecionado: CadastroComercial }) {
       </div>
 
       <div role="tabpanel" id="ficha-painel" aria-labelledby={`ficha-aba-${aba}`}>
-        {aba === "dados" ? <Dados cadastro={cadastro} responsavel={responsavel} /> : null}
+        {aba === "dados" ? (
+          <>
+            <Dados cadastro={cadastro} responsavel={responsavel} />
+            {props.tarifasDeFrete && <div className="px-4 pb-4">{props.tarifasDeFrete}</div>}
+          </>
+        ) : null}
         {aba === "locais" ? <Locais locais={locais} leitura={props.releituras?.locais} ocupado={ocupado} emAndamento={props.emAndamento ?? null} acoes={acoes} /> : null}
         {aba === "contatos" ? (
           <Contatos contatos={contatos} leitura={props.releituras?.contatos} cadastro={cadastro} ocupado={ocupado} emAndamento={props.emAndamento ?? null} acoes={acoes} />

@@ -1,3 +1,4 @@
+import { assertLegacyStockWritable } from "./furniture-legacy.js";
 import { createHash } from "node:crypto";
 
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
@@ -114,6 +115,7 @@ export async function receiveOrderReturnFlow(
     db,
     {
       customer_code: customerCode,
+      ...(dados.stock_id ? { stock_id: String(dados.stock_id) } : {}),
       source: RETORNO_FONTE,
       reference: [numero, retorno.os ? `OS ${retorno.os}` : null].filter(Boolean).join(" · "),
       notes: pedido.notes,
@@ -127,6 +129,7 @@ export async function receiveOrderReturnFlow(
 
   // Marca o retorno recebido no pedido, uma vez.
   await db.runTransaction(async (transaction) => {
+    await assertLegacyStockWritable(transaction, db, customerCode);
     const atual = await transaction.get(ref);
     const agoraNoPedido = retornoDoPedido(atual.data() ?? {});
     if (agoraNoPedido?.status === "recebido") return;

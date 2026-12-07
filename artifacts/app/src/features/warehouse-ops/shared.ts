@@ -19,9 +19,9 @@ export type ProductPhoto = {
 };
 
 export type ProductPhotoUploadTarget = {
-  upload_url: string;
+  upload_url?: string;
   upload_headers?: Record<string, string>;
-  file_url: string;
+  file_url?: string;
   storage_path: string;
   file_name?: string;
 };
@@ -95,6 +95,7 @@ export async function uploadProductPhoto(
       body: JSON.stringify({
         customer_code: customerCode,
         client_item_code: clientItemCode,
+        sdk_upload: true,
         file_name: file.name,
         content_type: contentType,
         size_bytes: file.size,

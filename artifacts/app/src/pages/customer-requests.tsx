@@ -32,6 +32,9 @@ import { canDecideRequests, humanApiError } from "@/lib/permissions";
 import { useItemPhotos } from "@/lib/use-item-photos";
 import { cn } from "@/lib/utils";
 import { recordCustomerCode } from "@/lib/active-customer";
+import { recordStockId, stockDisplayName } from "@/lib/wms/stock-scope";
+import { fetchWarehouseRows } from "@/lib/warehouse-rows";
+import { isAwaitingDecision } from "@/lib/order-queue";
 import { erroDaResposta } from "@/lib/erro-da-resposta";
 import { FalhaNaLeitura } from "@/components/ui/erro-na-leitura";
 import { CartaoComBrilho, Esqueleto } from "@/components/ui/esqueleto";
@@ -47,37 +50,57 @@ import { RESERVA_POR_PERIODO } from "@/lib/eventos/reserva";
 import { hrefDaFicha } from "@/lib/eventos/ficha";
 import { EVENTOS_LIBERADO } from "@/lib/liberacao";
 
-import { coerceNumber, getItemQuantity, getQuantityTotal, getRequestItems, parseRequestDate, type CreatedEntities, type CustomerRequest, type CustomerRequestItem } from "@/lib/customer-request-data";
+import { coerceNumber, getItemQuantity, getQuantityTotal, getRequestItems, parseRequestDate, type CreatedEntities, type CustomerRequest, type CustomerRequestItem, type StockBalance } from "@/lib/customer-request-data";
 
-export { getQuantityTotal, parseRequestDate, type CustomerRequest, type CustomerRequestItem } from "@/lib/customer-request-data";
+export { getQuantityTotal, parseRequestDate, type CustomerRequest, type CustomerRequestItem, type StockBalance } from "@/lib/customer-request-data";
 
 type ListResponse = {
   items: CustomerRequest[];
   total: number;
 };
 
-export type StockBalance = {
-  id?: string | number | null;
-  _docId?: string | null;
-  customer_code?: string | null;
-  sku_code?: string | null;
-  cod_sku?: string | null;
-  client_item_code?: string | null;
-  cod_cliente?: string | null;
-  product_name?: string | null;
-  location_id?: string | null;
-  location?: string | null;
-  qty_available?: number | string | null;
-  available_pieces?: number | string | null;
-  qty_on_hand?: number | string | null;
-  qty_reserved?: number | string | null;
-  status?: string | null;
-};
+export function fetchApprovalBalances() {
+  return fetchWarehouseRows<StockBalance>("/api/stock-balances?limit=500");
+}
 
-type StockBalanceResponse = {
-  items: StockBalance[];
-  total: number;
-};
+/** Só a fila de Pedidos pede o saldo dos itens pendentes. A tela de solicitações também mostra o histórico. */
+export function approvalBalanceUrls(requests: CustomerRequest[]) {
+  const codesByScope = new Map<string, Set<string>>();
+  for (const request of requests) {
+    if (!isAwaitingDecision(request.status) || buildBalanceValidation(request, undefined, true, false).status !== "checking") continue;
+    const scope = new URLSearchParams({
+      view: "approval", customer_code: recordCustomerCode(request), stock_id: recordStockId(request),
+    }).toString();
+    const codes = codesByScope.get(scope) ?? new Set<string>();
+    for (const line of getRequestValidationLines(request)) {
+      if (line.skuCode) codes.add("sku=" + encodeURIComponent(line.skuCode));
+      if (line.clientItemCode) codes.add("item=" + encodeURIComponent(line.clientItemCode));
+    }
+    codesByScope.set(scope, codes);
+  }
+  const urls: string[] = [];
+  for (const [scope, codes] of codesByScope) {
+    const sorted = [...codes].sort();
+    // Cada código textual pode estar em dois campos. Quinze códigos cabem em uma consulta Firestore.
+    for (let i = 0; i < sorted.length; i += 15) {
+      urls.push("/api/stock-balances?" + scope + "&" + sorted.slice(i, i + 15).join("&"));
+    }
+  }
+  return urls.sort();
+}
+
+export async function fetchPendingApprovalBalances(urls: string[]) {
+  const pages = await Promise.all(urls.map((url) => fetchWarehouseRows<StockBalance>(url)));
+  // A mesma posição pode chegar por SKU e pelo código do cliente em lotes diferentes.
+  const byId = new Map<string, StockBalance>();
+  const withoutId: StockBalance[] = [];
+  for (const balance of pages.flat()) {
+    const id = getStockBalanceId(balance);
+    if (id) byId.set(id, balance);
+    else withoutId.push(balance);
+  }
+  return [...byId.values(), ...withoutId];
+}
 
 type RequestAction = "approve" | "reject" | "close";
 
@@ -419,12 +442,12 @@ function getStockBalanceAvailable(balance: StockBalance) {
 function findStockBalancesForLine(
   balances: StockBalance[],
   line: RequestValidationLine,
-  customerCode?: string,
+  request: CustomerRequest,
 ) {
+  const customerCode = recordCustomerCode(request);
+  const stockId = recordStockId(request);
   return balances.filter((balance) => {
-    const balanceCustomer = firstNonEmpty(balance.customer_code);
-    const sameCustomer =
-      !customerCode || !balanceCustomer || balanceCustomer === customerCode;
+    if (recordCustomerCode(balance) !== customerCode || recordStockId(balance) !== stockId) return false;
     const sameSku =
       line.skuCode && getStockBalanceSku(balance) === line.skuCode;
     const sameClientItem =
@@ -435,7 +458,7 @@ function findStockBalancesForLine(
     const shelf = areaDePassagem(getStockBalanceLocation(balance)) === null;
 
     return (
-      sameCustomer && sameLocation && shelf && Boolean(sameSku || sameClientItem)
+      sameLocation && shelf && Boolean(sameSku || sameClientItem)
     );
   });
 }
@@ -603,7 +626,7 @@ export function buildBalanceValidation(
     const matches = findStockBalancesForLine(
       balances,
       line,
-      request.customer_code,
+      request,
     );
 
     if (matches.length === 0) {
@@ -1049,6 +1072,8 @@ export function requestSummary(request: CustomerRequest) {
   return [
     requestTypeLabel(request.type),
     recordCustomerCode(request),
+    isOutboundRequest(request) ? `Origem · ${stockDisplayName(request)}` : null,
+    isInboundRequest(request) ? `Destino · ${stockDisplayName(request)}` : null,
     lines ? plural(lines, "item", "itens") : null,
     total !== undefined ? `${numberFormatter.format(total)} un.` : null,
   ]
@@ -1088,8 +1113,7 @@ export default function CustomerRequests() {
 
   const stockBalances = useQuery({
     queryKey: stockBalancesQueryKey,
-    queryFn: () =>
-      fetchJson<StockBalanceResponse>("/api/stock-balances?limit=500"),
+    queryFn: fetchApprovalBalances,
     refetchInterval: 120_000,
     retry: 1,
   });
@@ -1175,7 +1199,7 @@ export default function CustomerRequests() {
 
   const balanceValidationById = useMemo(() => {
     const result = new Map<string, BalanceValidation>();
-    const balances = stockBalances.data?.items;
+    const balances = stockBalances.data;
     const isChecking =
       stockBalances.isLoading || (stockBalances.isFetching && !balances);
     const hasBalanceError = Boolean(stockBalances.error);
@@ -1190,7 +1214,7 @@ export default function CustomerRequests() {
     return result;
   }, [
     allRequests,
-    stockBalances.data?.items,
+    stockBalances.data,
     stockBalances.error,
     stockBalances.isFetching,
     stockBalances.isLoading,
@@ -1215,6 +1239,7 @@ export default function CustomerRequests() {
         return [
           item.id,
           item.customer_code,
+          stockDisplayName(item),
           item.type,
           item.title,
           item.description,
@@ -1249,7 +1274,7 @@ export default function CustomerRequests() {
     balanceValidationById.get(item.id) ??
     buildBalanceValidation(
       item,
-      stockBalances.data?.items,
+      stockBalances.data,
       stockBalances.isLoading,
       Boolean(stockBalances.error),
     );
@@ -1509,7 +1534,7 @@ function RequestDetail({
   // Conferindo o saldo: a caixa entra aos 300 ms, em tinta; a conferência rápida não pisca nada.
   const esperaDoSaldo = useEspera(verdict.tone === "checking");
   // Mesma foto do Estoque, para quem aprova ver o que está sendo pedido.
-  const photoFor = useItemPhotos();
+  const photoFor = useItemPhotos(true, recordCustomerCode(request), recordStockId(request));
   const status = normalizeStatus(request.status);
   const reserved = request.stock_reservation_status === "reserved";
   // Pedido já decidido não é revalidado contra o saldo de agora: a reserva
@@ -1559,6 +1584,12 @@ function RequestDetail({
           <div>
             Cliente <span className="font-semibold text-foreground">{recordCustomerCode(request)}</span>
           </div>
+          {isOutboundRequest(request) || isInboundRequest(request) ? (
+            <div>
+              {isInboundRequest(request) ? "Estoque de destino" : "Estoque de origem"}{" "}
+              <strong className="font-semibold text-foreground">{stockDisplayName(request)}</strong>
+            </div>
+          ) : null}
           <div>
             Pedido por{" "}
             <span className="font-semibold text-foreground">

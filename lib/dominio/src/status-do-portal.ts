@@ -83,8 +83,16 @@ export function portalOrderStatus(pedido: Registro, acompanhamento?: Registro, a
 export const PORTAL_INVOICE_LABEL = { paga: "Paga", a_pagar: "A pagar", vencida: "Vencida" } as const;
 export type PortalInvoiceStatus = keyof typeof PORTAL_INVOICE_LABEL;
 
+export const PUBLISHED_INVOICE_STATUSES = ["emitido", "emitida", "issued", "pago", "paga", "paid"] as const;
+
+export function isPublishedPortalInvoice(fatura: Registro): boolean {
+  return PUBLISHED_INVOICE_STATUSES.some((status) => status === fatura.status)
+    || (fatura.status === "historico" && fatura.payment_status === "paid");
+}
+
 /** Só uma fatura fechada tem situação de cobrança no portal. */
 export function portalInvoiceStatus(fatura: Registro, agora = new Date()): PortalInvoiceStatus | null {
+  if (!isPublishedPortalInvoice(fatura)) return null;
   const status = codigo(fatura.status);
   if (["pago", "paga", "paid"].includes(status) || codigo(fatura.payment_status) === "paid") return "paga";
   if (!["emitido", "emitida", "issued"].includes(status)) return null;

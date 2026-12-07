@@ -48,7 +48,7 @@ vi.mock("@/lib/warehouse-ops/model", async (importOriginal) => {
         throw new Error("Falha no servidor");
       }
       if (pathname.startsWith("/api/warehouse/opening-inventory/session/")) return estado.sessao;
-      if (pathname === "/api/skus" || pathname === "/api/products") return { items: [] };
+      if (pathname === "/api/skus" || pathname === "/api/products") return { items: [], has_more: false };
       if (pathname === "/api/warehouse/boxes") return { items: estado.caixas, has_more: false };
       if (pathname === "/api/warehouse/positions") return { items: [], has_more: false };
       throw new Error(`Chamada inesperada: ${init?.method ?? "GET"} ${url}`);
@@ -144,7 +144,7 @@ async function montar(tela: ReactNode) {
 
 /** O botão ocupado pela ação: sem disabled, aria-busy aos 300 ms, o gerúndio e o foco nele. */
 async function conferirOcupado(alvo: HTMLButtonElement, gerundio: string) {
-  await pausa(350);
+  await esperar(() => alvo.getAttribute("aria-busy") === "true", "o estado ocupado da ação");
   expect(alvo.hasAttribute("disabled"), "nunca disabled").toBe(false);
   expect(alvo.getAttribute("aria-disabled")).toBe("true");
   expect(alvo.getAttribute("aria-busy")).toBe("true");
