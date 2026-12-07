@@ -1,4 +1,5 @@
 import { useId, useState, type ReactNode } from "react";
+import { Pencil, Plus } from "lucide-react";
 import type {
   BillingEvidence,
   BillingReviewItem,
@@ -152,6 +153,7 @@ function LinhaDoServico({
       });
   const ajustando = editavel && (abrir ?? item.digitada);
   const rotulo = linha.auto ? "Ajustar" : "Lançar";
+  const IconeDaAcao = linha.auto ? Pencil : Plus;
   const referencias = origem?.references ?? [];
   const entradaQuantidade = (
     <label className="grid min-w-0 gap-1 text-xs text-muted-foreground">
@@ -227,14 +229,15 @@ function LinhaDoServico({
         {editavel && (
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
             size="sm"
-            className="absolute right-0 top-0 min-h-11 px-3 text-sm"
+            className="absolute right-0 top-0 min-h-11 border-primary/50 bg-info-soft text-info-soft-foreground hover:border-primary hover:bg-info-soft-border active:bg-info-soft-border"
             aria-controls={detalhes}
             aria-expanded={ajustando}
             aria-label={`${rotulo} ${nome}`}
             onClick={() => setAbrir(!ajustando)}
           >
+            <IconeDaAcao aria-hidden="true" />
             {rotulo}
           </Button>
         )}

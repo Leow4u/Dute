@@ -710,19 +710,24 @@ export function FretesDaCompetencia({
   if (!enabled) return null;
   const rows = list.data?.pages.flatMap((page) => page.items) ?? [];
   return (
-    <section className="rounded-lg border border-border bg-card p-3 sm:p-4">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => setOpen(!open)}
-        className="flex w-full items-center justify-between gap-3 text-left text-sm font-semibold"
-      >
-        Fretes dos pedidos da competência
-        <ChevronDown className="size-4" aria-hidden="true" />
-      </button>
+    <section className="rounded-lg border border-border bg-card">
+      <h2>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={open ? id : undefined}
+          onClick={() => setOpen(!open)}
+          className="group flex min-h-11 w-full items-center gap-3 rounded-lg px-4 py-3 text-left text-base font-semibold hover:bg-surface-hover focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-foco sm:px-5"
+        >
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-info-soft text-info-soft-foreground">
+            <Truck className="size-5" aria-hidden="true" />
+          </span>
+          Fretes dos pedidos da competência
+          <ChevronDown className="ml-auto size-4 shrink-0 text-muted-foreground group-aria-expanded:rotate-180" aria-hidden="true" />
+        </button>
+      </h2>
       {open && (
-        <div id={id} className="mt-3 space-y-3 text-sm">
+        <div id={id} className="space-y-3 border-t border-border p-4 text-sm sm:px-5">
           {list.isLoading && <p>Consultando fretes…</p>}
           {list.isError && (
             <div role="alert">

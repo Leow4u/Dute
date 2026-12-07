@@ -224,6 +224,14 @@ describe("o Fechamento do mês grava no cliente que mostra", () => {
     expect(textoDaTela()).not.toContain("Validar e publicar");
   });
 
+  it("oferece os fretes antes da lista de serviços do mês", async () => {
+    await mostrar();
+    await esperar(() => textoDaTela().includes("Etiquetagem"), "os serviços");
+    const fretes = botao("Fretes dos pedidos da competência");
+    const lancar = botao("Lançar");
+    expect(fretes.compareDocumentPosition(lancar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("preserva rascunhos ao trocar de mês e cliente, sem emprestar um rascunho à outra conta", async () => {
     await mostrar();
     await esperar(() => textoDaTela().includes("Etiquetagem"), "os serviços");
