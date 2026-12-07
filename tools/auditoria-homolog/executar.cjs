@@ -48,7 +48,7 @@ const suites = Object.freeze([
   "campo",
   "fechamento",
 ]);
-const optionalSuites = ["desempenho-pedidos", "reservas-eventos", "eventos"];
+const optionalSuites = ["desempenho-pedidos", "reservas-eventos", "eventos", "mobiliario"];
 function parseSuites(raw) {
   if (raw === undefined || raw === "") return [...suites];
   assert.ok(typeof raw === "string" && raw.length <= 180, "Seleção inválida.");
@@ -58,6 +58,7 @@ function parseSuites(raw) {
     "Módulo inválido.",
   );
   assert.equal(new Set(selected).size, selected.length, "Módulo repetido.");
+  if (selected.includes("mobiliario")) assert.equal(selected.length, 1, "Execute Mobiliário isoladamente.");
   return selected;
 }
 function retainFieldEvidenceFor(selection, raw) {
@@ -616,7 +617,7 @@ async function seedProfiles(ctx, accounts, tracker) {
     archived: false,
     portal_status: "active",
     modules: contracted,
-    operation_template: "uniformes",
+    operation_template: ctx.furniture ? "mobiliario" : "uniformes",
     sku_prefix: "DQA",
   };
   await tracker.create("customers/" + other, otherData);
@@ -763,7 +764,8 @@ async function main() {
   let accounts, users, browser, tracker, proofTracker;
   let started = false;
   try {
-    await log.step("infra", "versao-publicada", async () => {
+    const furniture = selectedSuites.includes("mobiliario");
+    const revisionOk = await log.step("infra", "versao-publicada", async () => {
       const response = await fetch(baseURL + "/telas-no-aparelho.json", {
         cache: "no-store",
         signal: AbortSignal.timeout(25000),
@@ -772,7 +774,12 @@ async function main() {
       const revision = (await response.json()).versao;
       assert.ok(limit(revision, /^[0-9a-f]{7,40}$/));
       log.out.revision = revision;
+      if (furniture) {
+        const expected = process.env.AUDITORIA_REVISAO_ESPERADA || process.env.GITHUB_SHA;
+        assert.ok(limit(expected, /^[0-9a-f]{40}$/) && expected === process.env.GITHUB_SHA && expected.startsWith(revision));
+      }
     });
+    if (furniture && !revisionOk) throw new Error("Revisão de homologação não confirmada.");
     await log.step("infra", "iniciar-chromium", async () => {
       const { chromium } = createRequire(
         path.join(process.env.PLAYWRIGHT_TOOL_DIR, "package.json"),
@@ -806,7 +813,7 @@ async function main() {
             rh,
           );
         await seedProfiles(
-          { ...s, otherCustomerCode, storeId: s.stockId, db },
+          { ...s, otherCustomerCode, storeId: s.stockId, db, furniture },
           users,
           tracker,
         );
@@ -847,6 +854,9 @@ async function main() {
           cleanup: tracker.cleanup,
           call,
           atStage,
+          ...(scenario === "mobiliario" ? {
+            furnitureBucket: fromWms("firebase-admin/storage").getStorage(app).bucket("dute-homolog.firebasestorage.app"),
+          } : {}),
           ...(scenario === "armazenagem" ? {
             uploadProductPhoto: require("./foto-de-produto.cjs").createProductPhotoProbe({
               s, db, app, account: users.wms, cleanup: tracker.cleanup, fromWms, call,
