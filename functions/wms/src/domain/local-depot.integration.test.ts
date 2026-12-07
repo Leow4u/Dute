@@ -12,6 +12,7 @@ import {
   localBalanceRef,
   localStockRef,
   saveLocalDepotConfig,
+  setLocalDepotDestinationInTransaction,
 } from "./local-depot-access.js";
 import { saveCustomerStockFor, type StockActor } from "./customer-stocks.js";
 import { LEGACY_CUSTOMER_CODE } from "./customer-scope.js";
@@ -113,6 +114,70 @@ beforeEach(async () => {
 });
 
 describe("Depósito local por estoque do cliente", () => {
+  describe("vinculação de um depósito já habilitado", () => {
+    const customer = scope.customer_code;
+    const sourceId = "inst";
+    const targetId = "s_filial_02";
+    const target = () => localStockRef(db, customer, targetId);
+    const settings = (id: string) => localStockRef(db, customer, id).collection("local_settings").doc("depot");
+    const link = (id: string | null, expected: string | null = null) =>
+      db.runTransaction(tx => setLocalDepotDestinationInTransaction(tx, db, customer, sourceId, id, expected));
+    const conflict = { code: "failed-precondition" };
+    beforeEach(async () => {
+      await Promise.all([
+        target().set({ name: "Filial", allowed_user_ids: [client.uid] }),
+        settings(sourceId).set({ enabled: true, operator_ids: [], destination_state: "SP" }),
+        settings(targetId).set({ enabled: true, operator_ids: [], destination_state: "SP" }),
+      ]);
+    });
+
+    it("vincula o depósito vazio e recupera a configuração própria do destino ao desfazer", async () => {
+      await settings(sourceId).update({ operator_ids: [client.uid] });
+      const original = (await settings(targetId).get()).data();
+      const destination = { customer_code: customer, stock_id: targetId };
+      assert.equal((await getLocalDepotFor(db, client, destination)).can_operate, false);
+      await link(targetId);
+      assert.equal((await getLocalDepotFor(db, client, destination)).can_operate, true);
+      await link(null, targetId);
+      assert.equal((await getLocalDepotFor(db, client, destination)).can_operate, false);
+      assert.deepEqual((await settings(targetId).get()).data(), original);
+    });
+
+    it("compara a UF e os operadores que o admin está salvando junto com o vínculo", async () => {
+      await settings(targetId).update({ operator_ids: [client.uid], destination_state: "RJ" });
+      await assert.rejects(link(targetId), conflict);
+      await saveLocalDepotConfig(db, admin, customer, sourceId, true, [client.uid], undefined, undefined, "RJ", targetId, null);
+      assert.equal((await settings(sourceId).get()).get("destination_stock_id"), targetId);
+    });
+
+    it("rejeita destino com operadores exclusivos, UF incompatível, histórico ou vínculo vigente", async () => {
+      await settings(targetId).update({ operator_ids: [client.uid] });
+      await assert.rejects(link(targetId), conflict);
+      await settings(targetId).update({ operator_ids: [], destination_state: "RJ" });
+      await assert.rejects(link(targetId), conflict);
+      await settings(targetId).update({ destination_state: null });
+      const history = target().collection("local_receipts").doc("anterior");
+      await history.set({ status: "received" });
+      await assert.rejects(link(targetId), conflict);
+      await history.delete();
+      const integration = target().collection("local_integrations").doc("bling_shop");
+      await integration.set({ enabled: true });
+      await assert.rejects(link(targetId), { code: "failed-precondition", message: /conexão/i });
+      await integration.delete();
+      await settings(targetId).update({ destination_stock_id: "outra-filial" });
+      await assert.rejects(link(targetId), conflict);
+      assert.equal((await target().collection("local_settings").doc("source").get()).exists, false);
+    });
+
+    it("preserva a conexão do STORE quando um outro depósito tenta usá-lo como destino", async () => {
+      const tenant = LEGACY_CUSTOMER_CODE;
+      await localStockRef(db, tenant, sourceId).set({ name: "Origem", allowed_user_ids: [] });
+      await localStockRef(db, tenant, sourceId).collection("local_settings").doc("depot").set({ enabled: true });
+      await assert.rejects(db.runTransaction(tx =>
+        setLocalDepotDestinationInTransaction(tx, db, tenant, sourceId, "store", null)), conflict);
+      assert.equal((await localStockRef(db, tenant, "store").collection("local_settings").doc("source").get()).exists, false);
+    });
+  });
   describe("depósito com destino cadastrado", () => {
     const destination = { ...scope, stock_id: "s_filial_02" };
     const warehouseUser = { ...client, uid: "usuario-galpao" };
