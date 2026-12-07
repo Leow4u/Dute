@@ -4,3 +4,7 @@ export const firebaseApp = null;
 export const firebaseAuth = null;
 export const firestore = null;
 export const firebaseStorage = null;
+
+export async function storageDoApp() {
+  return firebaseStorage;
+}
