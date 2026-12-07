@@ -34,6 +34,11 @@ import { ClientDataBoundary, clientOrderDocumentsQueryKey, ordersKey, overviewKe
 
 const integer = new Intl.NumberFormat("pt-BR");
 
+/** O selo e a régua já dizem "Aguardando confirmação". A frase no detalhe só fica quando traz quem pediu e quando. */
+function detalheSemRepetirOSelo(detail: string): string {
+  return detail.replace(/ · aguardando a Dutelog confirmar$/, "");
+}
+
 export function ClientePedidos() {
   const now = useAgoraDoPortal();
   const { stocks } = usePortalStock();
@@ -63,8 +68,8 @@ export function ClientePedidos() {
 
 function Page({ children }: { children: ReactNode }) {
   return (
-    <main className="h-full min-h-0 w-full overflow-y-auto px-4 py-5 sm:px-6 lg:px-8">
-      <div className="mx-auto flex w-full flex-col gap-4 pb-8">{children}</div>
+    <main className="h-full min-h-0 w-full overflow-x-hidden overflow-y-auto px-4 py-5 sm:px-6 lg:px-8">
+      <div className="mx-auto flex w-full min-w-0 max-w-full flex-col gap-4 pb-8">{children}</div>
     </main>
   );
 }
@@ -167,7 +172,7 @@ function Steps({ view, withDates = false }: { view: OrderView; withDates?: boole
                 )}
               >
                 {done ? <Check className="h-3.5 w-3.5 text-primary-foreground" strokeWidth={3} /> : null}
-                {current ? <span className="absolute -inset-1 rounded-full bg-primary/20 motion-safe:animate-ping motion-safe:[animation-duration:2s]" /> : null}
+                {current ? <span className="halo-da-etapa absolute -inset-1 rounded-full bg-primary/20" /> : null}
               </span>
               {index < ORDER_STEPS.length - 1 ? <span className={cn("h-0.5 flex-1", done ? "bg-primary" : "bg-border")} /> : null}
             </div>
@@ -211,17 +216,18 @@ function ActiveCard({ view, onOpen }: { view: OrderView; onOpen: () => void }) {
       <div className="mt-3">
         <Steps view={view} />
       </div>
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        <StatusDoPedido stage={view.stage} overdue={view.overdue} />
-        <span>{view.detail}</span>
-
-        <span className="ml-auto inline-flex items-center gap-3">
+      <div className="mt-3 flex flex-col gap-4 text-xs text-muted-foreground sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+          <StatusDoPedido stage={view.stage} overdue={view.overdue} />
+          <span>{view.detail}</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-6 sm:ml-auto">
           {view.canCancel ? <CancelOrder view={view} /> : null}
-          <button type="button" className="inline-flex items-center font-medium text-primary-texto hover:underline" onClick={onOpen}>
+          <Button type="button" className="min-h-11" onClick={onOpen}>
             Ver itens
             <ChevronRight className="h-3.5 w-3.5" />
-          </button>
-        </span>
+          </Button>
+        </div>
       </div>
     </article>
   );
@@ -277,7 +283,7 @@ function CancelOrder({ view }: { view: OrderView }) {
       onAbrir={() => setConfirming(true)}
       onManter={() => setConfirming(false)}
       onConfirmar={() => { if (!queryClient.isMutating({ mutationKey: chave })) cancel.mutate(); }}
-      classeDoGatilho="font-medium text-muted-foreground hover:text-destructive-soft-foreground hover:underline"
+      classeDoGatilho="min-h-11 font-semibold text-destructive"
       lugarDepois={() => abrirDoPedido(view.id)}
     />
   );
@@ -299,19 +305,19 @@ function OrderDetail({ view, proofs, onBack }: { view: OrderView; proofs: Portal
         <ArrowLeft className="h-4 w-4" />
         Pedidos
       </button>
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
+      <header className="flex min-w-0 flex-col gap-3">
+        <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight">
             {view.number ? <>{view.number} <span className="text-lg font-normal text-muted-foreground">· {view.title}</span></> : view.title}
           </h1>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            {[`Estoque de origem: ${view.stockName}`, view.detail, view.destination ? `para ${view.destination}` : ""].filter(Boolean).join(" · ")}
+            {[`Estoque de origem: ${view.stockName}`, detalheSemRepetirOSelo(view.detail), view.destination ? `para ${view.destination}` : ""].filter(Boolean).join(" · ")}
           </p>
         </div>
-        <span className="inline-flex items-center gap-3">
-          {view.canCancel ? <span className="text-xs"><CancelOrder view={view} /></span> : null}
+        <div className="flex flex-col items-start gap-3">
           <StatusDoPedido stage={view.stage} overdue={view.overdue} />
-        </span>
+          {view.canCancel ? <CancelOrder view={view} /> : null}
+        </div>
       </header>
 
       {!closed ? (
@@ -332,14 +338,35 @@ function OrderDetail({ view, proofs, onBack }: { view: OrderView; proofs: Portal
 
       {view.stage !== "sending" ? <ComprovantesDoPedido id={view.id} anteriores={proofs} /> : null}
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <section className="rounded-lg border border-border bg-card px-5 py-4">
+      <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <section className="min-w-0 max-w-full rounded-lg border border-border bg-card px-5 py-4">
           <div className="mb-2 flex items-baseline justify-between">
             <h2 className="font-semibold">Itens{view.items.length ? ` · ${integer.format(view.items.length)}` : ""}</h2>
             {pieces ? <span className="text-sm text-muted-foreground">{integer.format(pieces)} peças</span> : null}
           </div>
           {view.items.length ? (
-            <table className="w-full text-sm">
+            <>
+            <ul className="flex flex-col divide-y divide-border/40 md:hidden">
+              {view.items.map((item, index) => {
+                const tamanho = tamanhoDoProduto({ codigo: item.code });
+                const nome = nomeSemTamanho({ nome: item.name, codigo: item.code });
+                return (
+                  <li key={`${item.code}-${index}`} className="flex min-w-0 max-w-full items-start justify-between gap-3 py-3">
+                    <span className="min-w-0">
+                      <span className="block font-semibold">
+                        {nome}
+                        {tamanho ? ` · ${variantLabel(tamanho)}` : ""}
+                      </span>
+                      <span className={cn("mt-0.5 block break-all font-mono text-xs", item.code ? "text-muted-foreground" : "font-sans text-warning-soft-foreground")}>
+                        {item.code || "código a definir"}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-right text-base font-semibold tabular-nums">{integer.format(item.quantity)}</span>
+                  </li>
+                );
+              })}
+            </ul>
+            <table className="hidden w-full text-sm md:table">
               <thead>
                 <tr className="border-b border-border/60 text-left text-xs uppercase tracking-wider text-muted-foreground">
                   <th className="py-1.5 pr-2 font-semibold">Código</th>
@@ -366,6 +393,7 @@ function OrderDetail({ view, proofs, onBack }: { view: OrderView; proofs: Portal
                 })}
               </tbody>
             </table>
+            </>
           ) : (
             <p className="text-sm text-muted-foreground">{view.summary || "Itens não publicados para este pedido."}</p>
           )}

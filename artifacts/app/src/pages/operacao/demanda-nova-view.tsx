@@ -1,7 +1,8 @@
-import type { FormEvent, ReactNode } from "react";
+import { useRef, type FormEvent, ReactNode } from "react";
 import { Link } from "wouter";
 import { ArrowLeft, Plus, Search, Trash2 } from "lucide-react";
 
+import { CampoData } from "@/components/portal/campo-data";
 import { SeloDoTipo, type OpcaoDeFiltro } from "@/components/operacao/partes";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -333,6 +334,10 @@ export function DemandaNovaView({
 }) {
   const doPortal = Boolean(solicitacao && !solicitacao.resolvida);
   const { calculado, tipo } = tipoDoFormulario(form);
+  const ultimoTipo = useRef(tipo);
+  if (tipo) ultimoTipo.current = tipo;
+  const datasPreenchidas = Boolean(form.recebidaData || form.executarData);
+  const tipoVisivel = tipo ?? (datasPreenchidas ? ultimoTipo.current : null);
   const cliente = clientes.find((opcao) => opcao.valor === form.customerCode)?.rotulo ?? null;
   const set = <K extends keyof FormularioDaDemanda>(campo: K, valor: FormularioDaDemanda[K]) => onForm({ ...form, [campo]: valor });
   return (
@@ -387,22 +392,22 @@ export function DemandaNovaView({
               ) : (
                 <Segmented<CanalDaDireta>
                   aria-label="Canal"
-                  className="self-start"
+                  className="w-full max-md:grid max-md:h-auto max-md:grid-cols-2 md:w-auto"
                   options={CANAIS_DA_DIRETA.map((canal) => ({ value: canal, label: CANAL_ROTULO[canal] }))}
                   value={form.canal}
                   onChange={(canal) => set("canal", canal)}
                 />
               )}
             </div>
-            <div className="grid grid-cols-2 gap-4 lg:grid-cols-[1fr_7rem_1fr_7rem]">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_7rem_1fr_7rem]">
               <Campo id="demanda-recebida-data" rotulo="Recebida em">
-                <Input id="demanda-recebida-data" {...acessibilidadeDoCampo("demanda-recebida-data", problemas)} type="date" value={form.recebidaData} disabled={doPortal} onChange={(event) => set("recebidaData", event.target.value)} />
+                <CampoData id="demanda-recebida-data" {...acessibilidadeDoCampo("demanda-recebida-data", problemas)} value={form.recebidaData} disabled={doPortal} completarSemAno onChange={(valor) => set("recebidaData", valor)} />
               </Campo>
               <Campo id="demanda-recebida-hora" rotulo="Hora">
                 <Input id="demanda-recebida-hora" {...acessibilidadeDoCampo("demanda-recebida-hora", problemas)} type="time" value={form.recebidaHora} disabled={doPortal} onChange={(event) => set("recebidaHora", event.target.value)} />
               </Campo>
               <Campo id="demanda-executar-data" rotulo="Executar até">
-                <Input id="demanda-executar-data" {...acessibilidadeDoCampo("demanda-executar-data", problemas)} type="date" value={form.executarData} onChange={(event) => set("executarData", event.target.value)} />
+                <CampoData id="demanda-executar-data" {...acessibilidadeDoCampo("demanda-executar-data", problemas)} value={form.executarData} completarSemAno onChange={(valor) => set("executarData", valor)} />
               </Campo>
               <Campo id="demanda-executar-hora" rotulo="Hora limite">
                 <Input id="demanda-executar-hora" {...acessibilidadeDoCampo("demanda-executar-hora", problemas)} type="time" value={form.executarHora} onChange={(event) => set("executarHora", event.target.value)} />
@@ -410,7 +415,7 @@ export function DemandaNovaView({
             </div>
             <div className="flex flex-wrap items-center gap-3">
               <span className="text-sm font-medium text-foreground">Tipo</span>
-              {tipo ? <SeloDoTipo tipo={tipo} /> : <span className="text-sm text-muted-foreground">—</span>}
+              {tipoVisivel ? <SeloDoTipo tipo={tipoVisivel} /> : <span className="text-sm text-muted-foreground">—</span>}
               {corrigindo ? (
                 <label className="flex items-center gap-2">
                   <span className="sr-only">Tipo corrigido</span>

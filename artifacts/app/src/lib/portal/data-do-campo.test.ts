@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hojeNoPortal, problemaDaChegadaDoAviso } from "@workspace/dominio";
-import { dataParaExibir, lerDataDigitada, prazoDoPedidoEmIso, problemaDaData, problemaDoPrazoDoPedido } from "./data-do-campo";
+import { dataAoLadoQuandoAnoCompletado, dataParaExibir, lerDataDigitada, prazoDoPedidoEmIso, problemaDaData, problemaDoPrazoDoPedido } from "./data-do-campo";
 
 describe("data do portal", () => {
   it("aceita digitação e colagem com e sem barras, limitando o ano a quatro dígitos", () => {
@@ -9,6 +9,29 @@ describe("data do portal", () => {
       expect(valor).toBe("2028-02-29");
       expect(dataParaExibir(valor)).toBe("29/02/2028");
     }
+  });
+
+  it("aceita dia com um dígito, ano de dois dígitos e separadores, e recusa 31/02", () => {
+    expect(lerDataDigitada("8/12/26")).toBe("2026-12-08");
+    expect(lerDataDigitada("08122026")).toBe("2026-12-08");
+    expect(lerDataDigitada("08-12-2026")).toBe("2026-12-08");
+    expect(lerDataDigitada("08.12.2026")).toBe("2026-12-08");
+    expect(lerDataDigitada("08 12 2026")).toBe("2026-12-08");
+    expect(dataParaExibir(lerDataDigitada("8/12/26"))).toBe("08/12/2026");
+    expect(lerDataDigitada("31/02/26")).toBe("31/02/2026");
+    expect(problemaDaData("31/02/2026")).toBeTruthy();
+    expect(lerDataDigitada("08/12/20261")).toBe("2026-12-08");
+    expect(lerDataDigitada("8/1")).toBe("8/1");
+  });
+
+  it("sem ano, usa o ano corrente ou o seguinte se o dia já passou", () => {
+    const antes = new Date("2026-12-01T15:00:00.000Z");
+    const depois = new Date("2026-12-20T15:00:00.000Z");
+    expect(lerDataDigitada("08/12", { completarSemAno: true, agora: antes })).toBe("2026-12-08");
+    expect(lerDataDigitada("08/12", { completarSemAno: true, agora: depois })).toBe("2027-12-08");
+    expect(dataAoLadoQuandoAnoCompletado("08/12", { agora: depois })).toBe("08/12/2027");
+    expect(dataAoLadoQuandoAnoCompletado("08/12/2027", { agora: depois })).toBeNull();
+    expect(lerDataDigitada("08/12")).toBe("08/12");
   });
 
   it("mantém dias incompletos e impossíveis editáveis, sem os normalizar para outro mês", () => {

@@ -178,9 +178,9 @@ export function TelaDeRelatorios({
   const pronto = estado === "pronto" && !problema && tabela;
   return (
     <div className="flex flex-col gap-6">
-      <header className="no-print flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-3xl font-extrabold tracking-tight">Relatórios</h1>
-        <div className="flex gap-2">
+      <header className="no-print flex flex-nowrap items-center justify-between gap-3">
+        <h1 className="min-w-0 text-3xl font-extrabold tracking-tight">Relatórios</h1>
+        <div className="flex shrink-0 gap-2">
           <Button type="button" variant="outline" disabled={!pronto} onClick={acoes.exportar}>
             <Download aria-hidden="true" />
             Excel
@@ -192,14 +192,14 @@ export function TelaDeRelatorios({
         </div>
       </header>
 
-      <nav aria-label={rotuloDaLista} className="no-print flex flex-wrap gap-1 rounded-lg border border-border bg-card p-1">
+      <nav aria-label={rotuloDaLista} className="no-print flex gap-1 overflow-x-auto overscroll-contain rounded-lg border border-border bg-card p-1">
         {relatorios.map((item) => (
           <Link
             key={item.id}
             href={item.href}
             aria-current={item.id === atual ? "page" : undefined}
             className={cn(
-              "flex min-h-11 items-center rounded-md px-3.5 text-sm font-semibold focus-visible:outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-foco",
+              "flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-md px-3.5 text-sm font-semibold focus-visible:outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-foco",
               item.id === atual ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted hover:text-foreground",
             )}
           >

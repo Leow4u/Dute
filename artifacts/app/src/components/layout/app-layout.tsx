@@ -350,14 +350,14 @@ function StockNavigation({
           className={cn(
             base,
             collapsed && "h-11 w-11 justify-center px-0",
-            mobile && "max-w-[13rem] rounded-lg border px-2 text-xs",
+            mobile && "w-auto min-w-0 max-w-[13rem] gap-2 rounded-lg border px-2 text-xs",
           )}
         >
           <PackageSearch className="h-5 w-5 shrink-0" />
           {mobile && (
             <>
-              <span className="truncate">{consolidated ? "Todos os meus estoques" : stock?.name}</span>
-              <ChevronDown className="h-4 w-4" />
+              <span className="min-w-0 truncate">{consolidated ? "Todos os meus estoques" : stock?.name}</span>
+              <ChevronDown className="h-4 w-4 shrink-0" />
             </>
           )}
         </DropdownMenuTrigger>

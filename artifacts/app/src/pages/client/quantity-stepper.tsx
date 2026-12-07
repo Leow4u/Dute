@@ -53,7 +53,7 @@ export function QuantityStepper({
         type="button"
         className={cn(
           "flex cursor-pointer items-center justify-center text-muted-foreground transition hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-40",
-          compact ? "h-8 w-8 rounded-md" : "h-9 w-9 rounded-md",
+          compact ? "h-8 w-8 rounded-md max-md:h-11 max-md:w-11" : "h-9 w-9 rounded-md max-md:h-11 max-md:w-11",
         )}
         disabled={normalizedValue <= minimo}
         onClick={() =>
@@ -99,14 +99,14 @@ export function QuantityStepper({
         className={cn(
           "border-0 bg-transparent px-1 text-center shadow-none focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-foco",
           "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none",
-          compact ? "h-8 w-14 text-xs" : "h-9 w-20",
+          compact ? "h-8 w-14 text-xs max-md:h-11" : "h-9 w-20 max-md:h-11",
         )}
       />
       <button
         type="button"
         className={cn(
           "flex cursor-pointer items-center justify-center text-muted-foreground transition hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-40",
-          compact ? "h-8 w-8 rounded-md" : "h-9 w-9 rounded-md",
+          compact ? "h-8 w-8 rounded-md max-md:h-11 max-md:w-11" : "h-9 w-9 rounded-md max-md:h-11 max-md:w-11",
         )}
         disabled={normalizedValue >= normalizedMax}
         onClick={() =>

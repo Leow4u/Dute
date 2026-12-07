@@ -187,11 +187,8 @@ function Etapas({ ficha, pendentes, recebe, onRegistrar, agora }: { ficha: Ficha
           </li>
         ))}
       </ol>
-      {recebe && proxima ? (
+      {recebe && restantes.length ? (
         <div className="flex flex-col gap-2">
-          <Button feedbackDeAcao type="button" size="lg" className="w-full" onClick={() => tocar("etapa", () => onRegistrar(registroDeEtapa(ficha, proxima, agora())))}>
-            {acaoDaEtapa(proxima)}
-          </Button>
           {restantes.length ? (
             <>
               <Button type="button" variant="ghost" size="sm" aria-expanded={outras} onClick={() => setOutras(!outras)} className="self-center">
@@ -623,6 +620,7 @@ export function CampoOsView({
 }) {
   const [incluir, setIncluir] = useState<{ linha: string | null } | null>(null);
   const [ocorrencia, setOcorrencia] = useState(false);
+  const tocarEtapa = useToqueUnico(agora);
   const voltar = (
     <Link href={ROTA_CAMPO} className="inline-flex items-center gap-1.5 self-start text-sm font-medium text-muted-foreground hover:text-foreground">
       <ArrowLeft aria-hidden="true" className="size-4" />
@@ -696,18 +694,40 @@ export function CampoOsView({
           {erroDasFotos}
         </p>
       ) : null}
-      {recebe ? (
-        <Button type="button" variant="outline" size="lg" onClick={() => setOcorrencia(true)}>
-          Registrar ocorrência
-        </Button>
-      ) : null}
-      {podeConcluir ? (
-        <Button asChild size="lg" variant={etapas.proxima && etapas.proxima !== "fim" ? "outline" : "default"}>
-          <Link href={hrefDaConclusaoNoCampo(ficha.numero)}>
-            <Check aria-hidden="true" className="size-5" />
-            Concluir OS
-          </Link>
-        </Button>
+      {recebe || podeConcluir ? <div aria-hidden="true" className="h-36 shrink-0" /> : null}
+      {recebe || podeConcluir ? (
+        <div
+          data-barra-da-os=""
+          className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card pt-3"
+          style={{
+            paddingLeft: "max(1rem, env(safe-area-inset-left))",
+            paddingRight: "max(1rem, env(safe-area-inset-right))",
+            paddingBottom: "calc(0.75rem + env(safe-area-inset-bottom))",
+          }}
+        >
+          <div className="mx-auto flex w-full max-w-xl flex-col gap-2">
+            {recebe && etapas.proxima ? (
+              <Button feedbackDeAcao type="button" size="lg" className="min-h-11 w-full" onClick={() => tocarEtapa("etapa", () => onRegistrar(registroDeEtapa(ficha, etapas.proxima!, agora())))}>
+                {acaoDaEtapa(etapas.proxima)}
+              </Button>
+            ) : null}
+            <div className="flex gap-2">
+              {podeConcluir ? (
+                <Button asChild size="lg" className="min-h-11 flex-[1.4]">
+                  <Link href={hrefDaConclusaoNoCampo(ficha.numero)}>
+                    <Check aria-hidden="true" className="size-5" />
+                    Concluir OS
+                  </Link>
+                </Button>
+              ) : null}
+              {recebe ? (
+                <Button type="button" variant="outline" size="lg" className="min-h-11 flex-1" onClick={() => setOcorrencia(true)}>
+                  Registrar ocorrência
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        </div>
       ) : null}
 
       <Sheet open={Boolean(incluir)} onOpenChange={(aberto) => (aberto ? null : setIncluir(null))}>

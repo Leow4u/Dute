@@ -114,7 +114,7 @@ function EscolhaDoMomento({ momentos, momentoId, onMomento }: { momentos: readon
           id={id}
           value={momentoId}
           onChange={(evento) => onMomento(evento.target.value)}
-          className="h-10 rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-foco"
+          className="h-10 rounded-md border border-input bg-background px-3 text-base text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-foco max-md:min-h-11 md:text-sm"
         >
           {momentos.map((momento) => (
             <option key={momento.id} value={momento.id}>

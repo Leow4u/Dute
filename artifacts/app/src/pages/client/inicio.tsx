@@ -108,7 +108,7 @@ export function ClienteInicio() {
               ) : null}
 
               {ve("inventory") || ve("requests") ? (
-                <section className="grid gap-3 md:grid-cols-2">
+                <section className="grid grid-cols-1 gap-3 md:grid-cols-2">
                   {ve("inventory") ? (
                     <Action
                       href="/portal/estoque"
@@ -133,7 +133,7 @@ export function ClienteInicio() {
                 </section>
               ) : null}
 
-              <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
                 {ve("orders") ? (
                   <section className="min-w-0">
                     <div className="mb-3 flex items-center justify-between px-1">
@@ -156,7 +156,7 @@ export function ClienteInicio() {
                   </section>
                 ) : null}
 
-                <div className="flex flex-col gap-4">
+                <div className="flex min-w-0 flex-col gap-4">
                   {ve("requests") ? (
                     <Panel title="Envios a caminho" href="/portal/recebimentos" linkLabel="Ver">
                       {shipments.length ? (
@@ -360,14 +360,14 @@ function AskAgent() {
         onChange={(event) => setQuestion(event.target.value)}
         aria-label="Pergunte ao Agent Dute"
         data-agent-input
-        placeholder='Pergunte ao Agent Dute: "o que saiu esta semana?", "onde está meu pedido?"…'
+        placeholder="Onde está meu pedido?"
         className="min-w-0 flex-1 bg-transparent py-1 text-base focus-visible:outline-hidden placeholder:text-muted-foreground"
       />
       {question.trim() ? (
         <button
           type="submit"
           aria-label="Perguntar"
-          className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-foreground text-background"
+          className="grid size-11 min-h-11 min-w-11 shrink-0 place-items-center rounded-lg bg-foreground text-background"
         >
           <ArrowUp className="h-4 w-4" />
         </button>

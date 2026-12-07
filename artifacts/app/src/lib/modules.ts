@@ -202,6 +202,8 @@ export type ModuleRoute = {
 export type AppModule = {
   id: string;
   label: string;
+  /** Nome curto só da barra do celular. O menu segue `label`. */
+  rotuloCurto?: string;
   audience: ModuleAudience;
   href?: string;
   icon: LucideIcon;
@@ -291,6 +293,7 @@ export const APP_MODULES: AppModule[] = [
   appModule({
     id: "agent",
     label: "Agent Dute",
+    rotuloCurto: "Agente",
     audience: "internal",
     icon: Sparkles,
     roles: INTERNAL_ROLES,

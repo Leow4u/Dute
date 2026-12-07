@@ -134,7 +134,7 @@ export function TabelaDoContratoDialog({ aberto, contratoNome, inicioDoContrato,
 
   return (
     <Dialog open={aberto} ocupado={ocupado} onOpenChange={(open) => { if (!open) onCancelar(); }}>
-      <DialogContent className="v3 max-h-screen max-w-4xl overflow-y-auto">
+      <DialogContent className="v3 max-h-dvh max-w-4xl overflow-y-auto">
         <form className="grid gap-4" onSubmit={(event) => {
           event.preventDefault();
           if (ocupado) return;

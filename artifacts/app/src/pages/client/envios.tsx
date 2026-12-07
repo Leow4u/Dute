@@ -2,6 +2,7 @@ import { diaIsoValido, erroQuantidadeDeEnvio, hojeNoPortal, quantidadeDeEnvioVal
 import { problemaDaData } from "@/lib/portal/data-do-campo";
 import { CampoData } from "@/components/portal/campo-data";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { useLocation, useSearch } from "wouter";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ClipboardPaste, FileText, Paperclip, Plus, RotateCw, Sparkles, X } from "lucide-react";
@@ -426,15 +427,19 @@ function ShipmentForm({ stock, overview, initial, onClose }: { stock: PortalStoc
     },
   });
 
+  const [indo, setIndo] = useState(false);
   function submit() {
     // A nota em leitura ainda vai preencher o aviso, e o arquivo dela ainda sobe: o aviso espera (parte 13f).
-    if (send.isPending || reading || preparing) return;
+    if (send.isPending || indo || reading || preparing) return;
     setTentouEnviar(true);
     if (!supplier.trim() || problemaDaData(arrival, hojeNoPortal()) || !filled.length || filled.some(linhaInvalida) || duplicates.size) {
-      requestAnimationFrame(() => document.querySelector<HTMLInputElement>('#aviso-fornecedor[aria-invalid="true"], #aviso-chegada[aria-invalid="true"], [data-linha-do-aviso] input[aria-invalid="true"]')?.focus());
+      const campo = document.querySelector<HTMLElement>('#aviso-fornecedor[aria-invalid="true"], #aviso-chegada[aria-invalid="true"], [data-linha-do-aviso] input[aria-invalid="true"]');
+      campo?.focus();
+      campo?.scrollIntoView?.({ block: "center" });
       return;
     }
-    send.mutate();
+    flushSync(() => setIndo(true));
+    send.mutate(undefined, { onSettled: () => setIndo(false) });
   }
 
   async function addFiles(list: FileList | null) {
@@ -743,18 +748,20 @@ function ShipmentForm({ stock, overview, initial, onClose }: { stock: PortalStoc
             {newProducts ? <SummaryRow label="Produtos novos" value={integer.format(newProducts)} /> : null}
             {pendingCodes ? <SummaryRow label="Código a definir" value={integer.format(pendingCodes)} /> : null}
           </dl>
-          {/* O gerúndio de cada passo aos 300 ms, sem desabilitar; travado enquanto a nota é lida (parte 13f). */}
-          {send.isError ? (
-            <p role="alert" className="mt-3 rounded-lg bg-destructive-soft px-3 py-2 text-sm text-destructive-soft-foreground">
-              {send.error.message || "Não foi possível enviar o aviso. Tente de novo."}
-            </p>
-          ) : null}
+          <div className="mt-3 min-h-5">
+            {send.isError ? (
+              <p role="alert" className="rounded-lg bg-destructive-soft px-3 py-2 text-sm text-destructive-soft-foreground">
+                {send.error.message || "Não foi possível enviar o aviso. Tente de novo."}
+              </p>
+            ) : null}
+          </div>
           <BotaoDeAcao
             className="mt-4 w-full rounded-xl"
-            estado={busy ? "andamento" : "repouso"}
+            naHora
+            estado={indo || busy ? "andamento" : "repouso"}
             rotulo="Enviar aviso"
-            andamento={progress ?? "Enviando o aviso…"}
-            bloqueado={!busy && (vazio || reading || preparing)}
+            andamento={progress ?? "Enviando…"}
+            bloqueado={!indo && !busy && (reading || preparing)}
             onClick={submit}
           />
           <p className="mt-3 text-xs leading-5 text-muted-foreground">
@@ -1013,7 +1020,7 @@ function InvoiceReview({
   const title = [reading.supplier, reading.invoice_number && `NF ${reading.invoice_number}`].filter(Boolean).join(" · ");
   return (
     <Dialog open onOpenChange={(open) => (open ? null : onCancel())}>
-      <DialogContent className="max-h-[90vh] overflow-hidden sm:max-w-[860px]">
+      <DialogContent className="max-h-[90dvh] overflow-hidden sm:max-w-[860px]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Sparkles className="h-5 w-5 text-agent-accent" />
@@ -1024,7 +1031,7 @@ function InvoiceReview({
             {draft.length} {draft.length === 1 ? "item" : "itens"}. Confira a quantidade e, se souber, o código do item. Sem código, a Dutelog define na conferência pela etiqueta. A leitura automática pode errar.
           </DialogDescription>
         </DialogHeader>
-        <div className="max-h-[52vh] overflow-y-auto rounded-xl border border-border">
+        <div className="max-h-[52dvh] overflow-y-auto rounded-xl border border-border">
           <table className="w-full text-sm">
             <thead className="sticky top-0 bg-muted/60 text-xs text-muted-foreground">
               <tr>

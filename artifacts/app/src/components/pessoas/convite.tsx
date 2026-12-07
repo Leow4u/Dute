@@ -145,7 +145,7 @@ function FormularioDoConvite({ pedido, onFechar, clientes, actorRole, onCriado }
     : "Convidar para a equipe";
 
   return (
-    <DialogContent aria-describedby={undefined} className="max-h-[90vh] overflow-y-auto sm:max-w-[600px]" ocupado={createInvite.isPending}>
+    <DialogContent aria-describedby={undefined} className="max-h-[90dvh] overflow-y-auto sm:max-w-[600px]" ocupado={createInvite.isPending}>
       <DialogHeader>
         <DialogTitle className="text-xl font-extrabold tracking-tight">{titulo}</DialogTitle>
       </DialogHeader>

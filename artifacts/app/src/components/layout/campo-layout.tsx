@@ -85,7 +85,7 @@ export default function CampoLayout({ children }: { children: ReactNode }) {
 
   return (
     <FilaDoCampoProvider>
-      <div data-interface-interna="campo" className="flex min-h-dvh flex-col bg-background">
+      <div data-interface-interna="campo" className="flex h-dvh flex-col overflow-y-auto overscroll-contain bg-background">
         <header className="sticky top-0 z-20 border-b border-border bg-card">
           <div className="mx-auto flex h-14 w-full max-w-xl items-center justify-between gap-3 px-4">
             <Link href={ROTA_CAMPO} className="flex items-center gap-2 rounded focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-foco">
@@ -96,7 +96,7 @@ export default function CampoLayout({ children }: { children: ReactNode }) {
           </div>
           <AvisoDaFila />
         </header>
-        <main className="mx-auto w-full max-w-xl flex-1 px-4 py-5">{children}</main>
+        <main className="mx-auto w-full max-w-xl flex-1 py-5 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(1.25rem+env(safe-area-inset-bottom))]">{children}</main>
       </div>
     </FilaDoCampoProvider>
   );

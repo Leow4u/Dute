@@ -158,7 +158,7 @@ export function ItensDoEventoDialogo({
 
   return (
     <Dialog open onOpenChange={(aberto) => (aberto ? undefined : onFechar())}>
-      <DialogContent rotuloDoFechar="Fechar a lista de itens" className="flex max-h-[90vh] max-w-4xl flex-col gap-0 overflow-hidden p-0">
+      <DialogContent rotuloDoFechar="Fechar a lista de itens" className="flex max-h-[90dvh] max-w-4xl flex-col gap-0 overflow-hidden p-0">
         <DialogHeader className="border-b border-border px-5 pb-3.5 pt-4 pr-14">
           <DialogTitle>Itens do evento · {edicao.event_name}</DialogTitle>
           <DialogDescription>{resumoComValor(itens, doEstoque)}</DialogDescription>

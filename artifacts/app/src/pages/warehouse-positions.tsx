@@ -642,7 +642,7 @@ export default function WarehousePositionsPage() {
       ) : null}
 
       <Dialog open={formOpen} ocupado={save.isPending} onOpenChange={setFormOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
           <form onSubmit={submitForm} className="flex flex-col gap-4">
             <DialogHeader>
               <DialogTitle>{editing ? `Editar posição ${editing.code}` : "Nova posição"}</DialogTitle>
