@@ -1,4 +1,4 @@
-import { localDepotSettings } from "./domain/local-depot-access.js";
+import { depotPortalFlags } from "./domain/local-depot-access.js";
 import type { CallableRequest } from "firebase-functions/https";
 import type { Firestore } from "firebase-admin/firestore";
 import {
@@ -27,11 +27,11 @@ export function customerStockHandlers<P extends StockActor>(
       return db.runTransaction(async (tx) => {
         const registry = await authorizedStockRegistry(tx, db, actor, request.data?.customer_code);
         const customer = actor.role === "cliente" ? actor.customer_code! : request.data.customer_code!;
+        const visible = new Set(registry.stocks.map(stock => stock.stock_id));
         return {
           ...registry,
           stocks: await Promise.all(registry.stocks.map(async stock => {
-            const settings = await localDepotSettings(tx, db, customer, stock.stock_id);
-            return settings.enabled ? { ...stock, local_depot_enabled: true } : stock;
+            return { ...stock, ...await depotPortalFlags(tx, db, customer, stock.stock_id, visible) };
           })),
         };
       });

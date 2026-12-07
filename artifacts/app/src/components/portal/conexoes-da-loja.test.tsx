@@ -3,6 +3,9 @@ import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Route, Router, Switch } from "wouter";
+import { memoryLocation } from "wouter/memory-location";
+import { PortalStockProvider, usePortalStock } from "@/lib/portal/stock-context";
 import { Anunciador } from "@/lib/carregando/anunciador";
 import type { ConexaoDaLoja } from "@/lib/portal/conexoes-da-loja";
 import { ConexoesDaLoja } from "./conexoes-da-loja";
@@ -51,6 +54,12 @@ const status = (
 });
 
 let root: Root, dom: HTMLDivElement, cache: QueryClient;
+let stocks: { stock_id: string; name: string; local_depot_enabled?: boolean; shop_depot_stock_id?: string }[];
+const central = { stock_id: "store", name: "STORE" };
+function BalanceSelection() {
+  const { stock } = usePortalStock();
+  return <div>Saldo do depósito {stock?.name}</div>;
+}
 const trigger = () =>
   document.body.querySelector<HTMLButtonElement>(
     'button[aria-label="Conexões da loja"]',
@@ -77,11 +86,19 @@ async function click(label: string) {
 type Notice = ComponentProps<typeof ConexoesDaLoja>["notice"];
 async function mount(result: ConexaoDaLoja, notice?: Notice) {
   api.getStoreConnection.mockResolvedValue(result);
+  const location = memoryLocation({ path: "/portal/estoque" });
   await act(async () =>
     root.render(
       <QueryClientProvider client={cache}>
         <Anunciador />
-        <ConexoesDaLoja {...props} notice={notice} />
+        <Router hook={location.hook}>
+          <PortalStockProvider uid={props.uid} customer={props.customer} enabled>
+            <Switch>
+              <Route path="/portal/estoque/loja"><BalanceSelection /></Route>
+              <Route><ConexoesDaLoja {...props} notice={notice} /></Route>
+            </Switch>
+          </PortalStockProvider>
+        </Router>
       </QueryClientProvider>,
     ),
   );
@@ -120,6 +137,9 @@ async function escape() {
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.resetAllMocks();
+  sessionStorage.clear();
+  stocks = [{ ...central, local_depot_enabled: true, shop_depot_stock_id: central.stock_id }];
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ managed: true, stocks }))));
   api.listStoreConnectionDeposits.mockResolvedValue({ deposits: [local] });
   cache = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   dom = document.createElement("div");
@@ -130,6 +150,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   cache.clear();
   dom.remove();
+  vi.unstubAllGlobals();
 });
 describe("Conexões da loja no catálogo", () => {
   it.each([
@@ -184,6 +205,27 @@ describe("Conexões da loja no catálogo", () => {
     expect(api.listStoreConnectionDeposits).not.toHaveBeenCalled();
     await escape();
     await wait(() => document.activeElement === openedWith);
+  });
+  it("abre o saldo exatamente no destino vinculado ao STORE", async () => {
+    stocks = [
+      { ...central, shop_depot_stock_id: "predio" },
+      { stock_id: "outro", name: "Outro destino", local_depot_enabled: true },
+      { stock_id: "predio", name: "LOCAL", local_depot_enabled: true },
+    ];
+    await mount(status("linked", false));
+    await open();
+    const link = dialog()!.querySelector<HTMLAnchorElement>('a[href="/portal/estoque/loja"]');
+    expect(link?.textContent).toContain("Ver saldo");
+    await act(async () => link!.click());
+    await wait(() => dom.textContent?.includes("Saldo do depósito LOCAL"));
+  });
+  it("o gerente que só acessa o STORE conserva a gestão da conexão sem o atalho para o saldo", async () => {
+    stocks = [central];
+    await mount(status("linked"));
+    await open();
+    expect(dialog()!.querySelector('a[href="/portal/estoque/loja"]')).toBeNull();
+    await click("Gerenciar");
+    expect(button("Reconectar")).toBeDefined();
   });
   it("abre o retorno da autorização e só vincula o depósito escolhido após testar o SKU interno", async () => {
     const notice = {

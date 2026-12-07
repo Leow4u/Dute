@@ -10,7 +10,7 @@ import { HttpsError } from "firebase-functions/https";
 import { managedShopSecret } from "./bling-connection-provider-vault.js";
 import { type StockActor, stockIdOf } from "./customer-stocks.js";
 import {
-  assertLocalDepot,
+  assertStockConnectionReader,
   assertStockConnectionManager,
   localDocumentId,
   localStockRef,
@@ -151,7 +151,7 @@ export function createStockConnectionService(
     const { customer_code: customer, stock_id: stock } = scope;
     const access = manage
       ? await assertStockConnectionManager(tx, db, actor, customer, stock)
-      : await assertLocalDepot(tx, db, actor, customer, stock, "read");
+      : await assertStockConnectionReader(tx, db, actor, customer, stock);
     if (!supportsLocalShopMirror(customer, stock))
       throw new HttpsError(
         "failed-precondition",

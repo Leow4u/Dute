@@ -4,6 +4,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
+import { memoryLocation } from "wouter/memory-location";
+import { PortalStockProvider } from "@/lib/portal/stock-context";
 import type { LocalDepot, LocalDepotItem } from "@/lib/portal/deposito-local";
 import {
   ClienteRecebimentosLocais,
@@ -12,7 +14,12 @@ import {
   ClienteSaldoDaLoja,
 } from "./deposito-local";
 
-const session = vi.hoisted(() => ({ allowed: true, enabled: true }));
+const central = { stock_id: "store", name: "STORE", stock_connection_enabled: true };
+const local = { stock_id: "destino-72", name: "LOCAL", local_depot_enabled: true };
+type Stock = { stock_id: string; name: string; local_depot_enabled?: boolean; stock_connection_enabled?: boolean };
+let stocks: Stock[];
+const newLocation = () => memoryLocation({ path: "/portal/reposicoes", record: true });
+let location: ReturnType<typeof newLocation>;
 vi.mock("@/lib/auth", () => ({
   useAppUser: () => ({
     user: {
@@ -20,22 +27,6 @@ vi.mock("@/lib/auth", () => ({
       publicMetadata: { role: "cliente", customer_code: "Cliente teste" },
     },
   }),
-}));
-vi.mock("@/lib/portal/stock-context", () => ({
-  usePortalStock: () => {
-    const stock = {
-      id: "store",
-      name: "STORE",
-      localDepotEnabled: session.enabled,
-    };
-    return {
-      stock: session.allowed ? stock : null,
-      stocks: session.allowed ? [stock] : [],
-      accessKey: "grants-u1",
-      loading: false,
-      error: null,
-    };
-  },
 }));
 vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: () => undefined }),
@@ -91,8 +82,10 @@ async function mount(Page: typeof ClienteReposicoes) {
   await act(async () =>
     root.render(
       <QueryClientProvider client={client}>
-        <Router ssrPath="/portal/reposicoes">
-          <Page />
+        <Router hook={location.hook}>
+          <PortalStockProvider uid="u1" customer="Cliente teste" enabled>
+            <Page />
+          </PortalStockProvider>
         </Router>
       </QueryClientProvider>,
     ),
@@ -103,8 +96,8 @@ function apiReads(path: string) {
 }
 beforeEach(() => {
   depot = structuredClone(base);
-  session.allowed = true;
-  session.enabled = true;
+  stocks = [{ ...central, local_depot_enabled: true }];
+  location = newLocation();
   sessionStorage.clear();
   client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -113,6 +106,7 @@ beforeEach(() => {
   document.body.append(container);
   root = createRoot(container);
   fetchMock.mockReset().mockImplementation(async (url: string) => {
+    if (url === "/api/client/stocks") return json({ managed: true, stocks });
     if (url.endsWith("local-depot")) return json(depot);
     if (url.endsWith("local-shop-balances"))
       return json({
@@ -132,15 +126,46 @@ afterEach(async () => {
 });
 
 describe("depósito local do estoque selecionado no portal", () => {
-  it("não consulta os dados quando o grant desaparece ou o recurso está desativado", async () => {
-    session.allowed = false;
+  it.each([ClienteSaldosPorLocal, ClienteReposicoes, ClienteRecebimentosLocais])(
+    "sai da tela local já aberta quando a pessoa perde o destino e conserva o STORE",
+    async (Page) => {
+      stocks = [central, local];
+      sessionStorage.setItem('dute.portal.estoque.["Cliente teste","u1"]', local.stock_id);
+      depot.stock_id = local.stock_id;
+      depot.shop_stock_id = central.stock_id;
+      await mount(Page);
+      await until(() => container.textContent!.includes("Estoque · LOCAL"));
+      expect(apiReads("/api/client/local-depot").map((call) => call[1].headers["x-stock-id"])).toEqual([local.stock_id]);
+      for (const call of apiReads("/api/client/local-shop-balances")) {
+        expect(call[1].headers["x-stock-id"]).toBe(central.stock_id);
+      }
+
+      stocks = [central];
+      await act(async () => { await client.invalidateQueries({ queryKey: ["portal-stock-access"] }); });
+      await until(() => location.history.at(-1) === "/portal/estoque");
+      expect(container.textContent).not.toContain("Estoque · LOCAL");
+      expect(apiReads("/api/client/local-depot")).toHaveLength(1);
+    },
+  );
+  it("com acesso só ao LOCAL permite receber e repor, sem abrir a disponibilidade da origem ou o Bling", async () => {
+    stocks = [local];
+    depot.stock_id = local.stock_id;
+    depot.items[0].central_available = null;
+    depot.has_shop_mirror = false;
     await mount(ClienteSaldosPorLocal);
-    expect(container.textContent).toContain("Nenhum estoque liberado");
-    session.allowed = true;
-    session.enabled = false;
-    await mount(ClienteSaldosPorLocal);
-    expect(container.textContent).toContain("Depósito local indisponível");
-    expect(fetchMock).not.toHaveBeenCalled();
+    await until(() => !!btn("Registrar saída para a loja"));
+    expect(container.textContent).not.toContain("Central disponível");
+    expect(container.textContent).not.toContain("Consultar loja no Bling");
+    expect(container.textContent).toContain("Depósito local");
+    expect(apiReads("/api/client/local-shop-balances")).toHaveLength(0);
+
+    await mount(ClienteReposicoes);
+    await until(() => !!btn("Revisar sugestão"));
+    await act(async () => btn("Revisar sugestão")!.click());
+    await act(async () => btn("Aprovar sugestão e solicitar")!.click());
+    await until(() => apiReads("/api/client/local-replenishments").length === 1);
+    const body = apiReads("/api/client/local-replenishments")[0][1].body;
+    expect(JSON.parse(body).stock_id).toBe(local.stock_id);
   });
   it("estoque sem espelho conserva saída manual, sem abrir Bling por link direto ou pela consulta de saldos", async () => {
     depot.has_shop_mirror = false;

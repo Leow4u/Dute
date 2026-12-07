@@ -192,10 +192,61 @@ describe("gerenciar estoques do cliente ativo", () => {
     await act(async () => checks[1]!.click());
     await clickText("Salvar configuração");
     expect(api.saveConfig).toHaveBeenCalledWith("BTG Pactual", {
+      expected_destination_stock_id: null,
       stock_id: "inst",
       enabled: true,
       operator_ids: ["ana"],
     });
+  });
+
+  it("vincula o destino pelo ID e usa seus acessos para operadores, preservando a gestão do Bling na origem", async () => {
+    api.config.mockResolvedValue({
+      stock_id: "store",
+      enabled: true,
+      operator_ids: ["ana"],
+      connection_manager_ids: ["bia"],
+    });
+    const open = document.querySelector<HTMLButtonElement>(
+      'button[aria-label="Configurar depósito local de STORE"]',
+    )!;
+    await act(async () => open.click());
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"] select')).toBeTruthy());
+    const dialog = document.querySelector('[role="dialog"]')!;
+    const destination = [...dialog.querySelectorAll<HTMLSelectElement>("select")].find(
+      (select) => select.labels?.[0]?.textContent?.includes("Estoque que recebe as reposições"),
+    )!;
+    await change(destination, "inst");
+    const [operators, managers] = dialog.querySelectorAll("fieldset");
+    expect(operators.textContent).toContain("INSTITUCIONAL");
+    expect(operators.textContent).not.toContain("Bia");
+    const ana = operators.querySelector("input")!;
+    expect(ana.checked).toBe(false);
+    expect(managers.querySelector<HTMLInputElement>("input:checked")?.closest("label")?.textContent).toContain("Bia");
+    await act(async () => ana.click());
+    await clickText("Salvar configuração");
+    expect(api.saveConfig).toHaveBeenCalledWith("BTG Pactual", {
+      stock_id: "store",
+      enabled: true,
+      operator_ids: ["ana"],
+      expected_destination_stock_id: null,
+      destination_stock_id: "inst",
+    });
+  });
+
+  it("abre a configuração existente na origem quando o admin começa pelo destino", async () => {
+    api.config.mockImplementation(async (_customer: string, id: string) => id === "inst"
+      ? { stock_id: "inst", source_stock_id: "store", enabled: false, operator_ids: [] }
+      : { stock_id: "store", destination_stock_id: "inst", enabled: true, operator_ids: [] });
+    const open = document.querySelector<HTMLButtonElement>(
+      'button[aria-label="Configurar depósito local de INSTITUCIONAL"]',
+    )!;
+    await act(async () => open.click());
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Configurar em STORE"));
+    expect(document.querySelector('[role="dialog"] form')).toBeNull();
+    await clickText("Configurar em STORE");
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"] form')).toBeTruthy());
+    expect(api.config).toHaveBeenCalledWith("BTG Pactual", "store");
+    expect(document.querySelector<HTMLSelectElement>('[role="dialog"] select')?.value).toBe("inst");
   });
 
   it("revoga a última pessoa e mantém o estoque", async () => {
@@ -241,6 +292,7 @@ describe("gerenciar estoques do cliente ativo", () => {
     await act(async () => ana!.click());
     await clickText("Salvar configuração");
     expect(api.saveConfig).toHaveBeenCalledWith("BTG Pactual", {
+      expected_destination_stock_id: null,
       stock_id: "store",
       enabled: true,
       operator_ids: ["ana"],

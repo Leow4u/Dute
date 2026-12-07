@@ -4,6 +4,7 @@ import { HttpsError } from "firebase-functions/https";
 import { DEFAULT_STOCK_ID, type StockActor } from "./customer-stocks.js";
 import {
   assertLocalDepot,
+  assertStockConnectionReader,
   localDocumentId,
   localStockRef,
   supportsLocalShopMirror,
@@ -91,7 +92,10 @@ export async function getLocalShopBalancesFor(
     reservation: Extract<Reservation, { connection: Connection }>;
   }): Promise<Reservation> {
     return db.runTransaction(async (tx) => {
-      await assertLocalDepot(tx, db, actor, customer, stock, "read");
+      const access = await assertStockConnectionReader(tx, db, actor, customer, stock);
+      if (access.destination_stock_id) {
+        await assertLocalDepot(tx, db, actor, customer, access.destination_stock_id, "read");
+      }
       if (!supportsLocalShopMirror(customer, stock))
         throw new HttpsError(
           "failed-precondition",

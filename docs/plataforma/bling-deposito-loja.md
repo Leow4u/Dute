@@ -10,7 +10,7 @@ na Dutelog e independe da disponibilidade do Bling.
 1. Em **Estoque → Gerenciar estoques**, a administração abre **Depósito local** do STORE do BTG, habilita o depósito e escolhe quem pode gerenciar a conexão. A pessoa precisa ter acesso ao STORE. Ver saldos, fazer pedidos e operar o depósito continuam com suas permissões próprias.
 2. No portal do cliente, essa pessoa abre **Estoque → STORE** e toca em **Conexões**, ao lado do título. No painel, seleciona **Bling → Conectar**. O navegador abre a página oficial do Bling. O responsável pela conta da loja autoriza o aplicativo a consultar produtos, depósitos e estoques.
 3. O Bling devolve a pessoa ao STORE na mesma guia. O servidor confere a autorização e a permissão atual. Escolha o depósito da **loja física** e um produto com o mesmo código comercial e variação nos dois sistemas. Teste a leitura e confirme o vínculo. O teste aceita um saldo real igual a zero.
-4. As pessoas liberadas para consultar o STORE passam a ver o saldo. Quem gerencia a conexão pode desconectá-la ou autorizar a conta novamente. Para validar com a loja, compare um SKU e tamanho com o mesmo depósito no ERP e confira a data da leitura após uma venda ou estorno já registrado.
+4. Com o STORE vinculado ao LOCAL, o acesso aos dois estoques permite comparar os saldos com a loja. Quem só tem acesso ao LOCAL pode consultar os recebimentos, as reposições e o saldo do depósito no prédio do BTG. A administração escolhe quais dessas pessoas também podem movimentá-lo. Para validar a leitura do Bling, compare um SKU e tamanho com o mesmo depósito no ERP e confira a data após uma venda ou estorno já registrado.
 
 A conexão pertence ao estoque e é independente da pessoa que autorizou. O primeiro provedor disponível é o Bling, no STORE do BTG. O catálogo e os pedidos permanecem disponíveis durante a configuração. O portal retorna ao mesmo estoque tanto no computador como no celular.
 
@@ -28,7 +28,7 @@ O ensaio de estoque em homologação registra os metadados visíveis desses dois
 ## Leitura e falhas
 
 A callable `getLocalShopBalances({ customer_code, stock_id })` autentica a
-pessoa e confere a ACL do STORE e a habilitação do depósito local. A função
+pessoa e confere a ACL do STORE, a habilitação do depósito e, quando há um estoque de destino vinculado, o acesso a esse destino. A função
 consulta os códigos da projeção `client_inventory` do estoque e relaciona os
 IDs às variantes por `GET /produtos`. Em seguida faz
 `GET /estoques/saldos/{idDeposito}` com esses IDs. O valor exibido vem de

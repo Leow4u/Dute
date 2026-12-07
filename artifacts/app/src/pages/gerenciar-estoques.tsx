@@ -303,7 +303,7 @@ function CustomerStocksPage({ code, name, furniture, pilot, finance }: { code: s
         </section>
       )}
       {billing && query.data && <FurnitureBillingAccess customer={code} users={query.data.users} stocks={query.data.stocks} close={() => setBilling(false)} />}
-      {localDepot && query.data && <LocalDepotDialog stock={localDepot} users={query.data.users} customerCode={code} close={() => setLocalDepot(null)} />}
+      {localDepot && query.data && <LocalDepotDialog key={localDepot.stock_id} openSource={setLocalDepot} stock={localDepot} stocks={query.data.stocks} users={query.data.users} customerCode={code} close={() => setLocalDepot(null)} />}
       {dialog && query.data && (
         <AccessDialog
           stock={dialog === "new" ? undefined : dialog}

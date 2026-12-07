@@ -2,6 +2,7 @@ import type { CallableRequest } from "firebase-functions/https";
 import type { Firestore } from "firebase-admin/firestore";
 import {
   assertLocalDepot,
+  incomingDepotSourceId,
   localDocumentId,
   saveLocalDepotConfig,
 } from "./domain/local-depot-access.js";
@@ -34,7 +35,7 @@ export function localDepotHandlers(
     async config(request: CallableRequest<Record<string, unknown>>) {
       const { actor, scope } = await context(request);
       return db.runTransaction(async (tx) => {
-        const { stock_id, enabled, operator_ids, connection_manager_ids, destination_state } =
+        const { stock_id, enabled, operator_ids, connection_manager_ids, destination_state, destination_stock_id } =
           await assertLocalDepot(
             tx,
             db,
@@ -43,11 +44,14 @@ export function localDepotHandlers(
             scope.stock_id,
             "manage",
           );
+        const source = await incomingDepotSourceId(tx, db, scope.customer_code, scope.stock_id);
         return {
           stock_id,
+          ...(source && { source_stock_id: source }),
           enabled,
           operator_ids,
           destination_state,
+          destination_stock_id,
           ...(connection_manager_ids !== undefined
             ? { connection_manager_ids }
             : {}),
@@ -66,6 +70,8 @@ export function localDepotHandlers(
         data.connection_manager_ids,
         data.expected_connection_manager_ids,
         data.destination_state,
+        data.destination_stock_id,
+        data.expected_destination_stock_id,
       );
     },
     async policy(request: CallableRequest<Record<string, unknown>>) {

@@ -9,7 +9,7 @@ import {
   Store,
   Warehouse,
 } from "lucide-react";
-import { Link, useLocation, useSearch } from "wouter";
+import { Link, Redirect, useLocation, useSearch } from "wouter";
 import { RecebimentoLocal } from "@/components/estoque-local/recebimento-local";
 import {
   filtrarItens,
@@ -155,16 +155,7 @@ function DepotPage({ page }: { page: Page }) {
       </Frame>
     );
   }
-  if (!access.stock.localDepotEnabled) {
-    return (
-      <Frame page={page} stock={access.stock.name}>
-        <EmptyModuleState
-          title="Depósito local indisponível"
-          description="Consulte os itens pelo menu Estoque."
-        />
-      </Frame>
-    );
-  }
+  if (!access.stock.localDepotEnabled) return <Redirect to="/portal/estoque" replace />;
   return (
     <ActiveDepot
       key={JSON.stringify([
@@ -388,10 +379,11 @@ function DepotContent({
     page === "receipts" || page === "requests" ? params.get("receber") : null;
   const hasShop = depot.has_shop_mirror === true;
   const shopEnabled = hasShop && (page === "shop" || page === "balances");
-  const shopKey = ["local-shop-balances", customer, stock.id, uid, grants];
+  const shopStockId = depot.shop_stock_id ?? stock.id;
+  const shopKey = ["local-shop-balances", customer, shopStockId, uid, grants];
   const shop = useQuery({
     queryKey: shopKey,
-    queryFn: () => getLocalShopBalances(customer, stock.id),
+    queryFn: () => getLocalShopBalances(customer, shopStockId),
     enabled: shopEnabled,
     staleTime: 60_000,
     refetchOnWindowFocus: false,
@@ -512,6 +504,7 @@ function DepotContent({
     );
   }
   if (page === "balances") {
+    const showCentral = depot.items.some((item) => item.central_available != null);
     const sent = issuedSinceSnapshot(depot.issues, snapshot?.last_read_at);
     const toShop = depot.items
       .map((item) => ({
@@ -542,13 +535,13 @@ function DepotContent({
             title="Saldos por item"
             items={depot.items}
             head={[
-              "Central disponível",
+              ...(showCentral ? ["Central disponível"] : []),
               "Depósito local",
               "Em trânsito",
               ...(hasShop ? ["Loja · Bling"] : []),
             ]}
             values={(item) => [
-              item.central_available,
+              ...(showCentral ? [item.central_available ?? "—"] : []),
               item.local_on_hand,
               item.in_transit_qty,
               ...(hasShop
