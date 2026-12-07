@@ -285,12 +285,12 @@ describe("carteira de orçamentos", () => {
 
   it("distingue carteira vazia, etapa vazia e busca sem resultado", () => {
     const vazio = { visiveis: [], selecionado: null };
-    expect(tela({ ...vazio, itens: [] }).querySelector('[role="status"]')?.textContent).toBe("Nenhum orçamento");
+    expect(tela({ ...vazio, itens: [] }).querySelector('section[aria-label="Orçamentos"] h2')?.textContent).toBe("Nenhum orçamento");
     const etapa = tela({ ...vazio, itens: ITENS.slice(0, 2), segmento: "para_aprovar" });
-    expect(etapa.querySelector('[role="status"]')?.textContent).toContain("Nenhum orçamento para aprovar");
+    expect(etapa.querySelector('section[aria-label="Orçamentos"] h2')?.textContent).toBe("Nenhum orçamento para aprovar");
     expect(controle(etapa, "Ver todos os 2 orçamentos")).toBeDefined();
     const busca = tela({ ...vazio, busca: "zzz" });
-    expect(busca.querySelector('[role="status"]')?.textContent).toContain("Nenhum resultado para esta busca");
+    expect(busca.querySelector('section[aria-label="Orçamentos"] h2')?.textContent).toBe("Nenhum resultado para esta busca");
     expect(controle(busca, "Limpar busca")).toBeDefined();
   });
 
