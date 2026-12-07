@@ -81,6 +81,22 @@ describe("payload do cadastro", () => {
     assert.throws(() => create({ code: "Itaú", sku_prefix: "ITAU" }), /Código e nome/);
   });
 
+  it("sem wms a sigla pode ficar de fora; com wms continua obrigatória", () => {
+    const sem = create({ code: "IRIS", name: "Ateliê Íris", modules: ["operacao"] });
+    assert.equal(Object.prototype.hasOwnProperty.call(sem, "sku_prefix"), false);
+    assert.deepEqual(sem.modules, ["operacao"]);
+    assert.throws(() => create({ code: "IRIS", name: "Ateliê Íris", modules: ["wms"] }), /Informe a sigla/);
+    assert.equal(create({ code: "IRIS", name: "Ateliê Íris", modules: ["operacao"], sku_prefix: "IRIS" }).sku_prefix, "IRIS");
+    const apagada = buildCustomerPayload({
+      action: "update",
+      data: { sku_prefix: "  ", modules: ["operacao"] },
+      before: { code: "IRIS", name: "Ateliê Íris", sku_prefix: "IRIS", modules: ["operacao"] },
+      documentId: "IRIS",
+      actorUid: actor,
+    });
+    assert.equal(Object.prototype.hasOwnProperty.call(apagada, "sku_prefix"), false);
+  });
+
   it("update mantém o que não veio e não deixa trocar o código", () => {
     const before = { code: "BTG Pactual", name: "BTG Pactual", sku_prefix: "BTG", operation_template: "uniformes", status: "active", portal_status: "active" };
     const payload = buildCustomerPayload({ action: "update", data: { name: "BTG Pactual S.A.", notes: "nova" }, before, documentId: "BTG_Pactual", actorUid: actor });

@@ -153,10 +153,10 @@ export default function SettingsCustomers() {
     ]);
 
   const create = useMutation({
-    mutationFn: async (form: CustomerForm) => {
+    mutationFn: async ({ form, siglaDigitada }: { form: CustomerForm; siglaDigitada: boolean }) => {
       await apiJson("/api/customers", {
         method: "POST",
-        body: JSON.stringify(customerPayload(form, "create", { modules: PLATAFORMA_LIBERADA })),
+        body: JSON.stringify(customerPayload(form, "create", { modules: PLATAFORMA_LIBERADA, siglaDigitada })),
       });
       return form.code.trim();
     },
@@ -289,7 +289,7 @@ export default function SettingsCustomers() {
         erro={create.isError ? humanApiError(create.error, "Não foi possível cadastrar o cliente.") : null}
         comModulos={PLATAFORMA_LIBERADA}
         fechar={() => setCreating(false)}
-        salvar={form => create.mutate(form)}
+        salvar={(form, siglaDigitada) => create.mutate({ form, siglaDigitada })}
       />
 
       <AlertDialog open={archiving !== null} ocupado={archive.isPending} onOpenChange={(open) => !open && setArchiving(null)}>
