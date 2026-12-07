@@ -140,6 +140,24 @@ class NoindexHomologTest(unittest.TestCase):
         self.assertNotIn("X-Robots-Tag", (raiz / "deploy/cloud-run/nginx.conf").read_text(encoding="utf-8"))
         self.assertIn("Allow: /", (raiz / "artifacts/app/public/robots.txt").read_text(encoding="utf-8"))
 
+    def test_publicacao_aplica_noindex_apenas_na_homologacao(self) -> None:
+        workflow = (WORKFLOWS / "publicar.yml").read_text(encoding="utf-8")
+        condicional = r'(?ms)^          if \[ "\$AMBIENTE" = "homologacao" \]; then\n(.*?)^          fi$'
+        guardas = re.findall(condicional, workflow)
+        marca = "python3 tools/noindex_homolog.py"
+        self.assertEqual(workflow.count(marca), 1)
+        marcacao = [bloco for bloco in guardas if marca in bloco]
+        self.assertEqual(len(marcacao), 1)
+        self.assertNotIn("          else", marcacao[0])
+        nginx_marcado = 'cp "$RUNNER_TEMP/nginx-homolog.conf" "${STAGE_DIR}/deploy/cloud-run/nginx.conf"'
+        nginx_padrao = 'cp deploy/cloud-run/nginx.conf "${STAGE_DIR}/deploy/cloud-run/"'
+        self.assertEqual(workflow.count(nginx_marcado), 1)
+        copias = [bloco for bloco in guardas if nginx_marcado in bloco]
+        self.assertEqual(len(copias), 1)
+        homologacao, _, producao = copias[0].partition("          else\n")
+        self.assertIn(nginx_marcado, homologacao)
+        self.assertIn(nginx_padrao, producao)
+
     def test_o_script_marca_o_artefato_e_nao_a_producao(self) -> None:
         import tempfile
         from pathlib import Path
