@@ -225,9 +225,46 @@ async function hasDepotHistory(tx: Transaction, db: Firestore, customer: string,
   return history.some(result => !result.empty);
 }
 
+type DepotOperationSettings = Pick<Awaited<ReturnType<typeof localDepotSettings>>, "enabled" | "operator_ids" | "destination_state">;
+
+async function assertAvailableDepotDestination(
+  tx: Transaction, db: Firestore, customer: string, destination: string, operation: DepotOperationSettings,
+) {
+  await readCustomerStock(tx, db, customer, destination);
+  const target = await localDepotSettings(tx, db, customer, destination);
+  if (target.destination_stock_id || await incomingDepotSourceId(tx, db, customer, destination)) {
+    throw new HttpsError("failed-precondition", "O destino já possui um vínculo com outro estoque.");
+  }
+  if (await hasDepotHistory(tx, db, customer, destination)) {
+    throw new HttpsError("failed-precondition", "O depósito de destino possui histórico ou políticas de reposição próprios.");
+  }
+  if (supportsLocalShopMirror(customer, destination)) {
+    throw new HttpsError("failed-precondition", "O STORE do BTG administra a conexão da loja e deve permanecer como origem.");
+  }
+  const integrations = localStockRef(db, customer, destination).collection("local_integrations");
+  const [connected, oauth] = await Promise.all([
+    tx.get(integrations.where("enabled", "==", true).limit(1)),
+    tx.get(integrations.doc("bling_oauth")),
+  ]);
+  if (!connected.empty || oauth.get("state_hash") || oauth.get("processing_secret") || oauth.get("pending_secret")) {
+    throw new HttpsError("failed-precondition", "O destino possui uma conexão de loja ativa ou em andamento.");
+  }
+  if (!target.enabled) return;
+  if (!operation.enabled) {
+    throw new HttpsError("failed-precondition", "O destino está habilitado. Habilite o depósito de origem antes de vinculá-lo.");
+  }
+  if (target.operator_ids.some(uid => !operation.operator_ids.includes(uid))) {
+    throw new HttpsError("failed-precondition", "O destino possui operadores ausentes na configuração da origem.");
+  }
+  if (target.destination_state && target.destination_state !== operation.destination_state) {
+    throw new HttpsError("failed-precondition", "A UF configurada para o depósito de destino difere da UF da origem.");
+  }
+}
+
 /** Após autorização administrativa, altera ambas as pontas sem mover o livro existente nem alterar concessões. */
 export async function setLocalDepotDestinationInTransaction(
   tx: Transaction, db: Firestore, customer: string, stock: string, destination: string | null, expectedDestination: string | null,
+  operation?: DepotOperationSettings,
 ) {
   if (destination === stock) throw new HttpsError("invalid-argument", "Escolha um estoque de destino diferente da origem.");
   await readCustomerStock(tx, db, customer, stock);
@@ -241,12 +278,7 @@ export async function setLocalDepotDestinationInTransaction(
   }
   if (destination === previous) return;
   if (destination) {
-    await readCustomerStock(tx, db, customer, destination);
-    const target = await depotAtStock(tx, db, customer, destination);
-    if (target.incoming || target.own.enabled || target.own.destination_stock_id ||
-      await hasDepotHistory(tx, db, customer, destination)) {
-      throw new HttpsError("failed-precondition", "Este estoque já participa de outro depósito local.");
-    }
+    await assertAvailableDepotDestination(tx, db, customer, destination, operation ?? current.own);
   }
   // O histórico de uma relação explícita pertence ao seu destino, inclusive após uma desativação.
   if (previous && await hasDepotHistory(tx, db, customer, stock)) {
@@ -255,7 +287,7 @@ export async function setLocalDepotDestinationInTransaction(
   if (previous) tx.delete(sourceLink(db, customer, previous));
   if (destination) tx.create(sourceLink(db, customer, destination), { stock_id: stock });
   const config = localStockRef(db, customer, stock).collection("local_settings").doc("depot");
-  tx.set(config, { destination_stock_id: destination, enabled: current.own.enabled }, { merge: true });
+  tx.set(config, { destination_stock_id: destination, enabled: current.own.enabled, ...operation }, { merge: true });
   signalDepotChange(tx, db, customer);
 }
 
@@ -333,7 +365,7 @@ export async function saveLocalDepotConfig(
     }
     const destination = destinationStock === undefined ? current.destination_stock_id :
       destinationStock === null ? null : localDocumentId(destinationStock, "Estoque de destino");
-    if (enabled && !destination && (await tx.get(sourceLink(db, customer, stock))).exists)
+    if (await incomingDepotSourceId(tx, db, customer, stock))
       throw new HttpsError("failed-precondition", "Este estoque já recebe reposições de uma origem.");
     const validateMember = (uid: string, stockId: string) =>
       assertStockAccess(tx, db, { uid, role: "cliente", customer_code: customer }, customer, stockId);
@@ -342,7 +374,10 @@ export async function saveLocalDepotConfig(
       ...(managers ?? []).map(uid => validateMember(uid, stock)),
     ]);
     if (destination !== current.destination_stock_id) {
-      await setLocalDepotDestinationInTransaction(tx, db, customer, stock, destination, current.destination_stock_id);
+      await setLocalDepotDestinationInTransaction(tx, db, customer, stock, destination, current.destination_stock_id, {
+        enabled, operator_ids: ids,
+        destination_state: destinationState === undefined ? current.destination_state : destinationState,
+      });
     } else {
       signalDepotChange(tx, db, customer);
     }
