@@ -431,13 +431,31 @@ export function listaDeContratos(
   return itens.map(({ item }) => item);
 }
 
-/** O contrato da ficha: o da URL, quando existe; senão o primeiro do filtro. */
-export function contratoEscolhido(itens: readonly ItemDaLista[], todos: readonly Contrato[], id: string | null): Contrato | null {
+/**
+ * O contrato da ficha. Com id, o da lista ou o da URL (link para um
+ * encerrado). Sem id, no lg ou mais abre o primeiro do filtro; abaixo do
+ * lg não pré-seleciona. Lista vazia fecha o detalhe. Trocar o filtro tira
+ * o id: no celular a ficha some; no desktop volta o primeiro do filtro novo.
+ */
+export function contratoEscolhido(
+  itens: readonly ItemDaLista[],
+  todos: readonly Contrato[],
+  id: string | null,
+  telaLarga = true,
+): Contrato | null {
+  if (itens.length === 0) return null;
   if (id) {
+    const naLista = itens.find((item) => item.contrato.id === id);
+    if (naLista) return naLista.contrato;
     const daUrl = todos.find((contrato) => contrato.id === id);
     if (daUrl) return daUrl;
   }
-  return itens[0]?.contrato ?? null;
+  return telaLarga ? (itens[0]?.contrato ?? null) : null;
+}
+
+/** Só os dígitos, até o máximo: dia e prazo não aceitam vírgula nem letra. */
+export function soDigitos(valor: string, maximo = 4): string {
+  return valor.replace(/\D/g, "").slice(0, maximo);
 }
 
 // --- Ficha ------------------------------------------------------------------------------
@@ -707,12 +725,15 @@ export type FormAditivo = {
   observacao: string;
 };
 
-/** Formulário do próximo aditivo: o número seguinte e, na prorrogação, a vigência a partir do dia seguinte ao fim. */
-export function formNovoAditivo(contrato: Contrato, aditivos: readonly Aditivo[]): FormAditivo {
-  const numero = aditivos.reduce((maior, aditivo) => Math.max(maior, aditivo.numero), 0) + 1;
+/**
+ * Formulário do aditivo. O número fica em branco: a pessoa digita, o
+ * servidor recusa o que já está no histórico. Na prorrogação, a vigência
+ * sugerida começa no dia seguinte ao fim.
+ */
+export function formNovoAditivo(contrato: Contrato, _aditivos: readonly Aditivo[]): FormAditivo {
   const fim = contrato.dados.vigente_ate;
   return {
-    numero: String(numero),
+    numero: "",
     tipo: "prorrogacao",
     assinadoEm: "",
     vigenteDe: fim ? somarDias(fim, 1) : "",
@@ -735,36 +756,57 @@ export type AditivoDados = {
   observacao: string;
 };
 
-export type Conferido<T> = { ok: true; valor: T } | { ok: false; problema: string };
+export type Conferido<T> = { ok: true; valor: T } | { ok: false; problema: string; campo?: string };
 
-/** O aditivo do formulário, com as regras da callable (o servidor confere de novo). */
-export function aditivoDoForm(form: FormAditivo, aditivos: readonly Aditivo[]): Conferido<AditivoDados> {
-  const falha = (problema: string): Conferido<AditivoDados> => ({ ok: false, problema });
-  if (!/^\d{1,3}$/.test(form.numero.trim())) return falha("Número do aditivo: inteiro de 0 a 999.");
-  const numero = Number(form.numero.trim());
-  if (aditivos.some((aditivo) => aditivo.numero === numero)) return falha(`O aditivo ${numero} já está no histórico.`);
+export type ProblemaDeCampo = { campo: string; problema: string };
+
+/** Tudo o que o aditivo recusa, de uma vez (o diálogo mostra e foca o primeiro). */
+export function problemasDoAditivo(form: FormAditivo, aditivos: readonly Aditivo[]): ProblemaDeCampo[] {
+  const lista: ProblemaDeCampo[] = [];
+  const por = (campo: string, problema: string) => lista.push({ campo, problema });
+  const numeroTexto = form.numero.trim();
+  if (!/^\d{1,3}$/.test(numeroTexto)) por("aditivo-numero", "Número do aditivo: inteiro de 0 a 999.");
+  else if (aditivos.some((aditivo) => aditivo.numero === Number(numeroTexto))) {
+    por("aditivo-numero", `O aditivo ${numeroTexto} já está no histórico.`);
+  }
   const assinado = form.assinadoEm.trim();
-  if (assinado && !dataValida(assinado)) return falha("Data de assinatura inválida.");
+  if (assinado && !dataValida(assinado)) por("aditivo-assinado", "Data de assinatura inválida.");
 
   const comVigencia = ADITIVOS_COM_VIGENCIA.includes(form.tipo);
   const de = comVigencia ? form.vigenteDe.trim() : "";
   const ate = comVigencia ? form.vigenteAte.trim() : "";
   if (de || ate) {
-    if (!dataValida(de) || !dataValida(ate)) return falha("Vigência nova precisa de início e fim.");
-    if (diasEntre(de, ate) < 0) return falha("O fim da vigência vem antes do início.");
+    if (!dataValida(de) || !dataValida(ate)) por("aditivo-de", "Vigência nova precisa de início e fim.");
+    else if (diasEntre(de, ate) < 0) por("aditivo-ate", "O fim da vigência vem antes do início.");
   } else if (form.tipo === "prorrogacao") {
-    return falha("Prorrogação precisa da vigência nova.");
+    por("aditivo-de", "Prorrogação precisa da vigência nova.");
   }
 
-  const tabelas = form.tipo === "preco" ? Array.from(new Set(form.tabelaIds)) : [];
-  if (form.tipo === "preco" && tabelas.length === 0) return falha("Aditivo de preço liga ao menos uma tabela.");
+  if (form.tipo === "preco" && form.tabelaIds.length === 0) por("aditivo-tabelas", "Aditivo de preço liga ao menos uma tabela.");
 
   const nome = form.documentoNome.trim();
   const referencia = form.documentoReferencia.trim();
-  if (Boolean(nome) !== Boolean(referencia)) return falha("Documento: informe o nome e a referência.");
-  const observacao = form.observacao.trim();
-  if (observacao.length > 2000) return falha("Observação: até 2000 caracteres.");
+  if (Boolean(nome) !== Boolean(referencia)) {
+    por(nome ? "aditivo-doc-ref" : "aditivo-doc-nome", "Documento: informe o nome e a referência.");
+  }
+  if (form.observacao.trim().length > 2000) por("aditivo-observacao", "Observação: até 2000 caracteres.");
+  return lista;
+}
 
+/** O aditivo do formulário, com as regras da callable (o servidor confere de novo). */
+export function aditivoDoForm(form: FormAditivo, aditivos: readonly Aditivo[]): Conferido<AditivoDados> {
+  const achados = problemasDoAditivo(form, aditivos);
+  if (achados.length) {
+    return { ok: false, problema: achados.map((item) => item.problema).join(" "), campo: achados[0].campo };
+  }
+  const numero = Number(form.numero.trim());
+  const assinado = form.assinadoEm.trim();
+  const comVigencia = ADITIVOS_COM_VIGENCIA.includes(form.tipo);
+  const de = comVigencia ? form.vigenteDe.trim() : "";
+  const ate = comVigencia ? form.vigenteAte.trim() : "";
+  const tabelas = form.tipo === "preco" ? Array.from(new Set(form.tabelaIds)) : [];
+  const nome = form.documentoNome.trim();
+  const referencia = form.documentoReferencia.trim();
   return {
     ok: true,
     valor: {
@@ -775,7 +817,7 @@ export function aditivoDoForm(form: FormAditivo, aditivos: readonly Aditivo[]): 
       vigente_ate: ate || null,
       tabela_ids: tabelas,
       documento: nome ? { nome, referencia } : null,
-      observacao,
+      observacao: form.observacao.trim(),
     },
   };
 }
@@ -905,35 +947,35 @@ function diasDoCampo(valor: string, rotulo: string): Conferido<number | null> {
 
 /** Os dados do contrato do formulário, com as regras de CONTRATO_DADOS (o servidor confere de novo). */
 export function contratoDoForm(form: FormContrato): Conferido<ContratoDados> {
-  const falha = (problema: string): Conferido<ContratoDados> => ({ ok: false, problema });
+  const falha = (problema: string, campo: string): Conferido<ContratoDados> => ({ ok: false, problema, campo });
   const customerCode = form.customerCode.trim();
-  if (!customerCode) return falha("Escolha o cliente.");
+  if (!customerCode) return falha("Escolha o cliente.", "contrato-cliente");
   const nome = form.nome.trim();
-  if (!nome) return falha("Informe o nome do contrato.");
-  if (nome.length > 160) return falha("Nome: até 160 caracteres.");
+  if (!nome) return falha("Informe o nome do contrato.", "contrato-nome");
+  if (nome.length > 160) return falha("Nome: até 160 caracteres.", "contrato-nome");
 
   const numeros = form.numeros
     .map((item) => ({ tipo: item.tipo, numero: item.numero.trim() }))
     .filter((item) => item.numero);
   const de = form.vigenteDe.trim();
-  if (!dataValida(de)) return falha("Informe o início da vigência.");
+  if (!dataValida(de)) return falha("Informe o início da vigência.", "contrato-de");
   const ate = form.semPrazo ? null : form.vigenteAte.trim();
-  if (ate !== null && !dataValida(ate)) return falha("Informe o fim da vigência ou marque prazo indeterminado.");
-  if (ate !== null && diasEntre(de, ate) < 0) return falha("O fim da vigência vem antes do início.");
+  if (ate !== null && !dataValida(ate)) return falha("Informe o fim da vigência ou marque prazo indeterminado.", "contrato-ate");
+  if (ate !== null && diasEntre(de, ate) < 0) return falha("O fim da vigência vem antes do início.", "contrato-ate");
 
   const aviso = diasDoCampo(form.avisoDias, "Aviso");
-  if (!aviso.ok) return falha(aviso.problema);
+  if (!aviso.ok) return falha(aviso.problema, "contrato-aviso");
   const oposicao = form.renovacao === "automatica" ? diasDoCampo(form.oposicaoDias, "Oposição") : ({ ok: true, valor: null } as const);
-  if (!oposicao.ok) return falha(oposicao.problema);
+  if (!oposicao.ok) return falha(oposicao.problema, "contrato-oposicao");
 
   let indice: string | null = null;
   let dataBase: string | null = null;
   if (form.reajuste === "indice") {
     indice = form.indice.trim() || null;
-    if (!indice) return falha("Informe o índice do reajuste (ex.: IPCA).");
-    if (indice.length > 40) return falha("Índice: até 40 caracteres.");
+    if (!indice) return falha("Informe o índice do reajuste (ex.: IPCA).", "contrato-indice");
+    if (indice.length > 40) return falha("Índice: até 40 caracteres.", "contrato-indice");
     dataBase = dataBaseDaTela(form.dataBase);
-    if (!dataBase) return falha("Data-base do reajuste: dia/mês (ex.: 01/07).");
+    if (!dataBase) return falha("Data-base do reajuste: dia/mês (ex.: 01/07).", "contrato-data-base");
   }
 
   const regimes = form.regimes
@@ -941,10 +983,10 @@ export function contratoDoForm(form: FormContrato): Conferido<ContratoDados> {
     .filter((item) => item.servico);
   const servicos = regimes.map((item) => item.servico.toLocaleLowerCase("pt-BR"));
   const repetido = regimes.find((_, index) => servicos.indexOf(servicos[index]) !== index);
-  if (repetido) return falha(`Serviço repetido nos regimes: ${repetido.servico}.`);
+  if (repetido) return falha(`Serviço repetido nos regimes: ${repetido.servico}.`, "contrato-servico-0");
 
   const prazoPerda = diasDoCampo(form.prazoPerdaDias, "Prazo de perda");
-  if (!prazoPerda.ok) return falha(prazoPerda.problema);
+  if (!prazoPerda.ok) return falha(prazoPerda.problema, "contrato-prazo-perda");
 
   let faixas: FaixaPagamento[] = [];
   let diasDoPagamento: number | null = null;
@@ -952,28 +994,28 @@ export function contratoDoForm(form: FormContrato): Conferido<ContratoDados> {
   if (form.pagamento === "faixas_do_dia_da_nf") {
     const lidas = form.faixas.map((faixa) => ({ de: Number(faixa.de), ate: Number(faixa.ate), dia: Number(faixa.dia), mes: faixa.mes }));
     const fora = lidas.findIndex((faixa) => [faixa.de, faixa.ate, faixa.dia].some((dia) => !Number.isInteger(dia) || dia < 1 || dia > 31));
-    if (fora >= 0) return falha(`Faixa ${fora + 1}: dias de 1 a 31.`);
+    if (fora >= 0) return falha(`Faixa ${fora + 1}: dias de 1 a 31.`, `contrato-faixa-de-${fora}`);
     const problema = problemaDasFaixas(lidas);
-    if (problema) return falha(problema);
+    if (problema) return falha(problema, "contrato-faixa-de-0");
     faixas = lidas;
   } else if (form.pagamento === "dias_apos_nf") {
     const dias = diasDoCampo(form.pagamentoDias, "Pagamento");
-    if (!dias.ok) return falha(dias.problema);
-    if (dias.valor === null) return falha("Informe os dias depois da NF.");
+    if (!dias.ok) return falha(dias.problema, "contrato-pagamento-dias");
+    if (dias.valor === null) return falha("Informe os dias depois da NF.", "contrato-pagamento-dias");
     diasDoPagamento = dias.valor;
   } else {
     textoDoPagamento = form.pagamentoTexto.trim() || null;
-    if (!textoDoPagamento) return falha("Descreva a regra de pagamento.");
+    if (!textoDoPagamento) return falha("Descreva a regra de pagamento.", "contrato-pagamento-texto");
   }
 
   const codigo = form.codigoServico.trim();
-  if (codigo && !/^\d{3,5}$/.test(codigo)) return falha("Código de serviço: 3 a 5 algarismos (ex.: 1602).");
+  if (codigo && !/^\d{3,5}$/.test(codigo)) return falha("Código de serviço: 3 a 5 algarismos (ex.: 1602).", "contrato-codigo");
 
   const documentos = form.documentos
     .map((item) => ({ nome: item.nome.trim(), referencia: item.referencia.trim() }))
     .filter((item) => item.nome || item.referencia);
   const incompleto = documentos.findIndex((item) => !item.nome || !item.referencia);
-  if (incompleto >= 0) return falha(`Documento ${incompleto + 1}: informe o nome e a referência.`);
+  if (incompleto >= 0) return falha(`Documento ${incompleto + 1}: informe o nome e a referência.`, `contrato-doc-nome-${incompleto}`);
 
   return {
     ok: true,

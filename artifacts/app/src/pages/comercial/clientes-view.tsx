@@ -254,6 +254,7 @@ function LinhaDoCadastro({
   return (
     <button
       type="button"
+      id={`cadastro-${cadastro.id}`}
       aria-pressed={ativo}
       onClick={() => onSelecionar(cadastro.id)}
       className={cn(

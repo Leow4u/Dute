@@ -43,6 +43,7 @@ import { cn } from "@/lib/utils";
 export type AcoesDosContratos = {
   novoContrato: () => void;
   editar: () => void;
+  encerrar: () => void;
   registrarAditivo: () => void;
   adicionarTabela: () => void;
 };
@@ -296,13 +297,18 @@ function Cabecalho({ contrato, cliente, aditivos, hoje, ocupado, acoes, somenteL
           </div>
         </div>
         {somenteLeitura ? null : (
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" onClick={acoes.editar} disabled={ocupado}>
+          <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+            <Button type="button" variant="outline" size="lg" className="min-h-11" onClick={acoes.editar} disabled={ocupado}>
               <Pencil aria-hidden="true" />
               Editar
             </Button>
-            {/* O número do aditivo sai do histórico: espera os aditivos serem lidos. */}
-            <Button type="button" onClick={acoes.registrarAditivo} disabled={ocupado || !Array.isArray(aditivos)}>
+            {contrato.dados.status !== "encerrado" ? (
+              <Button type="button" variant="destructive" size="lg" className="min-h-11" onClick={acoes.encerrar} disabled={ocupado}>
+                Encerrar
+              </Button>
+            ) : null}
+            {/* O histórico do aditivo precisa estar lido para o diálogo abrir. */}
+            <Button type="button" size="lg" className="min-h-11" onClick={acoes.registrarAditivo} disabled={ocupado || !Array.isArray(aditivos)}>
               <Plus aria-hidden="true" />
               Registrar aditivo
             </Button>
@@ -579,7 +585,8 @@ export function ContratosView(props: ContratosViewProps) {
         <h1 className="mr-2 text-3xl font-extrabold tracking-tight">Contratos</h1>
       </header>
       {estado === "pronto" && props.leitura ? <FaixaAoVivo leitura={props.leitura} /> : null}
-      <div className="flex flex-col gap-5 xl:flex-row xl:items-start">
+      {/* No celular o detalhe fica no topo (Editar e Registrar aditivo na primeira tela); na larga, a lista à esquerda. */}
+      <div className="flex flex-col-reverse gap-5 xl:flex-row xl:items-start">
         <Lista {...props} />
         {estado === "pronto" && selecionado ? <Ficha {...props} selecionado={selecionado} /> : null}
       </div>

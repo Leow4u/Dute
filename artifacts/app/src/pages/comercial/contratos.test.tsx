@@ -75,8 +75,8 @@ describe("tabela criada na ficha do contrato", () => {
   it("na Armazenagem seleciona o contrato sem sair do faturamento", async () => {
     window.history.replaceState({}, "", "/faturamento/contratos");
     await act(async () => raiz.render(<ComercialContratosPage rotaBase="/faturamento/contratos" clienteCodigo="ITAU" />));
-    const contrato = container.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
-    expect(contrato).not.toBeNull();
+    const contrato = [...container.querySelectorAll<HTMLButtonElement>("button")].find((botao) => botao.textContent?.includes("Serviços Itaú"));
+    expect(contrato).toBeDefined();
     await act(async () => contrato!.click());
     expect(window.location.pathname).toBe("/faturamento/contratos");
     expect(window.location.search).toBe("?id=ct_itau");
@@ -106,6 +106,8 @@ describe("tabela criada na ficha do contrato", () => {
 
   it("grava pela callable, repete a mesma intenção após erro e mostra a tabela recebida pela leitura", async () => {
     await act(async () => raiz.render(<ComercialContratosPage />));
+    const linha = [...container.querySelectorAll<HTMLButtonElement>("button")].find((botao) => botao.textContent?.includes("Serviços Itaú"));
+    await act(async () => linha!.click());
     await clicar("Adicionar tabela");
     campo("tabela-nome", "LPU 2026");
     campo("tabela-codigo", "ITAU-26");
@@ -138,6 +140,8 @@ describe("tabela criada na ficha do contrato", () => {
 
   it("no Financeiro mantém as tabelas em leitura, sem abrir uma escrita", async () => {
     await act(async () => raiz.render(<ComercialContratosPage somenteLeitura />));
+    const linha = [...container.querySelectorAll<HTMLButtonElement>("button")].find((botao) => botao.textContent?.includes("Serviços Itaú"));
+    await act(async () => linha!.click());
     expect(document.querySelector('[aria-label="Tabelas de preço"]')).not.toBeNull();
     expect(container.textContent).not.toContain("Adicionar tabela");
     expect(estado.chamadas).toEqual([]);

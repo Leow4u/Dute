@@ -190,10 +190,10 @@ function Cabecalho({ agora, onNovo, onOrcarExecucao }: FilaViewProps) {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-3xl font-extrabold tracking-tight md:text-4xl">Orçamentos</h1>
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="outline" onClick={onOrcarExecucao}>
+          <Button type="button" variant="outline" className="min-h-11 md:min-h-0" onClick={onOrcarExecucao}>
             <FilePlus aria-hidden="true" />{ROTULO_DA_ACAO.orcar_execucao}
           </Button>
-          <Button type="button" variant="outline" className="border-foreground bg-foreground text-background hover:bg-foreground/90 active:bg-foreground/80" onClick={onNovo}>
+          <Button type="button" variant="outline" className="min-h-11 border-foreground bg-foreground text-background hover:bg-foreground/90 active:bg-foreground/80 md:min-h-0" onClick={onNovo}>
             <Plus aria-hidden="true" />Novo orçamento
           </Button>
         </div>
@@ -215,7 +215,7 @@ function Segmentos({ contagem, segmento, onSegmento, fichaAberta, estado }: Pick
           aria-pressed={etapa === segmento}
           onClick={() => onSegmento(etapa)}
           className={cn(
-            "inline-flex shrink-0 items-center gap-1 whitespace-nowrap border-b-2 px-0.5 py-3 text-xs font-bold focus-visible:-outline-offset-2 md:gap-2 md:px-3 md:text-sm",
+            "inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap border-b-2 px-0.5 py-3 text-xs font-bold focus-visible:-outline-offset-2 md:gap-2 md:px-3 md:text-sm",
             etapa === segmento ? "border-v3-marca text-foreground" : "border-transparent text-muted-foreground hover:bg-muted",
           )}
         >
@@ -224,7 +224,7 @@ function Segmentos({ contagem, segmento, onSegmento, fichaAberta, estado }: Pick
       ))}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button type="button" variant="ghost" size="sm" className={cn("mb-1 ml-auto", selecionadaNoMenu && "bg-muted")}>
+          <Button type="button" variant="ghost" size="sm" className={cn("mb-1 ml-auto min-h-11 md:min-h-0", selecionadaNoMenu && "bg-muted")}>
             <SlidersHorizontal aria-hidden="true" />
             {selecionadaNoMenu ? <>{SEGMENTO_ROTULO[segmento]}<Contador estado={estado}>{contagem[segmento]}</Contador></> : "Mais etapas"}
             <ChevronDown aria-hidden="true" />
@@ -335,15 +335,15 @@ function Lista(props: FilaViewProps & { total: number }) {
   return (
     <section aria-label="Orçamentos" className={cn("@container min-w-0 overflow-hidden rounded-lg border border-border bg-card", fichaAberta && "hidden lg:block")}>
       <div className="flex flex-wrap items-center justify-between gap-2 p-3 @lg:px-5 @lg:py-4">
-        <label className="relative min-w-42 max-w-96 flex-1">
+        <label className="relative min-w-0 basis-full @sm:min-w-42 @sm:max-w-96 @sm:flex-1">
           <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input type="search" data-busca-fila="" aria-label="Buscar orçamento" title="Buscar por cliente, serviço, número, nº legado ou referência" placeholder="Buscar orçamento"
-            value={busca} onChange={(event) => onBusca(event.target.value)} className="h-9 bg-background/50 pl-9 text-sm" />
+            value={busca} onChange={(event) => onBusca(event.target.value)} className="h-11 bg-background/50 pl-9 text-sm md:h-9" />
         </label>
         <label className="relative inline-flex max-w-full items-center text-xs font-bold">
           <ListFilter aria-hidden="true" className="pointer-events-none absolute left-1 size-3.5" />
           <select aria-label="Ordenar orçamentos" value={ordem} onChange={(event) => onOrdem(event.currentTarget.value as OrdemDaFila)}
-            className="min-h-9 max-w-full cursor-pointer appearance-none rounded-sm bg-card pr-5 pl-6">
+            className="min-h-11 max-w-full cursor-pointer md:min-h-9 appearance-none rounded-sm bg-card pr-5 pl-6">
             <option value="tempo">Tempo na etapa</option><option value="cliente">Cliente (A–Z)</option><option value="valor">Maior valor</option>
           </select>
           <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-1 size-3" />
@@ -452,7 +452,7 @@ function Ficha(props: FilaViewProps & { selecionado: ItemDaFila }) {
           )}
           {item.numeroLegado && <span className="text-xs text-muted-foreground">nº legado {item.numeroLegado}</span>}
         </div>
-        <Button type="button" data-voltar-fila="" size="sm" variant="ghost" onClick={onVoltar} className="ml-auto lg:hidden">
+        <Button type="button" data-voltar-fila="" size="sm" variant="ghost" onClick={onVoltar} className="ml-auto min-h-11 lg:hidden">
           <ArrowLeft aria-hidden="true" />Voltar
         </Button>
       </header>

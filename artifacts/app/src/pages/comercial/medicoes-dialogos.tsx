@@ -551,3 +551,31 @@ export function ContestarDialog({ aberto, ocupado, erro, onCancelar, onConfirmar
     </Dialog>
   );
 }
+
+/** Confirma a abertura no contrato que a pessoa escolheu, com o nome no título. */
+export function AbrirMedicaoDialog({
+  nome,
+  ocupado,
+  onVoltar,
+  onConfirmar,
+}: {
+  nome: string | null;
+  ocupado: boolean;
+  onVoltar: () => void;
+  onConfirmar: () => void;
+}) {
+  return (
+    <Dialog open={nome !== null} ocupado={ocupado} onOpenChange={(aberto) => { if (!aberto) onVoltar(); }}>
+      <DialogContent className="v3 max-w-md">
+        <DialogHeader>
+          <DialogTitle>{nome ? `Abrir medição ${nome}` : "Abrir medição"}</DialogTitle>
+        </DialogHeader>
+        <p className="text-sm font-semibold">{nome ? `A medição abre para ${nome}.` : "Escolha o contrato."}</p>
+        <DialogFooter className="gap-2">
+          <DialogCancelar onClick={onVoltar}>Voltar</DialogCancelar>
+          <BotaoDeAcao estado={ocupado ? "andamento" : "repouso"} bloqueado={ocupado || !nome} rotulo="Abrir medição" andamento="Abrindo a medição…" onClick={onConfirmar} />
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

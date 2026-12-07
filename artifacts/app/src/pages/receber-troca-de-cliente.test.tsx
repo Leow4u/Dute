@@ -95,7 +95,7 @@ async function servir(entrada: RequestInfo | URL) {
   }
   const corpo = avisosDoCliente
     ? avisos(url.searchParams.get("customer_code") ?? "")
-    : url.pathname === "/api/warehouse/ops"
+    : url.pathname === "/api/warehouse/ops" || url.pathname === "/api/warehouse/receber"
       ? { alerts: [], queues: { receiving: { key: "receiving", tasks: [{ id: "inb_4410", reference: "inb_4410", title: "NF 4410 · Confecções Sul", status: "planned", can_advance: true, exception_count: 0, customer_code: "BTG", items: [] }] } } }
       : { items: [] };
   return { ok: true, status: 200, json: async () => corpo, text: async () => JSON.stringify(corpo) };

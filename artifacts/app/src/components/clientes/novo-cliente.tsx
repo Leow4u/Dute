@@ -35,7 +35,7 @@ type Props = {
   erro: string | null;
   comModulos: boolean;
   fechar: () => void;
-  salvar: (form: CustomerForm) => void;
+  salvar: (form: CustomerForm, siglaEditada: boolean) => void;
 };
 
 const ids = {
@@ -87,7 +87,7 @@ const seta =
   "ml-auto size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none";
 
 function Formulario({ gravando, erro, comModulos, fechar, salvar }: Omit<Props, "aberto">) {
-  const [form, setForm] = useState(emptyCustomerForm);
+  const [form, setForm] = useState(() => emptyCustomerForm(comModulos));
   const [siglaEditada, setSiglaEditada] = useState(false);
   const [problema, setProblema] = useState<CustomerFormIssue | null>(null);
   const adicionais = useRef<HTMLDetailsElement>(null);
@@ -116,7 +116,7 @@ function Formulario({ gravando, erro, comModulos, fechar, salvar }: Omit<Props, 
     const elemento = event.currentTarget;
     const email = elemento.querySelector<HTMLInputElement>("#c-email");
     const falha =
-      customerFormIssue(form, "create") ??
+      customerFormIssue(form, "create", siglaEditada) ??
       (email?.validity.typeMismatch
         ? {
             field: "primary_contact_email" as const,
@@ -129,7 +129,7 @@ function Formulario({ gravando, erro, comModulos, fechar, salvar }: Omit<Props, 
       elemento.querySelector<HTMLElement>(`#${ids[falha.field]}`)?.focus();
       return;
     }
-    salvar(form);
+    salvar(form, siglaEditada);
   }
 
   return (
@@ -174,7 +174,7 @@ function Formulario({ gravando, erro, comModulos, fechar, salvar }: Omit<Props, 
               <Campo id="c-prefix" rotulo="Sigla do SKU" erro={mensagem("sku_prefix")} ajuda={sku}>
                 <Input
                   {...atributos("sku_prefix", sku)}
-                  required
+                  required={form.modules.includes("wms")}
                   value={form.sku_prefix}
                   maxLength={6}
                   className="font-mono uppercase"

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { MESES_PAGAMENTO, STATUS_CONTRATO, TIPOS_PAGAMENTO, TIPOS_REAJUSTE, TIPOS_RENOVACAO } from "@workspace/dominio";
+import { MESES_PAGAMENTO, TIPOS_PAGAMENTO, TIPOS_REAJUSTE, TIPOS_RENOVACAO } from "@workspace/dominio";
 import { Plus, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -32,6 +32,8 @@ import {
   TIPOS_NUMERO_CONTRATO,
   aditivoDoForm,
   contratoDoForm,
+  problemasDoAditivo,
+  soDigitos,
   formDoContrato,
   formNovoAditivo,
   periodoDaTabela,
@@ -45,6 +47,8 @@ import {
   type TabelaDoContrato,
 } from "@/lib/comercial/contratos";
 import { BotaoDeAcao } from "@/components/ui/botao-de-acao";
+
+import { CampoData, focarCampo } from "./campo-data";
 
 /**
  * Diálogos da aba Contratos: Registrar aditivo (recordAditivo) e Novo
@@ -64,7 +68,7 @@ type BaseProps = {
   onCancelar: () => void;
 };
 
-function Campo({ id, rotulo, children, className }: { id: string; rotulo: string; children: ReactNode; className?: string }) {
+function Campo({ id, rotulo, children, className }: { id: string; rotulo: ReactNode; children: ReactNode; className?: string }) {
   return (
     <div className={className ? `min-w-0 space-y-1.5 ${className}` : "min-w-0 space-y-1.5"}>
       <Label htmlFor={id}>{rotulo}</Label>
@@ -73,13 +77,67 @@ function Campo({ id, rotulo, children, className }: { id: string; rotulo: string
   );
 }
 
-function Grupo({ titulo, children }: { titulo: string; children: ReactNode }) {
+function Asterisco() {
+  return <span aria-hidden="true"> *</span>;
+}
+
+/**
+ * Grupo do formulário. Os de uso raro começam recolhidos; `forcar` abre
+ * quando a validação aponta um campo lá dentro.
+ */
+function Grupo({
+  titulo,
+  children,
+  opcional = false,
+  forcar = false,
+}: {
+  titulo: string;
+  children: ReactNode;
+  opcional?: boolean;
+  forcar?: boolean;
+}) {
+  const [aberto, setAberto] = useState(!opcional);
+  useEffect(() => {
+    if (forcar) setAberto(true);
+  }, [forcar]);
+  if (!opcional) {
+    return (
+      <fieldset className="grid gap-3 rounded-lg border border-border p-4">
+        <legend className="px-1 text-xs font-extrabold uppercase tracking-wider text-muted-foreground">{titulo}</legend>
+        {children}
+      </fieldset>
+    );
+  }
   return (
-    <fieldset className="grid gap-3 rounded-lg border border-border p-4">
-      <legend className="px-1 text-xs font-extrabold uppercase tracking-wider text-muted-foreground">{titulo}</legend>
-      {children}
+    <fieldset className="rounded-lg border border-border">
+      <legend className="px-1">
+        <button
+          type="button"
+          className="inline-flex min-h-11 items-center px-1 text-xs font-extrabold uppercase tracking-wider text-muted-foreground"
+          aria-expanded={aberto}
+          onClick={() => setAberto((atual) => !atual)}
+        >
+          {titulo}
+        </button>
+      </legend>
+      <div className={aberto ? "grid gap-3 p-4 pt-0" : "hidden"}>{children}</div>
     </fieldset>
   );
+}
+
+function grupoDoCampo(campo: string | undefined): string | null {
+  if (!campo) return null;
+  if (campo.startsWith("contrato-numero")) return "numeros";
+  if (campo === "contrato-objeto") return "objeto";
+  if (campo.startsWith("contrato-aviso") || campo.startsWith("contrato-oposicao") || campo.startsWith("contrato-indice") || campo.startsWith("contrato-data-base") || campo.startsWith("contrato-renovacao") || campo.startsWith("contrato-reajuste")) {
+    return "renovacao";
+  }
+  if (campo.startsWith("contrato-servico") || campo === "contrato-regime" || campo === "contrato-codigo" || campo === "contrato-autorizacao" || campo === "contrato-prazo-perda") {
+    return "cobranca";
+  }
+  if (campo.startsWith("contrato-impostos")) return "impostos";
+  if (campo.startsWith("contrato-doc")) return "documentos";
+  return null;
 }
 
 function Erro({ erro }: { erro: string | null }) {
@@ -141,7 +199,7 @@ function Rodape({ ocupado, rotulo, andamento, onCancelar }: { ocupado: boolean; 
   return (
     <DialogFooter className="gap-2">
       <DialogCancelar onClick={onCancelar} />
-      <BotaoDeAcao type="submit" estado={ocupado ? "andamento" : "repouso"} rotulo={rotulo} andamento={andamento} />
+      <BotaoDeAcao type="submit" estado={ocupado ? "andamento" : "repouso"} bloqueado={ocupado} rotulo={rotulo} andamento={andamento} />
     </DialogFooter>
   );
 }
@@ -150,8 +208,8 @@ function Rodape({ ocupado, rotulo, andamento, onCancelar }: { ocupado: boolean; 
 
 /**
  * `contrato` e `aditivos` são os de quando o diálogo abriu (a página os
- * guarda): o número sugerido é o seguinte ao último do histórico, e o
- * servidor recusa o número que já existe.
+ * guarda). O número não vem preenchido: a pessoa digita, e o servidor
+ * recusa o que já está no histórico.
  */
 export function RegistrarAditivoDialog({
   aberto,
@@ -170,16 +228,24 @@ export function RegistrarAditivoDialog({
 }) {
   const [form, setForm] = useState<FormAditivo | null>(null);
   const [problema, setProblema] = useState<string | null>(null);
+  const [mostrarErros, setMostrarErros] = useState(false);
   useEffect(() => {
     if (aberto && contrato) {
       setForm(formNovoAditivo(contrato, aditivos));
       setProblema(null);
+      setMostrarErros(false);
     }
   }, [aberto, contrato, aditivos]);
+  const achados = form && mostrarErros ? problemasDoAditivo(form, aditivos) : [];
+  const erroDo = (campo: string) => achados.some((item) => item.campo === campo);
+  useEffect(() => {
+    if (mostrarErros && achados[0]) focarCampo(achados[0].campo);
+  }, [mostrarErros, achados[0]?.campo]);
   if (!contrato || !form) return null;
   const muda = (campo: keyof FormAditivo) => (event: { target: { value: string } }) =>
     setForm((atual) => (atual ? { ...atual, [campo]: event.target.value } : atual));
   const comVigencia = ADITIVOS_COM_VIGENCIA.includes(form.tipo);
+  const borda = (campo: string) => (erroDo(campo) ? "border-destructive" : undefined);
 
   return (
     <Dialog open={aberto} ocupado={ocupado} onOpenChange={(open) => (!open ? onCancelar() : undefined)}>
@@ -188,18 +254,30 @@ export function RegistrarAditivoDialog({
           className="grid gap-4"
           onSubmit={(event) => {
             event.preventDefault();
+            if (ocupado) return;
             const conferido = aditivoDoForm(form, aditivos);
+            setMostrarErros(true);
             setProblema(conferido.ok ? null : conferido.problema);
             if (conferido.ok) onSalvar(conferido.valor);
           }}
         >
-          <DialogHeader>
-            <DialogTitle>Registrar aditivo</DialogTitle>
+          <DialogHeader className="sticky top-0 z-10 bg-card pb-1">
+            <DialogTitle>{`Registrar aditivo ${contrato.dados.nome}`}</DialogTitle>
             <DialogDescription>{contrato.dados.nome}</DialogDescription>
           </DialogHeader>
+          <Erro erro={mostrarErros ? problema ?? erro : erro} />
           <div className="grid gap-4 sm:grid-cols-2">
             <Campo id="aditivo-numero" rotulo="Número">
-              <Input id="aditivo-numero" value={form.numero} onChange={muda("numero")} inputMode="numeric" maxLength={3} required />
+              <Input
+                id="aditivo-numero"
+                value={form.numero}
+                onChange={(evento) => setForm((atual) => (atual ? { ...atual, numero: soDigitos(evento.target.value, 3) } : atual))}
+                inputMode="numeric"
+                maxLength={3}
+                required
+                aria-invalid={erroDo("aditivo-numero") || undefined}
+                className={borda("aditivo-numero")}
+              />
             </Campo>
             <Campo id="aditivo-tipo" rotulo="Tipo">
               <Escolha
@@ -212,17 +290,17 @@ export function RegistrarAditivoDialog({
               />
             </Campo>
             <Campo id="aditivo-assinado" rotulo="Assinado em">
-              <Input id="aditivo-assinado" type="date" value={form.assinadoEm} onChange={muda("assinadoEm")} />
+              <CampoData id="aditivo-assinado" value={form.assinadoEm} onChange={(valor) => setForm((atual) => (atual ? { ...atual, assinadoEm: valor } : atual))} disabled={ocupado} invalido={erroDo("aditivo-assinado")} />
             </Campo>
           </div>
           {comVigencia ? (
             <Grupo titulo="Vigência nova">
               <div className="grid gap-4 sm:grid-cols-2">
                 <Campo id="aditivo-de" rotulo="Início">
-                  <Input id="aditivo-de" type="date" value={form.vigenteDe} onChange={muda("vigenteDe")} />
+                  <CampoData id="aditivo-de" value={form.vigenteDe} onChange={(valor) => setForm((atual) => (atual ? { ...atual, vigenteDe: valor } : atual))} disabled={ocupado} invalido={erroDo("aditivo-de")} />
                 </Campo>
                 <Campo id="aditivo-ate" rotulo="Fim">
-                  <Input id="aditivo-ate" type="date" value={form.vigenteAte} onChange={muda("vigenteAte")} />
+                  <CampoData id="aditivo-ate" value={form.vigenteAte} onChange={(valor) => setForm((atual) => (atual ? { ...atual, vigenteAte: valor } : atual))} disabled={ocupado} invalido={erroDo("aditivo-ate")} />
                 </Campo>
               </div>
             </Grupo>
@@ -264,18 +342,17 @@ export function RegistrarAditivoDialog({
           ) : null}
           <Grupo titulo="Documento">
             <div className="grid gap-4 sm:grid-cols-2">
-              <Campo id="aditivo-doc-nome" rotulo="Nome">
-                <Input id="aditivo-doc-nome" value={form.documentoNome} onChange={muda("documentoNome")} maxLength={200} />
+              <Campo id="aditivo-doc-nome" rotulo={<>Nome<Asterisco /></>}>
+                <Input id="aditivo-doc-nome" value={form.documentoNome} onChange={muda("documentoNome")} maxLength={200} aria-invalid={erroDo("aditivo-doc-nome") || undefined} className={borda("aditivo-doc-nome")} />
               </Campo>
-              <Campo id="aditivo-doc-ref" rotulo="Referência">
-                <Input id="aditivo-doc-ref" value={form.documentoReferencia} onChange={muda("documentoReferencia")} maxLength={500} />
+              <Campo id="aditivo-doc-ref" rotulo={<>Referência<Asterisco /></>}>
+                <Input id="aditivo-doc-ref" value={form.documentoReferencia} onChange={muda("documentoReferencia")} maxLength={500} aria-invalid={erroDo("aditivo-doc-ref") || undefined} className={borda("aditivo-doc-ref")} />
               </Campo>
             </div>
           </Grupo>
           <Campo id="aditivo-observacao" rotulo="Observação">
             <Textarea id="aditivo-observacao" value={form.observacao} onChange={muda("observacao")} maxLength={2000} />
           </Campo>
-          <Erro erro={problema ?? erro} />
           <Rodape ocupado={ocupado} rotulo="Registrar aditivo" andamento="Registrando o aditivo…" onCancelar={onCancelar} />
         </form>
       </DialogContent>
@@ -286,7 +363,6 @@ export function RegistrarAditivoDialog({
 // --- Novo contrato e Editar ----------------------------------------------------------------
 
 const ROTULO_DO_MES: Record<(typeof MESES_PAGAMENTO)[number], string> = { mesmo: "Mesmo mês", seguinte: "Mês seguinte" };
-const ROTULO_DO_STATUS: Record<(typeof STATUS_CONTRATO)[number], string> = { vigente: "Vigente", encerrado: "Encerrado" };
 const IMPOSTOS = ["sim", "nao"] as const;
 const ROTULO_DOS_IMPOSTOS: Record<(typeof IMPOSTOS)[number], string> = { sim: "Inclusos no preço", nao: "Não inclusos" };
 
@@ -306,15 +382,27 @@ export function ContratoDialog({
 }: BaseProps & { contrato: Contrato | null; clientes: CadastroComercial[]; onSalvar: (dados: ContratoDados) => void }) {
   const [form, setForm] = useState<FormContrato>(() => formDoContrato(null));
   const [problema, setProblema] = useState<string | null>(null);
+  const [campoErro, setCampoErro] = useState<string | null>(null);
+  const [forcados, setForcados] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
     if (aberto) {
       setForm(formDoContrato(contrato));
       setProblema(null);
+      setCampoErro(null);
+      setForcados(new Set());
     }
   }, [aberto, contrato]);
+  useEffect(() => {
+    if (!campoErro) return;
+    const grupo = grupoDoCampo(campoErro);
+    if (grupo) setForcados((atual) => new Set(atual).add(grupo));
+    focarCampo(campoErro);
+  }, [campoErro, problema]);
   const editando = contrato !== null;
   const define = <K extends keyof FormContrato>(campo: K, valor: FormContrato[K]) => setForm((atual) => ({ ...atual, [campo]: valor }));
   const texto = (campo: keyof FormContrato) => (event: { target: { value: string } }) => define(campo, event.target.value as never);
+  const dias = (campo: "avisoDias" | "oposicaoDias" | "prazoPerdaDias" | "pagamentoDias") => (event: { target: { value: string } }) =>
+    define(campo, soDigitos(event.target.value) as never);
   const linha = <K extends "numeros" | "regimes" | "documentos" | "faixas">(campo: K, index: number, mudanca: Partial<FormContrato[K][number]>) =>
     setForm((atual) => ({
       ...atual,
@@ -331,15 +419,23 @@ export function ContratoDialog({
           className="grid gap-4"
           onSubmit={(event) => {
             event.preventDefault();
+            if (ocupado) return;
             const conferido = contratoDoForm(form);
-            setProblema(conferido.ok ? null : conferido.problema);
-            if (conferido.ok) onSalvar(conferido.valor);
+            if (!conferido.ok) {
+              setProblema(conferido.problema);
+              setCampoErro(conferido.campo ?? null);
+              return;
+            }
+            setProblema(null);
+            setCampoErro(null);
+            onSalvar(conferido.valor);
           }}
         >
-          <DialogHeader>
-            <DialogTitle>{editando ? contrato.dados.nome : "Novo contrato"}</DialogTitle>
+          <DialogHeader className="sticky top-0 z-10 bg-card pb-1">
+            <DialogTitle>{editando ? `Editar contrato ${contrato.dados.nome}` : "Novo contrato"}</DialogTitle>
             {editando ? <DialogDescription>Edição {contrato.edicao}</DialogDescription> : null}
           </DialogHeader>
+          <Erro erro={problema ?? erro} />
 
           <div className="grid gap-4 sm:grid-cols-2">
             <Campo id="contrato-cliente" rotulo="Cliente">
@@ -366,7 +462,7 @@ export function ContratoDialog({
             </Campo>
           </div>
 
-          <Grupo titulo="Números">
+          <Grupo titulo="Números" opcional forcar={forcados.has("numeros")}>
             {form.numeros.map((numero, index) => (
               <div key={index} className="flex items-end gap-2">
                 <Campo id={`contrato-numero-tipo-${index}`} rotulo="Tipo" className="w-40 shrink-0">
@@ -395,17 +491,19 @@ export function ContratoDialog({
             </Adicionar>
           </Grupo>
 
+          <Grupo titulo="Objeto" opcional forcar={forcados.has("objeto")}>
           <Campo id="contrato-objeto" rotulo="Objeto">
             <Textarea id="contrato-objeto" value={form.objeto} onChange={texto("objeto")} maxLength={4000} />
           </Campo>
+          </Grupo>
 
           <Grupo titulo="Vigência">
             <div className="grid gap-4 sm:grid-cols-2">
               <Campo id="contrato-de" rotulo="Início">
-                <Input id="contrato-de" type="date" value={form.vigenteDe} onChange={texto("vigenteDe")} required />
+                <CampoData id="contrato-de" value={form.vigenteDe} onChange={(valor) => define("vigenteDe", valor)} disabled={ocupado} required />
               </Campo>
               <Campo id="contrato-ate" rotulo="Fim">
-                <Input id="contrato-ate" type="date" value={form.vigenteAte} onChange={texto("vigenteAte")} disabled={form.semPrazo} />
+                <CampoData id="contrato-ate" value={form.vigenteAte} onChange={(valor) => define("vigenteAte", valor)} disabled={ocupado || form.semPrazo} />
               </Campo>
             </div>
             <div className="flex items-center gap-2.5">
@@ -416,7 +514,7 @@ export function ContratoDialog({
             </div>
           </Grupo>
 
-          <Grupo titulo="Renovação e reajuste">
+          <Grupo titulo="Renovação e reajuste" opcional forcar={forcados.has("renovacao")}>
             <div className="grid gap-4 sm:grid-cols-3">
               <Campo id="contrato-renovacao" rotulo="Renovação">
                 <Escolha
@@ -429,11 +527,11 @@ export function ContratoDialog({
                 />
               </Campo>
               <Campo id="contrato-aviso" rotulo="Aviso de denúncia (dias antes do fim)">
-                <Input id="contrato-aviso" value={form.avisoDias} onChange={texto("avisoDias")} inputMode="numeric" maxLength={4} />
+                <Input id="contrato-aviso" value={form.avisoDias} onChange={dias("avisoDias")} inputMode="numeric" maxLength={4} />
               </Campo>
               {form.renovacao === "automatica" ? (
                 <Campo id="contrato-oposicao" rotulo="Oposição (dias antes do fim)">
-                  <Input id="contrato-oposicao" value={form.oposicaoDias} onChange={texto("oposicaoDias")} inputMode="numeric" maxLength={4} />
+                  <Input id="contrato-oposicao" value={form.oposicaoDias} onChange={dias("oposicaoDias")} inputMode="numeric" maxLength={4} />
                 </Campo>
               ) : null}
             </div>
@@ -461,7 +559,7 @@ export function ContratoDialog({
             </div>
           </Grupo>
 
-          <Grupo titulo="Cobrança">
+          <Grupo titulo="Cobrança" opcional forcar={forcados.has("cobranca")}>
             <div className="grid gap-4 sm:grid-cols-2">
               <Campo id="contrato-regime" rotulo="Regime de cobrança">
                 <Escolha
@@ -518,7 +616,7 @@ export function ContratoDialog({
                 />
               </Campo>
               <Campo id="contrato-prazo-perda" rotulo="Prazo de perda (dias)">
-                <Input id="contrato-prazo-perda" value={form.prazoPerdaDias} onChange={texto("prazoPerdaDias")} inputMode="numeric" maxLength={4} />
+                <Input id="contrato-prazo-perda" value={form.prazoPerdaDias} onChange={dias("prazoPerdaDias")} inputMode="numeric" maxLength={4} />
               </Campo>
             </div>
           </Grupo>
@@ -539,13 +637,13 @@ export function ContratoDialog({
                 {form.faixas.map((faixa, index) => (
                   <div key={index} className="flex flex-wrap items-end gap-2">
                     <Campo id={`contrato-faixa-de-${index}`} rotulo="NF do dia" className="w-20">
-                      <Input id={`contrato-faixa-de-${index}`} value={faixa.de} onChange={(event) => linha("faixas", index, { de: event.target.value })} inputMode="numeric" maxLength={2} />
+                      <Input id={`contrato-faixa-de-${index}`} value={faixa.de} onChange={(event) => linha("faixas", index, { de: soDigitos(event.target.value, 2) })} inputMode="numeric" maxLength={2} />
                     </Campo>
                     <Campo id={`contrato-faixa-ate-${index}`} rotulo="ao dia" className="w-20">
-                      <Input id={`contrato-faixa-ate-${index}`} value={faixa.ate} onChange={(event) => linha("faixas", index, { ate: event.target.value })} inputMode="numeric" maxLength={2} />
+                      <Input id={`contrato-faixa-ate-${index}`} value={faixa.ate} onChange={(event) => linha("faixas", index, { ate: soDigitos(event.target.value, 2) })} inputMode="numeric" maxLength={2} />
                     </Campo>
                     <Campo id={`contrato-faixa-dia-${index}`} rotulo="Paga dia" className="w-20">
-                      <Input id={`contrato-faixa-dia-${index}`} value={faixa.dia} onChange={(event) => linha("faixas", index, { dia: event.target.value })} inputMode="numeric" maxLength={2} />
+                      <Input id={`contrato-faixa-dia-${index}`} value={faixa.dia} onChange={(event) => linha("faixas", index, { dia: soDigitos(event.target.value, 2) })} inputMode="numeric" maxLength={2} />
                     </Campo>
                     <Campo id={`contrato-faixa-mes-${index}`} rotulo="Mês" className="w-40">
                       <Escolha
@@ -567,7 +665,7 @@ export function ContratoDialog({
             ) : null}
             {form.pagamento === "dias_apos_nf" ? (
               <Campo id="contrato-pagamento-dias" rotulo="Dias depois da NF" className="sm:w-48">
-                <Input id="contrato-pagamento-dias" value={form.pagamentoDias} onChange={texto("pagamentoDias")} inputMode="numeric" maxLength={4} />
+                <Input id="contrato-pagamento-dias" value={form.pagamentoDias} onChange={dias("pagamentoDias")} inputMode="numeric" maxLength={4} />
               </Campo>
             ) : null}
             {form.pagamento === "texto" ? (
@@ -577,7 +675,7 @@ export function ContratoDialog({
             ) : null}
           </Grupo>
 
-          <Grupo titulo="Impostos">
+          <Grupo titulo="Impostos" opcional forcar={forcados.has("impostos")}>
             <div className="grid gap-4 sm:grid-cols-2">
               <Campo id="contrato-impostos" rotulo="No preço">
                 <Escolha
@@ -596,7 +694,7 @@ export function ContratoDialog({
             </div>
           </Grupo>
 
-          <Grupo titulo="Documentos">
+          <Grupo titulo="Documentos" opcional forcar={forcados.has("documentos")}>
             {form.documentos.map((documento, index) => (
               <div key={index} className="flex flex-wrap items-end gap-2">
                 <Campo id={`contrato-doc-nome-${index}`} rotulo="Nome" className="min-w-40 flex-1">
@@ -623,22 +721,56 @@ export function ContratoDialog({
             </Adicionar>
           </Grupo>
 
-          {editando ? (
-            <Campo id="contrato-status" rotulo="Situação" className="sm:w-48">
-              <Escolha
-                id="contrato-status"
-                valor={form.status}
-                opcoes={STATUS_CONTRATO}
-                rotulos={ROTULO_DO_STATUS}
-                onChange={(status) => define("status", status)}
-                disabled={ocupado}
-              />
-            </Campo>
-          ) : null}
-
-          <Erro erro={problema ?? erro} />
           <Rodape ocupado={ocupado} rotulo={editando ? "Salvar" : "Criar contrato"} andamento={editando ? "Salvando…" : "Criando o contrato…"} onCancelar={onCancelar} />
         </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * Encerrar sai do select de Situação: a pessoa confirma o nome do contrato
+ * antes da gravação. O status encerrado não se escolhe no meio do Editar.
+ */
+export function EncerrarContratoDialog({
+  nome,
+  ocupado,
+  erro,
+  onVoltar,
+  onConfirmar,
+}: {
+  nome: string | null;
+  ocupado: boolean;
+  erro: string | null;
+  onVoltar: () => void;
+  onConfirmar: () => void;
+}) {
+  return (
+    <Dialog open={nome !== null} ocupado={ocupado} onOpenChange={(aberto) => { if (!aberto) onVoltar(); }}>
+      <DialogContent className="v3 max-w-md">
+        <DialogHeader>
+          <DialogTitle>Encerrar contrato</DialogTitle>
+          {nome ? <DialogDescription>{nome}</DialogDescription> : null}
+        </DialogHeader>
+        <p className="text-sm font-semibold">
+          {nome ? `${nome} sai da lista de vigentes.` : "O contrato sai da lista de vigentes."} Esta ação não apaga o histórico.
+        </p>
+        {erro ? (
+          <p role="alert" className="text-sm font-bold text-destructive">
+            {erro}
+          </p>
+        ) : null}
+        <DialogFooter className="gap-2">
+          <DialogCancelar onClick={onVoltar}>Voltar</DialogCancelar>
+          <BotaoDeAcao
+            variant="destructive"
+            estado={ocupado ? "andamento" : "repouso"}
+            bloqueado={ocupado}
+            rotulo="Encerrar"
+            andamento="Encerrando o contrato…"
+            onClick={onConfirmar}
+          />
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

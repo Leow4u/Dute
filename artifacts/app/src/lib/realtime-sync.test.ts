@@ -192,10 +192,12 @@ describe("tempo real da equipe interna", () => {
     }
 
     alterar("inbound_receipts");
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["warehouse-ops", "receber"], exact: true });
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["warehouse-ops"], exact: true });
     expect(invalidateQueries).not.toHaveBeenCalledWith({ queryKey: ["warehouse-ops", "orders"], exact: true });
     invalidateQueries.mockClear();
     alterar("pick_tasks");
+    expect(invalidateQueries).not.toHaveBeenCalledWith({ queryKey: ["warehouse-ops", "receber"], exact: true });
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["warehouse-ops"], exact: true });
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["warehouse-ops", "orders"], exact: true });
   });

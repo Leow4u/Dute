@@ -13,6 +13,7 @@ import {
   classificarErroDaMedicao,
   competenciaAtual,
   competenciaEscolhida,
+  contratoDaMedicao,
   competenciasDoContrato,
   contratosDeMedicao,
   formDaLinha,
@@ -33,9 +34,10 @@ import {
 import { lerItensDoCatalogo } from "@/lib/comercial/inicio";
 import type { ItemDoCatalogoDoc } from "@/lib/comercial/montar";
 import { hrefDaMedicao, medicaoDaBusca } from "@/lib/comercial/navegacao";
+import { useTelaLarga } from "@/lib/comercial/tela";
 import { firestore } from "@/lib/firebase";
 
-import { AnexoDialog, AprovarDialog, ContestarDialog, LinhaDialog } from "./medicoes-dialogos";
+import { AbrirMedicaoDialog, AnexoDialog, AprovarDialog, ContestarDialog, LinhaDialog } from "./medicoes-dialogos";
 import { MedicoesView } from "./medicoes-view";
 
 /**
@@ -57,7 +59,8 @@ type Dialogo =
   | { tipo: "linha"; base: Medicao; inicial: FormLinha }
   | { tipo: "anexo"; base: Medicao; linhaId: string }
   | { tipo: "aprovar"; base: Medicao }
-  | { tipo: "contestar"; base: Medicao };
+  | { tipo: "contestar"; base: Medicao }
+  | { tipo: "abrir" };
 
 /** Os itens do catálogo (lpu_items), lidos uma vez quando a linha vai ser montada. */
 function useItensDoCatalogo(ativo: boolean): Map<string, ItemDoCatalogoDoc> | "carregando" | "erro" {
@@ -103,7 +106,8 @@ export default function ComercialMedicoesPage() {
   const contratos = useMemo(() => contratosDeMedicao(contratosLidos.itens ?? [], nomes), [contratosLidos.itens, nomes]);
 
   const { contrato: contratoDaUrl, competencia: competenciaDaUrl } = medicaoDaBusca(busca);
-  const contrato = contratos.find((candidato) => candidato.id === contratoDaUrl) ?? contratos[0] ?? null;
+  const telaLarga = useTelaLarga();
+  const contrato = contratoDaMedicao(contratos, contratoDaUrl, telaLarga);
   const contratoId = contrato?.id ?? null;
 
   const medicoes = useLeitura(
@@ -232,8 +236,10 @@ export default function ComercialMedicoesPage() {
         aviso={aviso}
         acoes={{
           abrir: () => {
-            if (!contratoId) return;
-            void gravar("saveMedicao", (chave) => payloadCriar(contratoId, competencia, chave), () => "Medição aberta", "abrir");
+            // Sem contrato escolhido (abaixo do lg, antes do toque) não abre a medição de outro.
+            if (!contrato || !contratoId) return;
+            if (!contratoDaUrl && !telaLarga) return;
+            setDialogo({ tipo: "abrir" });
           },
           enviar: () => viva && void avancar(viva, "send", {}, "Medição enviada ao cliente", "enviar"),
           aprovar: () => viva && abrirDialogo({ tipo: "aprovar", base: viva }),
@@ -258,6 +264,16 @@ export default function ComercialMedicoesPage() {
         }}
       />
 
+      <AbrirMedicaoDialog
+        nome={dialogo?.tipo === "abrir" ? (contrato?.dados.nome ?? null) : null}
+        ocupado={ocupado}
+        onVoltar={fechar}
+        onConfirmar={() => {
+          if (!contratoId || !contrato) return;
+          if (!contratoDaUrl && !telaLarga) return;
+          void gravar("saveMedicao", (chave) => payloadCriar(contratoId, competencia, chave), () => "Medição aberta", "abrir");
+        }}
+      />
       <LinhaDialog
         aberto={dialogo?.tipo === "linha"}
         ocupado={ocupado}

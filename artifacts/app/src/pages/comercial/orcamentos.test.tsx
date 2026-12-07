@@ -196,17 +196,31 @@ describe("navegação na carteira", () => {
   });
 
   it("no celular, abre a ficha da linha escolhida e volta para a lista", async () => {
-    vi.stubGlobal("matchMedia", (consulta: string) => ({ matches: consulta === "(max-width: 1023px)" }));
+    vi.stubGlobal("matchMedia", (consulta: string) => ({ matches: consulta === "(max-width: 1023px)", addEventListener: vi.fn(), removeEventListener: vi.fn() }));
     await mostrar();
+    expect(naFicha()).toBe("");
     container!.scrollTop = 320;
     const segunda = linhas()[1];
     act(() => segunda.click());
     expect(naFicha()).toBe("10050");
+    expect(new URLSearchParams(window.location.search).get("ficha")).toBe("10050");
     expect(container!.scrollTop).toBe(0);
     expect(document.activeElement).toBe(botao("Voltar"));
     act(() => botao("Voltar")!.click());
     expect(container!.scrollTop).toBe(320);
+    expect(new URLSearchParams(window.location.search).has("ficha")).toBe(false);
     expect(document.activeElement).toBe(segunda);
+  });
+
+  it("abre a ficha indicada pelo link no celular mesmo quando outra etapa está filtrada", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    window.history.replaceState({}, "", "/comercial/orcamentos?etapa=perdida&ficha=10050");
+    await mostrar();
+    expect(naFicha()).toBe("10050");
+    act(() => botao("Voltar")!.click());
+    expect(naFicha()).toBe("");
+    expect(window.location.search).toBe("?etapa=perdida");
+    expect(lista().querySelector("h2")?.textContent).toBe("Nenhum orçamento perdido");
   });
 
   it("permite escolher uma etapa vazia no menu e voltar à carteira pelo estado vazio", async () => {

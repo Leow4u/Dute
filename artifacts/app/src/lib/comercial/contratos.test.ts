@@ -31,7 +31,9 @@ import {
   payloadEdicaoContrato,
   payloadNovoContrato,
   periodoDaTabela,
+  problemasDoAditivo,
   proximaFaixa,
+  soDigitos,
   seloDoContrato,
   situacaoDaTabela,
   tabelaDoRegistro,
@@ -171,7 +173,7 @@ describe("listas iguais às da callable (functions/comercial)", () => {
   it("o aditivo enviado tem exatamente os campos de ADITIVO_DADOS", () => {
     const bloco = /export const ADITIVO_DADOS = z\s*\.object\(\{([\s\S]*?)\n {2}\}\)\s*\.strict\(\)/.exec(contratosTs)?.[1] ?? "";
     const campos = Array.from(bloco.matchAll(/^ {4}(\w+)[:,]/gm), ([, campo]) => campo);
-    const enviado = aditivoDoForm({ ...formNovoAditivo(ITAU, []), vigenteAte: "2028-06-30" }, []);
+    const enviado = aditivoDoForm({ ...formNovoAditivo(ITAU, []), numero: "1", vigenteAte: "2028-06-30" }, []);
     expect(campos.length).toBeGreaterThan(5);
     expect(enviado.ok && Object.keys(enviado.valor).sort()).toEqual([...campos].sort());
   });
@@ -319,12 +321,17 @@ describe("selo e ordem da lista", () => {
     expect(contarFiltros(TODOS)).toEqual({ vigentes: 6, encerrados: 2 });
   });
 
-  it("a ficha abre o contrato da URL, mesmo encerrado; sem ele, o primeiro da lista", () => {
-    const lista = listaDeContratos(TODOS, NOMES, "vigentes", HOJE);
-    expect(contratoEscolhido(lista, TODOS, "rfq-2021")?.id).toBe("rfq-2021");
-    expect(contratoEscolhido(lista, TODOS, "nao-existe")?.id).toBe("vencido");
-    expect(contratoEscolhido(lista, TODOS, null)?.id).toBe("vencido");
-    expect(contratoEscolhido([], [], null)).toBeNull();
+  it("no lg abre o primeiro sem id; abaixo do lg só a escolha, e a lista vazia fecha", () => {
+    const vigentes = listaDeContratos(TODOS, NOMES, "vigentes", HOJE);
+    const encerrados = listaDeContratos(TODOS, NOMES, "encerrados", HOJE);
+    expect(contratoEscolhido(vigentes, TODOS, "rfq-2021", true)?.id).toBe("rfq-2021");
+    expect(contratoEscolhido(vigentes, TODOS, null, true)?.id).toBe(vigentes[0]?.contrato.id);
+    expect(contratoEscolhido(vigentes, TODOS, null, false)).toBeNull();
+    expect(contratoEscolhido(vigentes, TODOS, "nao-existe", false)).toBeNull();
+    expect(contratoEscolhido([], TODOS, "rfq-2021", true)).toBeNull();
+    // Troca de filtro: o id sai. No celular nada fica selecionado; no desktop, o primeiro do filtro novo.
+    expect(contratoEscolhido(encerrados, TODOS, null, false)).toBeNull();
+    expect(contratoEscolhido(encerrados, TODOS, null, true)?.id).toBe("rfq-2021");
   });
 
   it("vencimento: renova na automática, vence nas outras", () => {
@@ -576,15 +583,29 @@ describe("Registrar aditivo (recordAditivo)", () => {
   const ADITIVOS: Aditivo[] = [aditivoDoRegistro("3", { numero: 3, tipo: "prorrogacao" })!];
   const form = (mudancas: Partial<FormAditivo> = {}): FormAditivo => ({ ...formNovoAditivo(ITAU, ADITIVOS), ...mudancas });
 
-  it("o próximo número e, na prorrogação, a vigência a partir do dia seguinte ao fim", () => {
-    expect(formNovoAditivo(ITAU, ADITIVOS)).toMatchObject({ numero: "4", tipo: "prorrogacao", vigenteDe: "2027-07-01", vigenteAte: "" });
-    expect(formNovoAditivo(SAFRA, []).numero).toBe("1");
+  it("o número fica em branco; na prorrogação, a vigência começa no dia seguinte ao fim", () => {
+    expect(formNovoAditivo(ITAU, ADITIVOS)).toMatchObject({ numero: "", tipo: "prorrogacao", vigenteDe: "2027-07-01", vigenteAte: "" });
+    expect(formNovoAditivo(SAFRA, []).numero).toBe("");
     expect(formNovoAditivo(SAFRA, []).vigenteDe).toBe("");
+  });
+
+  it("a validação do aditivo junta os erros e aponta o primeiro campo", () => {
+    const achados = problemasDoAditivo(form({ numero: "", vigenteDe: "", vigenteAte: "", documentoNome: "Só o nome" }), ADITIVOS);
+    expect(achados.map((item) => item.campo)).toEqual(expect.arrayContaining(["aditivo-numero", "aditivo-de", "aditivo-doc-ref"]));
+    const conferido = aditivoDoForm(form({ numero: "", vigenteDe: "", vigenteAte: "" }), ADITIVOS);
+    expect(conferido.ok).toBe(false);
+    if (!conferido.ok) expect(conferido.campo).toBe("aditivo-numero");
+  });
+
+  it("dias só aceitam dígitos na digitação", () => {
+    expect(soDigitos("12a")).toBe("12");
+    expect(soDigitos("1,5")).toBe("15");
+    expect(soDigitos("36500", 4)).toBe("3650");
   });
 
   it("prorrogação com vigência e documento", () => {
     const conferido = aditivoDoForm(
-      form({ vigenteAte: "2028-06-30", assinadoEm: "2027-06-15", documentoNome: "Aditivo 4", documentoReferencia: "OneDrive/a4.pdf" }),
+      form({ numero: "4", vigenteAte: "2028-06-30", assinadoEm: "2027-06-15", documentoNome: "Aditivo 4", documentoReferencia: "OneDrive/a4.pdf" }),
       ADITIVOS,
     );
     expect(conferido).toEqual({
@@ -608,9 +629,9 @@ describe("Registrar aditivo (recordAditivo)", () => {
   });
 
   it.each([
-    [{ numero: "3" }, "já está no histórico"],
-    [{ numero: "1000" }, "0 a 999"],
-    [{ numero: "4.5" }, "0 a 999"],
+    [{ numero: "3", vigenteAte: "2028-06-30" }, "já está no histórico"],
+    [{ numero: "1000", vigenteAte: "2028-06-30" }, "0 a 999"],
+    [{ numero: "4.5", vigenteAte: "2028-06-30" }, "0 a 999"],
     [{ vigenteAte: "" }, "início e fim"],
     [{ vigenteDe: "", vigenteAte: "" }, "Prorrogação precisa da vigência nova"],
     [{ vigenteAte: "2027-01-01" }, "vem antes do início"],
@@ -624,9 +645,9 @@ describe("Registrar aditivo (recordAditivo)", () => {
   });
 
   it("vigência e tabelas só onde a callable aceita", () => {
-    const escopo = aditivoDoForm(form({ tipo: "escopo", vigenteAte: "2028-06-30", tabelaIds: ["comercial"] }), ADITIVOS);
+    const escopo = aditivoDoForm(form({ numero: "4", tipo: "escopo", vigenteAte: "2028-06-30", tabelaIds: ["comercial"] }), ADITIVOS);
     expect(escopo).toMatchObject({ ok: true, valor: { vigente_de: null, vigente_ate: null, tabela_ids: [] } });
-    const preco = aditivoDoForm(form({ tipo: "preco", vigenteDe: "", vigenteAte: "", tabelaIds: ["comercial", "comercial", "noturna"] }), ADITIVOS);
+    const preco = aditivoDoForm(form({ numero: "4", tipo: "preco", vigenteDe: "", vigenteAte: "", tabelaIds: ["comercial", "comercial", "noturna"] }), ADITIVOS);
     expect(preco).toMatchObject({ ok: true, valor: { vigente_de: null, vigente_ate: null, tabela_ids: ["comercial", "noturna"] } });
   });
 });

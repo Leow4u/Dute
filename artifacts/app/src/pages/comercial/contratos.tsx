@@ -22,9 +22,10 @@ import {
 } from "@/lib/comercial/contratos";
 import { carga, novaTentativaDe, useLeitura } from "@/lib/comercial/leitura";
 import { ROTA_CONTRATOS, contratoDaBusca } from "@/lib/comercial/navegacao";
+import { useTelaLarga } from "@/lib/comercial/tela";
 import { payloadDaTabela } from "@/lib/comercial/tabela-do-contrato";
 
-import { ContratoDialog, RegistrarAditivoDialog } from "./contratos-dialogos";
+import { ContratoDialog, EncerrarContratoDialog, RegistrarAditivoDialog } from "./contratos-dialogos";
 import { TarifasDeFreteDoCliente } from "./tarifas-de-frete";
 import { ContratosView } from "./contratos-view";
 import { TabelaDoContratoDialog } from "./tabela-do-contrato-dialog";
@@ -43,18 +44,17 @@ type Dialogo =
   | { tipo: "novo"; chave: string }
   // O contrato e o histórico de quando o diálogo abriu: o formulário não se refaz a cada snapshot.
   | { tipo: "editar"; chave: string; contrato: Contrato }
+  | { tipo: "encerrar"; chave: string; contrato: Contrato }
   | { tipo: "tabela"; chave: string; contrato: Contrato }
   | { tipo: "aditivo"; chave: string; contrato: Contrato; aditivos: Aditivo[] };
 
 /** Abaixo do xl a ficha fica embaixo da lista (contratos-view.tsx). */
 const TELA_ESTREITA = "(max-width: 1279px)";
 
-/** No celular a ficha fica embaixo da lista: leva a pessoa até ela. */
+/** No celular o detalhe abre no topo: a página volta ao início. */
 function rolarAteAFicha() {
   if (typeof window === "undefined" || !window.matchMedia?.(TELA_ESTREITA).matches) return;
-  window.requestAnimationFrame(() =>
-    document.querySelector('[aria-label="Ficha do contrato"]')?.scrollIntoView({ behavior: "smooth", block: "start" }),
-  );
+  window.scrollTo({ top: 0 });
 }
 
 /** `somenteLeitura`: a mesma tela no shell do Financeiro (Fase 7, parte 7.5c), sem gravar nada. */
@@ -88,7 +88,8 @@ export default function ComercialContratosPage({ somenteLeitura = false, rotaBas
     [lista, clientes, filtro, hoje],
   );
   const idDaUrl = contratoDaBusca(busca);
-  const selecionado = contratoEscolhido(itens, lista, idDaUrl);
+  const telaLarga = useTelaLarga();
+  const selecionado = contratoEscolhido(itens, lista, idDaUrl, telaLarga);
   const id = selecionado?.id ?? null;
 
   // Link para um contrato encerrado (Clientes, Início): a lista mostra o filtro dele.
@@ -164,7 +165,8 @@ export default function ComercialContratosPage({ somenteLeitura = false, rotaBas
         filtro={filtro}
         onFiltro={(proximo) => {
           setFiltro(proximo);
-          // A ficha passa para o primeiro contrato do filtro.
+          // Trocar de lista não escolhe contrato: a ficha e o Editar somem.
+          setDialogo((atual) => (atual?.tipo === "novo" ? atual : null));
           navigate(rotaBase, { replace: true });
         }}
         selecionado={selecionado}
@@ -187,6 +189,11 @@ export default function ComercialContratosPage({ somenteLeitura = false, rotaBas
           editar: () => {
             if (selecionado) abrir({ tipo: "editar", chave: novaChave(), contrato: selecionado });
           },
+          encerrar: () => {
+            if (selecionado && selecionado.dados.status !== "encerrado") {
+              abrir({ tipo: "encerrar", chave: novaChave(), contrato: selecionado });
+            }
+          },
           adicionarTabela: () => {
             if (selecionado && !somenteLeitura) abrir({ tipo: "tabela", chave: novaChave(), contrato: selecionado });
           },
@@ -199,6 +206,20 @@ export default function ComercialContratosPage({ somenteLeitura = false, rotaBas
         }}
       />
 
+      <EncerrarContratoDialog
+        nome={dialogo?.tipo === "encerrar" ? dialogo.contrato.dados.nome : null}
+        ocupado={ocupado}
+        erro={dialogo?.tipo === "encerrar" ? erro : null}
+        onVoltar={fechar}
+        onConfirmar={() => {
+          if (dialogo?.tipo !== "encerrar") return;
+          const dados = { ...dialogo.contrato.dados, status: "encerrado" as const };
+          void gravar("saveContract", payloadEdicaoContrato(dialogo.contrato, dados, dialogo.chave), "Contrato encerrado", () => {
+            setFiltro("encerrados");
+            navigate(hrefDoContrato(dialogo.contrato.id), { replace: true });
+          });
+        }}
+      />
       <ContratoDialog
         aberto={dialogo?.tipo === "novo" || dialogo?.tipo === "editar"}
         ocupado={ocupado}

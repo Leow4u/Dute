@@ -206,10 +206,12 @@ const BLOCOS_RASCUNHO = [
   "—",
   "CEIC – Torre Olavo Setubal",
   "CEIC – Torre Conceição",
+  "Complemento",
   "Destino",
   "—",
   "CEIC – Torre Olavo Setubal",
   "CEIC – Torre Conceição",
+  "Complemento",
 ];
 
 const GRADE = [
@@ -223,27 +225,55 @@ const GRADE = [
   "Valor unit.",
   "Qtd",
   "Total",
+  "Código",
   "3.02",
+  "Item",
   E,
+  "Serviço",
   "Transporte",
+  "Unidade",
   "UN",
+  "Valor",
+  "Quantidade",
+  "Total",
   "504,00",
+  "Código",
   "4.12",
+  "Item",
   "Cadeira giratória",
   "Alterado",
+  "Serviço",
   "Transporte",
+  "Unidade",
   "UN",
+  "Valor",
   "11,40",
+  "Quantidade",
+  "Total",
   "510,00",
+  "Código",
   "—",
+  "Item",
   "Avulso",
+  "Serviço",
+  "Unidade",
+  "Valor",
+  "Quantidade",
+  "Total",
   "1.250,00",
+  "Código",
   "—",
+  "Item",
   "Ajuste",
+  "Serviço",
   "—",
+  "Unidade",
   "—",
+  "Valor",
   "−",
+  "Quantidade",
   "1",
+  "Total",
   "-400,00",
 ];
 
@@ -493,7 +523,7 @@ describe("montar orçamento", () => {
 
   it("o código da LPU (DTL-0002-T) não quebra na grade", () => {
     const form = { ...FORM, linhas: [{ ...FORM.linhas[0], codigo: "DTL-0002-T" }] };
-    expect(render({ form })).toMatch(/<span role="cell" class="[^"]*whitespace-nowrap[^"]*">DTL-0002-T<\/span>/);
+    expect(render({ form })).toMatch(/whitespace-nowrap[^"]*"[^>]*>[\s\S]*DTL-0002-T<\/span>/);
   });
 
   it("canal: e-mail mostra assunto e link; telefone e WhatsApp, não", () => {
