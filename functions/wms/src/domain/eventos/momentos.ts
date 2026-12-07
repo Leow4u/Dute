@@ -4,6 +4,7 @@ import { FieldValue, type DocumentReference, type Firestore, type Transaction } 
 import { HttpsError } from "firebase-functions/https";
 import { z } from "genkit";
 
+import { assertLegacyStockWritable } from "../furniture-legacy.js";
 import { advanceWarehouseTaskTransaction, type OperationalActor } from "../operations.js";
 
 import { LIMITES, ROTULO_DO_MOMENTO, type OrigemDoFeito, type StatusDaEdicao, type TipoDeMomento } from "./dominio.js";
@@ -244,6 +245,7 @@ export async function lerEdicao(transaction: Transaction, db: Firestore, edition
   const snapshot = await transaction.get(ref);
   const data = snapshot.data();
   if (!snapshot.exists || !data) throw edicaoNaoEncontrada();
+  await assertLegacyStockWritable(transaction, db, data.customer_code);
   return { ref, data };
 }
 

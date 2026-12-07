@@ -1,4 +1,5 @@
 import { requestFreightFields } from "../domain/request-freight-fields.js";
+import { readFurnitureSnapshot } from "../domain/furniture.js";
 import { type Firestore, type Transaction } from "firebase-admin/firestore";
 import { z } from "genkit";
 import { HttpsError } from "firebase-functions/https";
@@ -58,6 +59,7 @@ async function target(ctx: ReadContext, collection: string, targetId: string): P
   const data = snapshot.data()!;
   requireCustomer(ctx, data.customer_code);
   if (ctx.integration.kind !== "personal" && stockIdOf(data) !== DEFAULT_STOCK_ID) denied("A integração não tem acesso a este estoque.");
+  await requireLegacyIntegrationAccess(ctx, data.customer_code);
   return { ...data, expected_version: `${snapshot.updateTime!.seconds}:${snapshot.updateTime!.nanoseconds}` };
 }
 async function position(ctx: ReadContext, code: string) {
@@ -123,6 +125,16 @@ async function validateItems(ctx: ReadContext, customer: string, items: z.infer<
     if (line.location_id) await location(ctx, line.location_id, customer);
   }
 }
+// A chave administrada antiga só especifica clientes inteiros. Ainda não há
+// concessão de estoque de área nessas chaves; o piloto usa a API autenticada
+// do módulo Mobiliário. O acesso pessoal da equipe preserva o histórico WMS.
+async function requireLegacyIntegrationAccess(ctx: ReadContext, customer: unknown) {
+  if (ctx.integration.kind === "personal" || typeof customer !== "string" || !customer || customer.includes("/")) return;
+  const ref = ctx.db.collection("furniture_accounts").doc(customer);
+  const account = ctx.transaction ? await ctx.transaction.get(ref) : await ref.get();
+  if (account.get("enabled") === true) denied("Esta integração não tem concessões para os estoques por área.");
+}
+
 function portalPerson(ctx: ApiContext) {
   const person = ctx.integration.principal;
   return ctx.integration.kind === "personal" && person?.role === "cliente" ? person : undefined;
@@ -187,6 +199,9 @@ function route(method: ModuleRoute["method"], path: string, scope: ModuleRoute["
         if (!ctx.integration.principal) denied();
         authorizePersonalRoute(ctx.integration.principal, method, base + path, scope, request.body);
         if (request.query.customer_code !== undefined) requireCustomer(ctx, request.query.customer_code);
+      } else if (method === "GET" && request.query.customer_code !== undefined) {
+        requireCustomer(ctx, request.query.customer_code);
+        await requireLegacyIntegrationAccess(ctx, request.query.customer_code);
       } else if (method === "POST" && request.body && typeof request.body === "object" &&
         stockIdOf(object(request.body)) !== DEFAULT_STOCK_ID) {
         denied("A integração não tem acesso a este estoque.");
@@ -203,6 +218,13 @@ export const armazenagemApi: ModuleDefinition = {
   module: "armazenagem",
   released: (project) => ["dute-prod", "dute-homolog", "demo-dute-api-wms"].includes(project),
   routes: [
+    route("GET", "/mobiliario", "armazenagem:ler", "Consultar estoques por área e obras autorizadas", async (ctx, _params, request) => {
+      const principal = ctx.integration.principal;
+      if (ctx.integration.kind !== "personal" || !principal) denied("Use uma chave pessoal vinculada aos estoques.");
+      const customer = request.query.customer_code ?? principal.customer_code;
+      requireCustomer(ctx, customer);
+      return { data: await readFurnitureSnapshot(ctx.db, principal, { customer_code: customer, stock_id: request.query.stock_id }) };
+    }),
     ...reads.map(([name, collection]) => route("GET", `/${name}`, "armazenagem:ler", `Consultar ${name}`, (ctx, _params, request) => stockPage(ctx, ctx.integration.kind === "personal" && (ctx.actor.role === "cliente" || ctx.actor.role === "financeiro") && name === "estoque" ? "client_inventory" : ctx.integration.kind === "personal" && ctx.actor.role === "cliente" && name === "pedidos" ? "client_request_status" : collection, fields[name], request))),
     route("GET", "/pedidos/{id}", "armazenagem:ler", "Consultar pedido", async (ctx, params) => ({ data: projectFields(params.id!, await stockDetail(ctx, ctx.integration.kind === "personal" && ctx.actor.role === "cliente" ? "client_request_status" : "customer_requests", params.id!), fields.pedidos) })),
     route("GET", "/recebimentos/{id}", "armazenagem:ler", "Consultar recebimento", async (ctx, params) => ({ data: projectFields(params.id!, await target(ctx, "inbound_receipts", params.id!), [...fields.recebimentos, "expected_version"]) })),

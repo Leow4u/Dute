@@ -1,3 +1,4 @@
+import { assertLegacyStockWritable } from "./furniture-legacy.js";
 import { FieldValue, type DocumentReference, type Firestore, type Transaction } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/https";
 import { z } from "genkit";
@@ -822,6 +823,7 @@ export async function createWarehouseBox(
   const refusedRef = refusalCode ? db.collection(WAREHOUSE_POSITIONS_COLLECTION).doc(refusalCode) : null;
 
   return db.runTransaction(async (transaction) => {
+    await assertLegacyStockWritable(transaction, db, input.customer_code);
     const replay = await readReceipt(transaction, receiptRef, inputHash);
     if (replay) return { ...(replay as CreateWarehouseBoxResult), replayed: true };
 
@@ -1016,6 +1018,7 @@ export async function removeWarehouseBox(
   if (!code || code.includes("/")) throw new HttpsError("invalid-argument", "Caixa inválida.");
   const ref = db.collection(WAREHOUSE_BOXES_COLLECTION).doc(code);
   return db.runTransaction(async (transaction) => {
+    await assertLegacyStockWritable(transaction, db, input.customer_code);
     const snapshot = await transaction.get(ref);
     if (!snapshot.exists) throw new HttpsError("not-found", `Caixa ${code} não encontrada.`);
     const data = snapshot.data() ?? {};

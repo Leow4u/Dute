@@ -1,3 +1,4 @@
+import { assertLegacyStockWritable } from "./furniture-legacy.js";
 import { createHash } from "node:crypto";
 
 import { FieldValue, type DocumentData, type DocumentReference, type Firestore, type Transaction } from "firebase-admin/firestore";
@@ -439,6 +440,7 @@ export async function recountWarehouseBoxTransaction(db: Firestore, input: Entra
       return previous.get("result") as Data;
     }
     await assertInventoryOperationsEnabled(transaction, db);
+    await assertLegacyStockWritable(transaction, db, customerCode);
     // A hora é a do servidor, como na contagem cíclica (F12).
     const occurredAt = new Date().toISOString();
 

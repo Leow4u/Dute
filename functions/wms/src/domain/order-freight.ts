@@ -588,6 +588,8 @@ export async function saveOrderFreightFor(
   return db.runTransaction(async (tx) => {
     const [snap, prev] = await tx.getAll(ref, receipt);
     const s = await load(tx, db, snap, actor);
+    if (!operational && s.order.source === "furniture_shipment")
+      fail("O transporte desta retirada é medido pela viagem do mobiliário.");
     const before = view(s, actor),
       { order, shipment, finance } = s;
     if (prev.exists) {

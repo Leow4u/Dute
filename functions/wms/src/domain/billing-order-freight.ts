@@ -41,6 +41,7 @@ export async function readBillingOrderFreights(
       group.map(async (doc, i): Promise<BillingOrderFreight | null> => {
         const record = doc.data(),
           order = orders[i]!.data();
+        if (order?.source === "furniture_shipment") return null;
         if (
           !order ||
           record.order_id !== doc.id ||

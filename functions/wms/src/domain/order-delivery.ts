@@ -1,3 +1,4 @@
+import { assertLegacyStockWritable } from "./furniture-legacy.js";
 import { createHash } from "node:crypto";
 
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
@@ -213,6 +214,7 @@ export async function setOrderDeliveryTransaction(
     if (!snapshot.exists) throw new HttpsError("not-found", "Pedido não encontrado.");
     const dados = snapshot.data() ?? {};
     const customerCode = texto(dados.customer_code);
+    await assertLegacyStockWritable(transaction, db, customerCode);
     if (!customerCode) throw new HttpsError("failed-precondition", "O pedido está sem o cliente.");
     if (mesmaEntrega(dados.entrega, pedido.entrega)) return { ok: true as const, order_id: ref.id, modo: pedido.entrega.modo, changed: false };
     const problema = problemaDaEntrega(dados, pedido.entrega, agora());

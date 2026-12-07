@@ -15,7 +15,9 @@ import {
   type PriceListItem,
   type BillingOperationalPolicy,
 } from "@workspace/api-client-react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { collection, getDocs, query, where } from "firebase/firestore";
+import { firestore } from "@/lib/firebase";
 import { BotaoDeAcao } from "@/components/ui/botao-de-acao";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -45,7 +47,7 @@ import { useEspera } from "@/lib/carregando/use-espera";
 import { useLeituraComFalha } from "@/lib/carregando/use-leitura-com-falha";
 import { cn } from "@/lib/utils";
 import { MoreHorizontal, Plus } from "lucide-react";
-import { GRUPOS, AUTO_LABELS, FONTES_OPERACIONAIS, fmtBRL } from "@/lib/billing-format";
+import { GRUPOS, AUTO_LABELS, FONTES_OPERACIONAIS, UNIDADES_MOBILIARIO, fmtBRL } from "@/lib/billing-format";
 import { ROTULO_DO_COMERCIAL, fonteDoPreco, ligadoAoComercial, payloadDoItem } from "@/lib/preco-da-cobranca";
 
 type FormState = {
@@ -54,11 +56,12 @@ type FormState = {
   unidade: string;
   valor_unit: string;
   auto_source: string; // "" = manual
+  lpu_item_id: string;
   ordem: string;
   ativo: boolean;
 };
 
-const EMPTY: FormState = { grupo: "armazenamento", item: "", unidade: "", valor_unit: "0", auto_source: "", ordem: "0", ativo: true };
+const EMPTY: FormState = { grupo: "armazenamento", item: "", unidade: "", valor_unit: "0", auto_source: "", lpu_item_id: "", ordem: "0", ativo: true };
 
 // A tabela também pode ocupar uma coluna estreita num monitor grande.
 const linhaDoPreco = "relative grid grid-cols-2 gap-x-3 gap-y-2 border-b border-border/40 px-4 py-3 last:border-0 @2xl:table-row @2xl:p-0";
@@ -67,14 +70,27 @@ const rotuloNoCelular = "block text-xs font-medium text-muted-foreground @2xl:hi
 const tituloDoPreco = "col-span-2 flex min-h-9 min-w-0 items-center pr-12 text-left @2xl:table-cell @2xl:px-5 @2xl:py-3";
 const acoesDoPreco = "absolute right-3 top-2 text-right @2xl:static @2xl:table-cell @2xl:px-2 @2xl:py-2";
 
+async function contractItems(customer: string) {
+  if (!firestore) throw new Error("A tabela comercial está indisponível.");
+  const tables = await getDocs(query(collection(firestore, "price_tables"), where("customer_code", "==", customer)));
+  const items = new Map<string, string>();
+  for (const table of tables.docs) {
+    for (const [id, price] of Object.entries(table.data().precos ?? {})) {
+      const row = price as { codigo?: string; descricao_cliente?: string };
+      items.set(id, [row.codigo, row.descricao_cliente].filter(Boolean).join(" · ") || id);
+    }
+  }
+  return [...items].sort((a, b) => a[1].localeCompare(b[1], "pt-BR"));
+}
+
 export default function PriceList() {
   const customer = useActiveCustomer();
   if (customer.falhou) return <FalhaDoClienteAtivo />;
   if (customer.isLoading) return <CarregandoNaRegiao rotulo="Carregando o cliente…" continuaARota onTentar={() => void customer.tentar()} />;
-  return <TabelaDoCliente key={customer.code} customer={customer.code} />;
+  return <TabelaDoCliente key={customer.code} customer={customer.code} furniture={customer.active?.profile.template.key === "mobiliario"} />;
 }
 
-function TabelaDoCliente({ customer }: { customer: string }) {
+function TabelaDoCliente({ customer, furniture }: { customer: string; furniture: boolean }) {
   const request = { headers: { [CABECALHO_DO_CLIENTE]: customer } };
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -113,6 +129,9 @@ function TabelaDoCliente({ customer }: { customer: string }) {
   // O item ligado ao Comercial (parte 7.3c) não edita o preço aqui.
   const [editLigado, setEditLigado] = useState(false);
   const [form, setForm] = useState<FormState>(EMPTY);
+  const furnitureUnit = UNIDADES_MOBILIARIO[form.auto_source];
+  const furnitureSource = !!furnitureUnit;
+  const contract = useQuery({ queryKey: ["billing-contract-items", customer], queryFn: () => contractItems(customer), enabled: dialogOpen && furnitureSource });
   const [removing, setRemoving] = useState<PriceListItem | null>(null);
   // "Salvar cobrança" no relógio da ação (momento 3): "Salvando…" até o servidor responder; "Cobrança salva" pelo
   // menos 1 s e até a configuração voltar lida (os campos se refazem com ela); no erro, "Cobrança não salva" por 2 s.
@@ -148,6 +167,7 @@ function TabelaDoCliente({ customer }: { customer: string }) {
       unidade: it.unidade || "",
       valor_unit: String(it.valor_unit),
       auto_source: it.auto_source || "",
+      lpu_item_id: String((it as PriceListItem & { lpu_item_id?: string }).lpu_item_id || ""),
       ordem: String(it.ordem),
       ativo: it.ativo,
     });
@@ -158,12 +178,14 @@ function TabelaDoCliente({ customer }: { customer: string }) {
     const payload = {
       grupo: form.grupo,
       item: form.item,
-      unidade: form.unidade || undefined,
+      unidade: furnitureUnit || form.unidade || undefined,
       valor_unit: Number(form.valor_unit || 0),
       auto_source: form.auto_source,
+      ...(furnitureSource && { lpu_item_id: form.lpu_item_id }),
       ordem: Number(form.ordem || 0),
       ativo: form.ativo,
     };
+    if (furnitureSource && !form.lpu_item_id) { toast({ title: "Selecione o item da LPU do contrato.", variant: "destructive" }); return; }
     if (!form.item.trim()) { toast({ title: "Informe o nome do serviço", variant: "destructive" }); return; }
     const onSuccess = () => { toast({ title: "Item salvo" }); setDialogOpen(false); refetch(); };
     const onError = () => toast({ title: "Erro ao salvar item", variant: "destructive" });
@@ -443,11 +465,11 @@ function TabelaDoCliente({ customer }: { customer: string }) {
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="price-list-unidade">Unidade</Label>
-              <Input id="price-list-unidade" value={form.unidade} onChange={(e) => setForm((s) => ({ ...s, unidade: e.target.value }))} placeholder="palete, caixa…" />
+              <Input id="price-list-unidade" readOnly={furnitureSource} value={furnitureUnit || form.unidade} onChange={(e) => setForm((s) => ({ ...s, unidade: e.target.value }))} placeholder="palete, caixa…" />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="price-list-valor">Valor unitário (R$)</Label>
-              {editLigado ? (
+              {editLigado || furnitureSource ? (
                 <Input id="price-list-valor" value={ROTULO_DO_COMERCIAL} readOnly disabled />
               ) : (
                 <Input id="price-list-valor" type="number" step="0.0001" value={form.valor_unit} onChange={(e) => setForm((s) => ({ ...s, valor_unit: e.target.value }))} />
@@ -463,12 +485,23 @@ function TabelaDoCliente({ customer }: { customer: string }) {
                   <SelectItem value="mov_entrada_pecas">Entradas (peças)</SelectItem>
                   <SelectItem value="mov_saida_pecas">Saídas (peças)</SelectItem>
                   <SelectItem value="mov_count">Nº de movimentações</SelectItem>
+                  {(furniture || furnitureSource) && Object.entries(AUTO_LABELS).filter(([source]) => source.startsWith("mobiliario_"))
+                    .map(([source, label]) => <SelectItem key={source} value={source}>{label}</SelectItem>)}
                   {["recebimento_caixas", "inventario_pecas", "abastecimento_sp", "abastecimento_rj"].filter(source =>
                     source === form.auto_source || config?.operational_policy?.sources?.includes(source)
                   ).map(source => <SelectItem key={source} value={source}>{AUTO_LABELS[source]}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
+            {furnitureSource && <div className="space-y-1.5 col-span-2">
+              <Label htmlFor="billing-contract-item">Item da LPU do contrato</Label>
+              <Select value={form.lpu_item_id || undefined} onValueChange={v => setForm(s => ({ ...s, lpu_item_id: v }))}>
+                <SelectTrigger id="billing-contract-item"><SelectValue placeholder={contract.isLoading ? "Carregando itens…" : "Selecione o item do contrato"} /></SelectTrigger>
+                <SelectContent>{contract.data?.map(([id, label]) => <SelectItem key={id} value={id}>{label}</SelectItem>)}</SelectContent>
+              </Select>
+              {contract.isError && <FalhaNaLeitura mensagem="Não consegui carregar os itens da LPU." leitura={contract} />}
+              {contract.isSuccess && !contract.data.length && <p className="text-xs text-muted-foreground">Cadastre os preços do cliente na tabela do contrato.</p>}
+            </div>}
             <div className="space-y-1.5">
               <Label htmlFor="price-list-ordem">Ordem</Label>
               <Input id="price-list-ordem" type="number" value={form.ordem} onChange={(e) => setForm((s) => ({ ...s, ordem: e.target.value }))} />

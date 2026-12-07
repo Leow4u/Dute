@@ -2,11 +2,15 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { useQuery } from "@tanstack/react-query";
 
 export type PortalStock = { id: string; name: string; localDepotEnabled?: boolean };
+// Os IDs reais do WMS não podem começar e terminar com dois sublinhados.
+export const CONSOLIDATED_STOCK = "__todos__";
 const legacyStock: PortalStock = { id: "store", name: "STORE" };
 type Selection = {
   stocks: PortalStock[];
   stock: PortalStock | null;
   managed: boolean;
+  consolidated: boolean;
+  canConsolidate: boolean;
   enabled: boolean;
   loading: boolean;
   error: Error | null;
@@ -20,6 +24,8 @@ const StockContext = createContext<Selection>({
   stocks: [legacyStock],
   stock: legacyStock,
   managed: false,
+  consolidated: false,
+  canConsolidate: false,
   enabled: true,
   loading: false,
   error: null,
@@ -85,11 +91,13 @@ export function PortalStockProvider({
   uid,
   customer,
   enabled,
+  allowConsolidated = false,
   children,
 }: {
   uid: string;
   customer: string;
   enabled: boolean;
+  allowConsolidated?: boolean;
   children: ReactNode;
 }) {
   const preference = `dute.portal.estoque.${JSON.stringify([customer, uid])}`;
@@ -102,13 +110,15 @@ export function PortalStockProvider({
   });
   const query = usePortalStockRegistry(customer, uid, enabled);
   const stocks = enabled && !query.error ? (query.data?.stocks ?? []) : [];
-  const stock =
+  const canConsolidate = allowConsolidated && stocks.length > 1;
+  const consolidated = canConsolidate && (preferred === null || preferred === CONSOLIDATED_STOCK);
+  const stock = consolidated ? null :
     stocks.find((item) => item.id === preferred) ??
     stocks.find((item) => item.id === "store") ??
     stocks[0] ??
     null;
   function select(id: string) {
-    if (!stocks.some((item) => item.id === id)) return;
+    if (!(canConsolidate && id === CONSOLIDATED_STOCK) && !stocks.some((item) => item.id === id)) return;
     setPreferred(id);
     try {
       sessionStorage.setItem(preference, id);
@@ -127,6 +137,8 @@ export function PortalStockProvider({
         stocks,
         stock,
         enabled,
+        consolidated,
+        canConsolidate,
         managed: query.data?.managed ?? false,
         loading: Boolean(enabled && uid && query.isPending),
         error: query.error,

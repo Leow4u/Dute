@@ -1755,15 +1755,16 @@ async function getWarehouseOps(ordersOnly = false) {
   const derivedReceipts: AnyRecord[] = inboundReceipts.length
     ? inboundReceipts
     : buildDerivedInboundReceipts(movements);
+  const legacyOrders = orders.filter((order) => order.source !== "furniture_shipment");
   const derivedPickTasks: AnyRecord[] = pickTasks.length
     ? pickTasks
-    : buildDerivedPickTasks(orders);
+    : buildDerivedPickTasks(legacyOrders);
   const derivedPackTasks: AnyRecord[] = packTasks.length
     ? packTasks
-    : buildDerivedPackTasks(orders);
+    : buildDerivedPackTasks(legacyOrders);
   const derivedShipments: AnyRecord[] = shipments.length
     ? shipments
-    : orders
+    : legacyOrders
         .filter((order) =>
           ["FATURADO", "ENTREGUE"].includes(
             String(order.status ?? "").toUpperCase(),
@@ -3368,7 +3369,7 @@ async function route(
     // No cadastro legado os itens sem código pertencem ao primeiro cliente.
     const rows = await getDocs(customer === LEGACY_CUSTOMER_CODE ? ref : query(ref, where("customer_code", "==", customer)));
     const customerItems = rows.docs.map(normalizeDoc)
-      .filter(item => (String(item.customer_code ?? "").trim() || LEGACY_CUSTOMER_CODE) === customer);
+      .filter(item => item.archived !== true && (String(item.customer_code ?? "").trim() || LEGACY_CUSTOMER_CODE) === customer);
     const furnitureDetail = supportsFurniturePalletDetail(customer, LEGACY_CUSTOMER_CODE, customerItems);
     const items = customerItems
       .filter(item => !furnitureDetail || !isLegacyFurniturePieceLine(item))

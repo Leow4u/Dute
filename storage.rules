@@ -96,6 +96,7 @@ service firebase.storage {
     function clienteDaOsConcluida(numero) {
       return hasProfile()
         && profileRole() == 'cliente'
+        && firestore.get(userDoc()).data.get('furniture_restricted', false) != true
         && ordemDeServico(numero).data.get('customer_code', '') == firestore.get(userDoc()).data.get('customer_code', '-')
         && ordemDeServico(numero).data.get('portal_origin', '') == 'operacao'
         && ordemDeServico(numero).data.get('status', '') in ['em_revisao', 'revisada']
@@ -158,7 +159,8 @@ service firebase.storage {
     // portal segue ligado.
     function portalDoClienteAtivo(code) {
       return !firestore.exists(/databases/(default)/documents/client_access/$(code))
-        || firestore.get(/databases/(default)/documents/client_access/$(code)).data.get('portal_ativo', true) != false;
+        || (firestore.get(/databases/(default)/documents/client_access/$(code)).data.get('portal_ativo', true) != false
+          && firestore.get(/databases/(default)/documents/client_access/$(code)).data.get('furniture_enabled', false) != true);
     }
 
     function clienteComOperacao(code) {
@@ -198,6 +200,20 @@ service firebase.storage {
         && arquivo.matches('^an_[a-f0-9]{16}[.](pdf|jpg|png|webp)$')
         && request.resource.size <= 10 * 1024 * 1024
         && request.resource.contentType.matches('application/pdf|image/(jpeg|png|webp)');
+      allow update, delete: if false;
+    }
+
+    // A consulta de foto pelo cliente usa a callable que valida contrato e
+    // permissão para o estoque antes de fornecer a imagem.
+    match /furniture/{customer}/{stock}/photos/{file} {
+      allow read: if hasProfile() && firestore.get(userDoc()).data.get('directory_hidden', false) != true
+        && profileRole() in ['owner', 'admin', 'interno', 'wms', 'suporte'];
+      allow create: if canWritePhotos() && firestore.get(userDoc()).data.get('directory_hidden', false) != true
+        && stock != 'geral' && resource == null
+        && firestore.exists(/databases/(default)/documents/client_access/$(customer)/stocks/$(stock))
+        && file.matches('^[A-Za-z0-9_-]+[.](jpg|jpeg|png|webp)$')
+        && request.resource.size > 0 && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
       allow update, delete: if false;
     }
 

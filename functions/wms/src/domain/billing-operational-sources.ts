@@ -362,7 +362,7 @@ export function supplyOrders(
       (o) => !cancelled(o) && (!request || stockOf(o) === stockOf(request)),
     );
     if (candidate.orders.length && !valid.length) continue;
-    if (valid.some(o => o.separatelyReviewedFreight || o.legacyOperationalFreight === "billed")) continue;
+    if (valid.some(o => o.source === "furniture_shipment" || o.separatelyReviewedFreight || o.legacyOperationalFreight === "billed")) continue;
     const order = valid[0] ?? request!;
     if (!isStoreReplenishment(order, request)) continue;
     const date = instant(

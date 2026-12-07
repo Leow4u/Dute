@@ -93,6 +93,13 @@ const DOCUMENTO_RECUSADO = { file_name: "programa.exe", content_type: "applicati
 const MATRIZ: Record<string, Linha> = {
   // Só o login: quem aceita o convite ainda não tem perfil, e o e-mail confirmado é a conferência (callables-auth.integration.test.ts).
   acceptInvite: { passam: TODOS },
+  getFurnitureInventory: { passam: LE_ESTOQUE, recusa: SEM_ESTOQUE, entrada: { customer_code: CLIENTE_CODE } },
+  "mutateFurnitureInventory:ativar": {
+    passam: ACESSO, recusa: papel => papel === "financeiro" ? SEM_ESTOQUE : "Você não tem acesso a esta operação de estoque.",
+    entrada: { customer_code: CLIENTE_CODE, action: "activate", idempotency_key: "teste-papeis" },
+  },
+  uploadFurniturePhoto: { passam: ARMAZEM, recusa: SO_ARMAZEM },
+  getFurniturePhoto: { passam: TODOS, entrada: { customer_code: CLIENTE_CODE, path: "caminho-invalido" } },
   listCustomerStocks: { passam: LE_ESTOQUE, recusa: SEM_ESTOQUE },
   getLocalDepot: { passam: LE_ESTOQUE, recusa: SEM_ESTOQUE, entrada: ESTOQUE_LOCAL },
   getStoreConnection: { passam: CLIENTE, recusa: CONEXAO_DO_PORTAL, entrada: ESTOQUE_LOCAL },

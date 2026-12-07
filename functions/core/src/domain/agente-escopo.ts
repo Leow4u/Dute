@@ -96,7 +96,7 @@ async function acessoDoCliente(db: Firestore, customerCode: string): Promise<{ m
   const acesso = await db.collection(CLIENT_ACCESS_COLLECTION).doc(customerCode).get();
   return {
     modulos: contractedModulesFrom(acesso.exists ? acesso.get("modules") : undefined),
-    portalAtivo: !acesso.exists || acesso.get("portal_ativo") !== false,
+    portalAtivo: !acesso.exists || (acesso.get("portal_ativo") !== false && acesso.get("furniture_enabled") !== true),
   };
 }
 

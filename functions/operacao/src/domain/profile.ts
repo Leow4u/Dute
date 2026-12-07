@@ -60,7 +60,7 @@ export async function acessoDoCliente(db: Firestore, code: string): Promise<{ mo
   const acesso = await db.collection(CLIENT_ACCESS_COLLECTION).doc(code).get();
   return {
     modulos: contractedModulesFrom(acesso.exists ? acesso.get("modules") : undefined),
-    portalAtivo: !acesso.exists || acesso.get("portal_ativo") !== false,
+    portalAtivo: !acesso.exists || (acesso.get("portal_ativo") !== false && acesso.get("furniture_enabled") !== true),
   };
 }
 

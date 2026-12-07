@@ -4,6 +4,7 @@ import { FieldValue, type DocumentReference, type Firestore, type Transaction } 
 import { HttpsError } from "firebase-functions/https";
 import { z } from "genkit";
 
+import { assertLegacyStockWritable } from "../furniture-legacy.js";
 import { eventPeriodsEnabled, isReturnBufferDays } from "../event-periods.js";
 import { decideCustomerRequestTransaction, type OperationalActor, type OperationalEventSummary } from "../operations.js";
 
@@ -579,6 +580,7 @@ async function confirmarSemPedido(
       }
       return previous.get("result") as ResultadoSemEdicao;
     }
+    await assertLegacyStockWritable(transaction, db, customerCode);
     const { ref, data } = await lerEdicaoDoCliente(transaction, db, input.id, customerCode);
     const view = viewDaEdicao(ref.id, data);
     if (view.status !== "enviado") throw new HttpsError("failed-precondition", "A edição não está enviada.");

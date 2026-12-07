@@ -217,6 +217,13 @@ export async function enviarFila(
     const dados = doc.data();
     const convite = dados.kind === ACCESS_INVITE_EMAIL_KIND;
     try {
+      if (!convite && typeof dados.customer_code === "string" && dados.customer_code && !dados.customer_code.includes("/")) {
+        const access = await db.collection("client_access").doc(dados.customer_code).get();
+        if (access.get("furniture_enabled") === true) {
+          await doc.ref.update({ status: "cancelled", erro: null, updated_at: FieldValue.serverTimestamp() });
+          continue;
+        }
+      }
       let corpo: EmailDoAviso | null;
       if (convite) {
         corpo = await emailDoConvitePendente(db, doc.id, dados.invite_id, origem);

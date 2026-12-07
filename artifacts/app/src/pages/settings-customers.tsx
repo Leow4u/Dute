@@ -61,7 +61,7 @@ import { relerDoZero } from "@/lib/carregando/reler-do-zero";
 import { ehFaltaDeConexao } from "@/lib/conexao";
 import { useLeituraComFalha } from "@/lib/carregando/use-leitura-com-falha";
 import { comercialLiberado, PLATAFORMA_LIBERADA } from "@/lib/liberacao";
-import { CLIENT_PROFILES_QUERY_KEY } from "@/lib/active-customer-context";
+import { CLIENT_PROFILES_QUERY_KEY, useActiveCustomer } from "@/lib/active-customer-context";
 import { humanApiError } from "@/lib/permissions";
 import { warehouseBoxFromRecord } from "@/lib/warehouse-boxes";
 import { buildShelves } from "@/lib/warehouse-map";
@@ -120,6 +120,7 @@ function FormField({
 
 export default function SettingsCustomers() {
   const queryClient = useQueryClient();
+  const { setCode } = useActiveCustomer();
   const { toast } = useToast();
   const [, navigate] = useLocation();
   const openCode = customerCodeFromSearch(useSearch());
@@ -350,6 +351,7 @@ export default function SettingsCustomers() {
             contatosAtivos !== undefined ? <SettingsCustomerNotifications customer={{ code: row.code, name: row.name }} contatos={contatos} /> : null
           }
           onSalvar={(patch) => saveSection(row, patch)}
+          onAbrirMobiliario={() => { setCode(row.code); navigate("/estoque/mobiliario"); }}
           onArquivar={() => setArchiving(row)}
           pessoas={pessoasDoCliente}
         />

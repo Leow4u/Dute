@@ -855,11 +855,11 @@ export function functionRoute(pathname: string, method: string, search?: URLSear
       return {
         name: "mutateManagedEntity",
         status: action === "create" ? 201 : 200,
-        payload: async (_pathname, init) =>
-          mutationPayload(resource, action, {
-            ...await readJsonBody(init),
-            ...(resource === "billing_price_list" && clienteDaChamada(init) ? { customer_code: clienteDaChamada(init) } : {}),
-          }, id),
+        payload: async (_pathname, init) => {
+          const body = await readJsonBody(init);
+          const customer = resource === "billing_price_list" ? clienteDaChamada(init) : null;
+          return mutationPayload(resource, action, customer ? { ...body, customer_code: customer } : body, id);
+        },
       };
     }
   }

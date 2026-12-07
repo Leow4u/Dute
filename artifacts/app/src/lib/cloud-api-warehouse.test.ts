@@ -323,6 +323,18 @@ describe("a fila leva toda tarefa aberta", () => {
     }
   });
 
+  it("mantém o pedido do mobiliário fora das tarefas derivadas do estoque legado", async () => {
+    servir({ orders: [
+      tarefa("mob-pendente", { source: "furniture_shipment", num_pedido: "PED-MOB-1", status: "PENDENTE" }),
+      tarefa("mob-entregue", { source: "furniture_shipment", num_pedido: "PED-MOB-2", status: "ENTREGUE", qtd_sep: 2 }),
+      tarefa("legado", { num_pedido: "PED-ANTIGO", status: "PENDENTE" }),
+    ] });
+    const { queues } = await lerAsFilas();
+    expect(queues.picking.tasks.map((item) => item.reference)).toEqual(["pick_legado"]);
+    expect(queues.packing.tasks).toEqual([]);
+    expect(queues.expedition.tasks).toEqual([]);
+  });
+
   it("o pedido e a guarda antigos em aberto aparecem depois de doze pedidos entregues mais recentes", async () => {
     servir(
       juntar(...entregues(), pedido("ANTIGO", { pick: ["planned", hora(0)] }), {

@@ -79,7 +79,7 @@ describe("registro de modelos", () => {
   it("o modelo da BTG está pronto; os outros, em construção", () => {
     expect(operationTemplate("uniformes")?.status).toBe("ready");
     expect(templateStatusLabel(operationTemplate("uniformes")!)).toBe("Pronto");
-    expect(templateStatusLabel(operationTemplate("mobiliario")!)).toBe("Em construção");
+    expect(templateStatusLabel(operationTemplate("mobiliario")!)).toBe("Disponível para piloto");
     expect(isOperationTemplateKey("insumos")).toBe(true);
     expect(isOperationTemplateKey("varejo")).toBe(false);
     expect(operationTemplate("varejo")).toBeNull();
@@ -190,6 +190,8 @@ describe("telas do portal pelos módulos contratados (parte 2.7)", () => {
       home: null,
       assistant: "wms",
       inventory: "wms",
+      projects: "wms",
+      assetServices: "wms",
       events: "wms",
       requests: "wms",
       orders: "wms",

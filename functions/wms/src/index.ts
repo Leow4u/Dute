@@ -1,6 +1,10 @@
 import { requestFreightFields, requestFreightIssue } from "./domain/request-freight-fields.js";
 import { localDepotHandlers } from "./local-depot-callables.js";
-import { assertStockAccess as authorizeCustomerStock } from "./domain/customer-stocks.js";
+import { assertStockAccess as authorizeCustomerStock, stockCollection } from "./domain/customer-stocks.js";
+import { authorizeFurniturePhoto, readFurnitureSnapshot, runFurnitureCommand } from "./domain/furniture.js";
+import { assertLegacyFurniturePortalAllowed, loadFurnitureScope } from "./domain/furniture-access.js";
+import { assertLegacyStockWritable } from "./domain/furniture-legacy.js";
+import { furnitureId } from "./domain/furniture-context.js";
 import { armazenagemApi } from "./api/module.js";
 import { blingReader, getLocalShopBalancesFor } from "./domain/bling-shop-mirror.js";
 import { createBlingConnectionProvider } from "./domain/bling-connection-provider.js";
@@ -98,6 +102,7 @@ import { entradaDaPreviaDoMover, entradaDoMover, moveWarehouseBoxTransaction, pr
 import { BOX_RECOUNT_EVENT_TYPE, entradaDaRecontagem, recountWarehouseBoxTransaction } from "./domain/box-recount.js";
 import { completeCountRoundTransaction, entradaDaConclusao, entradaDoInicio, startCountRoundTransaction } from "./domain/count-rounds.js";
 import { CLIENT_NOTICE_AFTER_PUTAWAY } from "./domain/inbound-box-entry.js";
+import { loadFurnitureBillingMetrics, frozenFurnitureMetrics, furnitureInvoiceStockIds, furnitureBillingUnit, FURNITURE_SOURCES } from "./domain/furniture-billing.js";
 import {
   CLIENT_ACCESS_COLLECTION,
   CLIENT_PROFILES_COLLECTION,
@@ -1493,6 +1498,12 @@ function assertAuth(request: CallableRequest<unknown>) {
 }
 
 async function getProfile(request: CallableRequest<unknown>): Promise<Profile> {
+  const profile = await getFurnitureActor(request);
+  await assertLegacyFurniturePortalAllowed(db, profile);
+  return profile;
+}
+
+async function getFurnitureActor(request: CallableRequest<unknown>): Promise<Profile> {
   const auth = assertAuth(request);
   const profile = await loadProfile(auth.uid, auth.token.email, auth.token.name);
   await assertWmsAccess(profile);
@@ -2052,6 +2063,9 @@ async function decideOperationalNotificationFlow(
       );
     }
     recusarCaixaNoAvisoAoCliente(data, parsed);
+    if (rowText(data, "audience") === "client") {
+      await assertLegacyFurniturePortalAllowed(db, { role: "cliente", customer_code: rowText(data, "customer_code") });
+    }
     deliveryResult = await deliverOperationalNotification(data, parsed, actor);
   }
 
@@ -2067,6 +2081,9 @@ async function decideOperationalNotificationFlow(
         "failed-precondition",
         "Somente rascunhos podem ser aprovados.",
       );
+    }
+    if (parsed.action !== "archive" && rowText(data, "audience") === "client") {
+      await assertLegacyStockWritable(transaction, db, rowText(data, "customer_code"));
     }
     if (parsed.action !== "archive") recusarCaixaNoAvisoAoCliente(data, parsed);
     if (parsed.action === "mark_sent" && status !== "approved") {
@@ -3648,6 +3665,16 @@ async function loadBillingCalculation(
       return lpuItemId ? [[String(data.id ?? document.id), lpuItemId] as const] : [];
     }),
   );
+  if (resolvePrices) {
+    const seen = new Set<string>();
+    for (const item of priceList) {
+      const source = item.auto_source;
+      if (item.ativo === false || !source || !Object.values(FURNITURE_SOURCES).some(key => key === source)) continue;
+      if (!linkedIds.has(String(item.id))) throw new BillingDomainError("PRICE_NOT_IN_TABLE", `Vincule ${item.item} à LPU do contrato.`);
+      if (seen.has(source)) throw new BillingDomainError("DUPLICATE_LPU_ITEM", `Há duas tarifas de mobiliário ativas para a mesma medição: ${item.item}.`);
+      seen.add(source);
+    }
+  }
   const linkedItems = priceList.filter(
     (item) =>
       item.ativo !== false &&
@@ -3725,7 +3752,15 @@ async function loadBillingCalculation(
   const billedPieces = (rows: typeof billedMovements) =>
     rows.reduce((sum, row) => sum + (row.pieces ?? 0), 0);
 
+  const savedMetrics = frozenFurnitureMetrics(snapshotUsage.metrics);
+  const liveMetrics = usageAlreadyFrozen || snapshotMode === "replace" ? {} :
+    await loadFurnitureBillingMetrics(db.collection("furniture_accounts").doc(customerCode), competencia, transaction);
+  const baselineMetrics = { ...savedMetrics };
+  for (const [source, amount] of Object.entries(liveMetrics)) {
+    baselineMetrics[source] = (baselineMetrics[source] ?? 0) + amount;
+  }
   const currentUsage = {
+    metrics: liveMetrics,
     custo_estoque: inventoryValue,
     entradas_pecas: billedPieces(receipts),
     saidas_pecas: billedPieces(billedMovements.filter(row => row.direction === "outgoing")),
@@ -3734,6 +3769,7 @@ async function loadBillingCalculation(
   const usage: BillingUsage =
     snapshotMode === "replace" || snapshotMode === "frozen"
       ? {
+          metrics: savedMetrics,
           custo_estoque: billingUsageNumber(snapshotUsage.custo_estoque),
           entradas_pecas: refreshReceipts ? currentUsage.entradas_pecas : billingUsageNumber(snapshotUsage.entradas_pecas),
           saidas_pecas: billingUsageNumber(snapshotUsage.saidas_pecas),
@@ -3741,6 +3777,7 @@ async function loadBillingCalculation(
         }
       : snapshotMode === "baseline"
         ? {
+            metrics: baselineMetrics,
             custo_estoque: openingInventoryInProgress
               ? billingUsageNumber(snapshotUsage.custo_estoque)
               : currentUsage.custo_estoque,
@@ -3802,10 +3839,10 @@ async function loadBillingCalculation(
         })));
     }
     // Uma pendência nova pode retirar um subtotal antes comprovado.
-    usage.metrics = Object.fromEntries(sources.flatMap(source => {
+    usage.metrics = { ...usage.metrics, ...Object.fromEntries(sources.flatMap(source => {
       const value = measured.evidence[source] ? measured.metrics[source] : saved.metrics?.[source];
       return value === undefined ? [] : [[source, value]];
-    }));
+    })) };
     usage.evidence = {...Object.fromEntries(sources.filter(k=>saved.evidence?.[k]).map(k=>[k,saved.evidence![k]!])),...measured.evidence};
   }
 
@@ -3853,7 +3890,8 @@ async function ensureFrozenBillingUsage(customerCode: string, competencia: strin
     }
     tx.set(resolved.ref,{
       mode: "frozen", customer_code: customerCode, competencia,
-      usage: { custo_estoque:usage.custo_estoque,entradas_pecas:usage.entradas_pecas,saidas_pecas:usage.saidas_pecas,movimentacoes:usage.movimentacoes },
+      usage: { custo_estoque:usage.custo_estoque,entradas_pecas:usage.entradas_pecas,saidas_pecas:usage.saidas_pecas,movimentacoes:usage.movimentacoes,
+        ...(Object.keys(frozenFurnitureMetrics(usage.metrics)).length ? { metrics: frozenFurnitureMetrics(usage.metrics) } : {}) },
       ...operational, frozen_at: FieldValue.serverTimestamp(),
     },{merge:true});
   });
@@ -4562,6 +4600,13 @@ function managedWritePayload(
         billingCustomerOf(before.customer_code, DEFAULT_CUSTOMER) !== customerCode) {
       throw new HttpsError("failed-precondition", "O serviço pertence a outro cliente.");
     }
+    const furnitureMetric = Object.values(FURNITURE_SOURCES).some(source => source === (data.auto_source ?? before.auto_source));
+    if (furnitureMetric && input.action !== "archive") {
+      data.unidade = furnitureBillingUnit(data.auto_source ?? before.auto_source);
+      const linked = String(input.data.lpu_item_id ?? before.lpu_item_id ?? "").trim();
+      if (!linked || linked.includes("/") || linked.length > 200) throw new HttpsError("invalid-argument", "Selecione o item da LPU do contrato.");
+      data.lpu_item_id = linked;
+    }
     if (input.action !== "archive") {
       if (!String(data.item ?? before.item ?? "").trim()) {
         throw new HttpsError(
@@ -5173,6 +5218,9 @@ export const mutateManagedEntity = onCall(async (request) => {
       }
       if (informational) throw new HttpsError("failed-precondition", "Informe os pallets de móveis na posição de pallets do fechamento.");
     }
+    if (input.resource === "products" || input.resource === "skus") {
+      await assertLegacyStockWritable(transaction, db, before.customer_code ?? DEFAULT_CUSTOMER);
+    }
     const catalogIdentity = managedCatalogIdentity(input, documentId, before);
     const catalogIdentityClaims = catalogIdentity
       ? await assertManagedCatalogIdentityAvailable(transaction, catalogIdentity)
@@ -5202,6 +5250,11 @@ export const mutateManagedEntity = onCall(async (request) => {
       before,
       catalogIdentity,
     );
+    if (input.resource === "customers" && before.operation_template === "mobiliario" &&
+        (payload as Record<string, unknown>).operation_template !== undefined &&
+        (payload as Record<string, unknown>).operation_template !== "mobiliario") {
+      await assertLegacyStockWritable(transaction, db, before.customer_code ?? before.code ?? documentId);
+    }
     // Código e raiz do CNPJ únicos entre todos os cadastros: leitura antes
     // das escritas.
     if (input.resource === "customers" && input.action === "create") {
@@ -8250,6 +8303,11 @@ export const emitBillingInvoice = onCall(async (request) => {
         issuedAt, emittedBy: profile.email ?? profile.uid, customerCode, firestoreTimestamp: timestamp,
       });
       const snapshot = prepared.snapshot;
+      const manualAdjustment = review?.review_items.some(row =>
+        row.override_qty != null && row.override_qty !== row.suggested_qty);
+      const visibleStocks = open && !manualAdjustment ? await furnitureInvoiceStockIds(
+        db.collection("furniture_accounts").doc(customerCode), transaction, input.competencia,
+      ) : null;
       const published = await transaction.get(clientRef);
       if (prepared.periodUpdate) {
         for (const freight of calculation.orderFreights ?? []) {
@@ -8276,6 +8334,7 @@ export const emitBillingInvoice = onCall(async (request) => {
           currency: snapshot.currency,
           emitido_em: snapshot.issued_at,
           ...publicInvoiceServices(snapshot),
+          ...(visibleStocks ? { furniture_stock_ids: visibleStocks } : {}),
           published_at: FieldValue.serverTimestamp(),
           updated_at: FieldValue.serverTimestamp(),
         },
@@ -8648,6 +8707,7 @@ async function runRoutine(routine: DueRoutine) {
     // sem armazenagem pausa a rotina.
     await assertWmsAccess(profile);
     stockScope = await portalAgentScope(profile, routine.stock_id);
+    await assertLegacyFurniturePortalAllowed(db, profile);
   } catch {
     await recordRoutineRun(db, routine, { status: "no_access" });
     return;
@@ -9058,7 +9118,7 @@ export const openAreaPutaway = onCall(async (request) => {
 /** Adaptador externo autenticado; só o gateway é documentado para consumidores. */
 export const duteArmazenagemApi = onRequest({ cors: false, invoker: "public", timeoutSeconds: 60 }, httpModuleHandler(createModuleHandler(db, PROJECT_ID, (token) => getAuth().verifyIdToken(token, true), armazenagemApi)));
 
-const customerStocks = customerStockHandlers(db, getProfile, requireAccessWrite);
+const customerStocks = customerStockHandlers(db, getFurnitureActor, requireAccessWrite);
 export const listCustomerStocks = onCall(customerStocks.list);
 export const getCustomerStockManagement = onCall(customerStocks.management);
 export const createCustomerStock = onCall(customerStocks.create);
@@ -9097,3 +9157,42 @@ export const finishStoreConnection = onCall({ timeoutSeconds: 150 }, stockConnec
 export const listStoreConnectionDeposits = onCall({ timeoutSeconds: 150 }, stockConnectionAction("listDeposits"));
 export const linkStoreConnectionDeposit = onCall({ timeoutSeconds: 150 }, stockConnectionAction("link"));
 export const disconnectStoreConnection = onCall({ timeoutSeconds: 150 }, stockConnectionAction("disconnect"));
+export const getFurnitureInventory = onCall(async request =>
+  readFurnitureSnapshot(db, await getFurnitureActor(request), request.data ?? {}));
+
+export const mutateFurnitureInventory = onCall(async request =>
+  runFurnitureCommand(db, await getFurnitureActor(request), request.data ?? {}));
+
+const furniturePhotoTypes: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+
+export const uploadFurniturePhoto = onCall(async request => {
+  const actor = await getFurnitureActor(request);
+  requireWarehouseWrite(actor);
+  const customer = furnitureId(request.data?.customer_code, "cliente");
+  const stock = furnitureId(request.data?.stock_id, "estoque");
+  const mime = String(request.data?.mime ?? "");
+  const content = request.data?.content;
+  if (!Object.hasOwn(furniturePhotoTypes, mime) || typeof content !== "string" || !content.length || content.length > 4 * 1024 * 1024) {
+    throw new HttpsError("invalid-argument", "Escolha uma imagem JPG, PNG ou WebP de até 3 MB.");
+  }
+  const bytes = Buffer.from(content, "base64");
+  const validImage = (mime === "image/jpeg" && bytes[0] === 0xff && bytes[1] === 0xd8) ||
+    (mime === "image/png" && bytes.subarray(0, 8).toString("hex") === "89504e470d0a1a0a") ||
+    (mime === "image/webp" && bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP");
+  if (!bytes.length || !validImage) throw new HttpsError("invalid-argument", "A foto está vazia ou em um formato diferente do informado.");
+  await db.runTransaction(async tx => {
+    const scope = await loadFurnitureScope(db, tx, customer, actor.uid, actor.role);
+    const target = await tx.get(stockCollection(db, customer).doc(stock));
+    if (!scope.enabled || scope.write !== null || !target.exists) throw new HttpsError("permission-denied", "Estoque indisponível.");
+  }, {readOnly: true});
+  const path = `furniture/${customer}/${stock}/photos/${randomUUID()}.${furniturePhotoTypes[mime]}`;
+  await getStorage().bucket(documentBucketName()).file(path).save(bytes, {resumable: false, metadata:{contentType:mime, cacheControl:"private, no-store"}});
+  return {path};
+});
+
+export const getFurniturePhoto = onCall(async request => {
+  const path = await authorizeFurniturePhoto(db, await getFurnitureActor(request), request.data ?? {});
+  const [bytes] = await getStorage().bucket(documentBucketName()).file(path).download();
+  const ext = path.split(".").pop()?.toLowerCase();
+  return {content: bytes.toString("base64"), mime: ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : "image/jpeg"};
+});

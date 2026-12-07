@@ -1,6 +1,14 @@
 [
   {
     "method": "GET",
+    "path": "/api/v1/armazenagem/mobiliario",
+    "scope": "armazenagem:ler",
+    "summary": "Consultar estoques por área e obras autorizadas com chave pessoal",
+    "responseFields": ["stocks", "projects", "balances", "receipts", "reservations", "shipments", "services", "history"],
+    "customerRequired": true
+  },
+  {
+    "method": "GET",
     "path": "/api/v1/armazenagem/catalogo",
     "scope": "armazenagem:ler",
     "summary": "Consultar catalogo",
