@@ -47,6 +47,7 @@ vi.mock("@/lib/comercial/leitura", () => ({
   useDocumento: () => ({ dados: null, erro: false }),
 }));
 
+import { Anunciador, INTERVALO_DO_ANUNCIO_MS } from "@/lib/carregando/anunciador";
 import ComercialOrcamentosPage from "./orcamentos";
 import { rotuloDoBotao } from "@/test/botoes";
 
@@ -102,8 +103,8 @@ let raiz: Root | null = null;
 let container: HTMLElement | null = null;
 
 async function mostrar() {
-  await act(async () => raiz!.render(<ComercialOrcamentosPage />));
-  await act(async () => raiz!.render(<ComercialOrcamentosPage />));
+  const pagina = <><Anunciador /><ComercialOrcamentosPage /></>;
+  await act(async () => raiz!.render(pagina));
 }
 
 function naFicha(): string {
@@ -219,7 +220,7 @@ describe("navegação na carteira", () => {
     const aprovar = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((el) => el.textContent?.includes("Para aprovar"));
     expect(aprovar).toBeDefined();
     act(() => aprovar!.click());
-    expect(lista().querySelector('[role="status"]')?.textContent).toContain("Nenhum orçamento para aprovar");
+    expect(lista().querySelector("h2")?.textContent).toBe("Nenhum orçamento para aprovar");
     const voltar = Array.from(lista().querySelectorAll("button")).find((el) => el.textContent === "Ver todos os 2 orçamentos");
     expect(voltar).toBeDefined();
     act(() => voltar!.click());
@@ -227,7 +228,8 @@ describe("navegação na carteira", () => {
     expect(etapas.querySelector('[aria-pressed="true"]')?.textContent).toContain("Todos");
   });
 
-  it("limpa uma busca sem resultado e mantém o segmento escolhido", async () => {
+  it("anuncia a busca sem resultado e mantém o segmento ao limpar", async () => {
+    vi.useFakeTimers();
     await mostrar();
     const busca = lista().querySelector<HTMLInputElement>('[aria-label="Buscar orçamento"]')!;
     const valorNativo = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
@@ -235,10 +237,15 @@ describe("navegação na carteira", () => {
       valorNativo.call(busca, "sem correspondência");
       busca.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(lista().querySelector('[role="status"]')?.textContent).toContain("Nenhum resultado para esta busca");
+    expect(lista().querySelector("h2")?.textContent).toBe("Nenhum resultado para esta busca");
+    await act(async () => { await vi.advanceTimersByTimeAsync(INTERVALO_DO_ANUNCIO_MS); });
+    const anunciador = container!.querySelector("[data-anunciador]")!;
+    expect(anunciador.textContent).toBe("Nenhum resultado para esta busca");
     const limpar = Array.from(lista().querySelectorAll("button")).find((el) => el.textContent === "Limpar busca");
     expect(limpar).toBeDefined();
     act(() => limpar!.click());
+    await act(async () => { await vi.advanceTimersByTimeAsync(INTERVALO_DO_ANUNCIO_MS); });
+    expect(anunciador.textContent).toBe("2 orçamentos");
     expect(busca.value).toBe("");
     expect(linhas()).toHaveLength(2);
     expect(container!.querySelector('[role="group"][aria-label="Etapa"] [aria-pressed="true"]')?.textContent).toContain("Para enviar");

@@ -11,6 +11,7 @@ import { BotaoDeAcao } from "@/components/ui/botao-de-acao";
 import { CarregandoNaRegiao } from "@/components/ui/carregando-na-regiao";
 import { FaixaAoVivo, FalhaAoVivo } from "@/components/ui/erro-na-leitura";
 import { NumeroLido } from "@/components/ui/numero-lido";
+import { useAnunciarAoMudar } from "@/lib/carregando/anunciador";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -303,14 +304,14 @@ const VAZIO_DA_ETAPA: Record<SegmentoDaFila, string> = {
   perdida: "Nenhum orçamento perdido",
 };
 
-function ListaVazia({ busca, onBusca, segmento, onSegmento, total }: Pick<FilaViewProps, "busca" | "onBusca" | "segmento" | "onSegmento"> & { total: number }) {
+function ListaVazia({ titulo, busca, onBusca, segmento, onSegmento, total }: Pick<FilaViewProps, "busca" | "onBusca" | "segmento" | "onSegmento"> & { titulo: string; total: number }) {
   const pesquisando = Boolean(busca.trim());
   const outrasEtapas = !pesquisando && segmento !== "todas" && total > 0;
   const Icone = pesquisando ? Search : Inbox;
   return (
-    <div role="status" className="flex flex-col items-center gap-3 px-5 py-12 text-center">
+    <div className="flex flex-col items-center gap-3 px-5 py-12 text-center">
       <Icone aria-hidden="true" className="size-7 text-muted-foreground" />
-      <h2 className="text-lg font-extrabold">{pesquisando ? "Nenhum resultado para esta busca" : VAZIO_DA_ETAPA[segmento]}</h2>
+      <h2 className="text-lg font-extrabold">{titulo}</h2>
       {pesquisando && <Button type="button" variant="outline" size="sm" onClick={() => onBusca("")}>Limpar busca</Button>}
       {outrasEtapas && <>
         <p className="text-sm text-muted-foreground">Há {total === 1 ? "1 orçamento nas outras etapas." : `${total} orçamentos nas outras etapas.`}</p>
@@ -328,6 +329,9 @@ function Lista(props: FilaViewProps & { total: number }) {
   const mostrarEtapa = segmento === "todas";
   const valores = visiveis.flatMap((item) => item.totalCents === null ? [] : [item.totalCents]);
   const n = visiveis.length;
+  const quantidade = n === 1 ? "1 orçamento" : `${n} orçamentos`;
+  const tituloDoVazio = busca.trim() ? "Nenhum resultado para esta busca" : VAZIO_DA_ETAPA[segmento];
+  useAnunciarAoMudar(estado === "pronto" && !fichaAberta ? (n > 0 ? quantidade : tituloDoVazio) : null);
   return (
     <section aria-label="Orçamentos" className={cn("@container min-w-0 overflow-hidden rounded-lg border border-border bg-card", fichaAberta && "hidden lg:block")}>
       <div className="flex flex-wrap items-center justify-between gap-2 p-3 @lg:px-5 @lg:py-4">
@@ -347,7 +351,7 @@ function Lista(props: FilaViewProps & { total: number }) {
       </div>
       {estado === "carregando" && <CarregandoNaRegiao rotulo="Carregando os orçamentos…" continuaARota onTentar={leitura.tentar} className="px-5 py-7" />}
       {estado === "erro" && <FalhaAoVivo leitura={leitura} mensagem="Não foi possível carregar os orçamentos." className="px-5 py-7" />}
-      {estado === "pronto" && (n === 0 ? <ListaVazia {...props} /> : <>
+      {estado === "pronto" && (n === 0 ? <ListaVazia {...props} titulo={tituloDoVazio} /> : <>
         <div aria-hidden="true" className={cn(COLUNAS, "items-center border-y border-border bg-background px-4 py-2 text-xs font-bold tracking-wide text-muted-foreground uppercase @lg:px-5")}>
           <span>Cliente / serviço</span><span className="hidden @lg:block">{mostrarEtapa ? "Etapa" : "Tempo na etapa"}</span><span className="text-right @lg:pr-5">Valor</span>
         </div>
@@ -355,8 +359,8 @@ function Lista(props: FilaViewProps & { total: number }) {
           <LinhaDaFila key={item.numero} item={item} ativo={item.numero === selecionado?.numero} mostrarEtapa={mostrarEtapa}
             agora={agora} contexto={contexto} onSelecionar={onSelecionar} onAbrir={onAbrir} />
         ))}
-        <footer aria-live="polite" className="flex flex-wrap justify-between gap-2 bg-background/50 px-4 py-3 text-xs text-muted-foreground @lg:px-5">
-          <span>{n === 1 ? "1 orçamento" : `${n} orçamentos`}</span>
+        <footer className="flex flex-wrap justify-between gap-2 bg-background/50 px-4 py-3 text-xs text-muted-foreground @lg:px-5">
+          <span>{quantidade}</span>
           <span>{valores.length > 0 && valores.length < n ? "Valor conhecido" : "Valor na lista"}{" "}
             <strong className="text-foreground">{valorDaLista(valores)}</strong>
           </span>
