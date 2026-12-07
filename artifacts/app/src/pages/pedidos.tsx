@@ -318,11 +318,18 @@ export default function Pedidos() {
   const entregaPorPedido = useMemo(() => new Map((entregas.itens ?? []).map((item) => [item.id, item.entrega])), [entregas.itens]);
   const entregaDe = (order: OrderGroup): EntregaDoPedido | null => (order.orderId ? entregaPorPedido.get(order.orderId) ?? null : null);
 
-  const requests = useQuery({
+  const approvalRead = useQuery({
     ...orderApprovalRequestsQuery,
     enabled: decider,
     refetchInterval: 60_000,
   });
+  // A desconexão conserva o último retrato. Uma recusa de acesso o retira até
+  // uma nova leitura autorizada, mesmo que haja uma tentativa sem rede depois.
+  const accessDenied = useRef(false);
+  const approvalErrorStatus = (approvalRead.error as { status?: number } | null)?.status;
+  if (approvalRead.isSuccess) accessDenied.current = false;
+  if (approvalErrorStatus === 401 || approvalErrorStatus === 403) accessDenied.current = true;
+  const requests = decider && !accessDenied.current ? approvalRead : { ...approvalRead, data: undefined };
   const ops = useQuery({
     ...orderQueuesQuery,
     refetchInterval: 60_000,

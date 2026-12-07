@@ -26,6 +26,7 @@ const estado = vi.hoisted(() => ({
   /** O saldo livre de cada SKU. */
   disponivel: 500,
   saldoNaFila: false,
+  erroDaFila: 0,
 }));
 
 vi.mock("@/lib/auth", () => ({ useAppUser: () => ({ user: { publicMetadata: { role: "admin" } } }) }));
@@ -78,6 +79,7 @@ async function servir(entrada: RequestInfo | URL) {
       items: saldos(),
     });
   }
+  if (url.pathname === "/api/customer-requests" && estado.erroDaFila) return resposta({ message: "Falha na leitura." }, estado.erroDaFila);
   if (url.pathname === "/api/customer-requests") return resposta({
     items: estado.solicitacoes.map((item) => ({ ...item })),
     ...(estado.saldoNaFila && url.searchParams.get("view") === "orders" && { approval_balances: saldos() }),
@@ -148,6 +150,7 @@ beforeEach(() => {
   estado.saldosPresos = null;
   estado.disponivel = 500;
   estado.saldoNaFila = false;
+  estado.erroDaFila = 0;
   estado.solicitacoes = [solicitacao("1042", 12), solicitacao("1043", 40), solicitacao("1045", 120)];
   cliente = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
 });
@@ -164,6 +167,23 @@ afterEach(() => {
 });
 
 describe("Para aprovar enquanto os saldos são lidos", () => {
+  it("a recusa de acesso retira o retrato lido até uma nova leitura autorizada", async () => {
+    estado.saldoNaFila = true;
+    await montar();
+    await esperarAsLinhas();
+    expect(botao("Pedido 1042", "Aprovar")?.getAttribute("aria-disabled")).toBeNull();
+    for (const status of [403, 503]) {
+      estado.erroDaFila = status;
+      await act(async () => { await cliente.invalidateQueries({ queryKey: ["customer-requests"] }); });
+      await passar(20);
+      expect(container!.textContent).not.toContain("Pedido 1042");
+    }
+    estado.erroDaFila = 0;
+    await act(async () => { await cliente.invalidateQueries({ queryKey: ["customer-requests"] }); });
+    await esperarAsLinhas();
+    expect(botao("Pedido 1042", "Aprovar")?.getAttribute("aria-disabled")).toBeNull();
+  });
+
   it("libera pelo saldo que vem com a fila, usa a releitura após movimentação e recupera o saldo da próxima fila", async () => {
     estado.saldoNaFila = true;
     await montar();

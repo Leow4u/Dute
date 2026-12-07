@@ -41,6 +41,12 @@ it("preserva as últimas 200 solicitações e projeta os itens sem anexos, fotos
   assert.deepEqual(first.items, [{ sku_code: "SKU-A", product_name: "Polo", quantity: 10 }]);
   assert.ok(!JSON.stringify(queue).includes(foraDaFila));
   assert.deepEqual(queue.approval_balances, []);
+  await Promise.all([
+    requests.doc("req-217").update({ archived: true }),
+    requests.doc("req-215").update({ created_at: new Date(Date.UTC(2026, 10, 1, 0, 216)) }),
+  ]);
+  const depois = await readOrderApprovalQueue(db);
+  assert.deepEqual(depois.items.map(row => row.id), ids.slice(18, 217).reverse());
 });
 
 it("busca todas as posições uma vez por documento e preserva aliases, cliente e estoque", async () => {
@@ -56,6 +62,7 @@ it("busca todas as posições uma vez por documento e preserva aliases, cliente 
   request("ja-reservado", { sku_code: "RESERVADO", quantity: 2, stock_reservation_status: "reserved" });
   request("aprovado", { sku_code: "APROVADO", quantity: 2, status: "approved" });
   request("recebimento", { sku_code: "ENTRADA", quantity: 2, type: "recebimento" });
+  request("varios-itens", { items: Array.from({ length: 31 }, (_, i) => ({ sku_code: "LOTE-" + i, quantity: 1 })) });
   balance("prateleira-a", { cod_sku: 12, cod_cliente: "0007", unit_cost: foraDaFila });
   balance("prateleira-b", { customer_code: LEGACY_CUSTOMER_CODE, stock_id: "store", client_item_code: "0007" });
   balance("prateleira-c", { customer_code: LEGACY_CUSTOMER_CODE, stock_id: "institucional", sku_code: "OUTRO" });
@@ -64,10 +71,11 @@ it("busca todas as posições uma vez por documento e preserva aliases, cliente 
   balance("codigo-diferente", { client_item_code: 7 });
   balance("arquivado", { sku_code: "12", archived: true });
   balance("status-arquivado", { sku_code: "12", status: "archived" });
+  balance("prateleira-d", { sku_code: "LOTE-0", cod_sku: "LOTE-30" });
   for (const code of ["RESERVADO", "APROVADO", "ENTRADA"]) balance(code, { sku_code: code });
   await batch.commit();
   const { approval_balances: rows } = await readOrderApprovalQueue(db);
-  assert.deepEqual(rows.map(row => row.location_id).sort(), ["prateleira-a", "prateleira-b", "prateleira-c"]);
+  assert.deepEqual(rows.map(row => row.location_id).sort(), ["prateleira-a", "prateleira-b", "prateleira-c", "prateleira-d"]);
   assert.ok(rows.every(row => row.qty_available === 4));
   assert.ok(!JSON.stringify(rows).includes(foraDaFila));
 });

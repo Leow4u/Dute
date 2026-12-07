@@ -5,8 +5,8 @@ import { eventPeriodsEnabled } from "./event-periods.js";
 
 type Row = Record<string, unknown>;
 
-// The approval list and its item details use these fields. Supplier documents,
-// attachments, photos and freight prices belong to separate reads.
+// A fila e o detalhe dos itens leem estes campos. Notas fiscais, fotos
+// e valores de frete seguem nas consultas próprias de cada tela.
 const requestFields = [
   "id", "request_number", "customer_code", "stock_id", "stock_name", "type", "priority", "title", "description",
   "status", "stock_reservation_status", "quantity", "qty", "qtd_solic", "expected_qty", "total_units",
@@ -29,7 +29,7 @@ const pendingStatuses = new Set([
   "open", "aberta", "aberto", "submitted", "enviada", "enviado", "pending", "pendente", "em-analise", "em analise",
 ]);
 
-function normalise(value: unknown) {
+function normalize(value: unknown) {
   return String(value ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
 }
 
@@ -55,8 +55,10 @@ function positiveQuantity(value: unknown) {
 type Codes = { sku: string; item: string; quantity: unknown };
 
 function codesToCheck(request: Row): Codes[] {
-  if (!pendingStatuses.has(normalise(request.status || "open")) || request.stock_reservation_status === "reserved" ||
-      !/retirada|saida|outbound|ajuste/.test(normalise(request.type)) || (request.event_edition_id && eventPeriodsEnabled())) return [];
+  const pending = pendingStatuses.has(normalize(request.status || "open"));
+  const outbound = /retirada|saida|outbound|ajuste/.test(normalize(request.type));
+  const periodReservation = request.event_edition_id && eventPeriodsEnabled();
+  if (!pending || !outbound || request.stock_reservation_status === "reserved" || periodReservation) return [];
   const items: Row[] = Array.isArray(request.items) ? request.items : [];
   const lines = items.length ? items.map(line => ({
     sku: firstCode(line?.sku_code, line?.sku, line?.cod_sku),
@@ -92,14 +94,14 @@ function approvalRequest(snapshot: QueryDocumentSnapshot) {
   return [row];
 }
 
-/** Same 200 recent requests and shelf rows as the two browser reads, with no count or customer-wide balance scan. */
+/** Mesma janela da fila de Pedidos, com os saldos das saídas que ainda precisam de conferência. */
 export async function readOrderApprovalQueue(db: Firestore) {
   const page = await db.collection("customer_requests").orderBy("created_at", "desc")
     .orderBy(FieldPath.documentId(), "desc").limit(200).select(...requestFields).get();
   const items = page.docs.flatMap(approvalRequest);
 
-  // A single comparison can match multiple customers. Keep the exact stocks
-  // that requested each code so a matching code never leaks another stock's rows.
+  // Clientes e estoques podem usar o mesmo código. Cada posição só volta se um
+  // pedido daquele cliente e estoque realmente pediu o SKU ou código do cliente.
   const skuScopes = new Map<string, Set<string>>();
   const itemScopes = new Map<string, Set<string>>();
   for (const request of items) {
@@ -124,7 +126,7 @@ export async function readOrderApprovalQueue(db: Firestore) {
   }
   const queries = [];
   const ref = db.collection("stock_balances").select(...balanceFields, "archived", "status");
-  // Firestore permits up to 30 disjunctions per query, using single-field indexes.
+  // Até 30 comparações por disjunção, todas cobertas pelos índices de campo simples.
   for (let i = 0; i < comparisons.length; i += 30) {
     queries.push(ref.where(Filter.or(...comparisons.slice(i, i + 30))));
   }
