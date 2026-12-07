@@ -24,6 +24,7 @@ Os dois cartões da tela de entrada também entram direto.
 ## O que funciona
 
 - Navegar por todas as telas do portal e da operação.
+- A demonstração usa um único estoque fictício, **Estoque principal**, para receber os itens e montar os pedidos. O cadastro de estoques e a gestão de acessos ficam no sistema conectado.
 - Montar um pedido no Estoque e enviar: ele aparece em Pedidos.
 - Entrar como Operação Dutelog e aprovar ou recusar o pedido.
 - Perguntar ao Agent Dute sobre estoque, pedidos, envios, faturas, kits e eventos.

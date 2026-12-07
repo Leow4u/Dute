@@ -122,6 +122,25 @@ export const CLIENTE_DO_WMS: ClienteDoAgente = {
   },
 };
 
+/** O chat do portal consulta o histórico autorizado no servidor, inclusive o STORE anterior à gestão. */
+export function clienteDoEstoque(stockId: string, accessKey: string): ClienteDoAgente {
+  const scope = { stock_id: stockId };
+  const history = "/api/agent-dute/stock-history";
+  return {
+    ...CLIENTE_DO_WMS,
+    chave: ["portal", accessKey, stockId],
+    conversas: () => postJson(history, scope),
+    mensagens: (conversationId) => postJson(history, { ...scope, conversation_id: conversationId }),
+    conversar: (pedido, aoPedaco, sinal) => streamAgentDuteChat<ChatResponse>({ ...pedido, ...scope }, aoPedaco, sinal),
+    rotinas: {
+      listar: () => fetchChatJson("/api/agent-dute/routines", { headers: { "x-stock-id": stockId } }),
+      salvar: ({ modulo: _modulo, ...corpo }) => postJson("/api/agent-dute/routines", { ...corpo, ...scope }),
+      excluir: (id) => postJson(`/api/agent-dute/routines/${caminho(id)}/delete`, scope),
+      rodar: (id) => postJson(`/api/agent-dute/routines/${caminho(id)}/run`, scope),
+    },
+  };
+}
+
 // --- O agente do núcleo -----------------------------------------------------------------------
 
 const CONVERSAS_LIDAS = 100;

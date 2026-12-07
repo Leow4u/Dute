@@ -135,6 +135,46 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe("registrar a etapa com a hora do celular", () => {
+  async function preencherHora(valor: string) {
+    const campo = container!.querySelector<HTMLInputElement>('input[type="time"]');
+    if (!campo) throw new Error("Sem o campo de hora");
+    // O input type=time do jsdom esvazia "9:00 AM". O iPhone entrega essa string no valor.
+    await act(async () => {
+      Object.defineProperty(campo, "value", { configurable: true, get: () => valor });
+      (campo as HTMLInputElement & { _valueTracker?: { setValue: (value: string) => void } })._valueTracker?.setValue("");
+      campo.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+
+  it("9:00 AM vira instante de São Paulo e chama registerStep", async () => {
+    vi.setSystemTime(new Date("2026-12-04T15:00:00.000Z"));
+    estado.os = { status: "agendada", janela: { data: "2026-12-04", inicio: "09:00", fim: null }, etapas: [] };
+    await act(async () => raiz!.render(<PaginaOs />));
+    await clicar("Registrar andamento");
+    await preencherHora("9:00 AM");
+    await clicar("Registrar");
+    const etapas = estado.chamadas.filter((chamada) => chamada.nome === "registerStep");
+    expect(etapas).toHaveLength(1);
+    expect(etapas[0].dados.instante).toBe("2026-12-04T09:00-03:00");
+    expect(etapas[0].dados.etapa).toBe("saida_patio");
+  });
+
+  it("a OS com janela futura não chama a callable e o alerta fica junto de Registrar", async () => {
+    const rolou = vi.fn();
+    Element.prototype.scrollIntoView = rolou;
+    vi.setSystemTime(new Date("2026-12-04T15:00:00.000Z"));
+    estado.os = { status: "agendada", janela: { data: "2026-12-08", inicio: "09:00", fim: null }, etapas: [] };
+    await act(async () => raiz!.render(<PaginaOs />));
+    await clicar("Registrar andamento");
+    await clicar("Registrar");
+    expect(estado.chamadas.filter((chamada) => chamada.nome === "registerStep")).toEqual([]);
+    expect(container!.textContent).toContain("A data é de antes do dia da OS.");
+    expect([...container!.querySelectorAll("button")].some((botao) => rotuloDoBotao(botao) === "Registrar")).toBe(true);
+    expect(rolou).toHaveBeenCalled();
+  });
+});
+
 describe("tentar de novo o andamento", () => {
   it("a ocorrência que gravou com a resposta perdida se repete igual, e o painel fecha", async () => {
     await act(async () => raiz!.render(<PaginaOs />));

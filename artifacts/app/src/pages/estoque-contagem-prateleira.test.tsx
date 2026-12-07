@@ -23,6 +23,7 @@ const M = { sku_code: "BTG-000123", client_item_code: "A.01.0806.005.M", product
 const GG = { sku_code: "BTG-000125", client_item_code: "A.01.0806.005.GG", product_name: "Polo Masculino Piquet Preto", size: "GG" };
 
 const estado = vi.hoisted(() => ({
+  busca: "posicao=a-03",
   /** As consultas ao vivo, pela chave da leitura. */
   consultas: {} as Record<string, Array<Record<string, unknown>>>,
   toast: [] as Array<{ title?: string; description?: string; variant?: string }>,
@@ -32,7 +33,7 @@ const recontar = vi.hoisted(() => vi.fn());
 
 vi.mock("wouter", async (original) => ({
   ...(await original<typeof import("wouter")>()),
-  useSearch: () => "posicao=a-03",
+  useSearch: () => estado.busca,
 }));
 vi.mock("@/lib/auth", () => ({ useAppUser: () => ({ user: { uid: "u_1", fullName: "Guilherme Dantas", publicMetadata: { role: "wms" } }, isLoaded: true }) }));
 vi.mock("@/lib/active-customer-context", () => ({ useActiveCustomer: () => ({ code: "BTG Pactual", isLoading: false, falhou: false, options: [] }) }));
@@ -45,7 +46,11 @@ vi.mock("@/lib/operacao/leitura", async (original) => ({
   },
 }));
 // O cadastro de Posições, as linhas da abertura e o catálogo: as leituras do Mapa e da folha.
-vi.mock("@/lib/warehouse-rows", () => ({ fetchWarehouseRows: async () => [{ code: "A-03", aisle: "A", shelf: 3, sequence: 3, customer_code: BTG }] }));
+vi.mock("@/lib/warehouse-rows", async (original) => {
+  const rows = await original<typeof import("@/lib/warehouse-rows")>();
+  return { fetchWarehouseRows: (url: string) => url.startsWith("/api/skus") ? rows.fetchWarehouseRows(url) :
+    Promise.resolve([{ code: "A-03", aisle: "A", shelf: 3, sequence: 3, customer_code: BTG }]) };
+});
 vi.mock("@/lib/firebase", () => ({ firestore: {}, firebaseApp: {}, firebaseAuth: null }));
 vi.mock("firebase/firestore", async (original) => ({
   ...(await original<typeof import("firebase/firestore")>()),
@@ -65,6 +70,7 @@ vi.mock("@/lib/warehouse-ops/model", async (original) => ({
   fetchJson: async (url: string) =>
     url.startsWith("/api/skus")
       ? {
+          has_more: false,
           items: [
             { id: P.sku_code, cod_btg: P.sku_code, cod_cliente: P.client_item_code, produto: P.product_name, tamanho: "P", customer_code: BTG },
             { id: M.sku_code, cod_btg: M.sku_code, cod_cliente: M.client_item_code, produto: M.product_name, tamanho: "M", customer_code: BTG },
@@ -98,6 +104,7 @@ const caixa = (code: string, extra: Record<string, unknown> = {}) => ({
 });
 
 function semear() {
+  estado.busca = "posicao=a-03";
   estado.toast = [];
   estado.consultas = {
     [`warehouse_boxes:${BTG}:A-03`]: [caixa("CX-000010"), caixa("CX-000012", { taken_lines: [{ sku_code: M.sku_code, qty: 10 }], taken_units: 10 }), caixa("CX-000013", { unit_count: 20 })],
@@ -184,6 +191,24 @@ afterEach(() => {
 });
 
 describe("a bancada da prateleira grava a caixa pela callable", () => {
+  it("na mesma prateleira, exibe somente as caixas e a rodada do estoque selecionado", async () => {
+    estado.busca = "posicao=a-03&customer_code=BTG+Pactual&stock_id=institucional";
+    for (const [chave, docs] of Object.entries(estado.consultas)) {
+      estado.consultas[chave + ":institucional"] = [...docs];
+    }
+    estado.consultas[`count_rounds:${BTG}:institucional`]!.push({ ...RODADA_ABERTA, id: "rodada-inst", stock_id: "institucional" });
+    estado.consultas[`cycle_counts:${BTG}:rodada-inst:institucional`] = [];
+    estado.consultas[`warehouse_boxes:${BTG}:A-03:institucional`]!.push(caixa("CX-000099", {
+      stock_id: "institucional", origin: { kind: "receiving" },
+      lines: [{ ...P, quantity: 6 }], unit_count: 6,
+    }));
+    await montar();
+    await esperar();
+    expect(container.textContent).toContain("CX-000099");
+    expect(container.textContent).not.toContain("CX-000010");
+    expect(container.textContent).not.toContain("CX-000012");
+  });
+
   it("conta a caixa, acrescenta o item fora da lista e manda a lista inteira, o fora da lista e a rodada, sem campo vazio", async () => {
     recontar.mockResolvedValue({
       ok: true,
@@ -230,6 +255,7 @@ describe("a bancada da prateleira grava a caixa pela callable", () => {
     const enviado = recontar.mock.calls[0][0] as Record<string, unknown>;
     expect(enviado).toEqual({
       customer_code: BTG,
+      stock_id: "store",
       box_code: "CX-000012",
       location_id: "A-03",
       lines: [{ sku_code: M.sku_code, counted_qty: 48 }],

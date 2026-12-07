@@ -1,5 +1,7 @@
 import { forwardRef, useRef, useState, type ComponentPropsWithoutRef } from "react";
-import { collection, doc, limit, orderBy, query, where } from "firebase/firestore";
+import { doc } from "firebase/firestore";
+import { faltaDaConsulta, useLeituraComFalha } from "@/lib/carregando/use-leitura-com-falha";
+import { useQuery } from "@tanstack/react-query";
 import { Bell } from "lucide-react";
 import { Link } from "wouter";
 
@@ -9,10 +11,9 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useAppUser } from "@/lib/auth";
 import { chamarOperacao } from "@/lib/operacao/api";
 import { useDocumento } from "@/lib/operacao/leitura";
-import { useLeituraDoPortal } from "@/lib/portal/leitura-do-portal";
+import { usePortalStock } from "@/lib/portal/stock-context";
 import { SOMENTE_ARMAZENAGEM } from "@/lib/somente-armazenagem";
 import {
-  AVISOS_NO_SINO,
   avisoDoPortal,
   avisoNovo,
   avisosNovos,
@@ -58,7 +59,7 @@ export type ListaDeAvisosProps = {
   /** Até quando o login tinha visto ao abrir o sino: o que veio depois fica marcado como novo. */
   vistosAte: Date | null;
   agora: Date;
-  onEscolher?: () => void;
+  onEscolher?: (aviso: AvisoDoPortal) => void;
   /** A nova tentativa da leitura que falhou (carregamento v2, parte 13f). */
   tentando?: boolean;
   onTentar?: () => void;
@@ -91,7 +92,7 @@ export function ListaDeAvisos({ avisos, erro, vistosAte, agora, onEscolher, tent
               <li key={aviso.id}>
                 <Link
                   href={aviso.link}
-                  onClick={onEscolher}
+                  onClick={() => onEscolher?.(aviso)}
                   className="flex gap-3 rounded-lg px-3 py-2.5 focus-visible:outline-hidden transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-foco"
                 >
                   <span aria-hidden="true" className={cn("mt-1.5 size-2 shrink-0 rounded-full", novo ? "bg-primary" : "bg-transparent")} />
@@ -118,12 +119,34 @@ export function SinoDoPortal({ lado = "right", className }: { lado?: "right" | "
   const { user } = useAppUser();
   const uid = user?.uid ?? null;
   const codigo = user?.publicMetadata.role === "cliente" ? (user.publicMetadata.customer_code ?? null) : null;
-  const leitura = useLeituraDoPortal(
-    codigo ? `client_notifications:${codigo}:${SOMENTE_ARMAZENAGEM ? "armazenagem" : "plataforma"}` : null,
-    (db) => query(collection(db, "client_notifications"), where("customer_code", "==", codigo ?? "-"), orderBy("created_at", "desc"), limit(AVISOS_NO_SINO)),
-    // Até 20 documentos recentes; os modelos pausados saem antes da lista e do contador.
-    (id, dados) => avisoDoPortal(id, dados, SOMENTE_ARMAZENAGEM),
-  );
+  const acesso = usePortalStock();
+  const conhecido = Boolean(uid && codigo && !acesso.loading && !acesso.error);
+  const leituraAutorizada = useQuery({
+    queryKey: ["portal-stock-notifications", uid, codigo, acesso.accessKey],
+    enabled: conhecido,
+    staleTime: 15_000,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+    queryFn: async () => {
+      const resposta = await fetch("/api/client/stock-data", {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ view: "notifications" }),
+      });
+      if (!resposta.ok) throw new Error("Não foi possível carregar os avisos.");
+      const dados: { notifications: Array<Record<string, unknown>> } = await resposta.json();
+      const avisos: AvisoDoPortal[] = [];
+      for (const linha of dados.notifications) {
+        const aviso = avisoDoPortal(String(linha.id), linha, SOMENTE_ARMAZENAGEM);
+        if (!aviso) continue;
+        if (aviso.stockId && !acesso.stocks.some(estoque => estoque.id === aviso.stockId)) continue;
+        if (!aviso.stockId && (aviso.modelo === "estoque_parado" || aviso.modelo === "estoque_disponivel")) continue;
+        avisos.push(aviso);
+      }
+      return avisos;
+    },
+  });
+  const autorizados = useLeituraComFalha(leituraAutorizada);
+  const avisos = conhecido && !autorizados.isError ? autorizados.data ?? null : null;
+  const erro = Boolean(acesso.error || autorizados.isError);
   const marca = useDocumento(
     uid && codigo ? `client_notification_reads:${uid}` : null,
     (db) => doc(db, "client_notification_reads", uid ?? "-"),
@@ -134,7 +157,7 @@ export function SinoDoPortal({ lado = "right", className }: { lado?: "right" | "
   const [vistosAoAbrir, setVistosAoAbrir] = useState<Date | null>(null);
   const marcando = useRef(false);
   const vistosAte = marca.item ?? null;
-  const novos = leitura.itens ? avisosNovos(leitura.itens, vistosAte) : 0;
+  const novos = avisos ? avisosNovos(avisos, vistosAte) : 0;
 
   if (!codigo) return null;
 
@@ -142,6 +165,7 @@ export function SinoDoPortal({ lado = "right", className }: { lado?: "right" | "
     setAberto(abrir);
     if (!abrir) return;
     setVistosAoAbrir(vistosAte);
+    if (conhecido && autorizados.isStale) void autorizados.refetch();
     if (!novos || marcando.current) return;
     marcando.current = true;
     // Marcar é só conveniência: se falhar, o ponto volta na próxima abertura.
@@ -159,14 +183,17 @@ export function SinoDoPortal({ lado = "right", className }: { lado?: "right" | "
       </PopoverTrigger>
       <PopoverContent side={lado} align="end" collisionPadding={16} className="w-[min(22rem,calc(100vw-2rem))] p-0">
         <ListaDeAvisos
-          avisos={leitura.itens}
-          erro={leitura.erro}
-          tentando={leitura.tentando}
-          onTentar={leitura.tentar}
-          falta={leitura.falta}
+          avisos={avisos}
+          erro={erro}
+          tentando={autorizados.isFetching}
+          onTentar={acesso.error ? acesso.retry : () => void autorizados.refetch()}
+          falta={faltaDaConsulta(autorizados).falta}
           vistosAte={vistosAoAbrir}
           agora={new Date()}
-          onEscolher={() => setAberto(false)}
+          onEscolher={aviso => {
+            if (aviso.stockId) acesso.select(aviso.stockId);
+            setAberto(false);
+          }}
         />
       </PopoverContent>
     </Popover>

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { ArrowLeft, Check, Package, Plus, Printer, Search } from "lucide-react";
 import { tamanhoDoProduto } from "@workspace/dominio";
 import { Badge } from "@/components/ui/badge";
@@ -146,6 +146,9 @@ function SeloDaLinha({ situacao }: { situacao: SituacaoDaLinha }) {
 }
 
 export type FichaDaChegadaPorCaixaProps = {
+  leitor?: ReactNode;
+  podeEscolherLeitor?: boolean;
+  onEscolherLeitor?: ()=>void;
   etapa?: EtapaDaConferencia;
   produtoSelecionado?: string | null;
   onProduto?: (id: string) => void;
@@ -354,8 +357,9 @@ export function FichaDaChegadaPorCaixaConteudo(
           revisar.
         </p>
       ) : null}
+      {etapa===1 && props.podeEscolherLeitor && <div><Button variant="outline" onClick={props.onEscolherLeitor}>Conferir com leitor</Button></div>}
       {etapa === 1 ? (
-        <Conferencia {...props} caixa={caixa} />
+        props.leitor || <Conferencia {...props} caixa={caixa} />
       ) : etapa === 2 && caixa ? (
         <Fechamento {...props} caixa={caixa} />
       ) : etapa === 3 && caixa ? (
@@ -564,6 +568,7 @@ function Conferencia(
                           className="w-full rounded text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-foco disabled:opacity-50"
                           onClick={() => item.id && props.onProduto?.(item.id)}
                         >
+                          <FotoDaChegada item={item}/>
                           <span className="block font-bold">
                             {nomeDoProduto(item)}
                           </span>
@@ -627,7 +632,7 @@ function Conferencia(
             {produto?.id ? (
               <>
                 <div>
-                  <h3 className="text-lg font-extrabold">
+                  <FotoDaChegada item={produto}/><h3 className="text-lg font-extrabold">
                     {nomeDoProduto(produto)}
                   </h3>
                   <p className="text-sm text-muted-foreground">
@@ -755,7 +760,10 @@ function Conferencia(
   );
 }
 
-function ConteudoDaCaixa({ caixa }: { caixa: CaixaDaChegada }) {
+function FotoDaChegada({item}:{item?:WarehouseTaskItem}) {
+  return item?.photo_url?<img className="mr-2 inline-block size-12 rounded border object-contain" src={item.photo_url} loading="lazy" alt="" />:null;
+}
+function ConteudoDaCaixa({ caixa, itens }: { caixa: CaixaDaChegada; itens?:WarehouseTaskItem[]|null }) {
   return (
     <section aria-labelledby="conteudo-da-caixa" className={PAINEL}>
       <h3 id="conteudo-da-caixa" className="mb-4 text-lg font-extrabold">
@@ -775,7 +783,7 @@ function ConteudoDaCaixa({ caixa }: { caixa: CaixaDaChegada }) {
         <tbody>
           {caixa.lines.map((linha) => (
             <tr key={linha.inbound_item_id} className="border-t border-border">
-              <td className="py-3 pr-3">
+              <td className="py-3 pr-3"><FotoDaChegada item={itens?.find(i=>i.id===linha.inbound_item_id)}/>
                 <span className="block font-bold">
                   {linha.product_name ||
                     linha.client_item_code ||
@@ -840,7 +848,7 @@ function Fechamento(
     <>
       <ResumoDaCaixa caixa={props.caixa} />
       <div className="grid gap-5 @3xl:grid-cols-2">
-        <ConteudoDaCaixa caixa={props.caixa} />
+        <ConteudoDaCaixa caixa={props.caixa} itens={props.task.items} />
         <section
           className={cn(PAINEL, "flex flex-col gap-5")}
           aria-labelledby="medidas-e-peso"
@@ -935,7 +943,7 @@ function Destino(
             após concluir a entrada.
           </p>
         </div>
-        <ConteudoDaCaixa caixa={props.caixa} />
+        <ConteudoDaCaixa caixa={props.caixa} itens={props.task.items} />
       </div>
       <RecusaDaPrateleira
         prateleira={props.recusando}
@@ -1198,7 +1206,7 @@ function LinhaDaNfRow({
   const idDaLinha = `linha-da-nf-${item.id ?? linha}`;
   return (
     <tr className="border-t border-border/60">
-      <td className="px-2 py-2 align-middle">
+      <td className="px-2 py-2 align-middle"><FotoDaChegada item={item}/>
         <span id={idDaLinha} tabIndex={-1} className="block font-bold">
           {item.line_number ? `${item.line_number} · ${nome}` : nome}
         </span>

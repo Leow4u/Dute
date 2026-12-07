@@ -30,6 +30,7 @@ const armazem = { uid: "armazem-teste", role: "wms", customer_code: customer };
 beforeEach(async () => {
   const reset = await fetch(`http://${host}/emulator/v1/projects/${PROJECT}/databases/(default)/documents`, { method: "DELETE" });
   assert.ok(reset.ok, await reset.text());
+  await db.collection("users").doc(cliente.uid).set(cliente);
   const batch = db.batch();
   const saldo = { ...item, customer_code: customer, qty_on_hand: 3, qty_available: 3, qty_reserved: 0 };
   batch.set(db.doc(`skus/${sku}`), { sku_code: sku, cod_btg: sku, cod_cliente: item.client_item_code, produto: item.product_name, customer_code: customer });
@@ -91,6 +92,17 @@ async function contar(colecao: string) {
 }
 
 describe("reserva de estoque da edição", () => {
+  it("o preview conta somente o STORE e verifica a permissão inclusive no rascunho por id", async () => {
+    const ref = db.doc(`client_access/${customer}/stocks/store`);
+    const edicao = await rascunho("Prévia de estoque", dia(2), dia(3));
+    const criterios = { separation_date: dia(2), return_date: dia(3), items: [{ sku_code: sku, quantity: 4 }] };
+    await db.doc("stock_balances/outro").set({ ...item, stock_id: "institucional", customer_code: customer, location_id: "A-02", qty_on_hand: 20, qty_available: 20, qty_reserved: 0 });
+    assert.equal((await previewEditionReservation(db, customer, criterios, cliente)).items[0].available, 3);
+    await ref.set({ allowed_user_ids: [] });
+    await assert.rejects(previewEditionReservation(db, customer, criterios, cliente), { code: "permission-denied" });
+    await assert.rejects(previewEditionReservation(db, customer, { edition_id: edicao.id }, cliente), { code: "permission-denied" });
+  });
+
   it("só compromete na confirmação e localiza todas as unidades na prateleira atual ao iniciar a separação", async () => {
     const data = dia(0);
     const a = await rascunho("Feira A", data, dia(1));

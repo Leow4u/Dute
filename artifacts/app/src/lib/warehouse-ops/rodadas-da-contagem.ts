@@ -213,7 +213,11 @@ export function rodadaDaBusca(busca: string): string | null {
 export type EscolhaDoAlcance = { tipo: "geral" } | { tipo: "rua"; rua: string } | { tipo: "item"; sku: string };
 
 /** A entrada de `startCountRound` (functions/wms, count-rounds.ts), sem campo vazio. */
-export type EntradaDoInicio = { customer_code: string; scope: "general" } | { customer_code: string; scope: "aisle"; aisle: string } | { customer_code: string; scope: "item"; sku_code: string };
+export type EntradaDoInicio = { customer_code: string; stock_id?: string } & (
+  | { scope: "general" }
+  | { scope: "aisle"; aisle: string }
+  | { scope: "item"; sku_code: string }
+);
 
 export function entradaDoInicio(cliente: string, escolha: EscolhaDoAlcance): EntradaDoInicio {
   if (escolha.tipo === "rua") return { customer_code: cliente, scope: "aisle", aisle: chave(escolha.rua) };

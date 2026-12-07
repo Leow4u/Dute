@@ -32,6 +32,7 @@ export type TaskPriority = "low" | "normal" | "high" | "critical";
 export type AlertSeverity = "info" | "attention" | "critical";
 
 export type WarehouseTaskItem = {
+  photo_url?: string | null;
   id?: string | null;
   sku?: string | null;
   sku_code?: string | null;
@@ -104,6 +105,8 @@ export type WarehouseTask = {
   sku_code?: string | null;
   customer?: string | null;
   customer_code?: string | null;
+  stock_id?: string | null;
+  stock_name?: string | null;
   supplier?: string | null;
   cancellation_reason?: "duplicate" | "mistake" | "other" | null;
   cancellation_note?: string | null;
@@ -151,6 +154,9 @@ export type WarehouseTask = {
   receipt_number?: string | null;
   invoice_number?: string | null;
   box_count?: number | null;
+  confirmed_box_count?: number;
+  /** Sugestão da NF, independente das caixas confirmadas no recebimento. */
+  declared_box_count?: number;
   boxes_stored?: number | null;
   putaway_status?: string | null;
   boxes?: CaixaDaChegada[] | null;
@@ -206,6 +212,12 @@ export type WarehouseOpsResponse = {
   alerts?: OpsAlert[];
   agent_summary?: string | null;
   updated_at?: string | null;
+};
+
+/** A fila de saída e suas bancadas compartilham os dados e as invalidações das ações do armazém. */
+export const orderQueuesQuery = {
+  queryKey: ["warehouse-ops", "orders"] as const,
+  queryFn: () => fetchJson<WarehouseOpsResponse>("/api/warehouse/ops?view=orders"),
 };
 
 export type QueueMeta = {

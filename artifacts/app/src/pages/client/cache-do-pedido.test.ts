@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import { atualizarHistorico, confirmarEnvio, pedidoEmEnvio } from "./cache-do-pedido";
-import { clientOverviewQueryKey, comSaldoDoPedido, type ClientOverview, type ClientRequest } from "./shared";
+import { clientOverviewQueryKey, overviewKey, ordersKey, comSaldoDoPedido, type ClientOverview, type ClientRequest } from "./shared";
 
 describe("pedidos otimistas no portal", () => {
   const visao: ClientOverview = {
@@ -27,6 +27,25 @@ describe("pedidos otimistas no portal", () => {
     expect(ler().inventory?.items?.[0]).toMatchObject({ qty_available: 10, qty_reserved: 0 });
     expect(visao.inventory?.items?.[0]).toMatchObject({ qty_available: 8, qty_reserved: 2 });
     cliente.clear();
+  });
+
+  it("reserva no catálogo de origem e no histórico desse acesso, mantendo os demais catálogos e logins isolados", () => {
+    const cliente = new QueryClient();
+    const chaves = [overviewKey("ana"), overviewKey("ana", "institucional"), overviewKey("ana", "store"), overviewKey("leo", "institucional"), ordersKey("ana"), ordersKey("leo")];
+    for (const key of chaves) cliente.setQueryData(key, visao);
+    atualizarHistorico(cliente, "teste", () => [provisoria], "ana", "institucional");
+    expect(chaves.map(key => cliente.getQueryData<ClientOverview>(key)?.request_history)).toEqual([[provisoria], [provisoria], undefined, undefined, [provisoria], undefined]);
+    cliente.clear();
+  });
+
+  it("uma reserva por código comercial no histórico agregado só altera as peças do estoque de origem", () => {
+    const item = { client_item_code: "mesmo", qty_available: 8, qty_reserved: 0 };
+    const agregado: ClientOverview = {
+      inventory: { items: [{ ...item, sku_code: "S1" }, { ...item, sku_code: "I1", stock_id: "inst" }] },
+      request_history: [{ stock_id: "inst", reserva_no_cache: "reservar", items: [{ client_item_code: "mesmo", quantity: 2 }] }],
+    };
+    const itens = comSaldoDoPedido(agregado).inventory!.items!;
+    expect(itens.map(p => p.qty_available)).toEqual([8, 6]);
   });
 
   it("a confirmação troca o registro provisório sem duplicar resposta reconciliada", () => {

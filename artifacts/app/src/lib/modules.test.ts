@@ -59,6 +59,7 @@ const ROUTE_ACCESS: Array<[string, ProfileRole[]]> = [
   ["/products", ["owner", "admin", "interno", "wms", "suporte"]],
   ["/skus", ["owner", "admin", "interno", "wms", "suporte"]],
   ["/estoque", ["owner", "admin", "interno", "wms", "suporte"]],
+  ["/estoque/gerenciar", ["owner", "admin"]],
   ["/estoque/etiquetas", ["owner", "admin", "interno", "wms", "suporte"]],
   // A folha de contagem e o relatório "Caixas × saldo", só leitura: os mesmos papéis da Contagem.
   ["/estoque/contagem/folha", ["owner", "admin", "interno", "wms", "suporte"]],
@@ -68,6 +69,7 @@ const ROUTE_ACCESS: Array<[string, ProfileRole[]]> = [
   ["/estoque/contagem/prateleira", ["owner", "admin", "interno", "wms", "suporte"]],
   // A tela da abertura e da cíclica (as abas), com os papéis da Contagem: a entrada manda para cá (18/11/2026).
   ["/wms/contagem/abertura", ["owner", "admin", "interno", "wms"]],
+  ["/estoque/mobiliario", ["owner", "admin", "interno", "wms", "suporte"]],
   // O alerta do item parado: só a coordenação decide (parte 5.4e).
   ["/estoque/alertas", ["owner", "admin", "interno"]],
   ["/estoque/mapa", ["owner", "admin", "interno", "wms", "suporte"]],
@@ -112,6 +114,13 @@ const ROUTE_ACCESS: Array<[string, ProfileRole[]]> = [
   ["/configuracoes/sistema", ["owner", "admin", "suporte"]],
   ["/portal", ["cliente"]],
   ["/portal/estoque", ["cliente"]],
+  ["/portal/estoque/saldos", ["cliente"]],
+  ["/portal/estoque/loja", ["cliente"]],
+  ["/portal/recebimentos-locais", ["cliente"]],
+  ["/portal/reposicoes", ["cliente"]],
+  ["/estoque/reposicoes", ["owner", "admin", "interno", "wms", "suporte"]],
+  ["/portal/obras", ["cliente"]],
+  ["/portal/servicos-estoque", ["cliente"]],
   ["/portal/eventos", ["cliente"]],
   ["/portal/eventos/novo", ["cliente"]],
   ["/portal/eventos/edicao", ["cliente"]],
@@ -197,6 +206,14 @@ function menu(role: ProfileRole) {
 }
 
 describe("permissões por rota", () => {
+  it("mostra operações locais somente para um estoque do portal com depósito habilitado", () => {
+    const items = (enabled: boolean) => getNavigationForProfileRole("cliente", null, false, false, false, enabled)
+      .filter(module => module.localDepot).map(module => module.href);
+    expect(items(false)).toEqual([]);
+    expect(items(true)).toEqual(["/portal/recebimentos-locais", "/portal/reposicoes", "/portal/estoque/saldos"]);
+    for (const path of [...items(true), "/portal/estoque/loja"]) expect(portalModuleForPath(path!)).toBe("inventory");
+  });
+
   it.each(ROUTE_ACCESS)("%s mantém os mesmos papéis", (path, roles) => {
     expect([...getRouteProfileRoles(path)].sort()).toEqual([...roles].sort());
   });
@@ -250,7 +267,7 @@ describe("menu interno", () => {
         { label: "Início", routes: ["Início"] },
         { label: "Agent Dute", routes: ["Agent Dute"] },
         { label: "Pedidos", routes: ["Pedidos"] },
-        { label: "Estoque", routes: ["Itens", "Receber", "Contagem", "Mapa", "Posições"] },
+        { label: "Estoque", routes: ["Itens", "Gerenciar estoques", "Receber", "Reposições", "Contagem", "Mapa", "Posições"] },
         { label: "Faturamento", routes: ["Faturamento"] },
         { label: "Relatórios", routes: ["Relatórios"] },
         { label: "Documentos", routes: ["Documentos"] },
@@ -262,7 +279,7 @@ describe("menu interno", () => {
     expect(menu("wms")).toEqual([
       { label: "Agent Dute", routes: ["Agent Dute"] },
       { label: "Pedidos", routes: ["Pedidos"] },
-      { label: "Estoque", routes: ["Itens", "Receber", "Contagem", "Mapa", "Posições"] },
+      { label: "Estoque", routes: ["Itens", "Receber", "Reposições", "Contagem", "Mapa", "Posições"] },
       { label: "Documentos", routes: ["Documentos"] },
     ]);
   });
@@ -507,7 +524,9 @@ describe("barra inferior do celular", () => {
   it("coordenação: Início, Pedidos, Estoque e Agent Dute; o resto em Mais", () => {
     expect(bar("owner")).toEqual(["Início", "Pedidos", "Estoque", "Agent Dute"]);
     expect(more("owner")).toEqual([
+      "Estoque · Gerenciar estoques",
       "Estoque · Receber",
+      "Estoque · Reposições",
       "Estoque · Contagem",
       "Estoque · Mapa",
       "Estoque · Posições",
@@ -519,13 +538,13 @@ describe("barra inferior do celular", () => {
 
   it("operador WMS completa a barra com Documentos", () => {
     expect(bar("wms")).toEqual(["Pedidos", "Estoque", "Agent Dute", "Documentos"]);
-    expect(more("wms")).toEqual(["Estoque · Receber", "Estoque · Contagem", "Estoque · Mapa", "Estoque · Posições"]);
+    expect(more("wms")).toEqual(["Estoque · Receber", "Estoque · Reposições", "Estoque · Contagem", "Estoque · Mapa", "Estoque · Posições"]);
   });
 
   it("com a liberação, Eventos fica em Mais no celular e a barra do operador não muda (eventos, parte 7)", () => {
     const wms = getMobileNavigation(getNavigationForProfileRole("wms", null, false, false, true));
     expect(wms.bar.map((module) => module.label)).toEqual(["Pedidos", "Estoque", "Agent Dute", "Documentos"]);
-    expect(wms.more.flatMap(({ module, routes }) => routes.map((route) => `${module.label} · ${route.label}`))).toEqual(["Estoque · Receber", "Estoque · Contagem", "Estoque · Mapa", "Estoque · Posições", "Eventos · Eventos"]);
+    expect(wms.more.flatMap(({ module, routes }) => routes.map((route) => `${module.label} · ${route.label}`))).toEqual(["Estoque · Receber", "Estoque · Reposições", "Estoque · Contagem", "Estoque · Mapa", "Estoque · Posições", "Eventos · Eventos"]);
     expect(getMobileNavigation(getNavigationForProfileRole("owner", null, false, false, true)).bar.map((module) => module.label)).toEqual(["Início", "Pedidos", "Estoque", "Agent Dute"]);
     // No shell v3 da Armazenagem, com três lugares, a barra é a mesma de antes e a agenda também fica em Mais.
     const noShell = getMobileNavigation(getNavigationForProfileRole("wms", null, false, false, true), MOBILE_BAR_SLOTS_DO_MODULO);

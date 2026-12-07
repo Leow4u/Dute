@@ -71,26 +71,22 @@ describe("Pedidos na v3", () => {
     // A falha fica na tela durante a releitura automática (a junção das partes 9, 11 e 12): a conta usa a leitura que a segura.
     expect(FONTE).toContain("const opsNaTela = useFalhaNaReleituraAutomatica(ops);");
     expect(FONTE).toContain("const requestsNaTela = useFalhaNaReleituraAutomatica(requests);");
-    expect(FONTE).toContain("const semLeitura = (opsNaTela.isError && !ops.data) || (decider && requestsNaTela.isError && !requests.data);");
-    // O erro vem antes das filas e de "Entregues": sem leitura, nenhum "Nenhum pedido para…".
-    const erro = FONTE.indexOf(") : !lendo && semLeitura ? (");
-    expect(erro).toBeGreaterThan(FONTE.indexOf("<BlocoSemConexao tentando={relendo}"));
-    expect(FONTE.indexOf("<BlocoSemConexao tentando={relendo}")).toBeGreaterThan(-1);
-    expect(erro).toBeLessThan(FONTE.indexOf(') : view === "delivered" ? ('));
+    expect(FONTE).toContain("const falhaNasFilas = opsNaTela.isError && !ops.data;");
+    expect(FONTE).toContain("const falhaNasSolicitacoes = decider && requestsNaTela.isError && !requests.data;");
     expect(FONTE).toContain("const relendo = ops.isFetching || requests.isFetching;");
     expect(FONTE).toMatch(/<ErroNaLeitura\s+mensagem="Não consegui carregar os pedidos\."\s+tentando=\{relendo\}\s+onTentar=\{refreshAll\}/);
   });
 
   it("sem rede, a lista lida fica com a hora, e sem nada lido vem o aviso, nunca o vazio (decisão 2 do celular)", () => {
     // Quem não decide não lê as solicitações: só o armazém entra na conta.
-    expect(FONTE).toContain("const semRede = semConexaoNaLeitura(ops, ...(decider ? [requests] : []));");
-    expect(FONTE).toContain("const leiturasDaLista = decider ? [opsNaTela, requestsNaTela] : [opsNaTela];");
+    expect(FONTE).toContain("const semRede = semConexaoNaLeitura(opsNaTela, ...(decider && view === \"open\" ? [requestsNaTela] : []));");
+    expect(FONTE).toContain("const leiturasDaLista = decider && view === \"open\" ? [opsNaTela, requestsNaTela] : [opsNaTela];");
     // Na primeira leitura, a lista com a forma final, com as linhas-fantasma (parte 8); depois, o aviso, antes do erro
     // e das filas.
     // A leitura que falhou sem dado não espera a outra: o aviso entra na hora.
     expect(FONTE).toContain("const lendo = loading && !semLeitura;");
-    expect(FONTE).toContain("{!lendo && semRede && semRede.lidaEm === null ? (");
-    expect(FONTE.indexOf("semRede && semRede.lidaEm === null ? (")).toBeLessThan(FONTE.indexOf(") : !lendo && semLeitura ? ("));
+    expect(FONTE).toContain("{falhaDaTela && semRede && semRede.lidaEm === null ? (");
+    expect(FONTE.indexOf("semRede && semRede.lidaEm === null ? (")).toBeLessThan(FONTE.indexOf(") : falhaDaTela ? ("));
     // A nova tentativa leva o foco à linha de estado quando o aviso sai.
     expect(FONTE).toMatch(/<BlocoSemConexao tentando=\{relendo\} onTentar=\{refreshAll\} focoAoSair=\{idDaLinha\} \/>/);
     expect(FONTE).toMatch(/<ErroNaLeitura\s+mensagem="Não consegui carregar os pedidos\."\s+tentando=\{relendo\}\s+onTentar=\{refreshAll\}\s+focoAoSair=\{idDaLinha\}/);

@@ -8,6 +8,7 @@ import { HttpsError } from "firebase-functions/https";
 import { BILLING_PERIODS_COLLECTION, CLIENT_INVOICES_COLLECTION } from "./armazenagem.js";
 import { advanceFaturaFor } from "./cobranca-gravacao.js";
 import { EVENTS_COLLECTION, FINANCEIRO_EVENT_SOURCE } from "./events.js";
+import { legacyOperationalFreight } from "../api/shared/order-freight-charge.js";
 import { registerNfFor } from "./fatura-gravacao.js";
 import { FATURAS_COLLECTION, faturaIdDaNf } from "./fatura.js";
 import { CLIENT_FATURAS_COLLECTION } from "./projecao.js";
@@ -181,6 +182,73 @@ async function nadaGravado() {
 }
 
 describe("registrar a NF", () => {
+  it("o legado diferencia frete faturado, serviço de montagem, agrupamento sem discriminação e estorno real", async () => {
+    const numero = "10630", orderId = "remessa-de-teste", customer = "DEMO-LEGADO";
+    const order = { customer_code: customer, entrega: { demanda: numero } };
+    const demand = db.doc(`demands/${numero}`), bill = db.doc("faturas/nf-de-teste");
+    const version = db.doc(`quotes/${numero}/revisoes/1`);
+    const check = () => db.runTransaction(tx => legacyOperationalFreight(tx, db, orderId, order));
+    await demand.set({ customer_code: customer, pedido_wms: { order_id: orderId }, etapa: "a_faturar", validacao: { rv: 1 } });
+    assert.equal(await check(), "none");
+    await demand.update({ emissao_nf: {id: "processamento"} });
+    assert.equal(await check(), "uncertain");
+    await version.set({ total_cents: 191, linhas: [{ item: "Transporte do pedido", total_cents: 191 }] });
+    await bill.set({ customer_code: customer, status: "emitida", demandas: [{numero, rv: 1, valor_cents: 191}] });
+    await demand.update({ emissao_nf: null, etapa: "faturada", faturamento: {fatura_id: bill.id} });
+    assert.equal(await check(), "billed");
+    await version.update({ linhas: [{item: "Montagem no destino", total_cents: 191}] });
+    assert.equal(await check(), "none");
+    await version.update({ linhas: [] });
+    assert.equal(await check(), "uncertain");
+    await bill.update({ status: "paga", demandas: [{numero, medicao_id: "medicao-de-teste", valor_cents: 191}] });
+    await db.doc("medicoes/medicao-de-teste").set({customer_code: customer, status: "aprovada",
+      linhas: [{demanda_numero: numero, total_cents: 191, itens: [{servico: "Transporte", total_cents: 191}]}]});
+    assert.equal(await check(), "billed");
+    await bill.update({status: "cancelada"});
+    assert.equal(await check(), "none");
+    await demand.update({stock_id: "outro"});
+    assert.equal(await check(), "uncertain");
+  });
+
+  it("reconfere pedido, estoque e revisão antes da NF, inclusive para RV legada sem linhas", async () => {
+    const numero = "10528", customer = "DEMO-FRETE", orderId = "ordem-ensaio";
+    const order = db.doc(`orders/${orderId}`), decision = db.doc(`order_freight_finance/${orderId}`);
+    await db.doc(`demands/${numero}`).set(demanda(numero, { customer_code: customer, customer_name: customer, stock_id: "institucional",
+      pedido_wms: { order_id: orderId }, validacao: { rv: 0, autorizacao: "nenhuma" }, autorizacao_ids: [] }));
+    await db.doc(`quotes/${numero}/revisoes/0`).set({ total_cents: 2371 });
+    await order.set({ customer_code: customer, stock_id: "institucional", entrega: { demanda: numero } });
+    const emitir = () => registerNfFor(db, financeiro, pedido({ demandas: [numero] }), AGORA);
+    await assert.rejects(emitir(), /frete separado aprovado/);
+    await decision.set({ order_id: orderId, customer_code: customer, stock_id: "store", review_status: "approved", billing_basis: "separate", customer_charge_cents: 2371 });
+    await assert.rejects(emitir(), /não pertence ao pedido e estoque/);
+    await decision.update({ stock_id: "institucional", customer_charge_cents: 2372 });
+    await assert.rejects(emitir(), /valor aprovado/);
+    await decision.update({ customer_charge_cents: 2371 });
+    await order.update({ status: "cancelled" });
+    await assert.rejects(emitir(), /cancelado/);
+    await order.update({ status: "shipped", entrega: { demanda: "10529" } });
+    await assert.rejects(emitir(), /vínculo de origem/);
+    await order.update({ entrega: { demanda: numero } });
+    await decision.update({ wms_invoice_id: "competencia-encerrada" });
+    await assert.rejects(emitir(), /já entrou na fatura/);
+    await decision.update({ wms_invoice_id: null });
+    assert.equal((await emitir()).valor_cents, 2371);
+    assert.equal((await emitir()).replayed, true);
+    assert.equal((await db.collection(FATURAS_COLLECTION).get()).size, 1);
+  });
+
+  it("na medição aprovada o transporte já atribuído à armazenagem impede a NF antes de gravar", async () => {
+    const demoOrder = "pedido-medicao";
+    const source = await db.doc("demands/10050").get();
+    const customer = source.get("customer_code");
+    await source.ref.update({ pedido_wms: { order_id: demoOrder } });
+    await db.doc(`orders/${demoOrder}`).set({ customer_code: customer, entrega: { demanda: "10050" } });
+    await db.doc(`order_freight_finance/${demoOrder}`).set({ order_id: demoOrder, stock_id: "store", customer_code: customer, review_status: "approved", billing_basis: "wms_supply", customer_charge_cents: 0 });
+    await assert.rejects(registerNfFor(db, financeiro, pedido({ demandas: [], medicoes: [MEDICAO.id] }), AGORA), /apurado na armazenagem/);
+    assert.equal((await db.collection(FATURAS_COLLECTION).get()).size, 0);
+    assert.equal((await db.doc(`medicoes/${MEDICAO.id}`).get()).get("status"), "aprovada");
+  });
+
   it("fatura as demandas pela RV validada e autorizada; Faturadas, autorização com a NF e o evento sem valor; repetir não duplica", async () => {
     const resultado = await registerNfFor(db, financeiro, pedido(), AGORA);
     const id = faturaIdDaNf("1", "1234");
@@ -325,6 +393,27 @@ describe("a armazenagem na NF (parte 7.2a)", () => {
       "failed-precondition",
       "A armazenagem de 09/2026 já está numa NF.",
     );
+  });
+
+  it("o saldo da NF considera o frete aprovado já congelado na competência, vira zero na quitação e não se soma de novo", async () => {
+    const customer = "DEMO-FRETE-MENSAL", competencia = "2026-09", id = customer + "__" + competencia;
+    const closed = {customer_code: customer, competencia, status: "emitido", total_cents: 366};
+    await db.doc(`billing_periods/${id}`).set({...closed, invoice_snapshot: {...closed, linhas: [
+      {auto_source:"order_freight", total_cents: 317}, {auto_source:"order_freight", total_cents: 49},
+    ]}});
+    await db.doc(`client_invoices/${id}`).set({...closed, payment_status:"issued"});
+    const request = pedido({demandas:[], armazenagem:[id], nf: {numero:"950", emitida_em:"2026-10-20"}});
+    const issued = await registerNfFor(db, financeiro, request, AGORA);
+    assert.equal(issued.valor_cents, 366);
+    assert.equal((await registerNfFor(db, financeiro, request, AGORA)).replayed, true);
+    const pay = (key: string, valor: string) => advanceFaturaFor(db, financeiro, {
+      acao:"pay", idempotency_key:key, fatura_id:issued.id, valor, recebido_em:"2026-10-22", forma:"pix",
+    }, AGORA);
+    const part = await pay("parcial-do-frete", "2.00");
+    assert.deepEqual([part.recebido_cents,part.saldo_cents], [200,166]);
+    const paid = await pay("saldo-do-frete", "1.66");
+    assert.deepEqual([paid.status,paid.recebido_cents,paid.saldo_cents], ["paga",366,0]);
+    assert.equal((await db.doc(`client_invoices/${id}`).get()).get("total_cents"), 366);
   });
 
   it("a competência antiga da BTG fatura sozinha, pelo cliente do id antigo", async () => {

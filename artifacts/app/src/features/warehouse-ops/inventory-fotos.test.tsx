@@ -71,7 +71,7 @@ vi.mock("@/lib/warehouse-ops/model", async (importOriginal) => {
         return { session_id: "abertura-1", customer_code: "BTG Pactual", status: "open", lines: [], line_count: 0, unit_count: 0, total_cost: 0 };
       }
       if (pathname === "/api/skus") return { items: estado.skus };
-      if (pathname === "/api/products") return { items: [] };
+      if (pathname === "/api/products") return { items: [], has_more: false };
       if (pathname === "/api/warehouse/boxes" || pathname === "/api/warehouse/positions") return { items: [], has_more: false };
       if (pathname === "/api/warehouse/opening-inventory/boxes" && init?.method === "POST") return { box: CAIXA, lines: [] };
       if (pathname === `/api/warehouse/opening-inventory/boxes/${CAIXA.code}/read`) return { box: CAIXA, lines: [] };

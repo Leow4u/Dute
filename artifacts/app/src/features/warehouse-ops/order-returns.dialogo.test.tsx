@@ -20,7 +20,7 @@ import { RetornosView } from "./order-returns";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-const RETORNO = { orderId: "ord_118", numero: "PED-0118", customerCode: "BTG Pactual", os: "10050-02", chegouEm: "2026-10-30T21:40:00.000Z" };
+const RETORNO = { orderId: "ord_118", numero: "PED-0118", customerCode: "BTG Pactual", stockName: "INSTITUCIONAL", os: "10050-02", chegouEm: "2026-10-30T21:40:00.000Z" };
 const noop = () => undefined;
 const acoes = { abrir: noop, fechar: noop, mudarLinha: noop, mudarNotas: noop, receber: noop };
 
@@ -63,6 +63,7 @@ describe("o que voltou do pedido", () => {
     const dialogo = await abrir();
     expect(textosDaTela(dialogo.outerHTML)).toEqual([
       "PED-0118: o que voltou",
+      "Estoque de origem · INSTITUCIONAL",
       "Polo Masculino Piquet Preto · GG",
       "A.01.0806.005.GG · BTG-000125 · saiu 20",
       "Voltou",
@@ -147,7 +148,7 @@ describe("os itens do pedido no diálogo, sem conexão", () => {
     it(`${conexao}: ${aviso}`, async () => {
       const dialogo = await abrirNa(conexao, falta);
       const [titulo, ...resto] = CABECALHO;
-      expect(textosDaTela(dialogo.outerHTML)).toEqual([titulo, aviso, "Tentar de novo", ...resto]);
+      expect(textosDaTela(dialogo.outerHTML)).toEqual([titulo, "Estoque de origem · INSTITUCIONAL", aviso, "Tentar de novo", ...resto]);
       // Só o erro do servidor é alerta: a falta de conexão não fala (momento 8).
       expect(dialogo.querySelectorAll('[role="alert"]').length).toBe(falta === "servidor" ? 1 : 0);
       expect(await violacoesDeAcessibilidade(dialogo.outerHTML)).toEqual([]);

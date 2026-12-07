@@ -1,3 +1,4 @@
+import { conferirEstoqueDeEventos } from "./estoque.js";
 import { createHash } from "node:crypto";
 
 import { FieldValue, type DocumentReference, type Firestore, type Transaction } from "firebase-admin/firestore";
@@ -349,7 +350,10 @@ export function fotosLidas(data: Data): FotoDaEdicao[] {
  */
 export async function codigoDaEdicao(db: Firestore, editionId: string, actor: OperationalActor): Promise<string> {
   if (!ID_DA_EDICAO.test(editionId)) throw edicaoNaoEncontrada();
-  const snapshot = await db.collection(EDICOES_COLLECTION).doc(editionId).get();
+  const snapshot = await db.runTransaction(async (tx) => {
+    await conferirEstoqueDeEventos(tx, db, actor, actor.customer_code ?? "");
+    return tx.get(db.collection(EDICOES_COLLECTION).doc(editionId));
+  });
   const codigo = texto(snapshot.get("customer_code"));
   if (!snapshot.exists || !codigo) throw edicaoNaoEncontrada();
   if (actor.role === "cliente" && codigo !== actor.customer_code) throw edicaoNaoEncontrada();
@@ -417,6 +421,7 @@ export async function attachEventDocumentTransaction(
   const id = semExtensao(input.arquivo);
 
   return db.runTransaction(async (transaction) => {
+    await conferirEstoqueDeEventos(transaction, db, actor, codigo);
     const previous = await transaction.get(opRef);
     const { ref, data } = await lerEdicaoParaArquivos(transaction, db, input.edition_id, actor);
     if (previous.exists) {
@@ -480,6 +485,7 @@ export async function removeEventDocumentTransaction(db: Firestore, input: Tirar
   const inputHash = digest({ ...input, customer_code: codigo }, 64);
 
   return db.runTransaction(async (transaction) => {
+    await conferirEstoqueDeEventos(transaction, db, actor, codigo);
     const previous = await transaction.get(opRef);
     if (previous.exists) {
       if (previous.get("input_hash") !== inputHash) throw chaveUsada();

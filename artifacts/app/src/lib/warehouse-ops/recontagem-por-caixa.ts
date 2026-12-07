@@ -784,6 +784,7 @@ export type ContagemDigitada = {
 
 /** A entrada de `recountWarehouseBox` (functions/wms, box-recount.ts), sem campo vazio. */
 export type EntradaDaRecontagem = {
+  stock_id?: string;
   customer_code: string;
   box_code: string;
   location_id: string;

@@ -119,12 +119,14 @@ export function payloadDaMovimentacao(
   values: MovementFormValues,
   customerCode: string,
   idempotencyKey: string,
-): MovementInput & { customer_code: string } {
+  stockId?: string,
+): MovementInput & { customer_code: string; stock_id?: string } {
   return {
     ...values,
     sinal: POSITIVE_MOVEMENTS.has(values.tipo_mov) ? 1 : -1,
     data: new Date(values.data).toISOString(),
     customer_code: customerCode,
+    ...(stockId ? { stock_id: stockId } : {}),
     idempotency_key: idempotencyKey,
   };
 }
@@ -134,7 +136,8 @@ export function payloadDaMovimentacao(
  * sem cabeçalho próprio, a ação "Registrar movimentação" fica no cabeçalho
  * da página. Em /movements (rota antiga) ganha cabeçalho e ação próprios.
  */
-export default function Movements({ embedded = false }: { embedded?: boolean } = {}) {
+export default function Movements({ embedded = false, stockId }: { embedded?: boolean; stockId?: string } = {}) {
+  const {code: customerCode} = useActiveCustomer();
   const { user } = useAppUser();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
@@ -164,6 +167,7 @@ export default function Movements({ embedded = false }: { embedded?: boolean } =
   // `search` faz busca por prefixo de cod_sku no servidor (readPaged).
   // O offset segue junto do cursor apenas como base da estimativa de total.
   const listParams = {
+    ...(stockId ? {customer_code: customerCode, stock_id: stockId} : {}),
     search: debouncedSearch || undefined,
     tipo_mov: typeFilter === "todos" ? undefined : typeFilter,
     limit,
@@ -427,7 +431,7 @@ function MovementCard({ movement: mov }: { movement: Movement }) {
   );
 }
 
-export function MovementModal({ defaultSku, trigger }: { defaultSku?: string; trigger?: ReactNode } = {}) {
+export function MovementModal({ defaultSku, trigger, stockId }: { defaultSku?: string; trigger?: ReactNode; stockId?: string } = {}) {
   const [open, setOpen] = useState(false);
   // A nova tentativa do mesmo ajuste (a resposta se perdeu) repete a chave, e
   // o servidor devolve o movimento gravado em vez de lançar o saldo de novo.
@@ -468,10 +472,10 @@ export function MovementModal({ defaultSku, trigger }: { defaultSku?: string; tr
   const isPositiveMovement = POSITIVE_MOVEMENTS.has(tipo_mov);
 
   const onSubmit = (data: MovementFormValues) => {
-    const conteudo = JSON.stringify(payloadDaMovimentacao(data, customerCode, ""));
+    const conteudo = JSON.stringify(payloadDaMovimentacao(data, customerCode, "", stockId));
     if (tentativa.current?.conteudo !== conteudo) tentativa.current = { chave: crypto.randomUUID(), conteudo };
     createMovement.mutate(
-      { data: payloadDaMovimentacao(data, customerCode, tentativa.current.chave) },
+      { data: payloadDaMovimentacao(data, customerCode, tentativa.current.chave, stockId) },
       {
         onSuccess: () => {
           tentativa.current = null;

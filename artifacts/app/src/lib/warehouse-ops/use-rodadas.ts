@@ -1,3 +1,4 @@
+import { ORIGINAL_STOCK_ID, mapStockRow, stockReadKey } from "@/lib/wms/stock-scope";
 import { useMemo } from "react";
 import { collection, limit, query, where } from "firebase/firestore";
 
@@ -33,16 +34,16 @@ export type LeituraDasRodadas = {
 const SEM_RODADAS: RodadaRegistrada[] = [];
 const SEM_LEGADAS: string[] = [];
 
-export function useRodadasDaContagem(cliente: string | null): LeituraDasRodadas {
+export function useRodadasDaContagem(cliente: string | null, stockId = ORIGINAL_STOCK_ID): LeituraDasRodadas {
   const codigo = String(cliente ?? "").trim();
   const doCliente = codigo || null;
   const rodadas = useLeitura<RodadaRegistrada>(
-    doCliente ? `count_rounds:${codigo}` : null,
+    doCliente ? stockReadKey(`count_rounds:${codigo}`, stockId) : null,
     (db) => query(collection(db, "count_rounds"), where("customer_code", "==", codigo)),
-    rodadaRegistrada,
+    mapStockRow(stockId, rodadaRegistrada),
   );
   // A recontagem geral de 17/11 é do cliente legado: os outros nem leem as recontagens dela, e não esperam por elas.
-  const legado = doCliente === LEGACY_CUSTOMER_CODE;
+  const legado = doCliente === LEGACY_CUSTOMER_CODE && stockId === ORIGINAL_STOCK_ID;
   const legadas = useLeitura<string>(
     legado ? `cycle_counts:${codigo}:${RODADA_DA_RECONTAGEM_GERAL.id}:uma` : null,
     (db) => query(collection(db, "cycle_counts"), where("customer_code", "==", codigo), where("round_id", "==", RODADA_DA_RECONTAGEM_GERAL.id), limit(1)),

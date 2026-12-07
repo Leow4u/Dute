@@ -29,6 +29,7 @@ import { useAppUser } from "@/lib/auth";
 import { firestore } from "@/lib/firebase";
 
 import { ContatoDialog, EditarCadastroDialog, LocalDialog, MarcarClienteDialog, NovoProspectDialog } from "./clientes-dialogos";
+import { TarifasDeFreteDoCliente } from "./tarifas-de-frete";
 import { ABA_INICIAL, ClientesView, type FichaAba } from "./clientes-view";
 
 /**
@@ -178,6 +179,15 @@ export default function ComercialClientesPage() {
         busca={busca}
         onBusca={setBusca}
         selecionado={selecionado}
+        tarifasDeFrete={selecionado?.estagio === "cliente" && (
+          <TarifasDeFreteDoCliente
+            key={selecionado.code}
+            customerCode={selecionado.code}
+            nomeCliente={selecionado.nome}
+            hoje={hoje}
+            somenteLeitura={false}
+          />
+        )}
         onSelecionar={selecionar}
         aba={aba}
         onAba={setAba}

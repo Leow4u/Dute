@@ -135,7 +135,7 @@ export function zoneCustomers<T extends Pick<CustomerRecord, "code" | "id" | "sk
   );
 }
 
-export function emptyCustomerForm(): CustomerForm {
+export function emptyCustomerForm(comModulos = true): CustomerForm {
   return {
     code: "",
     name: "",
@@ -148,7 +148,7 @@ export function emptyCustomerForm(): CustomerForm {
     primary_contact_name: "",
     primary_contact_email: "",
     notes: "",
-    modules: [],
+    modules: comModulos ? [] : [...MODULOS_PADRAO_CLIENTE],
   };
 }
 
@@ -192,31 +192,36 @@ export function portalStatusFor(template: OperationTemplateKey, requested: unkno
   return requested === "inactive" ? "inactive" : "active";
 }
 
-/** Mensagem do primeiro problema do formulário, ou null quando pode salvar. */
-export function customerFormProblem(form: CustomerForm, mode: FormMode): string | null {
-  if (!form.name.trim()) return "Informe o nome do cliente.";
+export type CustomerFormIssue = {
+  field: "name" | "code" | "sku_prefix" | "operation_template" | "modules" | "primary_contact_email";
+  message: string;
+};
+
+/** Primeiro campo que precisa de correção antes de salvar o cadastro. */
+export function customerFormIssue(form: CustomerForm, mode: FormMode, siglaDigitada?: boolean): CustomerFormIssue | null {
+  if (!form.name.trim()) return { field: "name", message: "Informe o nome do cliente." };
   if (mode === "create" && !form.code.trim()) {
-    return "Informe o código operacional do cliente.";
+    return { field: "code", message: "Informe o código operacional do cliente." };
   }
-  const sigla = canonicalSkuPrefix(form.sku_prefix);
-  const siglaObrigatoria = form.modules.includes("wms") || (sigla !== "" && sigla !== suggestSkuPrefix(form.name));
-  if (siglaObrigatoria) {
+  if (gravaSigla(form, siglaDigitada)) {
     const prefix = skuPrefixProblem(form.sku_prefix);
-    if (prefix) return prefix;
+    if (prefix) return { field: "sku_prefix", message: prefix };
   }
-  if (!operationTemplate(form.operation_template)) return "Escolha o modelo de operação.";
-  if (!form.modules.length) return "Marque ao menos um módulo contratado.";
+  if (!operationTemplate(form.operation_template)) {
+    return { field: "operation_template", message: "Escolha o modelo de operação." };
+  }
+  if (!form.modules.length) return { field: "modules", message: "Marque ao menos um módulo contratado." };
   const email = form.primary_contact_email.trim();
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return "E-mail do contato inválido.";
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { field: "primary_contact_email", message: "E-mail do contato inválido." };
+  }
   return null;
 }
 
-/**
- * O que vai para a Function. No update o código não vai (não muda); a sigla
- * vai sempre em maiúsculas; o portal de um modelo sem portal vai desligado.
- * Os módulos só vão onde a plataforma está liberada (lib/liberacao.ts); sem
- * o campo, a Function mantém os do cadastro.
- */
+export function customerFormProblem(form: CustomerForm, mode: FormMode): string | null {
+  return customerFormIssue(form, mode)?.message ?? null;
+}
+
 /**
  * A sigla vai no salvar quando o cliente tem Armazenagem, ou quando a pessoa
  * a digitou. A sugestão que acompanha o nome, sem o módulo wms, não grava:
@@ -230,6 +235,12 @@ function gravaSigla(form: CustomerForm, siglaDigitada: boolean | undefined): boo
   return sigla !== "" && sigla !== suggestSkuPrefix(form.name);
 }
 
+/**
+ * O que vai para a Function. No update o código não vai (não muda); a sigla
+ * vai sempre em maiúsculas; o portal de um modelo sem portal vai desligado.
+ * Os módulos só vão onde a plataforma está liberada (lib/liberacao.ts); sem
+ * o campo, a Function mantém os do cadastro.
+ */
 export function customerPayload(
   form: CustomerForm,
   mode: FormMode,

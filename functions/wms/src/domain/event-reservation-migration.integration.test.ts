@@ -96,6 +96,18 @@ describe("migração das reservas físicas de eventos", () => {
     assert.equal(await migrateEventReservation(db, id, true), "separacao_iniciada");
   });
 
+  it("recusa converter pedidos ou saldos de um estoque nomeado, sem desfazer a reserva", async () => {
+    const { id, sku, request, stock } = await seed("confirmado");
+    const pedido = db.doc(`customer_requests/${request}`);
+    await pedido.update({ stock_id: "institucional" });
+    await assert.rejects(migrateEventReservation(db, id, true), { code: "failed-precondition" });
+    await pedido.update({ stock_id: "store" });
+    await stock.update({ stock_id: "institucional" });
+    await assert.rejects(migrateEventReservation(db, id, true), { code: "failed-precondition" });
+    assert.equal((await stock.get()).get("qty_reserved"), 4);
+    assert.equal((await eventReservationRef(db, request, sku).get()).exists, false);
+  });
+
   it("libera o legado da edição enviada sem comprometer o período antes da confirmação", async () => {
     const { id, sku, request, stock } = await seed("enviado");
     assert.equal(await migrateEventReservation(db, id, true), "liberada");

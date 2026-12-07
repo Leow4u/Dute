@@ -23,11 +23,13 @@ import type {
   BillingConfig,
   BillingConfigPatch,
   BillingMe,
+  BillingReviewSaved,
   BillingUser,
   BulkImportData,
   CategoryStat,
   DashboardSummary,
   EmitResult,
+  EmitBillingInput,
   ExportReport200,
   ExportReportParams,
   HealthStatus,
@@ -2060,7 +2062,7 @@ export const useCreatePriceListItem = <TError = ErrorType<unknown>,
       return useMutation(getCreatePriceListItemMutationOptions(options));
     }
 
-export const getUpdatePriceListItemUrl = (id: number,) => {
+export const getUpdatePriceListItemUrl = (id: number | string,) => {
 
 
 
@@ -2071,7 +2073,7 @@ export const getUpdatePriceListItemUrl = (id: number,) => {
 /**
  * @summary Update price list item
  */
-export const updatePriceListItem = async (id: number,
+export const updatePriceListItem = async (id: number | string,
     priceListPatch: PriceListPatch, options?: RequestInit): Promise<PriceListItem> => {
 
   return customFetch<PriceListItem>(getUpdatePriceListItemUrl(id),
@@ -2088,8 +2090,8 @@ export const updatePriceListItem = async (id: number,
 
 
 export const getUpdatePriceListItemMutationOptions = <TError = ErrorType<unknown>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePriceListItem>>, TError,{id: number;data: BodyType<PriceListPatch>}, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof updatePriceListItem>>, TError,{id: number;data: BodyType<PriceListPatch>}, TContext> => {
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePriceListItem>>, TError,{id: number | string;data: BodyType<PriceListPatch>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updatePriceListItem>>, TError,{id: number | string;data: BodyType<PriceListPatch>}, TContext> => {
 
 const mutationKey = ['updatePriceListItem'];
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -2101,7 +2103,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updatePriceListItem>>, {id: number;data: BodyType<PriceListPatch>}> = (props) => {
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updatePriceListItem>>, {id: number | string;data: BodyType<PriceListPatch>}> = (props) => {
           const {id,data} = props ?? {};
 
           return  updatePriceListItem(id,data,requestOptions)
@@ -2122,17 +2124,17 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * @summary Update price list item
  */
 export const useUpdatePriceListItem = <TError = ErrorType<unknown>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePriceListItem>>, TError,{id: number;data: BodyType<PriceListPatch>}, TContext>, request?: SecondParameter<typeof customFetch>}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePriceListItem>>, TError,{id: number | string;data: BodyType<PriceListPatch>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof updatePriceListItem>>,
         TError,
-        {id: number;data: BodyType<PriceListPatch>},
+        {id: number | string;data: BodyType<PriceListPatch>},
         TContext
       > => {
       return useMutation(getUpdatePriceListItemMutationOptions(options));
     }
 
-export const getDeletePriceListItemUrl = (id: number,) => {
+export const getDeletePriceListItemUrl = (id: number | string,) => {
 
 
 
@@ -2143,7 +2145,7 @@ export const getDeletePriceListItemUrl = (id: number,) => {
 /**
  * @summary Delete price list item
  */
-export const deletePriceListItem = async (id: number, options?: RequestInit): Promise<void> => {
+export const deletePriceListItem = async (id: number | string, options?: RequestInit): Promise<void> => {
 
   return customFetch<void>(getDeletePriceListItemUrl(id),
   {
@@ -2159,8 +2161,8 @@ export const deletePriceListItem = async (id: number, options?: RequestInit): Pr
 
 
 export const getDeletePriceListItemMutationOptions = <TError = ErrorType<unknown>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deletePriceListItem>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof deletePriceListItem>>, TError,{id: number}, TContext> => {
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deletePriceListItem>>, TError,{id: number | string}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deletePriceListItem>>, TError,{id: number | string}, TContext> => {
 
 const mutationKey = ['deletePriceListItem'];
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -2172,7 +2174,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deletePriceListItem>>, {id: number}> = (props) => {
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deletePriceListItem>>, {id: number | string}> = (props) => {
           const {id} = props ?? {};
 
           return  deletePriceListItem(id,requestOptions)
@@ -2193,11 +2195,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * @summary Delete price list item
  */
 export const useDeletePriceListItem = <TError = ErrorType<unknown>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deletePriceListItem>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deletePriceListItem>>, TError,{id: number | string}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof deletePriceListItem>>,
         TError,
-        {id: number},
+        {id: number | string},
         TContext
       > => {
       return useMutation(getDeletePriceListItemMutationOptions(options));
@@ -2517,9 +2519,9 @@ export const getSaveBillingManualUrl = (competencia: string,) => {
  * @summary Save manual quantities for a period
  */
 export const saveBillingManual = async (competencia: string,
-    manualInput: ManualInput, options?: RequestInit): Promise<PeriodResult> => {
+    manualInput: ManualInput, options?: RequestInit): Promise<BillingReviewSaved> => {
 
-  return customFetch<PeriodResult>(getSaveBillingManualUrl(competencia),
+  return customFetch<BillingReviewSaved>(getSaveBillingManualUrl(competencia),
   {
     ...options,
     method: 'PUT',
@@ -2588,12 +2590,14 @@ export const getEmitBillingInvoiceUrl = (competencia: string,) => {
 /**
  * @summary Emit invoice (freeze, PDF, email)
  */
-export const emitBillingInvoice = async (competencia: string, options?: RequestInit): Promise<EmitResult> => {
+export const emitBillingInvoice = async (competencia: string, data: EmitBillingInput, options?: RequestInit): Promise<EmitResult> => {
 
   return customFetch<EmitResult>(getEmitBillingInvoiceUrl(competencia),
   {
     ...options,
-    method: 'POST'
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(data)
 
 
   }
@@ -2604,8 +2608,8 @@ export const emitBillingInvoice = async (competencia: string, options?: RequestI
 
 
 export const getEmitBillingInvoiceMutationOptions = <TError = ErrorType<unknown>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof emitBillingInvoice>>, TError,{competencia: string}, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof emitBillingInvoice>>, TError,{competencia: string}, TContext> => {
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof emitBillingInvoice>>, TError,{competencia: string;data: EmitBillingInput}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof emitBillingInvoice>>, TError,{competencia: string;data: EmitBillingInput}, TContext> => {
 
 const mutationKey = ['emitBillingInvoice'];
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -2617,10 +2621,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof emitBillingInvoice>>, {competencia: string}> = (props) => {
-          const {competencia} = props ?? {};
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof emitBillingInvoice>>, {competencia: string;data: EmitBillingInput}> = (props) => {
+          const {competencia,data} = props ?? {};
 
-          return  emitBillingInvoice(competencia,requestOptions)
+          return  emitBillingInvoice(competencia,data,requestOptions)
         }
 
 
@@ -2638,11 +2642,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * @summary Emit invoice (freeze, PDF, email)
  */
 export const useEmitBillingInvoice = <TError = ErrorType<unknown>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof emitBillingInvoice>>, TError,{competencia: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof emitBillingInvoice>>, TError,{competencia: string;data: EmitBillingInput}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof emitBillingInvoice>>,
         TError,
-        {competencia: string},
+        {competencia: string;data: EmitBillingInput},
         TContext
       > => {
       return useMutation(getEmitBillingInvoiceMutationOptions(options));

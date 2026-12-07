@@ -3,6 +3,8 @@
  * material de marketing guardados na Dutelog. Nada aqui é dado real e nada
  * sai do navegador: cada /api/... é respondido daqui mesmo.
  */
+import type { BillingEvidence, BillingReviewEdit, BillingReviewItem } from "@workspace/api-client-react";
+import { recordedFurniturePalletQty } from "@workspace/dominio";
 import { EN_PHRASES } from "./i18n/en";
 import { LANG, isEnglish, pick } from "./i18n/lang";
 import { productPhoto } from "./photos";
@@ -16,6 +18,8 @@ const daysAgo = (days: number) => iso(days * D);
 const inDays = (days: number) => iso(-days * D);
 
 export const CUSTOMER = "TikTok";
+export const DEMO_STOCKS = [{ stock_id: "store", name: pick("Estoque principal", "Main stock") }];
+export const demoProfile = { customer_code: CUSTOMER, name: CUSTOMER, operation_template: "uniformes", sku_prefix: "TT", status: "active" };
 export const CUSTOMER_LEGAL_NAME = "TikTok (conta de demonstração)";
 
 type R = Record<string, any>;
@@ -351,6 +355,7 @@ export type EventModel = {
 };
 
 type DemoState = {
+  billing: Record<string, DemoReview>;
   created: R[];
   decisions: Record<string, R>;
   conversations: DemoConversation[];
@@ -445,6 +450,7 @@ const SEED_EVENTS: EventModel[] = [
 
 function freshState(): DemoState {
   return {
+    billing: {},
     created: [], decisions: {}, conversations: [], followUps: {}, nextNumber: 121,
     recipients: SEED_RECIPIENTS.map((item) => ({ ...item })),
     kits: SEED_KITS.map((kit) => ({ ...kit, items: kit.items.map((item) => ({ ...item })) })),
@@ -722,10 +728,13 @@ export const legacyOrders = orders.map((o, i) => ({
 }));
 
 /* ---------- Faturamento ---------- */
+const BILLING_DEMO_NAME = pick("Conta de demonstração", "Demo account");
 const AD_VALOREM = 0.003;
-function invoiceGroups(month: number) {
+const DEMO_PALLET_LINE = "pl_2";
+const OPEN_PALLETS = 65;
+const OPEN_FURNITURE_PALLETS = 12;
+function invoiceGroups(month: number, pallets = 34 + (month % 3) * 3) {
   const area = 160 + (month % 4) * 12;
-  const pallets = 34 + (month % 3) * 3;
   const inVolumes = 300 + month * 14;
   const outPieces = 2400 + month * 110;
   const assemblyHours = 16 + (month % 3) * 6;
@@ -737,15 +746,15 @@ function invoiceGroups(month: number) {
     grupos: [
       { grupo: "armazenamento", label: "Armazenamento", itens: [
         { item: "Área de mobiliário (m² no mês)", unidade: "m²", qtde: area, valor_unit: 42, total: area * 42, price_list_id: "pl_1", observacao: "Média medida no mês" },
-        { item: "Posição pallet (mês)", unidade: "posição", qtde: pallets, valor_unit: 85, total: pallets * 85, price_list_id: "pl_2", observacao: "Contagem do dia 30" },
+        { item: "Posição pallet (mês)", unidade: "posição", qtde: pallets, valor_unit: 85, total: pallets * 85, price_list_id: DEMO_PALLET_LINE, observacao: "Contagem do dia 30" },
       ] },
-      { grupo: "recebimento", label: "Recebimento", itens: [{ item: "Recebimento e conferência (volume)", unidade: "volume", qtde: inVolumes, valor_unit: 3.5, total: round2(inVolumes * 3.5), auto: true, auto_source: "mov_entrada_pecas" }] },
+      { grupo: "recebimento", label: "Recebimento", itens: [{ item: "Recebimento e conferência (volume)", unidade: "volume", qtde: inVolumes, valor_unit: 3.5, total: round2(inVolumes * 3.5), auto: true, auto_source: "mov_entrada_pecas", price_list_id: "pl_3" }] },
       { grupo: "expedicao", label: "Expedição", itens: [
-        { item: "Separação de pedido (peça)", unidade: "peça", qtde: outPieces, valor_unit: 0.9, total: round2(outPieces * 0.9), auto: true, auto_source: "mov_saida_pecas" },
+        { item: "Separação de pedido (peça)", unidade: "peça", qtde: outPieces, valor_unit: 0.9, total: round2(outPieces * 0.9), auto: true, auto_source: "mov_saida_pecas", price_list_id: "pl_4" },
         { item: "Montagem e desmontagem de mobiliário (hora)", unidade: "hora", qtde: assemblyHours, valor_unit: 95, total: assemblyHours * 95, price_list_id: "pl_5" },
       ] },
       { grupo: "transporte", label: "Transporte", itens: [{ item: "Entrega com caminhão baú · São Paulo capital", unidade: "entrega", qtde: deliveries, valor_unit: 380, total: deliveries * 380, price_list_id: "pl_6" }] },
-      { grupo: "ad_valorem", label: "Ad Valorem", itens: [{ item: `Ad valorem 0,3% sobre ${stockValue.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}`, unidade: "%", qtde: 1, valor_unit: adValorem, total: adValorem, auto: true, auto_source: "ad_valorem" }] },
+      { grupo: "ad_valorem", label: "Ad Valorem", itens: [{ item: `Ad valorem 0,3% sobre ${stockValue.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}`, unidade: "%", qtde: stockValue, valor_unit: AD_VALOREM, total: adValorem, auto: true, auto_source: "ad_valorem", price_list_id: "pl_seguro" }] },
     ],
     usage: { positions: pallets, incoming_pieces: inVolumes, outgoing_pieces: outPieces, deliveries },
   };
@@ -755,23 +764,139 @@ function totalOf(groups: R[]) {
 }
 export const periods = ["2026-10", "2026-09", "2026-08", "2026-07", "2026-06", "2026-05"].map((competencia, i) => {
   const month = Number(competencia.slice(5));
-  const inv = invoiceGroups(month);
+  const inv = invoiceGroups(month, i === 0 ? OPEN_PALLETS : undefined);
   const total = totalOf(inv.grupos);
   const status = i === 0 ? "aberto" : i === 1 ? "emitido" : "pago";
   const issued = i === 0 ? null : new Date(Date.UTC(2026, month, 3, 14, 0)).toISOString();
   const paid = status === "pago" ? new Date(Date.UTC(2026, month, 12, 11, 0)).toISOString() : null;
   return {
     id: competencia, competencia, status, total, total_cents: Math.round(total * 100), custo_estoque: inv.custo_estoque, ad_valorem_rate: AD_VALOREM,
-    grupos: inv.grupos, usage: inv.usage, emitido_em: issued, issued_at: issued, email_enviado_em: issued, pago_em: paid, customer_code: CUSTOMER, customer_name: CUSTOMER,
+    grupos: inv.grupos, usage: inv.usage, emitido_em: issued, issued_at: issued, email_enviado_em: issued, pago_em: paid, customer_code: CUSTOMER, customer_name: BILLING_DEMO_NAME,
     emission: { can_emit: i !== 0, available_from: i === 0 ? "2026-11-01T03:00:00.000Z" : issued! },
   };
 });
 
-export const billingConfig = { id: 1, cliente_nome: CUSTOMER, cliente_email: "financeiro@tiktok.demo", ad_valorem_rate: AD_VALOREM, vencimento_dias: 10 };
+type DemoReview = {
+  rev: number;
+  edits: BillingReviewEdit[];
+  issued: R | null;
+};
+
+export class DemoBillingError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
+function demoBillingPeriod(competencia: string): R {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(competencia)) {
+    throw new DemoBillingError(400, "Competência inválida.");
+  }
+  const seed = periods.find((row) => row.competencia === competencia);
+  const review = state.billing[competencia];
+  if (review?.issued) return structuredClone(review.issued);
+  if (seed && seed.status !== "aberto") {
+    return { ...seed, review_version: null, review_items: [], evidence: {} };
+  }
+  const [year, month] = competencia.split("-").map(Number);
+  const availableFrom = new Date(Date.UTC(year, month, 1, 3));
+  const base = seed ?? { ...invoiceGroups(month, OPEN_PALLETS), customer_code: CUSTOMER, customer_name: BILLING_DEMO_NAME, ad_valorem_rate: AD_VALOREM };
+  const reviewItems: BillingReviewItem[] = [];
+  const evidence: Record<string, BillingEvidence> = {};
+  const grupos = base.grupos.map((group) => {
+    const itens = group.itens.map((line) => {
+      const id = String(line.price_list_id);
+      const edit = review?.edits.find((row) => String(row.price_list_id) === id);
+      const manual = !("auto" in line && line.auto);
+      const suggested = manual ? 0 : line.qtde;
+      // A edição inicia com os lançamentos manuais que acompanham a apresentação.
+      const override = review ? edit?.override_qty ?? null : manual ? line.qtde : null;
+      const qty = override ?? suggested;
+      const note = edit?.internal_note?.trim() || null;
+      const pending = !manual && override !== null && !note ? "Informe o motivo do ajuste da quantidade automática." : null;
+      const occupancy = id === DEMO_PALLET_LINE
+        ? { furniture_pallet_qty: review ? edit?.furniture_pallet_qty ?? null : OPEN_FURNITURE_PALLETS }
+        : {};
+      reviewItems.push({ price_list_id: id, suggested_qty: suggested, override_qty: override, internal_note: note, pending_reason: pending, ...occupancy });
+      if ("auto_source" in line && line.auto_source) {
+        evidence[line.auto_source] = { status: "verified", source: line.auto_source, description: "Quantidade apurada nos registros da demonstração.", record_count: 1, unresolved_count: 0, references: [{ id: `demo-${competencia}-${id}`, quantity: suggested, stock_id: "store" }] };
+      }
+      return { ...line, grupo: group.grupo, auto: !manual, qtde: qty, total: round2(qty * line.valor_unit), ...occupancy };
+    });
+    return { ...group, itens, total: round2(itens.reduce((sum, line) => sum + line.total, 0)) };
+  });
+  const total = totalOf(grupos);
+  return {
+    ...base, competencia, grupos, total, total_cents: Math.round(total * 100), status: "aberto",
+    review_version: `demo:${competencia}:${review?.rev ?? 0}`, review_items: reviewItems, evidence,
+    emission: { can_emit: Date.now() >= availableFrom.getTime(), available_from: availableFrom.toISOString() },
+  };
+}
+
+function saveDemoBilling(competencia: string, input: Partial<{ expected_review_version: string; review_items: BillingReviewEdit[] }>, issue: boolean) {
+  const period = demoBillingPeriod(competencia);
+  if (period.status !== "aberto" || !input.expected_review_version || input.expected_review_version !== period.review_version) {
+    throw new DemoBillingError(409, "A competência mudou. Atualize o fechamento antes de continuar.");
+  }
+  const current = state.billing[competencia];
+  if (issue) {
+    if (!period.emission.can_emit) throw new DemoBillingError(409, "A competência ainda não terminou.");
+    if ((period.review_items as BillingReviewItem[]).some((row) => row.pending_reason)) {
+      throw new DemoBillingError(409, "Confira as pendências antes de emitir a fatura.");
+    }
+    const issuedAt = new Date().toISOString();
+    const issued = { ...period, id: competencia, status: "emitido", issued_at: issuedAt, emitido_em: issuedAt, emission: { ...period.emission, can_emit: false } };
+    state.billing[competencia] = { rev: current?.rev ?? 0, edits: current?.edits ?? [], issued };
+    saveState();
+    return { ok: true, invoice: publicDemoInvoice(issued), email: { sent: false } };
+  }
+  const edits = input.review_items;
+  const ids = new Set((period.review_items as BillingReviewItem[]).map((row) => String(row.price_list_id)));
+  if (!Array.isArray(edits) || edits.some((row) => !ids.delete(String(row.price_list_id))
+      || (row.override_qty !== null && (!Number.isFinite(row.override_qty) || row.override_qty < 0))
+      || (row.internal_note !== null && typeof row.internal_note !== "string"))) {
+    throw new DemoBillingError(400, "Confira os ajustes dos serviços.");
+  }
+  const saved = structuredClone(edits);
+  const pallet = saved.find((row) => String(row.price_list_id) === DEMO_PALLET_LINE);
+  const prior = (period.review_items as BillingReviewItem[]).find((row) => row.price_list_id === DEMO_PALLET_LINE);
+  const occupancy = pallet?.furniture_pallet_qty === undefined ? prior?.furniture_pallet_qty : pallet.furniture_pallet_qty;
+  const pallets = pallet?.override_qty ?? 0;
+  const changedTotal = (pallet?.override_qty ?? null) !== (prior?.override_qty ?? null);
+  if (saved.some((row) => row.furniture_pallet_qty !== undefined && String(row.price_list_id) !== DEMO_PALLET_LINE)
+      || ((occupancy != null || changedTotal) && !Number.isSafeInteger(pallets))
+      || (occupancy != null && (!Number.isSafeInteger(occupancy) || occupancy < 0 || occupancy > pallets))) {
+    throw new DemoBillingError(400, "Confira quantos dos pallets cobrados estão ocupados por móveis.");
+  }
+  if (pallet) pallet.furniture_pallet_qty = occupancy ?? null;
+  else if (occupancy === 0) saved.push({ price_list_id: DEMO_PALLET_LINE, override_qty: null, internal_note: null, furniture_pallet_qty: 0 });
+  state.billing[competencia] = { rev: (current?.rev ?? 0) + 1, edits: saved, issued: null };
+  saveState();
+  return { ok: true, competencia, status: "aberto", review_version: demoBillingPeriod(competencia).review_version };
+}
+
+function publicDemoInvoice(period: R) {
+  const { review_items: _edits, evidence: _evidence, review_version: _version, ...invoice } = period;
+  return {
+    ...invoice,
+    grupos: (invoice.grupos as R[]).map((group) => ({
+      grupo: group.grupo, label: group.label, total: group.total,
+      itens: (group.itens as R[]).map(({ item, unidade, qtde, valor_unit, total, auto_source, furniture_pallet_qty }) => {
+        const occupied = recordedFurniturePalletQty({ qtde, furniture_pallet_qty });
+        return { item, unidade, qtde, valor_unit, total, auto_source, ...(occupied !== undefined ? { furniture_pallet_qty: occupied } : {}) };
+      }),
+    })),
+  };
+}
+
+function demoBillingPeriods() {
+  const months = new Set([...periods.map((period) => period.competencia), ...Object.keys(state.billing)]);
+  return [...months].sort().reverse().map(demoBillingPeriod);
+}
+
+export const billingConfig = { id: 1, cliente_nome: BILLING_DEMO_NAME, cliente_email: "financeiro@example.invalid", ad_valorem_rate: AD_VALOREM, vencimento_dias: 10 };
 
 export const priceList = [
   { id: "pl_1", item: "Área de mobiliário (m² no mês)", grupo: "armazenamento", unidade: "m²", valor_unit: 42, preco: 42, valor: 42, ativo: true },
-  { id: "pl_2", item: "Posição pallet (mês)", grupo: "armazenamento", unidade: "posição", valor_unit: 85, preco: 85, valor: 85, ativo: true },
+  { id: DEMO_PALLET_LINE, item: "Posição pallet (mês)", grupo: "armazenamento", unidade: "posição", valor_unit: 85, preco: 85, valor: 85, ativo: true, furniture_pallet_detail: true },
   { id: "pl_3", item: "Recebimento e conferência (volume)", grupo: "recebimento", unidade: "volume", valor_unit: 3.5, preco: 3.5, valor: 3.5, ativo: true },
   { id: "pl_4", item: "Separação de pedido (peça)", grupo: "expedicao", unidade: "peça", valor_unit: 0.9, preco: 0.9, valor: 0.9, ativo: true },
   { id: "pl_5", item: "Montagem e desmontagem de mobiliário (hora)", grupo: "expedicao", unidade: "hora", valor_unit: 95, preco: 95, valor: 95, ativo: true },
@@ -924,6 +1049,7 @@ const inventoryItems = skus.map((s) => ({
 
 export function clientOverview() {
   const requests = customerRequests();
+  const published = demoBillingPeriods().filter((period) => period.status !== "aberto").map(publicDemoInvoice);
   const open = requests.filter((item) => item.status === "submitted" || item.status === "open").length;
   return {
     customer: { name: CUSTOMER, code: CUSTOMER, document: "00.000.000/0001-00", role: "cliente" },
@@ -933,8 +1059,8 @@ export function clientOverview() {
       low_stock_count: skus.filter((s) => s.estoque_atual < s.estoque_minimo).length, total_value: totalCost, by_category: categories, items: inventoryItems,
     },
     stock_by_category: categories,
-    billing: { current_total: periods[0].total, open_total: periods[1].total, overdue_total: 0, open_count: 1, due_soon_count: 1, items: periods.slice(1) },
-    invoices: periods.slice(1),
+    billing: { current_total: periods[0].total, open_total: periods[1].total, overdue_total: 0, open_count: 1, due_soon_count: 1, items: published },
+    invoices: published,
     orders: { open: 4, pending: open, in_progress: 2, shipped: 1, recent: legacyOrders.slice(0, 5) },
     recent_orders: legacyOrders.slice(0, 5),
     requests: { open, pending: open, recent: requests.slice(0, 5) },
@@ -1079,17 +1205,27 @@ const routes: Array<[string | null, RegExp, Handler]> = [
   [null, /^\/api\/reports\/movements$/, () => ({ items: movements, capped: false })],
   [null, /^\/api\/reports\/requests$/, () => ({ items: customerRequests(), capped: false })],
   [null, /^\/api\/documents$/, () => list(documents)],
+  ["GET", /^\/api\/client-profiles$/, () => list([demoProfile])],
   [null, /^\/api\/customers$/, () => list(customers)],
   [null, /^\/api\/billing\/users$/, () => list(users)],
   [null, /^\/api\/billing\/config$/, () => billingConfig],
   [null, /^\/api\/billing\/price-list$/, () => list(priceList)],
-  [null, /^\/api\/billing\/periods$/, () => ({ items: periods })],
-  [null, /^\/api\/billing\/periods\/([^/]+)$/, (m) => periods.find((p) => p.competencia === decodeURIComponent(m[1])) ?? periods[0]],
+  ["GET", /^\/api\/billing\/periods$/, () => ({ items: demoBillingPeriods().map(({ competencia, status, total }) => ({ competencia, status, total })) })],
+  ["GET", /^\/api\/billing\/periods\/([^/]+)$/, (m) => demoBillingPeriod(m[1])],
+  ["PUT", /^\/api\/billing\/periods\/([^/]+)\/manual$/, (m, _params, _method, body) => saveDemoBilling(m[1], body ?? {}, false)],
+  ["POST", /^\/api\/billing\/periods\/([^/]+)\/emit$/, (m, _params, _method, body) => saveDemoBilling(m[1], body ?? {}, true)],
   [null, /^\/api\/billing\/periods\/([^/]+)\/evidence$/, () => ({ movements: movements.slice(0, 20), positions: 36 })],
   [null, /^\/api\/billing\/me$/, () => ({ cliente_nome: CUSTOMER, role: "cliente" })],
   [null, /^\/api\/billing\/me\/current$/, () => periods[0]],
-  [null, /^\/api\/billing\/me\/invoices$/, () => ({ items: periods })],
+  [null, /^\/api\/billing\/me\/invoices$/, () => ({ items: demoBillingPeriods().filter((period) => period.status !== "aberto").map(publicDemoInvoice) })],
+  ["GET", /^\/api\/client\/stocks$/, () => ({ managed: false, stocks: DEMO_STOCKS })],
   [null, /^\/api\/client\/overview$/, () => clientOverview()],
+  ["POST", /^\/api\/client\/stock-data$/, (_m, _params, _method, body) => {
+    if (body?.view === "notifications") return { notifications: [] };
+    if (body?.view === "services" || body?.view === "service") return { services: [], previsao: null };
+    if (body?.view === "freight") return { freight: null };
+    return { inventory: [], orders: [], requests: [], documents: [] };
+  }],
   [null, /^\/api\/agent-dute\/conversations$/, () => ({ conversations: conversations() })],
   [null, /^\/api\/agent-dute\/chat$/, (_m, params) => chatFor(params.get("conversation_id"))],
   [null, /^\/api\/agent-dute\/routines$/, () => ({ routines })],

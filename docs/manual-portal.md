@@ -187,11 +187,15 @@ andamento”, “Fechados” ou “Todos”.
    resumo. “Ver os N itens” abre a lista completa. Em **O que vai · coleta no
    cliente**, informe quantidade, local e valor declarado, se houver, e anexe
    a planilha. Acrescente as observações da edição.
-4. Use **Enviar para a Dutelog**. Com itens do estoque, o envio confere o saldo,
-   reserva as peças e gera o pedido vinculado. Se faltar saldo, ajuste os itens
-   indicados. Uma edição só de coleta segue para confirmação sem pedido. Para
-   desistir enquanto estiver enviada, abra a ficha, escolha “Cancelar” e confirme
-   “Cancelar edição”. A reserva do pedido, quando houver, é liberada.
+4. Use **Enviar para a Dutelog**. Com itens do estoque, a edição gera o pedido
+   vinculado. Em produção, o envio reserva as peças. Em homologação, informe a
+   entrega e o retorno no cronograma. Ao escolher os itens, compare
+   **Disponível hoje** com **Disponível no período**. A coordenação agenda as
+   quantidades ao confirmar.
+   O mesmo material pode atender outra edição quando há tempo para separar,
+   receber e conferir as peças entre os dois eventos. Uma edição só de coleta
+   segue para confirmação sem pedido. Para desistir enquanto estiver enviada,
+   abra a ficha, escolha “Cancelar” e confirme “Cancelar edição”.
 
 A partir de **Enviado**, a ficha mostra o status e o pedido vinculado. A
 coordenação confirma, o fim da separação marca “Separado” e a entrega marca

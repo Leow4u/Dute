@@ -69,7 +69,8 @@ async function seedBalance(customer: string, sku: string, client: string) {
   });
 }
 
-function outbound(customer: string, sku: string, client: string, key: string) {
+async function outbound(customer: string, sku: string, client: string, key: string) {
+  await db.collection("users").doc(`cliente-${key}`).set({ role: "cliente", customer_code: customer });
   return createCustomerRequestTransaction(
     db,
     {

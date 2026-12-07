@@ -2,7 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
+import { ORIGINAL_STOCK_ID, stockHref, stockFromSearch } from "@/lib/wms/stock-scope";
+import { useCustomerStocks } from "@/lib/wms/customer-stocks";
+import { StockSelect } from "@/components/estoques/stock-select";
 import { familiaDoCodigo, nomeComTamanho, ordemDoTamanho, padronizarNome, problemaDoNome, tamanhoDoCodigo } from "@workspace/dominio";
 import {
   AlertTriangle,
@@ -114,15 +117,13 @@ import {
 import {
   type ProductLookupItem,
   type ProductPhoto,
-  productLookupFromRecord,
   uploadProductPhoto,
 } from "@/features/warehouse-ops/shared";
 import {
   type ReceiptDraftLine,
   emptyReceiptLine,
   findExistingProduct,
-  mergeProductLookup,
-  normalizeApiRows,
+  fetchStockProductLookup,
   sourcePhotos,
   sourceText,
 } from "@/features/warehouse-ops/receiving";
@@ -140,7 +141,6 @@ import {
   OpeningInventoryNotice,
   useOpeningInventorySession,
 } from "@/features/warehouse-ops/opening-inventory-status";
-import { customerRows } from "@/lib/active-customer";
 import { useActiveCustomer } from "@/lib/active-customer-context";
 import { ProductPhotoStudio } from "./product-photo-studio";
 import { FOTOS_POR_PRODUTO, ProgressoDasFotosDoProduto, useFotosDoProduto } from "./fotos-enviando";
@@ -286,6 +286,20 @@ function NumeroPorLer({ lendo }: { lendo: boolean }) {
  */
 export function CycleCountWorkspace() {
   const { code: customerCode } = useActiveCustomer();
+  const linkedStock = stockFromSearch(useSearch(), customerCode);
+  return (
+    <StockCountWorkspace
+      key={customerCode + ":" + linkedStock}
+      customerCode={customerCode}
+      initialStock={linkedStock || ORIGINAL_STOCK_ID}
+    />
+  );
+}
+
+function StockCountWorkspace({ customerCode, initialStock }: { customerCode: string; initialStock: string }) {
+  const stockId = initialStock;
+  const [, navigate] = useLocation();
+  const stocks = useCustomerStocks(customerCode);
   // A sessão que falhou fica na tela enquanto tenta de novo (a cópia): a tela não volta a "Carregando a contagem…" na
   // nova tentativa, e o aviso com o foco nele não some (carregamento v2, parte 13b).
   const sessionQuery = useLeituraComFalha(useOpeningInventorySession());
@@ -295,7 +309,7 @@ export function CycleCountWorkspace() {
   // atrás da outra aba (necessidade 2). Lida a sessão, a aba é a dela.
   const sessaoFalhou = sessionQuery.isError && sessionQuery.data === undefined;
   const mode: CountMode | null =
-    picked ??
+    stockId !== ORIGINAL_STOCK_ID ? "cycle" : picked ??
     (settled
       ? sessaoFalhou
         ? "opening"
@@ -304,12 +318,15 @@ export function CycleCountWorkspace() {
 
   return (
     <div className="flex flex-col gap-5">
+      <StockSelect stocks={stocks.data?.stocks ?? []} stockId={stockId} onChange={id => navigate(stockHref("/wms/contagem", customerCode, id))} />
+      {stocks.error && <div role="alert" className="flex items-center gap-2 text-sm">{stocks.error.message}
+        <Button type="button" variant="outline" size="sm" onClick={() => void stocks.refetch()}>Recarregar estoques</Button></div>}
       <Tabs
         value={mode ?? "opening"}
         onValueChange={(value) => setPicked(value as CountMode)}
       >
         <TabsList aria-label="Tipo de contagem">
-          <TabsTrigger value="opening">
+          <TabsTrigger value="opening" disabled={stockId !== ORIGINAL_STOCK_ID}>
             <PackageOpen className="mr-2 size-4" />
             Inventário de abertura
           </TabsTrigger>
@@ -327,12 +344,12 @@ export function CycleCountWorkspace() {
         </div>
       ) : (
         <>
-          <OpeningInventoryNotice session={sessionQuery.data} />
+          {stockId === ORIGINAL_STOCK_ID && <OpeningInventoryNotice session={sessionQuery.data} />}
           {/* Trocar o cliente ativo recomeça a tela: caixa aberta e rascunho são do cliente anterior. */}
           {mode === "opening" ? (
             <OpeningInventoryWorkspace key={customerCode} />
           ) : (
-            <ExistingCycleCountWorkspace key={customerCode} />
+            <ExistingCycleCountWorkspace key={customerCode + ":" + stockId} stockId={stockId} />
           )}
         </>
       )}
@@ -450,16 +467,7 @@ export function OpeningInventoryWorkspace() {
   const lookupQuery = useQuery({
     queryKey: ["opening-inventory-product-lookup", customerCode],
     staleTime: 30_000,
-    queryFn: async () => {
-      const [skusPayload, productsPayload] = await Promise.all([
-        fetchJson<unknown>("/api/skus?limit=5000"),
-        fetchJson<unknown>("/api/products?limit=5000"),
-      ]);
-      return mergeProductLookup(
-        customerRows(normalizeApiRows(skusPayload), customerCode).map(productLookupFromRecord),
-        customerRows(normalizeApiRows(productsPayload), customerCode).map(productLookupFromRecord),
-      );
-    },
+    queryFn: () => fetchStockProductLookup(customerCode, ORIGINAL_STOCK_ID),
   });
   const boxesQuery = useQuery({
     queryKey: ["warehouse-boxes", customerCode, "all-pages"],
@@ -2382,7 +2390,7 @@ export function OpeningInventoryWorkspace() {
   );
 }
 
-export function ExistingCycleCountWorkspace() {
+export function ExistingCycleCountWorkspace({ stockId = ORIGINAL_STOCK_ID }: { stockId?: string } = {}) {
   const { code: customerCode } = useActiveCustomer();
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -2396,17 +2404,9 @@ export function ExistingCycleCountWorkspace() {
   const [reference, setReference] = useState("");
 
   const lookupQuery = useQuery({
-    queryKey: ["cycle-count-product-lookup", customerCode],
+    queryKey: ["cycle-count-product-lookup", customerCode, stockId],
     staleTime: 60_000,
-    queryFn: async () => {
-      const [skusPayload, productsPayload] = await Promise.all([
-        fetchJson<unknown>("/api/skus?limit=5000"),
-        fetchJson<unknown>("/api/products?limit=5000"),
-      ]);
-      const skus = customerRows(normalizeApiRows(skusPayload), customerCode).map(productLookupFromRecord);
-      const products = customerRows(normalizeApiRows(productsPayload), customerCode).map(productLookupFromRecord);
-      return mergeProductLookup(skus, products);
-    },
+    queryFn: () => fetchStockProductLookup(customerCode, stockId),
   });
 
   const lookupProducts = lookupQuery.data ?? [];
@@ -2462,6 +2462,7 @@ export function ExistingCycleCountWorkspace() {
         pedidoDaContagem,
         () => ({
           customer_code: customerCode,
+          stock_id: stockId,
           sku_code: existingProduct?.skuCode || skuCode.trim(),
           client_item_code: existingProduct?.clientCode || clientCode.trim(),
           product_name: existingProduct?.productName || productName.trim(),

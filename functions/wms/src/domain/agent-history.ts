@@ -1,6 +1,8 @@
+import { HttpsError } from "firebase-functions/https";
+import { assertStockAccess, stockIdOf, type StockActor } from "./customer-stocks.js";
 import type { Firestore } from "firebase-admin/firestore";
 
-import { normalize } from "./agent-dute.js";
+import { normalize, inAgentStock, recentStockDocuments } from "./agent-dute.js";
 
 /**
  * "Conversas anteriores" do Agent Dute: procura no que a própria pessoa já
@@ -30,20 +32,18 @@ function words(query: string) {
 
 export async function searchPastConversations(
   db: Firestore,
-  input: { customerCode: string; userId: string; currentConversationId?: string; query: string },
+  input: { customerCode: string; userId: string; stockId?: string; currentConversationId?: string; query: string },
 ) {
   const terms = words(input.query);
   if (!terms.length) return { encontrados: 0, trechos: [], observacao: "Diga sobre o que procurar (ex.: número do pedido, item, assunto)." };
 
-  const conversations = await db
+  const source = db
     .collection("agent_conversations")
     .where("user_id", "==", input.userId)
     .where("customer_code", "==", input.customerCode)
-    .orderBy("last_message_at", "desc")
-    .limit(CONVERSATIONS + 1)
-    .get();
-
-  const others = conversations.docs
+    .orderBy("last_message_at", "desc");
+  const conversations = await recentStockDocuments(source, input.stockId, CONVERSATIONS + 1);
+  const others = conversations
     .filter((doc) => doc.id !== input.currentConversationId)
     .slice(0, CONVERSATIONS);
 
@@ -57,7 +57,7 @@ export async function searchPastConversations(
         .orderBy("created_at_iso", "desc")
         .limit(MESSAGES_PER_CONVERSATION)
         .get();
-      const messages: Message[] = snapshot.docs
+      const messages: Message[] = snapshot.docs.filter(doc => inAgentStock(doc.data(), input.stockId))
         .map((doc) => {
           const data = doc.data();
           return {
@@ -90,4 +90,51 @@ export async function searchPastConversations(
     trechos: ranked.slice(0, RESULTS).map(({ score: _score, ...hit }) => hit),
     observacao: ranked.length ? undefined : `Nada encontrado nas últimas ${CONVERSATIONS} conversas.`,
   };
+}
+
+/** Histórico do portal, lido com a mesma autorização que o catálogo do estoque. */
+export async function portalStockChatHistory(
+  db: Firestore,
+  actor: StockActor,
+  id: string | undefined,
+  requestedStock?: unknown,
+) {
+  if (actor.role !== "cliente" || !actor.customer_code) throw new HttpsError("permission-denied", "Histórico do portal indisponível.");
+  const customerCode = actor.customer_code;
+  return db.runTransaction(async tx => {
+    const stock = await assertStockAccess(tx, db, actor, customerCode, requestedStock);
+    const collection = db.collection("agent_conversations");
+    if (!id) {
+      const source = collection.where("customer_code", "==", customerCode).where("user_id", "==", actor.uid).orderBy("last_message_at", "desc");
+      const conversations = [];
+      let cursor: FirebaseFirestore.QueryDocumentSnapshot | undefined;
+      while (conversations.length < 60) {
+        const page: FirebaseFirestore.QuerySnapshot = await tx.get((cursor ? source.startAfter(cursor) : source).limit(100));
+        for (const doc of page.docs) {
+          const row = doc.data();
+          if (stockIdOf(row) !== stock.stock_id) continue;
+          conversations.push({ id: doc.id, title: String(row.title || "Conversa"), last_message_at: row.last_message_at || "", routine_id: row.routine_id || null });
+          if (conversations.length === 60) break;
+        }
+        if (page.size < 100) break;
+        cursor = page.docs.at(-1);
+      }
+      return { conversations };
+    }
+    const conv = (await tx.get(collection.doc(id))).data();
+    if (conv && (conv.user_id !== actor.uid || conv.customer_code !== customerCode || stockIdOf(conv) !== stock.stock_id)) {
+      throw new HttpsError("permission-denied", "Esta conversa não está disponível neste estoque.");
+    }
+    const conversation = { id, customer_code: customerCode, stock_id: stock.stock_id, status: "active" };
+    if (!conv) return { conversation, messages: [] };
+    const messages = (await tx.get(db.collection("agent_messages").where("conversation_id", "==", id).where("customer_code", "==", customerCode)
+      .where("user_id", "==", actor.uid).orderBy("created_at_iso", "desc").limit(100))).docs
+      .filter(doc => stockIdOf(doc.data()) === stock.stock_id).reverse().map(doc => {
+        const row = doc.data();
+        return { id: doc.id, role: row.role, content: String(row.content || ""), created_at: String(row.created_at_iso || ""),
+          source: String(row.source || ""), tools_used: row.tools_used || [], draft: row.draft || null,
+          draft_sent: row.draft_sent || null, attachments: row.attachments || [] };
+      });
+    return { conversation, messages };
+  });
 }

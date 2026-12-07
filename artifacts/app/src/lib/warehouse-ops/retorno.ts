@@ -1,4 +1,6 @@
 import { nomeComTamanho } from "@workspace/dominio";
+import { recordCustomerCode } from "@/lib/active-customer";
+import { stockDisplayName } from "@/lib/wms/stock-scope";
 
 import { quandoEmTexto } from "./entrega";
 
@@ -10,7 +12,7 @@ import { quandoEmTexto } from "./entrega";
  * física como as outras.
  */
 
-export type RetornoAReceber = { orderId: string; numero: string; customerCode: string; os: string; chegouEm: string | null };
+export type RetornoAReceber = { orderId: string; numero: string; customerCode: string; stockName: string; os: string; chegouEm: string | null };
 
 function texto(valor: unknown): string {
   return typeof valor === "string" || typeof valor === "number" ? String(valor).trim() : "";
@@ -25,7 +27,8 @@ export function retornoAReceber(id: string, dados: Record<string, unknown>): Ret
   return {
     orderId: id,
     numero: texto(dados.order_number) || texto(dados.num_pedido) || id,
-    customerCode: texto(dados.customer_code),
+    customerCode: recordCustomerCode(dados),
+    stockName: stockDisplayName(dados),
     os: texto(retorno.os),
     chegouEm: texto(retorno.chegou_em) || null,
   };

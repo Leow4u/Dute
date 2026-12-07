@@ -14,8 +14,8 @@ import { textosForaDaLista } from "@/test/textos";
 
 /**
  * O Estoque na migração do carregamento v2 (parte 13b; diagnóstico, 4.4 e
- * necessidades 2 e 3). A lista só entra com o catálogo, os saldos e as fotos
- * lidos: antes, os itens apareciam com "Sem endereço" e "Sem foto" até os
+ * necessidades 2 e 3). A lista só entra com o catálogo e os saldos
+ * lidos, enquanto as fotos podem chegar depois: antes, os itens apareciam com "Sem endereço" e "Sem foto" até os
  * saldos e as fotos chegarem. A leitura que falha mostra o aviso com "Tentar
  * de novo", e nunca a lista sem endereço. Parados e Sem giro ficam sem número
  * até os dias parado chegarem. Na ficha, os últimos movimentos esperam com a
@@ -37,6 +37,10 @@ vi.mock("@/lib/active-customer-context", async () => {
   const options = activeCustomerOptions([{ customer_code: "BTG", name: "BTG Pactual", operation_template: "uniformes", sku_prefix: "BTG" }] as never);
   return { useActiveCustomer: () => ({ active: options[0], code: "BTG", options, setCode: () => undefined, isLoading: false, codeProvavel: "BTG" }) };
 });
+vi.mock("@/lib/wms/customer-stocks", async (original) => ({
+  ...(await original<typeof import("@/lib/wms/customer-stocks")>()),
+  useCustomerStocks: () => ({ data: { stocks: [{ stock_id: "store", name: "STORE" }] } }),
+}));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: () => undefined }) }));
 vi.mock("@/hooks/use-desktop", () => ({ useIsDesktop: () => true }));
 vi.mock("@/lib/liberacao", async (original) => ({ ...(await original<typeof import("@/lib/liberacao")>()), MEMORIA_LIBERADA: true }));
@@ -52,13 +56,13 @@ const FOTO = "https://example.com/polo.jpg";
 function dados(caminho: string): unknown {
   switch (caminho) {
     case "/api/skus":
-      return { items: [{ sku_code: "BTG-000001", cod_cliente: "A.01.0806.005.GG", produto: "Polo Masculino Piquet Preto", tamanho: "GG", estoque_atual: 12, customer_code: "BTG" }] };
+      return { has_more: false, items: [{ sku_code: "BTG-000001", cod_cliente: "A.01.0806.005.GG", produto: "Polo Masculino Piquet Preto", tamanho: "GG", estoque_atual: 12, customer_code: "BTG" }] };
     case "/api/stock-balances":
-      return { items: [{ sku_code: "BTG-000001", location_id: "B-02", qty_on_hand: 12, customer_code: "BTG" }] };
+      return { has_more: false, items: [{ sku_code: "BTG-000001", location_id: "B-02", qty_on_hand: 12, customer_code: "BTG" }] };
     case "/api/products":
-      return { items: [{ cod_cliente: "A.01.0806.005.GG", produto: "Polo Masculino Piquet Preto", customer_code: "BTG", photo_urls: [FOTO], foto_url: FOTO }] };
+      return { has_more: false, items: [{ cod_cliente: "A.01.0806.005.GG", produto: "Polo Masculino Piquet Preto", customer_code: "BTG", photo_urls: [FOTO], foto_url: FOTO }] };
     case "/api/movements":
-      return { items: [{ id: "m1", tipo_mov: "ENTRADA", qtde: 12, sinal: 1, data: "2026-11-12T12:00:00.000Z", responsavel: "Ana" }] };
+      return { has_more: false, items: [{ id: "m1", tipo_mov: "ENTRADA", qtde: 12, sinal: 1, data: "2026-11-12T12:00:00.000Z", responsavel: "Ana" }] };
     default:
       return caminho.startsWith("/api/warehouse/stock-dates/") ? { locais: [] } : { items: [], has_more: false };
   }
@@ -161,7 +165,7 @@ describe("a lista do Estoque só entra lida", () => {
     for (const instante of [200, 400, 1_500, 2_800]) {
       await passar(instante - antes);
       antes = instante;
-      // O catálogo já chegou; a lista espera os saldos e as fotos.
+      // O catálogo já chegou; a lista espera os saldos.
       expect(linhasDaLista(), `aos ${instante} ms`).toEqual([]);
       expect(naTela(), `aos ${instante} ms`).not.toMatch(/Sem endereço|Nenhum item/);
     }
@@ -170,6 +174,38 @@ describe("a lista do Estoque só entra lida", () => {
     expect(linha).toContain("A.01.0806.005.GG");
     expect(linha).toContain("B-02");
     expect(linha).not.toMatch(/Sem endereço|Sem foto/);
+  });
+
+  it("libera as linhas e as contagens de saldo enquanto faltam as fotos da tabela de produtos", async () => {
+    estado.atrasoPorCaminho = { "/api/stock-balances": 100, "/api/products": 3_000 };
+    await montar(<Estoque />);
+    await passar(400);
+    expect(linhasDaLista()).toHaveLength(1);
+    expect(linhasDaLista()[0]).toContain("B-02");
+    expect(linhasDaLista()[0]).not.toContain("Sem foto");
+    expect(contagemDoFiltro("Todos")).toBe("1");
+    expect(contagemDoFiltro("Sem foto")).toBeNull();
+    expect(container.querySelector("button.grid img")).toBeNull();
+    expect(naTela()).not.toContain("Carregando estoque");
+
+    await passar(3_000);
+    expect(container.querySelector("button.grid img")?.getAttribute("src")).toBe(FOTO);
+    expect(contagemDoFiltro("Sem foto")).toBe("0");
+  });
+
+  it("só consulta as caixas ao abrir a ficha e oferece ajuste quando confirma a ausência de caixas", async () => {
+    estado.atrasoPorCaminho["/api/warehouse/boxes"] = 1_000;
+    const leuCaixas = () => vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/api/warehouse/boxes?"));
+    await montar(<Estoque />);
+    await passar(400);
+    expect(leuCaixas()).toBe(false);
+    const linha = container.querySelector<HTMLButtonElement>("button.grid")!;
+    act(() => linha.click());
+    await passar(400);
+    expect(leuCaixas()).toBe(true);
+    expect(naTela()).not.toContain("Ajustar saldo");
+    await passar(800);
+    expect(naTela()).toContain("Ajustar saldo");
   });
 
   it("os saldos que falham sem nada lido: o aviso com Tentar de novo, nunca a lista sem endereço", async () => {

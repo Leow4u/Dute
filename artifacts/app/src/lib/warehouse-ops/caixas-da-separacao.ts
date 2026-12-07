@@ -19,7 +19,7 @@ import type { WarehouseTaskItem } from "./model";
  * O nome, o código do cliente e o tamanho vêm quando a linha os tem: a folha de
  * contagem (contagem-por-caixa.ts) os mostra; a bancada só soma.
  */
-export type LinhaDeEntrada = { box_code: string; sku_code: string; counted_qty: number; client_item_code?: string; product_name?: string; size?: string };
+export type LinhaDeEntrada = { stock_id?: string; box_code: string; sku_code: string; counted_qty: number; client_item_code?: string; product_name?: string; size?: string };
 
 const numero = new Intl.NumberFormat("pt-BR");
 const data = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo" });
@@ -41,6 +41,7 @@ export function linhaDeEntrada(_id: string, registro: Record<string, unknown>): 
     box_code,
     sku_code,
     counted_qty,
+    ...(typeof registro.stock_id === "string" ? { stock_id: registro.stock_id } : {}),
     ...(client_item_code ? { client_item_code } : {}),
     ...(product_name ? { product_name } : {}),
     ...(size ? { size } : {}),

@@ -1,10 +1,22 @@
+import { requestFreightFields, requestFreightIssue } from "./domain/request-freight-fields.js";
+import { localDepotHandlers } from "./local-depot-callables.js";
+import { assertStockAccess as authorizeCustomerStock, stockCollection } from "./domain/customer-stocks.js";
+import { authorizeFurniturePhoto, readFurnitureSnapshot, runFurnitureCommand } from "./domain/furniture.js";
+import { assertLegacyFurniturePortalAllowed, loadFurnitureScope } from "./domain/furniture-access.js";
+import { assertLegacyStockWritable } from "./domain/furniture-legacy.js";
+import { furnitureId } from "./domain/furniture-context.js";
 import { armazenagemApi } from "./api/module.js";
+import { blingReader, getLocalShopBalancesFor } from "./domain/bling-shop-mirror.js";
+import { createBlingConnectionProvider } from "./domain/bling-connection-provider.js";
+import { createStockConnectionService } from "./domain/stock-connection.js";
+import { customerStockHandlers } from "./customer-stock-callables.js";
 import { createModuleHandler, httpModuleHandler } from "./api/shared/handler.js";
 import { applicationDefault, initializeApp } from "firebase-admin/app";
 import {
   getFirestore,
   FieldValue,
   type Transaction,
+  type DocumentData,
 } from "firebase-admin/firestore";
 import { getAuth } from "firebase-admin/auth";
 import { getStorage } from "firebase-admin/storage";
@@ -42,23 +54,37 @@ import {
 } from "./domain/operations.js";
 import { linkInboundNoticeTransaction } from "./domain/inbound-notice.js";
 import { cancelInboundReceiptTransaction } from "./domain/inbound-cancel.js";
+import { getOrderFreightFor, listOrderFreightsFor, saveOrderFreightFor } from "./domain/order-freight.js";
+import { readOrderApprovalQueue } from "./domain/order-approval-queue.js";
+import { listFreightRatesFor, saveFreightRatesFor } from "./domain/freight-rate-book.js";
 import { setOrderDeliveryTransaction } from "./domain/order-delivery.js";
 import { receiveOrderReturnFlow } from "./domain/order-return.js";
 import {
   BILLING_AUTO_SOURCES,
   BillingDomainError,
   assertBillingStatusTransition,
+  assertPalletReviewForSave,
   billingCustomerOf,
+  billingReviewLines,
   calculateBillingPeriod,
-  competenciaOfInstant,
   createOpenBillingPeriod,
   emissionAvailableFrom,
-  emitInvoiceInTransaction,
+  historicalBillingGroups,
+  normalizeBillingReview,
+  prepareInvoiceEmission,
+  publicInvoiceServices,
+  retainFurnitureQuantity,
   isCompetenciaClosed,
   type BillingCalculationInput,
   type BillingManualQuantity,
+  type BillingSourceEvidence,
+  type BillingUsage,
   type LpuItem,
 } from "./billing.js";
+import { isLegacyFurniturePieceLine, isStoragePalletLine, supportsFurniturePalletDetail } from "./api/shared/billing-pallet-detail.js";
+import { readBillingOrderFreights } from "./domain/billing-order-freight.js";
+import { billingMovementDate, readBillingMovements } from "./domain/billing-movements.js";
+import { billingEvidence, readBillingOperationalSources } from "./domain/billing-operational-sources.js";
 import { MinimumStockError, normalizeMinimumStock } from "./catalog-minimum.js";
 import { accessChangeFromTo, assertAccessActorCurrent, setUserAccessFor } from "./domain/access.js";
 import { assertDirectoryPersonManageable, enableReinvitedLoginFor, readReinvitedUser, userDirectoryArchivePayload } from "./domain/user-directory.js";
@@ -76,6 +102,7 @@ import { entradaDaPreviaDoMover, entradaDoMover, moveWarehouseBoxTransaction, pr
 import { BOX_RECOUNT_EVENT_TYPE, entradaDaRecontagem, recountWarehouseBoxTransaction } from "./domain/box-recount.js";
 import { completeCountRoundTransaction, entradaDaConclusao, entradaDoInicio, startCountRoundTransaction } from "./domain/count-rounds.js";
 import { CLIENT_NOTICE_AFTER_PUTAWAY } from "./domain/inbound-box-entry.js";
+import { loadFurnitureBillingMetrics, frozenFurnitureMetrics, furnitureInvoiceStockIds, furnitureBillingUnit, FURNITURE_SOURCES } from "./domain/furniture-billing.js";
 import {
   CLIENT_ACCESS_COLLECTION,
   CLIENT_PROFILES_COLLECTION,
@@ -114,10 +141,12 @@ import {
   precoNaTabela,
   tabelaDoComercialLida,
 } from "./domain/billing-price-tables.js";
+import { billingPolicyPatch, customerBillingConfigId, effectiveBillingSource, inheritedSourcesAfterPolicyEdit, loadBillingCustomerSettings } from "./domain/billing-customer-policy.js";
+import { billingLineForMonth } from "./api/shared/supply-activation.js";
 import {
   billingMovementDirection,
+  isReversedReceiptMovement,
   billingPaidInFinanceiro,
-  freezeBillingUsage,
   readBillingPeriod,
   resolveBillingDocument,
   shouldFreezeCompetencia,
@@ -125,7 +154,7 @@ import {
 import {
   canSeeCatalogPrice,
   CATALOG_PRICES,
-  merchandiseValue,
+  merchandiseValuation,
   publishedMoneyDeletes,
   rememberCatalogPrice,
   splitCatalogPriceBatch,
@@ -141,6 +170,7 @@ import {
   resumeOpeningConferenceBox as resumeOpeningConferenceBoxFor,
 } from "./domain/opening-inventory-conference.js";
 import {
+  scanInboundBoxPiece as scanInboundBoxPieceFor,
   startInboundBox as startInboundBoxFor,
   saveInboundBoxLine as saveInboundBoxLineFor,
   setInboundBoxState as setInboundBoxStateFor,
@@ -154,6 +184,7 @@ import {
   refuseInboundBoxShelf as refuseInboundBoxShelfFor,
   recordInboundBoxLabelPrint as recordInboundBoxLabelPrintFor,
 } from "./domain/inbound-boxes.js";
+import { getLocalDepotReceipt as getLocalDepotReceiptFor, updateLocalDepotReceipt as updateLocalDepotReceiptFor } from "./domain/local-depot-receipt.js";
 import { readSystemHealth } from "./domain/system-health.js";
 import { CostSettingsSchema, readSystemDashboard, saveCostSettings } from "./domain/system-dashboard.js";
 import { codeFunctions, InfraSettingsSchema, readSystemInfra, saveInfraSettings, type GcpFetch } from "./domain/system-infra.js";
@@ -195,6 +226,7 @@ import {
   type BucketDosEventos,
 } from "./domain/eventos/arquivos.js";
 import { PreviewEventReservationSchema, previewEditionReservation } from "./domain/eventos/preview-reservation.js";
+import { ScheduledStockEventsSchema, listScheduledStockEventsFor } from "./domain/eventos/agendamentos-do-estoque.js";
 import { eventPeriodsEnabled } from "./domain/event-periods.js";
 import { assertEventosLiberado } from "./domain/eventos/liberacao.js";
 import { ROTULOS_DO_REGISTRO, RegistrarMomentoSchema, registerEventMomentTransaction } from "./domain/eventos/momentos.js";
@@ -210,6 +242,9 @@ import {
   setEventEditionPriceTransaction,
 } from "./domain/eventos/preco.js";
 import { AdotarPedidoSchema, adoptOrderIntoEditionTransaction } from "./domain/eventos/adocao.js";
+import { readPortalOrderFreight } from "./domain/portal-order-freight.js";
+import { readPortalServices } from "./domain/portal-service-orders.js";
+import { readPortalNotificationsFor, readPortalStockDataFor } from "./domain/portal-stock-data.js";
 import { assignMissingRequestNumbers } from "./domain/request-numbers.js";
 import { billingReportWorkbook, buildBillingReport } from "./domain/billing-report.js";
 import {
@@ -243,7 +278,8 @@ import {
   recentEvents,
   warehouseTasks,
 } from "./domain/agent-team.js";
-import { searchPastConversations } from "./domain/agent-history.js";
+import { assertStockAccess as authorizeAgentStock, authorizedStockRegistry as agentStockRegistry, stockIdOf as agentStockId } from "./domain/customer-stocks.js";
+import { portalStockChatHistory, searchPastConversations } from "./domain/agent-history.js";
 import { erroQuantidadeDeEnvio, MAX_PECAS_POR_ITEM } from "./api/shared/aviso-de-envio.js";
 import { buildOrderDraft, buildShipmentDraft, draftFromToolResponses, sendAgentDraft } from "./domain/agent-drafts.js";
 import { AgentAttachmentSchema, attachmentsForDraft, invoiceContext, READABLE_INVOICE_TYPES, type AgentAttachment } from "./domain/agent-attachments.js";
@@ -294,7 +330,7 @@ import {
 import { PROJECT_ID } from "./project.js";
 import { abreAvisoNaCaixaAntiga } from "./domain/caixa-do-agente.js";
 import { boxReceivingEnabled } from "./domain/inbound-mode.js";
-import { PRODUCT_PHOTO_DEFAULT_MODEL, PRODUCT_PHOTO_IMAGE_SIZE, PRODUCT_PHOTO_INPUT_MAX_BYTES, ProductPhotoInput, originalProductPhoto, productPhotoPrompt, generateProductPhoto, reviewProductPhoto } from "./domain/product-photo.js";
+import { PRODUCT_PHOTO_DEFAULT_MODEL, PRODUCT_PHOTO_IMAGE_SIZE, PRODUCT_PHOTO_INPUT_MAX_BYTES, ProductPhotoInput, originalProductPhoto, readConferencePhoto, productPhotoPrompt, generateProductPhoto, reviewProductPhoto } from "./domain/product-photo.js";
 import { vertexPlugin } from "./domain/vertex-location.js";
 
 const adminApp = initializeApp();
@@ -391,6 +427,7 @@ const RequestItemSchema = z.preprocess(
       : value,
   z.object({
   line_number: z.number().optional(),
+  stock_id: z.string().trim().min(1).max(200).optional(),
   sku_code: z.string().optional(),
   client_item_code: z.string().optional(),
   product_name: z.string().optional(),
@@ -444,6 +481,8 @@ const MAX_ITENS_DO_PEDIDO = 100;
 const MAX_ANEXOS_DO_PEDIDO = 8;
 
 const CreateCustomerRequestSchema = z.object({
+  ...requestFreightFields.shape,
+  stock_id: z.string().trim().min(1).max(200).optional(),
   type: z.string().default("solicitacao"),
   priority: z.string().default("normal"),
   title: z.string().optional(),
@@ -535,6 +574,7 @@ const AdvanceWarehouseTaskSchema = z.object({
 });
 
 const CreateInboundReceiptSchema = z.object({
+  stock_id: z.string().trim().min(1).max(128).optional(),
   customer_code: z.string().trim().optional(),
   supplier: z.string().trim().optional(),
   invoice_number: z.string().trim().optional(),
@@ -549,6 +589,7 @@ const CreateInboundReceiptSchema = z.object({
 });
 
 const InboundConferenceLineSchema = z.object({
+  photo_storage_path: z.string().trim().min(1).max(900).optional(),
   inbound_item_id: z.string().trim().min(1),
   received_qty: z.number().nonnegative(),
   location_id: z.string().trim().optional(),
@@ -560,11 +601,13 @@ const InboundConferenceLineSchema = z.object({
 const UpdateInboundReceiptConferenceSchema = z.object({
   receipt_id: z.string().trim().min(1),
   expected_status: z.string().trim().optional(),
+  confirmed_box_count: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable().optional(),
   idempotency_key: z.string().trim().min(1),
   lines: z.array(InboundConferenceLineSchema).min(1).max(100),
 });
 
 const InventoryMovementSchema = z.object({
+  stock_id: z.string().trim().min(1).max(128).optional(),
   data: z.string().optional(),
   tipo_mov: z.string().trim().min(1),
   cod_sku: z.string().trim().min(1),
@@ -607,6 +650,7 @@ const MoveOpeningInventoryLineSchema = RemoveOpeningInventoryLineSchema.extend({
 });
 
 const CreateReturnReceiptSchema = z.object({
+  stock_id: z.string().trim().min(1).max(128).optional(),
   customer_code: z.string().trim().optional(),
   source: z.string().trim().optional(),
   reference: z.string().trim().optional(),
@@ -654,6 +698,7 @@ const DailyBriefingSchema = z.object({
 });
 
 const AgentChatSchema = z.object({
+  stock_id: z.string().trim().min(1).max(128).optional(),
   message: z.string().trim().min(1).max(4000),
   conversation_id: z.string().optional(),
   // NF anexada no chat (portal do cliente), já no Storage do cliente.
@@ -665,7 +710,11 @@ const BillingCompetenciaSchema = z.object({
   customer_code: z.string().trim().min(1).max(120).optional(),
 });
 
-const SaveBillingManualSchema = BillingCompetenciaSchema.extend({
+const BillingRevisionSchema = BillingCompetenciaSchema.extend({
+  expected_review_version: z.string().max(128).optional(),
+});
+
+const SaveBillingManualSchema = BillingRevisionSchema.extend({
   idempotency_key: z.string().trim().min(1).optional(),
   items: z
     .array(
@@ -675,8 +724,14 @@ const SaveBillingManualSchema = BillingCompetenciaSchema.extend({
         observacao: z.string().nullable().optional(),
       }),
     )
-    .max(200),
-});
+    .max(200).optional(),
+  review_items: z.array(z.object({
+    price_list_id: z.union([z.string().trim().min(1), z.number()]),
+    override_qty: z.number().finite().nonnegative().nullable(),
+    internal_note: z.string().trim().max(2000).nullable(),
+    furniture_pallet_qty: z.number().finite().nullable().optional(),
+  })).max(201).optional(),
+}).refine((input) => input.items !== undefined || input.review_items !== undefined, "Informe os itens da revisão.");
 
 const ManagedEntityMutationSchema = z.object({
   resource: z.enum([
@@ -698,6 +753,7 @@ const ManagedEntityMutationSchema = z.object({
 });
 
 const CreateDocumentUploadTargetSchema = z.object({
+  stock_id: z.string().trim().min(1).max(128).optional(),
   customer_code: z.string().trim().optional(),
   file_name: z.string().trim().min(1).max(240),
   content_type: z.string().trim().min(1).max(120),
@@ -708,6 +764,7 @@ const CreateDocumentUploadTargetSchema = z.object({
 });
 
 const CreateProductPhotoUploadTargetSchema = z.object({
+  sdk_upload: z.boolean().optional(),
   customer_code: z.string().trim().optional(),
   client_item_code: z.string().trim().min(1).max(120),
   file_name: z.string().trim().min(1).max(240),
@@ -1443,6 +1500,12 @@ function assertAuth(request: CallableRequest<unknown>) {
 }
 
 async function getProfile(request: CallableRequest<unknown>): Promise<Profile> {
+  const profile = await getFurnitureActor(request);
+  await assertLegacyFurniturePortalAllowed(db, profile);
+  return profile;
+}
+
+async function getFurnitureActor(request: CallableRequest<unknown>): Promise<Profile> {
   const auth = assertAuth(request);
   const profile = await loadProfile(auth.uid, auth.token.email, auth.token.name);
   await assertWmsAccess(profile);
@@ -2002,6 +2065,9 @@ async function decideOperationalNotificationFlow(
       );
     }
     recusarCaixaNoAvisoAoCliente(data, parsed);
+    if (rowText(data, "audience") === "client") {
+      await assertLegacyFurniturePortalAllowed(db, { role: "cliente", customer_code: rowText(data, "customer_code") });
+    }
     deliveryResult = await deliverOperationalNotification(data, parsed, actor);
   }
 
@@ -2017,6 +2083,9 @@ async function decideOperationalNotificationFlow(
         "failed-precondition",
         "Somente rascunhos podem ser aprovados.",
       );
+    }
+    if (parsed.action !== "archive" && rowText(data, "audience") === "client") {
+      await assertLegacyStockWritable(transaction, db, rowText(data, "customer_code"));
     }
     if (parsed.action !== "archive") recusarCaixaNoAvisoAoCliente(data, parsed);
     if (parsed.action === "mark_sent" && status !== "approved") {
@@ -2167,6 +2236,7 @@ function agentDuteSystemPrompt(input: {
   audience: KnowledgeAudience;
   role: string;
   customerCode: string;
+  stockName?: string;
   userName?: string;
   now: Date;
   notes?: string[];
@@ -2183,6 +2253,7 @@ function agentDuteSystemPrompt(input: {
   return `
 Você é o Agent Dute, o assistente do sistema Dute da Dutelog.
 ${who}
+${input.stockName ? `Estoque escolhido pela pessoa nesta conversa: ${JSON.stringify(input.stockName)}.` : ""}
 Hoje é ${today} (${isoToday}), horário de São Paulo.
 
 Como trabalhar:
@@ -2223,6 +2294,10 @@ function agentDuteTools(
   contractedModules?: readonly string[],
 ) {
   const allowed = new Set<string>(agentToolsForRole(role, contractedModules));
+  if (scope.managedStocks && scope.audience === "customer") {
+    // Estes dados são do contrato inteiro e não têm granularidade de estoque.
+    for (const name of ["faturas", "consultar_playbook", "sugerir_anotacao"]) allowed.delete(name);
+  }
   return [
     tool(
       {
@@ -2332,6 +2407,7 @@ function agentDuteTools(
           customerCode: scope.customerCode,
           userId: asker.userId,
           currentConversationId: asker.conversationId,
+          stockId: scope.stockId,
           query: texto,
         }),
     ),
@@ -2409,7 +2485,16 @@ function agentDuteTools(
           texto: z.string().optional().describe("Assunto ou palavras para procurar"),
         }),
       },
-      async ({ texto }) => documents(db, scope, texto),
+      async ({ texto }) => {
+        if (!scope.managedStocks || scope.audience !== "customer") return documents(db, scope, texto);
+        const actor = { uid: asker.userId, role, customer_code: scope.customerCode };
+        const result = await readPortalStockDataFor(db, actor, scope.customerCode, scope.stockId);
+        const query = String(texto || "").trim().toLocaleLowerCase("pt-BR");
+        return { documentos: result.documents.map(row => ({
+          titulo: String(row.title || row.file_name || ""),
+          tipo: String(row.document_type || ""),
+        })).filter(row => (row.titulo + " " + row.tipo).toLocaleLowerCase("pt-BR").includes(query)).slice(0, 20), trechos: [] };
+      },
     ),
     // ---- só equipe Dutelog (liberadas por agentToolsForRole)
     tool(
@@ -2488,10 +2573,10 @@ async function billingPreviewForAgent(competencia: string, customerCode: string)
   // O documento do próprio cliente; o id do mês sozinho é só da BTG.
   const period = await readBillingPeriod(db, collectionNames.periods, customerCode, competencia);
   const status = String(period.status ?? "aberto");
-  const frozen = period.invoice_snapshot as { total?: unknown; grupos?: Array<{ grupo?: unknown; total?: unknown }> } | undefined;
+  const frozen = (period.invoice_snapshot ?? period) as { total?: unknown; total_planilha?: unknown; grupos?: Array<{ grupo?: unknown; total?: unknown }> };
   const calculation =
-    status !== "aberto" && frozen
-      ? { total: Number(frozen.total ?? 0), grupos: (frozen.grupos ?? []).map((group) => ({ grupo: String(group.grupo ?? ""), total: Number(group.total ?? 0) })) }
+    status !== "aberto"
+      ? { total: Number(frozen.total ?? frozen.total_planilha ?? 0), grupos: (frozen.grupos ?? []).map((group) => ({ grupo: String(group.grupo ?? ""), total: Number(group.total ?? 0) })) }
       : calculateBillingPeriod(await loadBillingCalculation(competencia, customerCode));
   return {
     competencia,
@@ -2552,7 +2637,7 @@ async function generateAgentDuteReply(input: {
   onChunk?: (chunk: AgentDuteChunk) => void;
 }) {
   const who = input.scope.audience === "customer" ? "customer" : "internal";
-  const [notes, playbooks] = await Promise.all([
+  const [notes, playbooks] = input.scope.managedStocks && who === "customer" ? [[], []] : await Promise.all([
     activeNotesForPrompt(db, input.scope.customerCode, who).catch(() => [] as string[]),
     activePlaybooksForPrompt(db, input.scope.customerCode, who).catch(() => []),
   ]);
@@ -2560,6 +2645,7 @@ async function generateAgentDuteReply(input: {
     audience: input.scope.audience,
     role: input.role,
     customerCode: input.scope.customerCode,
+    stockName: input.scope.stockName,
     userName: input.userName,
     now: new Date(),
     notes,
@@ -3227,6 +3313,8 @@ const chatWithAgentDuteFlow = ai.defineFlow(
   {
     name: "chatWithAgentDute",
     inputSchema: AgentChatSchema.extend({
+      managed_stocks: z.boolean().optional(),
+      stock_name: z.string().optional(),
       actor_uid: z.string(),
       actor_email: z.string().optional(),
       actor_name: z.string().optional(),
@@ -3239,10 +3327,13 @@ const chatWithAgentDuteFlow = ai.defineFlow(
   async (input, { sendChunk }) => {
     const conversationId = input.conversation_id
       ? safeDocId(input.conversation_id)
-      : safeDocId(`chat_${input.customer_code}_${input.actor_uid}`);
+      : safeDocId(`chat_${input.customer_code}_${input.actor_uid}${input.stock_id && input.stock_id !== "store" ? "_"+input.stock_id : ""}`);
     const askedAt = new Date().toISOString();
     const scope: AgentScope = {
       customerCode: input.customer_code,
+      stockId: input.stock_id,
+      stockName: input.stock_name,
+      managedStocks: input.managed_stocks,
       audience: knowledgeAudienceForRole(input.actor_role),
     };
 
@@ -3254,7 +3345,7 @@ const chatWithAgentDuteFlow = ai.defineFlow(
       const conversation = conversationSnapshot.data() ?? {};
       if (
         conversation.user_id !== input.actor_uid ||
-        conversation.customer_code !== input.customer_code
+        conversation.customer_code !== input.customer_code || (input.stock_id && agentStockId(conversation) !== input.stock_id)
       ) {
         throw new HttpsError(
           "permission-denied",
@@ -3263,7 +3354,7 @@ const chatWithAgentDuteFlow = ai.defineFlow(
       }
     }
 
-    const historyScope = { conversationId, customerCode: input.customer_code, userId: input.actor_uid };
+    const historyScope = { conversationId, customerCode: input.customer_code, userId: input.actor_uid, stockId: input.stock_id };
     const attachments = input.attachments ?? [];
     const readable = attachments.find((attachment) => READABLE_INVOICE_TYPES.includes(attachment.content_type.toLowerCase()));
     const [history, summary, context] = await Promise.all([
@@ -3276,6 +3367,7 @@ const chatWithAgentDuteFlow = ai.defineFlow(
             readable.storage_path,
             readable.content_type,
             "leitura_nota_chat",
+            input.stock_id,
           )
             .then((reading) => invoiceContext(readable.file_name, reading))
             .catch(() => invoiceContext(readable.file_name, null))
@@ -3306,78 +3398,87 @@ const chatWithAgentDuteFlow = ai.defineFlow(
     const userMessageId = newDocId("msg_user");
     const assistantMessageId = newDocId("msg_agent");
     const source = scope.audience === "customer" ? "portal_cliente" : "painel_interno";
-    const batch = db.batch();
-    batch.set(
-      conversationRef,
-      compactPayload({
-        id: conversationId,
-        customer_code: input.customer_code,
-        user_id: input.actor_uid,
-        user_email: input.actor_email,
-        user_name: input.actor_name,
-        // O título é a primeira pergunta; não muda a cada mensagem.
-        title: conversationSnapshot.exists ? undefined : input.message.slice(0, 90),
-        status: "active",
-        last_message_at: answeredAt,
-        updated_at: FieldValue.serverTimestamp(),
-        created_at: conversationSnapshot.exists ? undefined : FieldValue.serverTimestamp(),
-      }),
-      { merge: true },
-    );
+    await db.runTransaction(async batch => {
+      const current = (await batch.get(conversationRef)).data();
+      if (current && (current.user_id !== input.actor_uid || current.customer_code !== input.customer_code || (input.stock_id && agentStockId(current) !== input.stock_id))) {
+        throw new HttpsError("permission-denied", "Esta conversa não está disponível.");
+      }
+      if (input.actor_role === "cliente") await authorizeAgentStock(batch, db, { uid: input.actor_uid, role: input.actor_role }, input.customer_code, input.stock_id);
+      batch.set(
+        conversationRef,
+        compactPayload({
+          id: conversationId,
+          customer_code: input.customer_code,
+          ...(input.stock_id ? { stock_id: input.stock_id } : {}),
+          user_id: input.actor_uid,
+          user_email: input.actor_email,
+          user_name: input.actor_name,
+          // O título é a primeira pergunta; não muda a cada mensagem.
+          title: current ? undefined : input.message.slice(0, 90),
+          status: "active",
+          last_message_at: answeredAt,
+          updated_at: FieldValue.serverTimestamp(),
+          created_at: current ? undefined : FieldValue.serverTimestamp(),
+        }),
+        { merge: true },
+      );
 
-    batch.set(db.collection(collectionNames.agentMessages).doc(userMessageId), {
-      id: userMessageId,
-      conversation_id: conversationId,
-      customer_code: input.customer_code,
-      user_id: input.actor_uid,
-      role: "user",
-      content: input.message,
-      ...(attachments.length ? { attachments } : {}),
-      // Leitura da nota: só o modelo lê, nas próximas mensagens da conversa.
-      ...(context ? { context } : {}),
-      created_at_iso: askedAt,
-      created_at: FieldValue.serverTimestamp(),
-      source,
+      batch.set(db.collection(collectionNames.agentMessages).doc(userMessageId), {
+        id: userMessageId,
+        conversation_id: conversationId,
+        customer_code: input.customer_code,
+        ...(input.stock_id ? { stock_id: input.stock_id } : {}),
+        user_id: input.actor_uid,
+        role: "user",
+        content: input.message,
+        ...(attachments.length ? { attachments } : {}),
+        // Leitura da nota: só o modelo lê, nas próximas mensagens da conversa.
+        ...(context ? { context } : {}),
+        created_at_iso: askedAt,
+        created_at: FieldValue.serverTimestamp(),
+        source,
+      });
+      batch.set(
+        db.collection(collectionNames.agentMessages).doc(assistantMessageId),
+        compactPayload({
+          id: assistantMessageId,
+          conversation_id: conversationId,
+          customer_code: input.customer_code,
+          ...(input.stock_id ? { stock_id: input.stock_id } : {}),
+          user_id: input.actor_uid,
+          role: "assistant",
+          content: answer.text,
+          tools_used: answer.tools_used,
+          draft: answer.draft,
+          created_at_iso: answeredAt,
+          created_at: FieldValue.serverTimestamp(),
+          source: answer.source,
+        }),
+      );
+      // Medição de uso (fase antes dos créditos): só o backend lê e grava.
+      batch.set(
+        db.collection(collectionNames.agentUsage).doc(assistantMessageId),
+        compactPayload({
+          id: assistantMessageId,
+          conversation_id: conversationId,
+          customer_code: input.customer_code,
+          ...(input.stock_id ? { stock_id: input.stock_id } : {}),
+          user_id: input.actor_uid,
+          role: input.actor_role,
+          model: answer.model,
+          source: answer.source,
+          tools_used: answer.tools_used,
+          tool_calls: answer.tools_used.length,
+          input_tokens: answer.input_tokens,
+          output_tokens: answer.output_tokens,
+          latency_ms: answer.latency_ms,
+          error: answer.error,
+          created_at_iso: answeredAt,
+          created_at: FieldValue.serverTimestamp(),
+        }),
+      );
+
     });
-    batch.set(
-      db.collection(collectionNames.agentMessages).doc(assistantMessageId),
-      compactPayload({
-        id: assistantMessageId,
-        conversation_id: conversationId,
-        customer_code: input.customer_code,
-        user_id: input.actor_uid,
-        role: "assistant",
-        content: answer.text,
-        tools_used: answer.tools_used,
-        draft: answer.draft,
-        created_at_iso: answeredAt,
-        created_at: FieldValue.serverTimestamp(),
-        source: answer.source,
-      }),
-    );
-    // Medição de uso (fase antes dos créditos): só o backend lê e grava.
-    batch.set(
-      db.collection(collectionNames.agentUsage).doc(assistantMessageId),
-      compactPayload({
-        id: assistantMessageId,
-        conversation_id: conversationId,
-        customer_code: input.customer_code,
-        user_id: input.actor_uid,
-        role: input.actor_role,
-        model: answer.model,
-        source: answer.source,
-        tools_used: answer.tools_used,
-        tool_calls: answer.tools_used.length,
-        input_tokens: answer.input_tokens,
-        output_tokens: answer.output_tokens,
-        latency_ms: answer.latency_ms,
-        error: answer.error,
-        created_at_iso: answeredAt,
-        created_at: FieldValue.serverTimestamp(),
-      }),
-    );
-
-    await batch.commit();
 
     // Conversa longa: o que sai da janela de mensagens vira resumo. Falha
     // aqui nunca derruba a resposta, que já foi gravada.
@@ -3390,7 +3491,7 @@ const chatWithAgentDuteFlow = ai.defineFlow(
       {
         type: "customer.message_sent",
         title: "Mensagem enviada ao Agent Dute",
-        description: input.message.slice(0, 180),
+        description: "Mensagem enviada ao Agent Dute",
         severity: "info",
         entity_type: "agent_conversation",
         entity_id: conversationId,
@@ -3442,19 +3543,6 @@ const chatWithAgentDuteFlow = ai.defineFlow(
   },
 );
 
-function billingDate(value: unknown) {
-  if (typeof value === "string") return value;
-  if (
-    value &&
-    typeof value === "object" &&
-    "toDate" in value &&
-    typeof (value as { toDate: () => Date }).toDate === "function"
-  ) {
-    return (value as { toDate: () => Date }).toDate().toISOString();
-  }
-  return "";
-}
-
 function billingUsageNumber(value: unknown) {
   const parsed = Number(value ?? 0);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
@@ -3467,6 +3555,30 @@ function billingError(error: unknown): never {
     });
   }
   throw error;
+}
+
+function billingReview(customerCode: string, input: BillingCalculationInput) {
+  const calculation = calculateBillingPeriod(input);
+  const review_items = billingReviewLines(input);
+  const evidence = input.usage?.evidence ?? {};
+  const review_version = stableHash({
+    customerCode,
+    competencia: input.competencia,
+    sequence: input.reviewSequence ?? 0,
+    custo_estoque: calculation.custo_estoque,
+    ad_valorem_rate: calculation.ad_valorem_rate,
+    linhas: calculation.linhas,
+    ...(input.orderFreights?.length ? {fretes: input.orderFreights} : {}),
+    review_items,
+    evidence,
+  });
+  return { calculation, review: { review_version, review_items, evidence } };
+}
+
+function requireBillingRevision(expected: string | undefined, current: string) {
+  if (expected !== current) {
+    throw new BillingDomainError("STALE_REVIEW", "Atualize a prévia e confira a versão atual do fechamento antes de prosseguir.");
+  }
 }
 
 async function loadBillingCalculation(
@@ -3485,23 +3597,14 @@ async function loadBillingCalculation(
       : db
           .collection(collectionNames.billingPriceList)
           .where("customer_code", "==", customerCode);
-  const manualResolved = await resolveBillingDocument(
-    db,
-    collectionNames.billingManual,
-    customerCode,
-    competencia,
-    transaction,
-  );
-  const manualRef = manualResolved.ref;
-  const configRef = db.collection(collectionNames.billingConfig).doc("default");
-  const operationalResolved = await resolveBillingDocument(
-    db,
-    collectionNames.billingOperationalSnapshots,
-    customerCode,
-    competencia,
-    transaction,
-  );
-  const operationalSnapshotRef = operationalResolved.ref;
+  const [manualResolved, customerBilling, operationalResolved, pricesSnapshot] = await Promise.all([
+    resolveBillingDocument(db, collectionNames.billingManual, customerCode, competencia, transaction),
+    loadBillingCustomerSettings(db, customerCode, competencia, transaction),
+    resolveBillingDocument(db, collectionNames.billingOperationalSnapshots, customerCode, competencia, transaction),
+    transaction ? transaction.get(priceQuery) : priceQuery.get(),
+  ]);
+  const manualSnapshot = manualResolved.snapshot;
+  const operationalSnapshot = operationalResolved.snapshot;
   const inventoryControlRef = db.collection("system_controls").doc("inventory");
   const inventoryQuery = db
     .collection(collectionNames.clientInventory)
@@ -3510,63 +3613,47 @@ async function loadBillingCalculation(
     .collection(collectionNames.movements)
     .where("customer_code", "==", customerCode);
 
-  const pricesSnapshot = transaction
-    ? await transaction.get(priceQuery)
-    : await priceQuery.get();
-  const manualSnapshot = transaction
-    ? await transaction.get(manualRef)
-    : await manualRef.get();
-  const configSnapshot = transaction
-    ? await transaction.get(configRef)
-    : await configRef.get();
-  const operationalSnapshot = transaction
-    ? await transaction.get(operationalSnapshotRef)
-    : await operationalSnapshotRef.get();
-  const operationalDataEarly = operationalSnapshot.data() ?? {};
-  const snapshotModeEarly = String(operationalDataEarly.mode ?? "");
-  const usageAlreadyFrozen = snapshotModeEarly === "frozen";
-  const inventoryControlSnapshot = usageAlreadyFrozen
-    ? null
-    : transaction
-      ? await transaction.get(inventoryControlRef)
-      : await inventoryControlRef.get();
-  const inventorySnapshot = usageAlreadyFrozen
-    ? { docs: [] as Array<{ data: () => Record<string, unknown> }> }
-    : transaction
-      ? await transaction.get(inventoryQuery)
-      : await inventoryQuery.get();
-  const catalogPriceQuery = db
-    .collection(CATALOG_PRICES)
-    .where("customer_code", "==", customerCode);
-  const catalogPriceSnapshot = usageAlreadyFrozen
-    ? { docs: [] as Array<{ data: () => Record<string, unknown> }> }
-    : transaction
-      ? await transaction.get(catalogPriceQuery)
-      : await catalogPriceQuery.get();
-  const movementsSnapshot = usageAlreadyFrozen
-    ? { docs: [] as Array<{ data: () => Record<string, unknown> }> }
-    : transaction
-      ? await transaction.get(movementsQuery)
-      : await movementsQuery.get();
-
-  const priceList: LpuItem[] = pricesSnapshot.docs
-    .filter(
-      (document) =>
-        billingCustomerOf(document.data().customer_code, DEFAULT_CUSTOMER) ===
-        customerCode,
-    )
-    .map((document) => {
-    const data = document.data();
+  const operationalData = operationalSnapshot.data() ?? {};
+  const snapshotMode = String(operationalData.mode ?? "");
+  const usageAlreadyFrozen = snapshotMode === "frozen" || snapshotMode === "replace";
+  const measureSupplierReceipts = customerBilling.measuredSources.includes("recebimento_caixas") && customerBilling.measuredSources.includes("mov_entrada_pecas");
+  const refreshReceipts = snapshotMode === "frozen" && operationalData.operational_sources?.basis === "live" && customerBilling.measuredSources.includes("mov_entrada_pecas");
+  const catalogPriceQuery = db.collection(CATALOG_PRICES).where("customer_code", "==", customerCode);
+  const [inventoryControlSnapshot, inventorySnapshot, catalogPriceSnapshot] = usageAlreadyFrozen
+    ? [null, null, null] as const
+    : await Promise.all([
+        transaction ? transaction.get(inventoryControlRef) : inventoryControlRef.get(),
+        transaction ? transaction.get(inventoryQuery) : inventoryQuery.get(),
+        transaction ? transaction.get(catalogPriceQuery) : catalogPriceQuery.get(),
+      ]);
+  const scopedPrices = pricesSnapshot.docs
+    .map((doc): DocumentData & { id: LpuItem["id"]; item: unknown } => {
+      const data = billingLineForMonth(doc.data(), doc.id, customerBilling.previousLines);
+      return { ...data, id: data.id ?? doc.id, item: data.item ?? doc.id };
+    })
+    .filter((row) => billingCustomerOf(row.customer_code, DEFAULT_CUSTOMER) === customerCode);
+  const trackFurniture = supportsFurniturePalletDetail(customerCode, DEFAULT_CUSTOMER, scopedPrices);
+  const furniturePieces = new Set(
+    trackFurniture ? scopedPrices.filter(isLegacyFurniturePieceLine).map((row) => String(row.id)) : [],
+  );
+  const candidates = trackFurniture
+    ? scopedPrices.filter((row) => row.ativo !== false && !row.archived && isStoragePalletLine(row))
+    : [];
+  const configured = candidates.filter((row) => row.furniture_pallet_detail === true);
+  const tagged = candidates.filter((row) => row.billing_rule === "pallet");
+  const parents = configured.length ? configured : tagged.length ? tagged : candidates;
+  const palletId = parents.length === 1 ? String(parents[0]!.id) : null;
+  const priceList: LpuItem[] = scopedPrices.filter((row) => !furniturePieces.has(String(row.id))).map((data) => {
     return {
-      id: data.id ?? document.id,
+      id: data.id,
       grupo: String(data.grupo ?? "outros"),
-      item: String(data.item ?? document.id),
+      item: String(data.item),
       unidade: data.unidade == null ? null : String(data.unidade),
       valor_unit: Number(data.valor_unit ?? 0),
-      auto_source:
-        typeof data.auto_source === "string" ? data.auto_source : null,
+      auto_source: effectiveBillingSource(data.auto_source, customerBilling.scopedPolicy, customerBilling.policy),
       ordem: Number.isInteger(data.ordem) ? Number(data.ordem) : undefined,
       ativo: data.ativo !== false,
+      ...(palletId === String(data.id) ? { furniture_pallet_detail: true } : {}),
     };
   });
   // O item ligado ao catálogo do Comercial tira o preço da tabela do cliente
@@ -3574,11 +3661,22 @@ async function loadBillingCalculation(
   const linkedIds = new Map(
     pricesSnapshot.docs.flatMap((document) => {
       const data = document.data();
+      if (billingCustomerOf(data.customer_code, DEFAULT_CUSTOMER) !== customerCode) return [];
       const lpuItemId =
         typeof data.lpu_item_id === "string" ? data.lpu_item_id.trim() : "";
       return lpuItemId ? [[String(data.id ?? document.id), lpuItemId] as const] : [];
     }),
   );
+  if (resolvePrices) {
+    const seen = new Set<string>();
+    for (const item of priceList) {
+      const source = item.auto_source;
+      if (item.ativo === false || !source || !Object.values(FURNITURE_SOURCES).some(key => key === source)) continue;
+      if (!linkedIds.has(String(item.id))) throw new BillingDomainError("PRICE_NOT_IN_TABLE", `Vincule ${item.item} à LPU do contrato.`);
+      if (seen.has(source)) throw new BillingDomainError("DUPLICATE_LPU_ITEM", `Há duas tarifas de mobiliário ativas para a mesma medição: ${item.item}.`);
+      seen.add(source);
+    }
+  }
   const linkedItems = priceList.filter(
     (item) =>
       item.ativo !== false &&
@@ -3619,22 +3717,23 @@ async function loadBillingCalculation(
   const manualQuantities = (
     Array.isArray(manualData.items) ? manualData.items : []
   ) as BillingManualQuantity[];
-  const config = configSnapshot.data() ?? {};
-  const inventoryValue = merchandiseValue(
-    inventorySnapshot.docs.map((document) => document.data()),
-    catalogPriceSnapshot.docs.map((document) => document.data()),
-  );
-  // Virada do mês no horário de Brasília, não em UTC.
-  const allMovements = movementsSnapshot.docs
-    .map((document) => document.data())
-    .filter(
-      (movement) =>
-        movement.billable !== false &&
-        competenciaOfInstant(billingDate(movement.occurred_at ?? movement.data)) ===
-        competencia,
-    );
-  const operationalData = operationalSnapshot.data() ?? {};
-  const snapshotMode = String(operationalData.mode ?? "");
+  const config = customerBilling.config;
+  const insured = customerBilling.policy?.insured_stock_ids;
+  const insuredRows = (docs: Array<{data(): Record<string, unknown>}>) => docs.map(doc => doc.data()).filter(row => !insured || insured.includes(String(row.stock_id ?? "store")));
+  const insuredInventory = insuredRows(inventorySnapshot?.docs ?? []);
+  const valuation = merchandiseValuation(insuredInventory, insuredRows(catalogPriceSnapshot?.docs ?? []));
+  const inventoryValue = valuation.total;
+  const sources = customerBilling.measuredSources.filter(source =>
+    priceList.some(item => item.ativo !== false && item.auto_source === source));
+  const inventoryControl = inventoryControlSnapshot?.data() ?? {};
+  const openingInventoryInProgress =
+    inventoryControl.opening_inventory_required === true ||
+    inventoryControl.stock_initialized === false;
+  const checkLater = sources.includes("ad_valorem") && !operationalData.operational_sources?.evidence?.ad_valorem &&
+    !usageAlreadyFrozen && !(snapshotMode === "baseline" && openingInventoryInProgress);
+  const { movements: allMovements, laterActivity } = usageAlreadyFrozen && !refreshReceipts
+    ? { movements: [], laterActivity: false }
+    : await readBillingMovements(movementsQuery, transaction, competencia, checkLater, insured);
   const snapshotUsage =
     operationalData.usage && typeof operationalData.usage === "object"
       ? (operationalData.usage as Record<string, unknown>)
@@ -3643,37 +3742,44 @@ async function loadBillingCalculation(
   // dentro não se cobra, com ou sem a foto da virada.
   const billedMovements = allMovements.flatMap((movement) => {
     const direction = billingMovementDirection(movement, {
-      snapshot: operationalSnapshot.exists,
+      snapshot: operationalSnapshot.exists && !refreshReceipts,
     });
-    return direction
-      ? [{ direction, pieces: Math.abs(Number(movement.qtde ?? movement.quantity ?? 0)) }]
-      : [];
+    const value = movement.qtde ?? movement.quantity;
+    const n = (typeof value === "number" || typeof value === "string" && value.trim()) ? Number(value) : NaN;
+    const pieces = Number.isFinite(n) ? Math.abs(n) : null;
+    return direction ? [{ direction, pieces, movement }] : [];
   });
-  const billedPieces = (direction: "incoming" | "outgoing") =>
-    billedMovements
-      .filter((movement) => movement.direction === direction)
-      .reduce((sum, movement) => sum + movement.pieces, 0);
+  const receipts = billedMovements.filter(({ direction, movement }) =>
+    direction === "incoming" && (!measureSupplierReceipts || !isReversedReceiptMovement(movement)));
+  const billedPieces = (rows: typeof billedMovements) =>
+    rows.reduce((sum, row) => sum + (row.pieces ?? 0), 0);
 
+  const savedMetrics = frozenFurnitureMetrics(snapshotUsage.metrics);
+  const liveMetrics = usageAlreadyFrozen || snapshotMode === "replace" ? {} :
+    await loadFurnitureBillingMetrics(db.collection("furniture_accounts").doc(customerCode), competencia, transaction);
+  const baselineMetrics = { ...savedMetrics };
+  for (const [source, amount] of Object.entries(liveMetrics)) {
+    baselineMetrics[source] = (baselineMetrics[source] ?? 0) + amount;
+  }
   const currentUsage = {
+    metrics: liveMetrics,
     custo_estoque: inventoryValue,
-    entradas_pecas: billedPieces("incoming"),
-    saidas_pecas: billedPieces("outgoing"),
+    entradas_pecas: billedPieces(receipts),
+    saidas_pecas: billedPieces(billedMovements.filter(row => row.direction === "outgoing")),
     movimentacoes: billedMovements.length,
   };
-  const inventoryControl = inventoryControlSnapshot?.data() ?? {};
-  const openingInventoryInProgress =
-    inventoryControl.opening_inventory_required === true ||
-    inventoryControl.stock_initialized === false;
-  const usage =
+  const usage: BillingUsage =
     snapshotMode === "replace" || snapshotMode === "frozen"
       ? {
+          metrics: savedMetrics,
           custo_estoque: billingUsageNumber(snapshotUsage.custo_estoque),
-          entradas_pecas: billingUsageNumber(snapshotUsage.entradas_pecas),
+          entradas_pecas: refreshReceipts ? currentUsage.entradas_pecas : billingUsageNumber(snapshotUsage.entradas_pecas),
           saidas_pecas: billingUsageNumber(snapshotUsage.saidas_pecas),
           movimentacoes: billingUsageNumber(snapshotUsage.movimentacoes),
         }
       : snapshotMode === "baseline"
         ? {
+            metrics: baselineMetrics,
             custo_estoque: openingInventoryInProgress
               ? billingUsageNumber(snapshotUsage.custo_estoque)
               : currentUsage.custo_estoque,
@@ -3689,10 +3795,73 @@ async function loadBillingCalculation(
           }
         : currentUsage;
 
+
+  if (sources.length) {
+    const saved = (operationalData.operational_sources ?? {}) as {metrics?: Record<string, number>; evidence?: Record<string, BillingSourceEvidence>};
+    // Somente a base do seguro fica presa ao corte. Até a emissão,
+    // cancelamentos e correções do WMS devem invalidar a revisão anterior.
+    const missing = sources.filter(source => !saved.evidence?.[source] ||
+      source !== "ad_valorem" && (source !== "mov_entrada_pecas" || refreshReceipts));
+    const measured = await readBillingOperationalSources(
+      db, transaction, customerCode, competencia, missing, customerBilling.policy?.max_supply_weight_kg,
+    );
+    const historical = !!snapshotMode && operationalData.operational_sources?.basis !== "live";
+    for (const [name, evidence] of Object.entries(measured.evidence)) {
+      if (historical && !evidence.record_count) {
+        evidence.status = "unavailable";
+        evidence.description += " A foto anterior do período não registrou esta medição.";
+        delete measured.metrics[name];
+      }
+    }
+    if (missing.includes("ad_valorem")) {
+      const source = "Valor de custo dos estoques no WMS";
+      const description = "Saldo próprio do cliente valorizado pelo custo do catálogo ou pelo custo total legado.";
+      if ((snapshotMode === "frozen" || snapshotMode === "replace" || snapshotMode === "baseline" && openingInventoryInProgress)) {
+        const recorded = snapshotUsage.custo_estoque != null && Number.isFinite(Number(snapshotUsage.custo_estoque));
+        measured.evidence.ad_valorem = billingEvidence(source, "Base do seguro registrada na foto desta competência.", recorded ? 1 : 0, recorded ? 0 : 1);
+      } else {
+        const detail=laterActivity ? description+" Há movimentação posterior ao mês e não havia foto de custo para confirmar a base histórica." : description;
+        measured.evidence.ad_valorem = billingEvidence(source, detail, valuation.known, valuation.missing + Number(laterActivity),
+          valuation.samples);
+      }
+    }
+    if (missing.includes("mov_entrada_pecas")) {
+      const frozen = (snapshotMode === "frozen" || snapshotMode === "replace") && !refreshReceipts;
+      const snapshotHasValue = snapshotUsage.entradas_pecas != null && Number.isFinite(Number(snapshotUsage.entradas_pecas));
+      const unverified = receipts.filter(m => !m.movement.source || m.pieces === null).length;
+      measured.evidence.mov_entrada_pecas = billingEvidence("Entradas de mercadoria",
+        frozen ? "Peças de entrada registradas na foto da competência." : "Peças contabilizadas no recebimento. Guarda, devolução e ajuste interno ficam fora.",
+        frozen ? Number(snapshotHasValue) : receipts.filter(m=>m.pieces!==null).length,
+        frozen ? Number(!snapshotHasValue) : unverified + Number(snapshotMode === "baseline" && !snapshotHasValue),
+        receipts.map(({movement, pieces}) => ({
+          id: String(movement.id), quantity: pieces,
+          date: billingMovementDate(movement), stock_id: String(movement.stock_id ?? "store"),
+          ...(movement.receipt_id ? { receipt_id: String(movement.receipt_id) } : {}),
+          ...(movement.receipt_number ? { receipt_number: String(movement.receipt_number) } : {}),
+        })));
+    }
+    // Uma pendência nova pode retirar um subtotal antes comprovado.
+    usage.metrics = { ...usage.metrics, ...Object.fromEntries(sources.flatMap(source => {
+      const value = measured.evidence[source] ? measured.metrics[source] : saved.metrics?.[source];
+      return value === undefined ? [] : [[source, value]];
+    })) };
+    usage.evidence = {...Object.fromEntries(sources.filter(k=>saved.evidence?.[k]).map(k=>[k,saved.evidence![k]!])),...measured.evidence};
+  }
+
+  const orderFreights = !resolvePrices ? [] : transaction
+    ? await readBillingOrderFreights(db, transaction, customerCode, competencia)
+    : await db.runTransaction(tx => readBillingOrderFreights(db, tx, customerCode, competencia), { readOnly: true });
+
   return {
+    orderFreights,
     competencia,
     priceList,
-    manualQuantities,
+    // Old counts were pieces and can never be converted into pallet occupancy.
+    manualQuantities: manualQuantities.filter((row) => !furniturePieces.has(String(row.price_list_id))),
+    reviewItems: (Array.isArray(manualData.review_items) ? manualData.review_items : [])
+      .filter((row) => !furniturePieces.has(String(row.price_list_id))),
+    excludedFurniturePieceIds: [...furniturePieces],
+    reviewSequence: Number.isSafeInteger(manualData.review_sequence) && manualData.review_sequence >= 0 ? manualData.review_sequence : 0,
     adValoremRate: Number(config.ad_valorem_rate ?? 0.005),
     usage,
   };
@@ -3702,44 +3871,31 @@ async function loadBillingCalculation(
  * Mês já terminou e ainda não há foto: grava custo, entradas, saídas e
  * movimentos uma vez. Prévia e emissão seguintes leem só essa foto.
  */
-async function ensureFrozenBillingUsage(
-  customerCode: string,
-  competencia: string,
-  now: Date,
-) {
+async function ensureFrozenBillingUsage(customerCode: string, competencia: string, now: Date) {
   if (!isCompetenciaClosed(competencia, now)) return;
-  const resolved = await resolveBillingDocument(
-    db,
-    collectionNames.billingOperationalSnapshots,
-    customerCode,
-    competencia,
-  );
-  const snap = await resolved.ref.get();
-  const mode = String(snap.data()?.mode ?? "");
-  if (!shouldFreezeCompetencia(mode, true)) return;
-  const calculation = await loadBillingCalculation(
-    competencia,
-    customerCode,
-    undefined,
-    { resolvePrices: false },
-  );
-  const frozenUsage = calculation.usage ?? {
-    custo_estoque: 0,
-    entradas_pecas: 0,
-    saidas_pecas: 0,
-    movimentacoes: 0,
-  };
-  await freezeBillingUsage(db, resolved.ref, {
-    mode: "frozen",
-    customer_code: customerCode,
-    competencia,
-    usage: {
-      custo_estoque: frozenUsage.custo_estoque,
-      entradas_pecas: frozenUsage.entradas_pecas,
-      saidas_pecas: frozenUsage.saidas_pecas,
-      movimentacoes: frozenUsage.movimentacoes,
-    },
-    frozen_at: FieldValue.serverTimestamp(),
+  await db.runTransaction(async tx => {
+    const resolved = await resolveBillingDocument(db, collectionNames.billingOperationalSnapshots, customerCode, competencia, tx);
+    const snap = resolved.snapshot;
+    const mode = String(snap.get("mode") ?? "");
+    if (!shouldFreezeCompetencia(mode, true)) {
+      const {measuredSources} = await loadBillingCustomerSettings(db, customerCode, competencia, tx);
+      if (measuredSources.every(source=>snap.get("operational_sources.evidence")?.[source])) return;
+    }
+    const calculation = await loadBillingCalculation(competencia, customerCode, tx, { resolvePrices: false });
+    const usage = calculation.usage!;
+    const previous = snap.get("operational_sources.evidence") ?? {};
+    const added = Object.entries(usage.evidence ?? {}).filter(([source]) => !previous[source]);
+    const operational = added.length ? {operational_sources:{basis:snap.get("operational_sources.basis") ?? (snap.exists ? "historical" : "live"),metrics:usage.metrics ?? {}, evidence:Object.fromEntries(added)}} : {};
+    if (!shouldFreezeCompetencia(mode, true)) {
+      if (added.length && mode !== "baseline") tx.set(resolved.ref, operational, {merge:true});
+      return;
+    }
+    tx.set(resolved.ref,{
+      mode: "frozen", customer_code: customerCode, competencia,
+      usage: { custo_estoque:usage.custo_estoque,entradas_pecas:usage.entradas_pecas,saidas_pecas:usage.saidas_pecas,movimentacoes:usage.movimentacoes,
+        ...(Object.keys(frozenFurnitureMetrics(usage.metrics)).length ? { metrics: frozenFurnitureMetrics(usage.metrics) } : {}) },
+      ...operational, frozen_at: FieldValue.serverTimestamp(),
+    },{merge:true});
   });
 }
 
@@ -4103,6 +4259,14 @@ async function assertManagedCatalogIdentityAvailable(
   return claims;
 }
 
+function billingMutationCustomer(value: unknown): string {
+  if (value === undefined) return DEFAULT_CUSTOMER;
+  if (typeof value !== "string" || !value.trim() || value.trim().length > 200) {
+    throw new HttpsError("invalid-argument", "Informe o cliente do faturamento.");
+  }
+  return value.trim();
+}
+
 function managedDocumentId(input: z.infer<typeof ManagedEntityMutationSchema>) {
   if (input.action === "create" && input.resource === "products") {
     const documentId = safeDocId(
@@ -4128,7 +4292,9 @@ function managedDocumentId(input: z.infer<typeof ManagedEntityMutationSchema>) {
     }
     return documentId;
   }
-  if (input.resource === "billing_config") return "default";
+  if (input.resource === "billing_config") {
+    return input.data.customer_code == null ? "default" : customerBillingConfigId(billingMutationCustomer(input.data.customer_code));
+  }
   if (input.resource === "invites" && input.action === "create") {
     // O id do convite é o token do link, que dá o convite a quem o tem: só
     // o token longo e aleatório da tela de Usuários (18 bytes em
@@ -4430,6 +4596,19 @@ function managedWritePayload(
 
   if (input.resource === "billing_price_list") {
     const data = allowedFields(input.data, BILLING_PRICE_WRITE_FIELDS);
+    if (data.auto_source === "") data.auto_source = null;
+    const customerCode = billingMutationCustomer(input.data.customer_code);
+    if (input.action !== "create" && input.data.customer_code !== undefined &&
+        billingCustomerOf(before.customer_code, DEFAULT_CUSTOMER) !== customerCode) {
+      throw new HttpsError("failed-precondition", "O serviço pertence a outro cliente.");
+    }
+    const furnitureMetric = Object.values(FURNITURE_SOURCES).some(source => source === (data.auto_source ?? before.auto_source));
+    if (furnitureMetric && input.action !== "archive") {
+      data.unidade = furnitureBillingUnit(data.auto_source ?? before.auto_source);
+      const linked = String(input.data.lpu_item_id ?? before.lpu_item_id ?? "").trim();
+      if (!linked || linked.includes("/") || linked.length > 200) throw new HttpsError("invalid-argument", "Selecione o item da LPU do contrato.");
+      data.lpu_item_id = linked;
+    }
     if (input.action !== "archive") {
       if (!String(data.item ?? before.item ?? "").trim()) {
         throw new HttpsError(
@@ -4469,8 +4648,7 @@ function managedWritePayload(
       ...(input.action === "create"
         ? {
             id: publicManagedId(input.resource, documentId),
-            // Sem isto a emissão (que filtra por cliente) ignorava o item.
-            customer_code: DEFAULT_CUSTOMER,
+            customer_code: customerCode,
             created_by: profile.uid,
             created_at: FieldValue.serverTimestamp(),
           }
@@ -4481,13 +4659,22 @@ function managedWritePayload(
 
   if (input.resource === "billing_config") {
     const data = allowedFields(input.data, BILLING_CONFIG_WRITE_FIELDS);
+    if (input.data.operational_policy !== undefined) {
+      if (!input.data.customer_code) throw new HttpsError("invalid-argument", "Informe o cliente da configuração operacional.");
+      const policy = billingPolicyPatch.safeParse(input.data.operational_policy);
+      if (!policy.success) throw new HttpsError("invalid-argument", "Confira as fontes e a vigência informadas.");
+      data.operational_policy = policy.data;
+      const inherited = inheritedSourcesAfterPolicyEdit(before, policy.data.sources);
+      if (inherited) Object.assign(data, inherited);
+    }
     const rate = Number(data.ad_valorem_rate ?? before.ad_valorem_rate ?? 0);
     if (!Number.isFinite(rate) || rate < 0 || rate > 1) {
       throw new HttpsError("invalid-argument", "Taxa ad valorem inválida.");
     }
     return {
       ...data,
-      id: "default",
+      id: documentId,
+      ...(input.data.customer_code == null ? {} : { customer_code: billingMutationCustomer(input.data.customer_code) }),
       updated_by: profile.uid,
       updated_at: FieldValue.serverTimestamp(),
     };
@@ -4867,6 +5054,7 @@ function clientDocumentProjection(
     id: documentId,
     document_id: documentId,
     customer_code: customerCode,
+    stock_id: payload.stock_id ?? before.stock_id,
     title,
     file_name: fileName,
     document_type: documentType,
@@ -5020,6 +5208,21 @@ export const mutateManagedEntity = onCall(async (request) => {
     }
 
     const before = (targetSnapshot.data() ?? {}) as Record<string, unknown>;
+    if (input.resource === "billing_price_list" && input.action !== "archive" &&
+        (isLegacyFurniturePieceLine(before) || isLegacyFurniturePieceLine({ ...before, ...input.data }))) {
+      const customerCode = input.action === "create" ? billingMutationCustomer(input.data.customer_code)
+        : billingCustomerOf(before.customer_code, DEFAULT_CUSTOMER);
+      let informational = supportsFurniturePalletDetail(customerCode, DEFAULT_CUSTOMER);
+      if (!informational) {
+        const configured = await transaction.get(db.collection(collectionNames.billingPriceList)
+          .where("customer_code", "==", customerCode).where("furniture_pallet_detail", "==", true));
+        informational = supportsFurniturePalletDetail(customerCode, DEFAULT_CUSTOMER, configured.docs.map((doc) => doc.data()));
+      }
+      if (informational) throw new HttpsError("failed-precondition", "Informe os pallets de móveis na posição de pallets do fechamento.");
+    }
+    if (input.resource === "products" || input.resource === "skus") {
+      await assertLegacyStockWritable(transaction, db, before.customer_code ?? DEFAULT_CUSTOMER);
+    }
     const catalogIdentity = managedCatalogIdentity(input, documentId, before);
     const catalogIdentityClaims = catalogIdentity
       ? await assertManagedCatalogIdentityAvailable(transaction, catalogIdentity)
@@ -5049,6 +5252,11 @@ export const mutateManagedEntity = onCall(async (request) => {
       before,
       catalogIdentity,
     );
+    if (input.resource === "customers" && before.operation_template === "mobiliario" &&
+        (payload as Record<string, unknown>).operation_template !== undefined &&
+        (payload as Record<string, unknown>).operation_template !== "mobiliario") {
+      await assertLegacyStockWritable(transaction, db, before.customer_code ?? before.code ?? documentId);
+    }
     // Código e raiz do CNPJ únicos entre todos os cadastros: leitura antes
     // das escritas.
     if (input.resource === "customers" && input.action === "create") {
@@ -5141,12 +5349,15 @@ export const mutateManagedEntity = onCall(async (request) => {
         (input.data as Record<string, unknown> | undefined)?.preco_unit,
       );
       const written = payload as Record<string, unknown>;
+      const stockId = agentStockId({ stock_id: written.stock_id ?? before.stock_id });
+      const itemCode = String(written.cod_cliente ?? before.cod_cliente ?? documentId);
       rememberCatalogPrice(transaction, db, {
         customerCode: String(
           written.customer_code ?? before.customer_code ?? DEFAULT_CUSTOMER,
         ),
-        skuCode: String(written.cod_cliente ?? documentId),
-        itemCode: String(written.cod_cliente ?? documentId),
+        stockId,
+        skuCode: stockId === "store" ? itemCode : String(written.sku_code ?? before.sku_code ?? written.cod_btg ?? before.cod_btg ?? documentId),
+        itemCode,
         unitCost: requested,
       });
     }
@@ -5391,6 +5602,11 @@ export const createProductPhotoUploadTarget = onCall(async (request) => {
     `${Date.now()}-${safeFileName(input.file_name)}`,
   ].join("/");
 
+  if (input.sdk_upload) {
+    // O SDK envia com a identidade do operador e as regras do Storage.
+    return { ok: true, storage_path: objectPath, file_name: input.file_name };
+  }
+
   return createSignedWriteUploadTarget({
     objectPath,
     contentType,
@@ -5498,6 +5714,9 @@ export const createDocumentUploadTarget = onCall(async (request) => {
   }
 
   const customerCode = requireCustomerScope(profile, input.customer_code);
+  const stock = isClientReceiptUpload
+    ? await db.runTransaction(tx => authorizeCustomerStock(tx, db, profile, customerCode, input.stock_id))
+    : undefined;
   const contentType = input.content_type.toLowerCase();
   const allowed = isClientReceiptUpload
     ? contentType === "application/pdf" ||
@@ -5521,8 +5740,9 @@ export const createDocumentUploadTarget = onCall(async (request) => {
   const objectPath = [
     "operational-documents",
     safeDocId(customerCode),
+    ...(stock && stock.stock_id !== "store" ? ["stocks", stock.stock_id] : []),
     new Date().toISOString().slice(0, 7),
-    `${Date.now()}-${safeFileName(input.file_name)}`,
+    `${randomUUID()}-${safeFileName(input.file_name)}`,
   ].join("/");
   const result = await createSignedWriteUploadTarget({
     objectPath,
@@ -6644,7 +6864,7 @@ function problemaDoPedido(error: z.ZodError): string {
   const limite = error.issues.find(
     (issue) => issue.code === "too_big" && issue.path.length === 1 && (issue.path[0] === "items" || issue.path[0] === "attachments"),
   );
-  return limite?.message ?? "Pedido inválido: confira os itens e tente de novo.";
+  return limite?.message ?? requestFreightIssue(error.issues[0]?.path[0]) ?? "Pedido inválido: confira os itens e tente de novo.";
 }
 
 /**
@@ -6671,15 +6891,21 @@ export const createCustomerRequest = onCall(async (request) => {
   // O event_edition_id vindo do navegador já foi recusado acima e nunca passa daqui.
   const { agent_message_id, event_edition_id: _doEvento, ...input } = parsed.data;
   const customer_code = requireCustomerScope(profile, input.customer_code);
+  for (const attachment of input.attachments) assertOwnInvoicePath(attachment.storage_path, customer_code, input.stock_id);
   if (agent_message_id) {
+    const stock = await portalAgentScope(profile, input.stock_id);
     const tipo = input.type === "recebimento" ? "envio" : "pedido";
-    // A nota anexada no chat precisa estar na pasta do próprio cliente.
-    for (const attachment of input.attachments) assertOwnInvoicePath(attachment.storage_path, customer_code);
-    return sendAgentDraft(db, { messageId: agent_message_id, uid: profile.uid, customerCode: customer_code, tipo }, (idempotency_key) =>
+    return sendAgentDraft(db, { messageId: agent_message_id, uid: profile.uid, customerCode: customer_code, stockId: stock.stockId, tipo }, (idempotency_key) =>
       createCustomerRequestFlow({ ...input, idempotency_key, customer_code }, profile),
     );
   }
   return createCustomerRequestFlow({ ...input, customer_code }, profile);
+});
+
+export const getOrderApprovalQueue = onCall({ invoker: "public" }, async (request) => {
+  const profile = await getProfile(request);
+  requireOperationsCoordinator(profile);
+  return readOrderApprovalQueue(db);
 });
 
 export const decideCustomerRequest = onCall(async (request) => {
@@ -6750,6 +6976,36 @@ export const setOrderDelivery = onCall(async (request) => {
   return setOrderDeliveryTransaction(db, request.data, profile);
 });
 
+/** O Comercial administra tarifas contratuais sem ganhar acesso às operações do WMS. */
+async function freightRateProfile(request: CallableRequest<unknown>) {
+  const auth = assertAuth(request);
+  const profile = await loadProfile(auth.uid, auth.token.email, auth.token.name);
+  if (profile.role !== "comercial") await assertWmsAccess(profile);
+  return profile;
+}
+
+export const listFreightRates = onCall(async (request) =>
+  listFreightRatesFor(db, await freightRateProfile(request), request.data),
+);
+export const saveFreightRates = onCall(async (request) =>
+  saveFreightRatesFor(db, await freightRateProfile(request), request.data),
+);
+
+export const getOrderFreight = onCall(async (request) => {
+  const profile = await getProfile(request);
+  return getOrderFreightFor(db, profile, request.data);
+});
+
+export const listOrderFreights = onCall(async (request) => {
+  const profile = await getProfile(request);
+  return listOrderFreightsFor(db, profile, request.data);
+});
+
+export const saveOrderFreight = onCall(async (request) => {
+  const profile = await getProfile(request);
+  return saveOrderFreightFor(db, profile, request.data);
+});
+
 /**
  * Devoluções › o retorno do pedido (parte 4.5d): a OS de volta da entrega
  * pela Dutelog concluída deixa o retorno a receber; o armazém confere o que
@@ -6803,6 +7059,7 @@ export const updateInboundReceiptConference = onCall(async (request) => {
     db,
     UpdateInboundReceiptConferenceSchema.parse(request.data ?? {}),
     profile,
+    (storagePath) => readConferencePhoto(getStorage().bucket(documentBucketName()), storagePath),
   );
 });
 
@@ -6831,6 +7088,7 @@ export const createInventoryMovement = onCall(async (request) => {
     db,
     {
       type,
+      stock_id: input.stock_id,
       quantity: input.qtde,
       customer_code,
       sku_code: input.cod_sku,
@@ -6853,6 +7111,7 @@ export const createInventoryMovement = onCall(async (request) => {
 // local (canReadOperations nas Firestore Rules) recebe também as de cada
 // prateleira. Só lê: nada é gravado.
 const StockDatesInput = z.object({
+  stock_id: z.string().trim().min(1).max(128).optional(),
   customer_code: z.string().trim().min(1).max(160).optional(),
   sku_code: z.string().trim().min(1).max(160),
 });
@@ -6865,7 +7124,10 @@ export const getStockDates = onCall(async (request) => {
   const parsed = StockDatesInput.safeParse(request.data ?? {});
   if (!parsed.success) throw new HttpsError("invalid-argument", "Informe o SKU do item.");
   const customerCode = requireCustomerScope(profile, parsed.data.customer_code);
-  const { datas, locais } = await lerDatasDoEstoque(db, customerCode, parsed.data.sku_code);
+  const stockId = profile.role === "cliente"
+    ? (await db.runTransaction(tx => authorizeCustomerStock(tx, db, profile, customerCode, parsed.data.stock_id))).stock_id
+    : parsed.data.stock_id;
+  const { datas, locais } = await lerDatasDoEstoque(db, customerCode, parsed.data.sku_code, stockId);
   return profile.role === "cliente" ? { datas } : { datas, locais };
 });
 
@@ -7223,56 +7485,65 @@ export const getBillingPreview = onCall(async (request) => {
   const customerCode = requireCustomerScope(profile, input.customer_code);
   const now = new Date();
   try {
-    const periodResolved = await resolveBillingDocument(
-      db,
-      collectionNames.periods,
-      customerCode,
-      input.competencia,
-    );
-    const periodSnapshot = await periodResolved.ref.get();
-    const period = periodSnapshot.data() ?? {};
-    const status = String(period.status ?? "aberto");
-    const frozen = period.invoice_snapshot as Record<string, unknown> | undefined;
-    const faturamento = period.faturamento as { fatura_id?: unknown } | undefined;
-    const common = {
-      competencia: input.competencia,
-      status,
-      emitido_em: period.emitido_em ?? null,
-      pago_em: period.pago_em ?? null,
-      // A NF do Financeiro em que a competência está (parte 7.2a).
-      fatura_id: typeof faturamento?.fatura_id === "string" && faturamento.fatura_id ? faturamento.fatura_id : null,
-      emission: {
-        available_from: emissionAvailableFrom(input.competencia),
-        can_emit:
-          status === "aberto" && isCompetenciaClosed(input.competencia, now),
-      },
-    };
-    if (status !== "aberto" && frozen) {
+    if (isCompetenciaClosed(input.competencia, now)) {
+      const previous = await readBillingPeriod(db, collectionNames.periods, customerCode, input.competencia);
+      if ((previous.status ?? "aberto") === "aberto") {
+        await ensureFrozenBillingUsage(customerCode, input.competencia, now);
+      }
+    }
+    return await db.runTransaction(async (transaction) => {
+      const resolved = await resolveBillingDocument(db, collectionNames.periods, customerCode, input.competencia, transaction);
+      const period = resolved.snapshot.data() ?? {};
+      const status = String(period.status ?? "aberto");
+      const faturamento = period.faturamento as { fatura_id?: unknown } | undefined;
+      const common = {
+        competencia: input.competencia,
+        status,
+        emitido_em: period.emitido_em ?? null,
+        pago_em: period.pago_em ?? null,
+        fatura_id: typeof faturamento?.fatura_id === "string" && faturamento.fatura_id ? faturamento.fatura_id : null,
+        emission: {
+          available_from: emissionAvailableFrom(input.competencia),
+          can_emit: ["owner", "admin"].includes(profile.role) && status === "aberto" && isCompetenciaClosed(input.competencia, now),
+        },
+      };
+      if (status !== "aberto") {
+        // As competências importadas da planilha guardavam o total diretamente
+        // no período. Aplicar a LPU atual a esse histórico alteraria o valor.
+        let frozen = period.invoice_snapshot as Record<string, unknown> | undefined;
+        if (!frozen) {
+          const publishedRef = await resolveBillingDocument(db, collectionNames.clientInvoices, customerCode, input.competencia, transaction);
+          const published = publishedRef.snapshot.data();
+          const closedProjection = published && ["emitido", "pago", "historico", "emitida", "paga"].includes(published.status);
+          frozen = closedProjection ? { ...published, ...period } : period;
+        }
+        const total = Number(frozen.total ?? frozen.total_planilha ?? Number(frozen.total_cents ?? 0) / 100);
+        const record = period.review_snapshot ?? {};
+        return {
+          ...common,
+          review_version: record.review_version ?? null,
+          review_items: record.review_items ?? [],
+          evidence: record.evidence ?? {},
+          custo_estoque: Number(frozen.custo_estoque ?? 0),
+          ad_valorem_rate: Number(frozen.ad_valorem_rate ?? 0),
+          grupos: historicalBillingGroups(frozen),
+          total,
+          total_cents: Number(frozen.total_cents ?? Math.round(total * 100)),
+          calculated_at: frozen.issued_at ?? period.emitido_em ?? null,
+        };
+      }
+      const { calculation, review } = billingReview(customerCode, await loadBillingCalculation(input.competencia, customerCode, transaction));
       return {
         ...common,
-        custo_estoque: Number(frozen.custo_estoque ?? 0),
-        ad_valorem_rate: Number(frozen.ad_valorem_rate ?? 0),
-        grupos: frozen.grupos ?? [],
-        total: Number(frozen.total ?? 0),
-        total_cents: Number(frozen.total_cents ?? 0),
-        calculated_at: frozen.issued_at ?? null,
+        ...review,
+        custo_estoque: calculation.custo_estoque,
+        ad_valorem_rate: calculation.ad_valorem_rate,
+        grupos: calculation.grupos,
+        total: calculation.total,
+        total_cents: calculation.total_cents,
+        calculated_at: now.toISOString(),
       };
-    }
-    if (isCompetenciaClosed(input.competencia, now)) {
-      await ensureFrozenBillingUsage(customerCode, input.competencia, now);
-    }
-    const calculation = calculateBillingPeriod(
-      await loadBillingCalculation(input.competencia, customerCode),
-    );
-    return {
-      ...common,
-      custo_estoque: calculation.custo_estoque,
-      ad_valorem_rate: calculation.ad_valorem_rate,
-      grupos: calculation.grupos,
-      total: calculation.total,
-      total_cents: calculation.total_cents,
-      calculated_at: now.toISOString(),
-    };
+    }, { readOnly: true });
   } catch (error) {
     return billingError(error);
   }
@@ -7297,6 +7568,7 @@ export const setUserAccess = onCall(async (request) => {
 });
 
 const SetClientItemArchivedSchema = z.object({
+  stock_id: z.string().trim().min(1).max(128).optional(),
   inventory_id: z.string().trim().min(1).max(300),
   archived: z.boolean(),
 });
@@ -7310,6 +7582,45 @@ export const setClientItemArchived = onCall(async (request) => {
 
 // Eventos (docs/superpowers/specs/2026-11-26-eventos-design.md)
 
+const PortalStockDataSchema = z.object({ customer_code: z.string().optional(), stock_id: z.string().trim().min(1).max(128).optional() });
+
+export const readPortalStockData = onCall(async (request) => {
+  const auth = assertAuth(request);
+  const profile = await loadProfile(auth.uid, auth.token.email, auth.token.name);
+  const input = PortalStockDataSchema.extend({
+    view: z.enum(["notifications", "services", "service", "service_file", "freight", "orders", "order_documents"]).optional(),
+    request_id: z.string().min(1).max(1500).optional(), numero: z.string().regex(/^\d{5,8}-\d{2}$/).optional(), path: z.string().max(160).optional(),
+  }).parse(request.data ?? {});
+  const customerCode = requireCustomerScope(profile, input.customer_code);
+  if (input.view === "freight") {
+    if (!input.request_id) throw new HttpsError("invalid-argument", "Informe o pedido.");
+    return readPortalOrderFreight(db,profile,customerCode,input.stock_id,input.request_id);
+  }
+  if (input.view === "services") return readPortalServices(db, profile, customerCode);
+  if (input.view === "service" || input.view === "service_file") {
+    if (!input.numero || (input.view === "service_file" && !input.path)) throw new HttpsError("invalid-argument", "Informe o comprovante.");
+    const service = await readPortalServices(db, profile, customerCode, input.numero, input.path);
+    if (input.view === "service") return service;
+    const [bytes] = await getStorage().bucket().file(input.path!).download();
+    const extension = input.path!.split(".").at(-1);
+    return { content_type: extension === "jpg" ? "image/jpeg" : `image/${extension}`, content: bytes.toString("base64") };
+  }
+  if (input.view === "notifications") return readPortalNotificationsFor(db, profile, customerCode);
+  await assertWmsAccess(profile);
+  if (input.view === "orders") {
+    const { orders, requests } = await readPortalStockDataFor(db, profile, customerCode, input.stock_id, { kind: "orders" });
+    return { customer_code: customerCode, orders, requests };
+  }
+  if (input.view === "order_documents") {
+    if (!input.request_id) throw new HttpsError("invalid-argument", "Informe o pedido.");
+    const { documents } = await readPortalStockDataFor(db, profile, customerCode, input.stock_id, {
+      kind: "order_documents", requestId: input.request_id,
+    });
+    return { documents };
+  }
+  return readPortalStockDataFor(db, profile, customerCode, input.stock_id);
+});
+
 /** Portal › Eventos: sem id, a edição nasce em rascunho (e o evento, quando novo); com id, o patch pelo CAS. */
 export const saveEventEdition = onCall(async (request) => {
   const profile = await getProfile(request);
@@ -7318,6 +7629,19 @@ export const saveEventEdition = onCall(async (request) => {
   const input = entradaDoSalvar(request.data ?? {});
   const customer_code = requireCustomerScope(profile, input.customer_code);
   return saveEventEditionTransaction(db, { ...input, customer_code }, { ...profile, customer_code });
+});
+
+/** Compromissos agendados do estoque principal, visíveis à equipe de Armazenagem. */
+export const listScheduledStockEvents = onCall(async (request) => {
+  const profile = await getProfile(request);
+  if (!["owner", "admin", "interno", "wms", "suporte"].includes(profile.role)) {
+    throw new HttpsError("permission-denied", "Agendamentos do estoque visíveis somente para a equipe de Armazenagem.");
+  }
+  assertEventosLiberado(PROJECT_ID);
+  if (!eventPeriodsEnabled(PROJECT_ID)) throw new HttpsError("failed-precondition", "Reserva por período disponível na homologação.");
+  const parsed = ScheduledStockEventsSchema.safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Informe o cliente e o estoque principal.");
+  return listScheduledStockEventsFor(db, parsed.data.customer_code, profile);
 });
 
 /** A disponibilidade prevista para os itens da própria edição ou do rascunho em digitação. */
@@ -7330,7 +7654,7 @@ export const previewEventReservation = onCall(async (request) => {
   if (!eventPeriodsEnabled(PROJECT_ID)) throw new HttpsError("failed-precondition", "Reserva por período disponível na homologação.");
   const parsed = PreviewEventReservationSchema.safeParse(request.data);
   if (!parsed.success) throw new HttpsError("invalid-argument", "Confira a edição, as datas e as quantidades da reserva.");
-  return previewEditionReservation(db, requireCustomerScope(profile, parsed.data.customer_code), parsed.data);
+  return previewEditionReservation(db, requireCustomerScope(profile, parsed.data.customer_code), parsed.data, profile);
 });
 
 /** Envia o rascunho à Dutelog (rascunho → enviado); com itens, a solicitação nasce na mesma transação. Recibo e evento. */
@@ -7474,6 +7798,7 @@ export const cancelShipmentNotice = onCall(async (request) => {
 });
 
 const UploadShipmentAttachmentSchema = z.object({
+  stock_id: z.string().trim().min(1).max(128).optional(),
   file_name: z.string().trim().min(1).max(240),
   content_type: z.string().trim().min(1).max(120),
   // 15 MB em base64 dão 20.971.520 caracteres (ver SHIPMENT_ATTACHMENT_MAX_BYTES).
@@ -7493,13 +7818,15 @@ export const uploadShipmentAttachment = onCall({ timeoutSeconds: 60 }, async (re
   }
   const input = UploadShipmentAttachmentSchema.parse(request.data ?? {});
   const customerCode = requireCustomerScope(profile);
+  const stock = await db.runTransaction(tx => authorizeCustomerStock(tx, db, profile, customerCode, input.stock_id));
   const { contentType, buffer } = decodeShipmentAttachment(input);
   const bucketName = documentBucketName();
   const objectPath = [
     "operational-documents",
     safeDocId(customerCode),
+    ...(stock.stock_id === "store" ? [] : ["stocks", stock.stock_id]),
     new Date().toISOString().slice(0, 7),
-    `${Date.now()}-${safeFileName(input.file_name)}`,
+    `${randomUUID()}-${safeFileName(input.file_name)}`,
   ].join("/");
   const token = randomUUID();
   try {
@@ -7660,6 +7987,7 @@ export const assignRequestNumbers = onCall({ timeoutSeconds: 300 }, async (reque
 });
 
 const ReadShipmentInvoiceSchema = z.object({
+  stock_id: z.string().trim().min(1).max(128).optional(),
   storage_path: z.string().trim().min(1).max(900),
   content_type: z.string().trim().min(1).max(120),
 });
@@ -7694,7 +8022,8 @@ export const readShipmentInvoice = onCall({ timeoutSeconds: 120 }, async (reques
   }
   const input = ReadShipmentInvoiceSchema.parse(request.data ?? {});
   const customerCode = requireCustomerScope(profile);
-  return readInvoiceForCustomer(profile, customerCode, input.storage_path, input.content_type, "leitura_nota");
+  const scope = await portalAgentScope(profile, input.stock_id);
+  return readInvoiceForCustomer(profile, customerCode, input.storage_path, input.content_type, "leitura_nota", scope.stockId);
 });
 
 /** Lê a NF do Storage do cliente e casa os itens com o estoque (Envios e chat do Agent Dute). */
@@ -7704,8 +8033,9 @@ async function readInvoiceForCustomer(
   rawStoragePath: string,
   rawContentType: string,
   source: "leitura_nota" | "leitura_nota_chat",
+  stockId?: string,
 ) {
-  const storagePath = assertOwnInvoicePath(rawStoragePath, customerCode);
+  const storagePath = assertOwnInvoicePath(rawStoragePath, customerCode, stockId);
   const contentType = rawContentType.toLowerCase();
   if (!READABLE_INVOICE_TYPES.includes(contentType)) {
     throw new HttpsError("invalid-argument", "Use a nota em PDF ou foto.");
@@ -7743,7 +8073,7 @@ async function readInvoiceForCustomer(
         .collection(collectionNames.clientInventory)
         .where("customer_code", "==", customerCode)
         .get();
-      const catalog = inventory.docs.map((doc) => {
+      const catalog = inventory.docs.filter(doc => !stockId || agentStockId(doc.data()) === stockId).map((doc) => {
         const data = doc.data();
         return {
           client_item_code: String(data.client_item_code ?? ""),
@@ -7796,6 +8126,8 @@ export const saveBillingManual = onCall(async (request) => {
   const inputHash = stableHash({
     competencia: input.competencia,
     items: input.items,
+    review_items: input.review_items,
+    expected_review_version: input.expected_review_version,
   });
   const eventRef = db
     .collection(collectionNames.events)
@@ -7838,6 +8170,38 @@ export const saveBillingManual = onCall(async (request) => {
       );
       const manualRef = manualResolved.ref;
       const periodSnapshot = await transaction.get(periodRef);
+      if (periodSnapshot.exists && periodSnapshot.get("status") !== "aberto") {
+        throw new BillingDomainError("PERIOD_NOT_OPEN", `A competência ${input.competencia} não está aberta para edição.`);
+      }
+      const previous = await loadBillingCalculation(input.competencia, customerCode, transaction);
+      const current = billingReview(customerCode, previous);
+      requireBillingRevision(input.expected_review_version, current.review.review_version);
+      if (input.items?.some((row) => previous.excludedFurniturePieceIds?.includes(String(row.price_list_id)))) {
+        throw new BillingDomainError("INVALID_REVIEW", "O cadastro antigo de móveis em peças não é um serviço cobrável.");
+      }
+      // A revisão completa salva somente os serviços ainda ativos. Isto permite
+      // corrigir também uma quantidade legada cujo serviço saiu da tabela.
+      const activeIds = new Set(previous.priceList.filter((row) => row.ativo !== false).map((row) => String(row.id)));
+      const manualQuantities = input.items ?? (previous.manualQuantities ?? []).filter((row) => activeIds.has(String(row.price_list_id)));
+      const nextSequence = (previous.reviewSequence ?? 0) + 1;
+      // A lista legada tinha um único campo de observação. Nas novas emissões
+      // ele só existe no papel de trabalho privado.
+      const legacyItems = new Map((input.items ?? []).map((row) => [String(row.price_list_id), row]));
+      const rows = input.review_items ?? current.review.review_items.map((row) => {
+        const legacy = legacyItems.get(String(row.price_list_id));
+        if (!legacy) return row;
+        return {
+          price_list_id: row.price_list_id,
+          override_qty: null,
+          internal_note: legacy.observacao === undefined ? row.internal_note : legacy.observacao,
+        };
+      });
+      const reviewItems = normalizeBillingReview(retainFurnitureQuantity(rows, current.review.review_items), previous.priceList);
+      if (reviewItems.length > 200) {
+        throw new BillingDomainError("INVALID_REVIEW", "O limite da competência é de 200 ajustes de serviços.");
+      }
+      const next = billingReview(customerCode, { ...previous, manualQuantities, reviewSequence: nextSequence, reviewItems });
+      assertPalletReviewForSave(next.review.review_items, current.review.review_items, input.items);
       if (!periodSnapshot.exists) {
         transaction.create(periodRef, {
           ...createOpenBillingPeriod(input.competencia, {
@@ -7851,20 +8215,16 @@ export const saveBillingManual = onCall(async (request) => {
           updated_at: FieldValue.serverTimestamp(),
         });
       } else {
-        const period = periodSnapshot.data() ?? {};
-        if (period.status !== "aberto") {
-          throw new BillingDomainError(
-            "PERIOD_NOT_OPEN",
-            `A competência ${input.competencia} não está aberta para edição.`,
-          );
-        }
+        transaction.update(periodRef, { updated_at: FieldValue.serverTimestamp() });
       }
       transaction.set(
         manualRef,
         {
           competencia: input.competencia,
           customer_code: customerCode,
-          items: input.items,
+          items: manualQuantities,
+          review_items: reviewItems,
+          review_sequence: nextSequence,
           updated_by: profile.uid,
           updated_at: FieldValue.serverTimestamp(),
         },
@@ -7879,13 +8239,14 @@ export const saveBillingManual = onCall(async (request) => {
           competencia: input.competencia,
           customerCode,
           actor: profile,
-          payload: { items_count: input.items.length },
+          payload: { items_count: (input.review_items ?? input.items ?? []).length },
         }),
       );
       const result = {
         competencia: input.competencia,
         status: "aberto",
         ok: true,
+        review_version: next.review.review_version,
       };
       transaction.create(operationRef, {
         id: operationId,
@@ -7911,13 +8272,18 @@ export const saveBillingManual = onCall(async (request) => {
 
 export const emitBillingInvoice = onCall(async (request) => {
   const profile = await getProfile(request);
-  requireBillingWrite(profile);
-  const input = BillingCompetenciaSchema.parse(request.data ?? {});
+  if (!["owner", "admin"].includes(profile.role)) {
+    throw new HttpsError("permission-denied", "Somente a administração pode validar e publicar o fechamento.");
+  }
+  const input = BillingRevisionSchema.parse(request.data ?? {});
   const customerCode = requireCustomerScope(profile, input.customer_code);
   const issuedAt = new Date();
 
   try {
-    await ensureFrozenBillingUsage(customerCode, input.competencia, issuedAt);
+    const previous = await readBillingPeriod(db, collectionNames.periods, customerCode, input.competencia);
+    if ((previous.status ?? "aberto") === "aberto") {
+      await ensureFrozenBillingUsage(customerCode, input.competencia, issuedAt);
+    }
     const result = await db.runTransaction(async (transaction) => {
       const periodResolved = await resolveBillingDocument(
         db,
@@ -7939,33 +8305,47 @@ export const emitBillingInvoice = onCall(async (request) => {
         .collection(collectionNames.events)
         .doc(`evt_billing_emit_${safeDocId(periodRef.id)}`);
       const eventSnapshot = await transaction.get(eventRef);
-      // Read every billing source in the same transaction as the period. This
-      // prevents a movement, manual quantity, or price change from racing the
-      // immutable invoice snapshot.
-      const calculation = await loadBillingCalculation(
-        input.competencia,
-        customerCode,
-        transaction,
-      );
-      const snapshot = await emitInvoiceInTransaction(
-        transaction,
-        periodRef,
-        calculation,
-        {
-          issuedAt,
-          emittedBy: profile.email ?? profile.uid,
-          customerCode,
-          firestoreTimestamp: FieldValue.serverTimestamp(),
-          // Sem as quantidades manuais salvas, a competência não tem
-          // documento: nasce aqui, como a prévia a mostra, aberta.
-          openPeriod: () => ({
-            ...createOpenBillingPeriod(input.competencia, { now: issuedAt, customerCode }),
-            created_by: profile.uid,
-            created_at: FieldValue.serverTimestamp(),
-          }),
-        },
-      );
-      transaction.set(
+      const periodSnapshot = await transaction.get(periodRef);
+      const period = periodSnapshot.data();
+      const open = (period?.status ?? "aberto") === "aberto";
+      const timestamp = FieldValue.serverTimestamp();
+      const calculation = open
+        ? await loadBillingCalculation(input.competencia, customerCode, transaction)
+        : { competencia: input.competencia, priceList: [], orderFreights: [] };
+      const review = open ? billingReview(customerCode, calculation).review : null;
+      if (review) {
+        requireBillingRevision(input.expected_review_version, review.review_version);
+      } else if (period?.status === "emitido" && period.review_snapshot?.review_version && input.expected_review_version) {
+        requireBillingRevision(input.expected_review_version, period.review_snapshot.review_version);
+      }
+      const opened = period ?? {
+        ...createOpenBillingPeriod(input.competencia, { now: issuedAt, customerCode }),
+        created_by: profile.uid,
+        created_at: timestamp,
+      };
+      const prepared = prepareInvoiceEmission(opened, calculation, {
+        issuedAt, emittedBy: profile.email ?? profile.uid, customerCode, firestoreTimestamp: timestamp,
+      });
+      const snapshot = prepared.snapshot;
+      const manualAdjustment = review?.review_items.some(row =>
+        row.override_qty != null && row.override_qty !== row.suggested_qty);
+      const visibleStocks = open && !manualAdjustment ? await furnitureInvoiceStockIds(
+        db.collection("furniture_accounts").doc(customerCode), transaction, input.competencia,
+      ) : null;
+      const published = await transaction.get(clientRef);
+      if (prepared.periodUpdate) {
+        for (const freight of calculation.orderFreights ?? []) {
+          transaction.update(db.collection("order_freight_finance").doc(freight.orderId), {
+            wms_invoice_id: periodRef.id, wms_invoice_competencia: input.competencia,
+          });
+        }
+        transaction.set(periodRef, {
+          ...(period ? {} : opened),
+          ...prepared.periodUpdate,
+          review_snapshot: { ...review, validated_at: issuedAt.toISOString(), validated_by: profile.uid },
+        }, { merge: true });
+      }
+      if (!prepared.idempotent || !published.exists) transaction.set(
         clientRef,
         {
           id: input.competencia,
@@ -7977,8 +8357,8 @@ export const emitBillingInvoice = onCall(async (request) => {
           total: snapshot.total,
           currency: snapshot.currency,
           emitido_em: snapshot.issued_at,
-          lines: snapshot.linhas,
-          groups: snapshot.grupos,
+          ...publicInvoiceServices(snapshot),
+          ...(visibleStocks ? { furniture_stock_ids: visibleStocks } : {}),
           published_at: FieldValue.serverTimestamp(),
           updated_at: FieldValue.serverTimestamp(),
         },
@@ -8169,18 +8549,40 @@ export const seedAgentPlaybooks = onCall(async (request) => {
 // Uma resposta pode encadear várias consultas; 60 s (padrão) era curto.
 // Com httpsCallable(...).stream() a tela recebe a resposta aos pedaços;
 // chamada comum continua recebendo só o resultado final.
+async function portalAgentScope(profile: Profile, stockId?: unknown) {
+  if (profile.role !== "cliente") return { stockId: undefined, stockName: undefined, managedStocks: false };
+  const code = requireCustomerScope(profile);
+  return db.runTransaction(async tx => {
+    const registry = await agentStockRegistry(tx, db, profile, code);
+    const id = agentStockId({ stock_id: stockId });
+    const stock = registry.stocks.find(s => s.stock_id === id);
+    if (!stock) throw new HttpsError("permission-denied", "Você não tem acesso a este estoque.");
+    return { stockId: id, stockName: stock.name, managedStocks: registry.managed };
+  });
+}
+
+export const getPortalStockChatHistory = onCall(async request => {
+  const profile = await getProfile(request);
+  const input = z.object({ conversation_id: z.string().trim().min(1).max(200).refine(id => !id.includes("/")).optional(), stock_id: z.string().max(128).optional() }).parse(request.data ?? {});
+  return portalStockChatHistory(db, profile, input.conversation_id, input.stock_id);
+});
+
 export const chatWithAgentDute = onCall({ timeoutSeconds: 180 }, async (request, response) => {
   const profile = await getProfile(request);
   const input = AgentChatSchema.parse(request.data ?? {});
   const customer_code = requireCustomerScope(profile);
+  const scope = await portalAgentScope(profile, request.data?.stock_id);
   if (input.attachments?.length) {
     if (profile.role !== "cliente") {
       throw new HttpsError("permission-denied", "Anexar nota no chat é do portal do cliente.");
     }
-    for (const attachment of input.attachments) assertOwnInvoicePath(attachment.storage_path, customer_code);
+    for (const attachment of input.attachments) assertOwnInvoicePath(attachment.storage_path, customer_code, scope.stockId);
   }
   const { stream, output } = chatWithAgentDuteFlow.stream({
     ...input,
+    stock_id: scope.stockId,
+    managed_stocks: scope.managedStocks,
+    stock_name: scope.stockName,
     attachments: input.attachments ?? undefined,
     customer_code,
     actor_uid: profile.uid,
@@ -8200,13 +8602,14 @@ export const chatWithAgentDute = onCall({ timeoutSeconds: 180 }, async (request,
 
 // ------------------------------------------------- rotinas do Agent Dute
 
-function routineOwner(profile: Profile) {
-  return { uid: profile.uid, customerCode: requireCustomerScope(profile), role: profile.role, name: profile.name };
+async function routineOwner(profile: Profile, stockId?: unknown) {
+  const scope = await portalAgentScope(profile, stockId);
+  return { stockId: scope.stockId, uid: profile.uid, customerCode: requireCustomerScope(profile), role: profile.role, name: profile.name };
 }
 
 export const listAgentRoutines = onCall(async (request) => {
   const profile = await getProfile(request);
-  return { routines: await listRoutines(db, routineOwner(profile)) };
+  return { routines: await listRoutines(db, await routineOwner(profile, request.data?.stock_id)) };
 });
 
 /** Cria ou altera uma rotina. Pelo cartão do chat, a mesma mensagem não cria duas. */
@@ -8216,10 +8619,10 @@ export const saveAgentRoutine = onCall(async (request) => {
   if (!parsed.success) {
     throw new HttpsError("invalid-argument", parsed.error.issues[0]?.message ?? "Rotina inválida.");
   }
-  const owner = routineOwner(profile);
+  const owner = await routineOwner(profile, request.data?.stock_id);
   const { agent_message_id, ...input } = parsed.data;
   if (agent_message_id && !input.id) {
-    return sendAgentDraft(db, { messageId: agent_message_id, uid: owner.uid, customerCode: owner.customerCode, tipo: "rotina" }, async (key) => {
+    return sendAgentDraft(db, { messageId: agent_message_id, uid: owner.uid, customerCode: owner.customerCode, stockId: owner.stockId, tipo: "rotina" }, async (key) => {
       const saved = await saveRoutine(db, owner, input, new Date(), key);
       return { id: saved.id, request_number: saved.name };
     });
@@ -8230,18 +8633,18 @@ export const saveAgentRoutine = onCall(async (request) => {
 export const deleteAgentRoutine = onCall(async (request) => {
   const profile = await getProfile(request);
   const input = z.object({ id: z.string().trim().min(1).max(120) }).parse(request.data ?? {});
-  return deleteRoutine(db, routineOwner(profile), input.id);
+  return deleteRoutine(db, await routineOwner(profile, request.data?.stock_id), input.id);
 });
 
 /** "Rodar agora" no editor: roda já, sem mexer na agenda. No máximo uma vez a cada 5 minutos. */
 export const runAgentRoutineNow = onCall({ timeoutSeconds: 180 }, async (request) => {
   const profile = await getProfile(request);
-  const owner = routineOwner(profile);
+  const owner = await routineOwner(profile, request.data?.stock_id);
   const input = z.object({ id: z.string().trim().min(1).max(120) }).parse(request.data ?? {});
   const ref = db.collection(ROUTINES_COLLECTION).doc(input.id);
   const data = (await ref.get()).data();
   if (!data) throw new HttpsError("not-found", "Rotina não encontrada.");
-  if (data.user_id !== owner.uid || data.customer_code !== owner.customerCode) {
+  if (data.user_id !== owner.uid || data.customer_code !== owner.customerCode || (owner.stockId && agentStockId(data) !== owner.stockId)) {
     throw new HttpsError("permission-denied", "Esta rotina é de outra pessoa.");
   }
   if (typeof data.last_run_at === "string" && Date.now() - Date.parse(data.last_run_at) < 5 * 60_000) {
@@ -8251,6 +8654,7 @@ export const runAgentRoutineNow = onCall({ timeoutSeconds: 180 }, async (request
     id: input.id,
     user_id: owner.uid,
     customer_code: owner.customerCode,
+    stock_id: owner.stockId,
     name: String(data.name ?? ""),
     prompt: String(data.prompt ?? ""),
     conversation_id: String(data.conversation_id ?? `routine_${input.id}`),
@@ -8265,9 +8669,15 @@ export const runAgentRoutines = onSchedule(
   { schedule: "every 15 minutes", timeZone: "America/Sao_Paulo", timeoutSeconds: 540, memory: "512MiB" },
   async () => {
     // Onde o agente do núcleo está liberado, as rotinas rodam lá (runDuteRoutines).
-    if (routinesRunInCore(PROJECT_ID)) return;
     const started = Date.now();
-    const due = await claimDueRoutines(db, new Date());
+    const scopedPortalRoutine = async (uid: string, code: string) => {
+      const [user, registry] = await Promise.all([
+        db.collection("users").doc(uid).get(),
+        db.collection("client_access").doc(code).collection("stocks").limit(1).get(),
+      ]);
+      return user.get("role") === "cliente" && !registry.empty;
+    };
+    const due = await claimDueRoutines(db, new Date(), 20, routinesRunInCore(PROJECT_ID) ? scopedPortalRoutine : undefined);
     for (const routine of due) {
       // Deixa folga para não estourar o tempo da tarefa; o que sobrar vai na próxima.
       if (Date.now() - started > 420_000) {
@@ -8314,11 +8724,14 @@ export const runAccountRetention = onSchedule(
  */
 async function runRoutine(routine: DueRoutine) {
   let profile: Profile;
+  let stockScope: Awaited<ReturnType<typeof portalAgentScope>>;
   try {
     profile = await loadProfile(routine.user_id);
     // A mesma barreira das callables: papel que o WMS não atende ou cliente
     // sem armazenagem pausa a rotina.
     await assertWmsAccess(profile);
+    stockScope = await portalAgentScope(profile, routine.stock_id);
+    await assertLegacyFurniturePortalAllowed(db, profile);
   } catch {
     await recordRoutineRun(db, routine, { status: "no_access" });
     return;
@@ -8331,7 +8744,7 @@ async function runRoutine(routine: DueRoutine) {
   try {
     const now = new Date();
     const askedAt = now.toISOString();
-    const scope: AgentScope = { customerCode, audience: knowledgeAudienceForRole(profile.role) };
+    const scope: AgentScope = { ...stockScope, customerCode, audience: knowledgeAudienceForRole(profile.role) };
     const question = routinePrompt(routine, now);
     const answer = await generateAgentDuteReply({
       message: question,
@@ -8345,71 +8758,80 @@ async function runRoutine(routine: DueRoutine) {
     const conversationRef = db.collection(collectionNames.agentConversations).doc(routine.conversation_id);
     const userMessageId = newDocId("msg_user");
     const assistantMessageId = newDocId("msg_agent");
-    const batch = db.batch();
-    batch.set(
-      conversationRef,
-      compactPayload({
-        id: routine.conversation_id,
-        customer_code: customerCode,
-        user_id: profile.uid,
-        user_email: profile.email,
-        user_name: profile.name,
-        title: `Rotina: ${routine.name}`.slice(0, 90),
-        routine_id: routine.id,
-        status: "active",
-        last_message_at: answeredAt,
-        updated_at: FieldValue.serverTimestamp(),
-      }),
-      { merge: true },
-    );
-    batch.set(db.collection(collectionNames.agentMessages).doc(userMessageId), {
-      id: userMessageId,
-      conversation_id: routine.conversation_id,
-      customer_code: customerCode,
-      user_id: profile.uid,
-      role: "user",
-      content: routine.prompt,
-      created_at_iso: askedAt,
-      created_at: FieldValue.serverTimestamp(),
-      source: "rotina",
-    });
-    batch.set(
-      db.collection(collectionNames.agentMessages).doc(assistantMessageId),
-      compactPayload({
-        id: assistantMessageId,
+    await db.runTransaction(async batch => {
+      const current = (await batch.get(conversationRef)).data();
+      if (current && (current.user_id !== profile.uid || current.customer_code !== customerCode || (stockScope.stockId && agentStockId(current) !== stockScope.stockId))) {
+        throw new HttpsError("permission-denied", "Esta conversa não está disponível.");
+      }
+      if (profile.role === "cliente") await authorizeAgentStock(batch, db, profile, customerCode, stockScope.stockId);
+      batch.set(
+        conversationRef,
+        compactPayload({
+          id: routine.conversation_id,
+          customer_code: customerCode,
+          ...(stockScope.stockId ? { stock_id: stockScope.stockId } : {}),
+          user_id: profile.uid,
+          user_email: profile.email,
+          user_name: profile.name,
+          title: `Rotina: ${routine.name}`.slice(0, 90),
+          routine_id: routine.id,
+          status: "active",
+          last_message_at: answeredAt,
+          updated_at: FieldValue.serverTimestamp(),
+        }),
+        { merge: true },
+      );
+      batch.set(db.collection(collectionNames.agentMessages).doc(userMessageId), {
+        id: userMessageId,
         conversation_id: routine.conversation_id,
         customer_code: customerCode,
+        ...(stockScope.stockId ? { stock_id: stockScope.stockId } : {}),
         user_id: profile.uid,
-        role: "assistant",
-        content: answer.text,
-        tools_used: answer.tools_used,
-        draft: answer.draft,
-        created_at_iso: answeredAt,
+        role: "user",
+        content: routine.prompt,
+        created_at_iso: askedAt,
         created_at: FieldValue.serverTimestamp(),
-        source: answer.source,
-      }),
-    );
-    batch.set(
-      db.collection(collectionNames.agentUsage).doc(assistantMessageId),
-      compactPayload({
-        id: assistantMessageId,
-        conversation_id: routine.conversation_id,
-        customer_code: customerCode,
-        user_id: profile.uid,
-        role: profile.role,
-        model: answer.model,
         source: "rotina",
-        tools_used: answer.tools_used,
-        tool_calls: answer.tools_used.length,
-        input_tokens: answer.input_tokens,
-        output_tokens: answer.output_tokens,
-        latency_ms: answer.latency_ms,
-        error: answer.error,
-        created_at_iso: answeredAt,
-        created_at: FieldValue.serverTimestamp(),
-      }),
-    );
-    await batch.commit();
+      });
+      batch.set(
+        db.collection(collectionNames.agentMessages).doc(assistantMessageId),
+        compactPayload({
+          id: assistantMessageId,
+          conversation_id: routine.conversation_id,
+          customer_code: customerCode,
+          ...(stockScope.stockId ? { stock_id: stockScope.stockId } : {}),
+          user_id: profile.uid,
+          role: "assistant",
+          content: answer.text,
+          tools_used: answer.tools_used,
+          draft: answer.draft,
+          created_at_iso: answeredAt,
+          created_at: FieldValue.serverTimestamp(),
+          source: answer.source,
+        }),
+      );
+      batch.set(
+        db.collection(collectionNames.agentUsage).doc(assistantMessageId),
+        compactPayload({
+          id: assistantMessageId,
+          conversation_id: routine.conversation_id,
+          customer_code: customerCode,
+          ...(stockScope.stockId ? { stock_id: stockScope.stockId } : {}),
+          user_id: profile.uid,
+          role: profile.role,
+          model: answer.model,
+          source: "rotina",
+          tools_used: answer.tools_used,
+          tool_calls: answer.tools_used.length,
+          input_tokens: answer.input_tokens,
+          output_tokens: answer.output_tokens,
+          latency_ms: answer.latency_ms,
+          error: answer.error,
+          created_at_iso: answeredAt,
+          created_at: FieldValue.serverTimestamp(),
+        }),
+      );
+    });
     await recordRoutineRun(db, routine, { status: "ok" });
   } catch (error) {
     await recordRoutineRun(db, routine, { status: "failed", error: error instanceof Error ? error.message : String(error) });
@@ -8610,6 +9032,22 @@ export const startInboundBox = onCall(async (request) => {
   return startInboundBoxFor(db, request.data, profile);
 });
 
+export const getLocalDepotReceipt = onCall(async (request) => {
+  const actor = await getProfile(request);
+  return getLocalDepotReceiptFor(db, actor, request.data);
+});
+
+export const updateLocalDepotReceipt = onCall(async (request) => {
+  const actor = await getProfile(request);
+  return updateLocalDepotReceiptFor(db, actor, request.data);
+});
+
+export const scanInboundBoxPiece = onCall(async (request) => {
+  const profile = await getProfile(request);
+  requireWarehouseWrite(profile);
+  return scanInboundBoxPieceFor(db, request.data, profile);
+});
+
 export const saveInboundBoxLine = onCall(async (request) => {
   const profile = await getProfile(request);
   requireWarehouseWrite(profile);
@@ -8703,3 +9141,82 @@ export const openAreaPutaway = onCall(async (request) => {
 
 /** Adaptador externo autenticado; só o gateway é documentado para consumidores. */
 export const duteArmazenagemApi = onRequest({ cors: false, invoker: "public", timeoutSeconds: 60 }, httpModuleHandler(createModuleHandler(db, PROJECT_ID, (token) => getAuth().verifyIdToken(token, true), armazenagemApi)));
+
+const customerStocks = customerStockHandlers(db, getFurnitureActor, requireAccessWrite);
+export const listCustomerStocks = onCall(customerStocks.list);
+export const getCustomerStockManagement = onCall(customerStocks.management);
+export const createCustomerStock = onCall(customerStocks.create);
+export const setCustomerStockAccess = onCall(customerStocks.setAccess);
+
+
+const localDepot = localDepotHandlers(db, getProfile);
+export const getLocalDepot = onCall(localDepot.read);
+export const getLocalDepotConfig = onCall(localDepot.config);
+export const setLocalDepotConfig = onCall(localDepot.configure);
+export const setLocalDepotPolicy = onCall(localDepot.policy);
+export const createLocalReplenishment = onCall(localDepot.replenish);
+export const issueLocalStock = onCall(localDepot.issue);
+
+/** Espelho do depósito da loja. A resposta contém o saldo físico e a data da leitura completa. */
+export const getLocalShopBalances = onCall({ timeoutSeconds: 150 }, async (request) => {
+  const profile = await getProfile(request);
+  return getLocalShopBalancesFor(db, profile, request.data ?? {}, blingReader(PROJECT_ID));
+});
+
+/** A sessão do portal identifica a pessoa inclusive no retorno da autorização do provedor. */
+function stockConnectionAction(action: keyof ReturnType<typeof createStockConnectionService>) {
+  return async (request: CallableRequest<Record<string, unknown>>) => {
+    const profile = await getProfile(request);
+    if (profile.role !== "cliente") {
+      throw new HttpsError("permission-denied", "As conexões da loja são gerenciadas pelo portal do cliente.");
+    }
+    const service = createStockConnectionService(db, createBlingConnectionProvider(PROJECT_ID), PROJECT_ID);
+    return service[action](profile, request.data ?? {});
+  };
+}
+
+export const getStoreConnection = onCall(stockConnectionAction("status"));
+export const startStoreConnection = onCall({ timeoutSeconds: 150 }, stockConnectionAction("start"));
+export const finishStoreConnection = onCall({ timeoutSeconds: 150 }, stockConnectionAction("finish"));
+export const listStoreConnectionDeposits = onCall({ timeoutSeconds: 150 }, stockConnectionAction("listDeposits"));
+export const linkStoreConnectionDeposit = onCall({ timeoutSeconds: 150 }, stockConnectionAction("link"));
+export const disconnectStoreConnection = onCall({ timeoutSeconds: 150 }, stockConnectionAction("disconnect"));
+export const getFurnitureInventory = onCall(async request =>
+  readFurnitureSnapshot(db, await getFurnitureActor(request), request.data ?? {}));
+
+export const mutateFurnitureInventory = onCall(async request =>
+  runFurnitureCommand(db, await getFurnitureActor(request), request.data ?? {}));
+
+const furniturePhotoTypes: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+
+export const uploadFurniturePhoto = onCall(async request => {
+  const actor = await getFurnitureActor(request);
+  requireWarehouseWrite(actor);
+  const customer = furnitureId(request.data?.customer_code, "cliente");
+  const stock = furnitureId(request.data?.stock_id, "estoque");
+  const mime = String(request.data?.mime ?? "");
+  const content = request.data?.content;
+  if (!Object.hasOwn(furniturePhotoTypes, mime) || typeof content !== "string" || !content.length || content.length > 4 * 1024 * 1024) {
+    throw new HttpsError("invalid-argument", "Escolha uma imagem JPG, PNG ou WebP de até 3 MB.");
+  }
+  const bytes = Buffer.from(content, "base64");
+  const validImage = (mime === "image/jpeg" && bytes[0] === 0xff && bytes[1] === 0xd8) ||
+    (mime === "image/png" && bytes.subarray(0, 8).toString("hex") === "89504e470d0a1a0a") ||
+    (mime === "image/webp" && bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP");
+  if (!bytes.length || !validImage) throw new HttpsError("invalid-argument", "A foto está vazia ou em um formato diferente do informado.");
+  await db.runTransaction(async tx => {
+    const scope = await loadFurnitureScope(db, tx, customer, actor.uid, actor.role);
+    const target = await tx.get(stockCollection(db, customer).doc(stock));
+    if (!scope.enabled || scope.write !== null || !target.exists) throw new HttpsError("permission-denied", "Estoque indisponível.");
+  }, {readOnly: true});
+  const path = `furniture/${customer}/${stock}/photos/${randomUUID()}.${furniturePhotoTypes[mime]}`;
+  await getStorage().bucket(documentBucketName()).file(path).save(bytes, {resumable: false, metadata:{contentType:mime, cacheControl:"private, no-store"}});
+  return {path};
+});
+
+export const getFurniturePhoto = onCall(async request => {
+  const path = await authorizeFurniturePhoto(db, await getFurnitureActor(request), request.data ?? {});
+  const [bytes] = await getStorage().bucket(documentBucketName()).file(path).download();
+  const ext = path.split(".").pop()?.toLowerCase();
+  return {content: bytes.toString("base64"), mime: ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : "image/jpeg"};
+});
