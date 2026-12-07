@@ -1,4 +1,5 @@
 import { prospectPayload } from "../../functions/comercial/lib/domain/cadastro.js";
+import { CONTRATO_DEMO_IRIS_ID } from "./catalogo.mjs";
 import {
   destinoDaValidacao,
   etapaDaDemanda,
@@ -403,10 +404,25 @@ function tituloArmazenagem(competencia, numero, preco, vencimento, enviada) {
   ];
 }
 
+export const contratoIris = documento(`contracts/${CONTRATO_DEMO_IRIS_ID}`, {
+  id: CONTRATO_DEMO_IRIS_ID,
+  customer_code: "DEMO-IRIS",
+  nome: "DEMO-Contrato de cenografia",
+  vigente_de: "2026-12-01",
+  vigente_ate: null,
+  status: "vigente",
+  regime_padrao: "por_demanda",
+  renovacao: { tipo: "automatica", aviso_dias: 60, oposicao_ate_dias: 30 },
+  reajuste: { tipo: "indice", indice: "IPCA", data_base: "12-01" },
+  pagamento: { tipo: "dias_apos_nf", faixas: [], dias: 30, texto: null },
+  edicao: 1,
+});
+
 export const comercialFinanceiro = [
   nevoa,
   delta,
   iris,
+  contratoIris,
   documento(`client_access/${acesso.customerCode}`, {
     ...acesso.data,
     updated_at: new Date(recebido),

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formDaTabela, payloadDaTabela, problemasDaTabela, type FormDaTabela } from "./tabela-do-contrato";
+import { avisoDeItemNaoOrcavel, formDaTabela, payloadDaTabela, problemasDaTabela, type FormDaTabela } from "./tabela-do-contrato";
 
 function preenchido(mudancas: Partial<FormDaTabela> = {}): FormDaTabela {
   return {
@@ -41,5 +41,24 @@ describe("tabela de preço do contrato", () => {
     expect(problemasDaTabela(preenchido({ vigenteDe: "2026-11-01", vigenteAte: "2026-10-31" }))).toContain("O fim da vigência deve ser igual ou posterior ao início.");
     const form = preenchido({ codigo: "  ", vigenteAte: "2027-01-31" });
     expect(payloadDaTabela("ct", form, "chave")).toMatchObject({ codigo: null, vigente_de: null, vigente_ate: "2027-01-31" });
+  });
+
+  it("categoria, item e serviço são opcionais e o nome com armazenagem avisa sem recusar", () => {
+    const comOpcionais = preenchido({
+      itens: [{ ...preenchido().itens[0], categoria: " Serviços ", item: " Cadeira ", servico: " Transporte " }],
+    });
+    expect(problemasDaTabela(comOpcionais)).toEqual([]);
+    expect(payloadDaTabela("ct", comOpcionais, "chave").itens).toEqual([
+      { codigo: "3.05", descricao: "Transporte de cadeira", unidade: "UN", preco: "1234.5678", categoria: "Serviços", item: "Cadeira", servico: "Transporte" },
+    ]);
+    const aviso = "Item não orçável: o nome contém armazenagem.";
+    const item = preenchido().itens[0];
+    expect(avisoDeItemNaoOrcavel(item)).toBeNull();
+    expect(avisoDeItemNaoOrcavel({ ...item, item: "armazenamento" })).toBe(aviso);
+    expect(avisoDeItemNaoOrcavel({ ...item, item: "Cadeira", descricao: "Armazenagem" })).toBeNull();
+    expect(avisoDeItemNaoOrcavel({ ...item, item: "", descricao: "Armazenagem" })).toBe(aviso);
+    expect(avisoDeItemNaoOrcavel({ ...item, item: "ARMAZENAGEM" })).toBe(aviso);
+    expect(problemasDaTabela(preenchido({ itens: [{ ...preenchido().itens[0], descricao: "Armazenagem" }] }))).toEqual([]);
+    expect(problemasDaTabela(preenchido({ itens: [{ ...preenchido().itens[0], categoria: "x".repeat(81) }] }))).toContain("Item 1: a categoria aceita até 80 caracteres.");
   });
 });
