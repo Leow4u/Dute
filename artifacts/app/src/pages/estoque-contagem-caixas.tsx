@@ -1,3 +1,4 @@
+import { useCountStockId } from "@/components/estoques/count-stock-link";
 import { useMemo, useState } from "react";
 
 import { useActiveCustomer } from "@/lib/active-customer-context";
@@ -29,8 +30,9 @@ export default function PaginaCaixasSaldo() {
   const { code, isLoading: clienteCarregando, falhou: clienteFalhou } = useActiveCustomer();
   // Sem o cliente ativo confirmado, nada é lido com o cliente padrão: o customer_code é a fronteira.
   const cliente = clienteCarregando || clienteFalhou ? null : code;
-  const leitura = useContagemPorCaixa(cliente);
-  const contagens = useContagensDeHoje(cliente);
+  const stockId = useCountStockId(code);
+  const leitura = useContagemPorCaixa(cliente, stockId);
+  const contagens = useContagensDeHoje(cliente, undefined, stockId);
   const relatorio = useMemo(() => relatorioCaixasSaldo(leitura.prateleiras), [leitura.prateleiras]);
   const primeiraRua = ruasDaContagem(leitura.prateleiras)[0] ?? null;
   const tentativa = useTentativa(leitura.tentar);

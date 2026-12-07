@@ -111,6 +111,26 @@ function ler(uid: string, caminho: string) {
 }
 
 describe("os arquivos da edição do evento no Storage", () => {
+  it("a permissão do STORE governa a leitura das quatro pastas e a criação de anexos pelo portal", async () => {
+    const caminhos = [
+      foto("ITAU", nome("ft", 21, 1, "jpg")), documento("ITAU", nome("dc", 21, 1, "pdf")),
+      valores("ITAU", nome("dc", 21, 2, "pdf")), anexo("ITAU", nome("an", 21, 1, "pdf")),
+    ];
+    await assertSucceeds(subir("wms-a", caminhos[0], JPEG, "image/jpeg"));
+    await assertSucceeds(subir("wms-a", caminhos[1], PDF, "application/pdf"));
+    await assertSucceeds(subir("owner-a", caminhos[2], PDF, "application/pdf"));
+    await assertSucceeds(subir("client-itau", caminhos[3], PDF, "application/pdf"));
+    let tentativa = 2;
+    for (const granted of [false, true, false]) {
+      await testEnvironment.withSecurityRulesDisabled(async (context) => {
+        await setDoc(doc(context.firestore(), "client_access", "ITAU"), { event_store_user_ids: granted ? ["client-itau"] : [] }, { merge: true });
+      });
+      const verificar = granted ? assertSucceeds : assertFails;
+      for (const caminho of caminhos) await verificar(ler("client-itau", caminho));
+      await verificar(subir("client-itau", anexo("ITAU", nome("an", 21, tentativa++, "pdf")), PDF, "application/pdf"));
+    }
+  });
+
   it("1. fotos e documentos da Dutelog: quem opera (owner, admin, interno, wms) sobe; financeiro, suporte, comercial, campo, o cliente e quem não logou não", async () => {
     let n = 0;
     for (const uid of OPERAM) {

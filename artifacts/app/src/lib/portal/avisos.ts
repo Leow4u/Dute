@@ -12,6 +12,7 @@ import { rotaDisponivelNaArmazenagem } from "../somente-armazenagem";
  */
 
 export const AVISOS_NO_SINO = 20;
+export const MODELOS_GERAIS = ["os_agendada", "os_iniciada", "os_concluida", "nf_emitida", "pedido_do_portal"] as const;
 
 /** A rotina e a marcação de leitura continuam ativas quando a interface da Operação está pausada. */
 export function sinoDisponivelNoPortal(papel: string | null | undefined, projectId: string | null | undefined): boolean {
@@ -20,6 +21,7 @@ export function sinoDisponivelNoPortal(papel: string | null | undefined, project
 
 export type AvisoDoPortal = {
   id: string;
+  stockId?: string;
   modelo: ModeloDeAviso;
   titulo: string;
   texto: string;
@@ -66,6 +68,7 @@ export function avisoDoPortal(id: string, dados: Record<string, unknown>, soment
   }
   return {
     id,
+    ...(texto(dados.stock_id) ? { stockId: texto(dados.stock_id) } : {}),
     modelo,
     titulo,
     texto: detalhe === titulo ? "" : detalhe,

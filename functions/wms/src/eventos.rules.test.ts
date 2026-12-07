@@ -114,6 +114,24 @@ describe("os Eventos nas regras do Firestore", () => {
     await assertFails(getDoc(doc(signedAs("client-a"), "client_events", "cve-b")));
   });
 
+  it("a liberação individual do estoque original governa as três coleções e as consultas da agenda", async () => {
+    const original = async (uids: string[]) => testEnvironment.withSecurityRulesDisabled(async (context) => {
+      const database = context.firestore();
+      await setDoc(doc(database, "client_access", CUSTOMER_A, "stocks", "store"), { allowed_user_ids: uids });
+      await setDoc(doc(database, "client_access", CUSTOMER_A, "stocks", "institucional"), { allowed_user_ids: ["client-a"] });
+    });
+    const cliente = signedAs("client-a");
+    for (const granted of [false, true, false]) {
+      await original(granted ? ["client-a"] : []);
+      const verificar = granted ? assertSucceeds : assertFails;
+      for (const colecao of COLECOES) {
+        await verificar(getDoc(doc(cliente, colecao, idDe(colecao, "a"))));
+        await verificar(getDocs(query(collection(cliente, colecao), where("customer_code", "==", CUSTOMER_A))));
+      }
+    }
+    await assertSucceeds(getDoc(doc(signedAs("owner-a"), "client_event_prices", "ced-a")));
+  });
+
   it("o cliente lista só com o filtro do próprio código", async () => {
     const cliente = signedAs("client-a");
     for (const colecao of COLECOES) {

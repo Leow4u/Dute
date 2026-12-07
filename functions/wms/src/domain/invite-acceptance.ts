@@ -2,7 +2,7 @@ import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/https";
 import { z } from "genkit";
 
-import { CUSTOMERS_COLLECTION } from "./customer-profile.js";
+import { CUSTOMERS_COLLECTION, customerCodeProblem } from "./customer-profile.js";
 import { assertInviteCustomerAllowed, inviteEventReference } from "./customer-invite.js";
 import { LEGACY_CUSTOMER_CODE } from "./customer-scope.js";
 import { createEvent } from "./operations.js";
@@ -157,7 +157,13 @@ export async function acceptInviteFor(db: Firestore, auth: Login, dados: unknown
     // O cliente do convite ainda vale: cadastrado, não arquivado e com o portal ligado (pergunta 69).
     await assertInviteCustomerAllowed(transaction, db, { role, customer_code: customerCode });
 
+    // Ao vincular ou revincular um login, acompanhe a fronteira do cliente
+    // usada nas regras de leitura das fotos antigas de OS.
+    const furniture = customerCodeProblem(customerCode) ? undefined
+      : await transaction.get(db.collection("furniture_accounts").doc(customerCode));
     const novoPerfil = {
+      ...(furniture?.get("enabled") === true ? { furniture_restricted: true }
+        : reconvite ? { furniture_restricted: FieldValue.delete() } : {}),
       nome,
       email,
       role,

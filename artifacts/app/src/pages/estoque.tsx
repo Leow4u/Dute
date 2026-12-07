@@ -14,7 +14,14 @@ import {
   Archive,
   X,
 } from "lucide-react";
-import { Link } from "wouter";
+import { Link, useSearch } from "wouter";
+import { StockSelect } from "@/components/estoques/stock-select";
+import { stockItemsUrl, useCustomerStocks, useStockSkus } from "@/lib/wms/customer-stocks";
+import { useAgendamentosDoEstoque, type AgendamentoDoEstoque } from "@/lib/wms/agendamentos-do-estoque";
+import { RESERVA_POR_PERIODO } from "@/lib/eventos/reserva";
+import { hrefDaFicha } from "@/lib/eventos/ficha";
+import { WMS_ROLES } from "@/lib/modules";
+import { ORIGINAL_STOCK_ID, rowsInStock, stockFromSearch, stockHref } from "@/lib/wms/stock-scope";
 
 import { Button } from "@/components/ui/button";
 import { Chip as FilterChip } from "@/components/ui/chip";
@@ -37,6 +44,7 @@ import {
 import { ROTA_DA_ABERTURA } from "@/lib/opening-inventory";
 import { contarOItem } from "@/lib/warehouse-ops/recontagem-por-caixa";
 import { ROTULO_DO_MOVER, movimentoDoMover } from "@/lib/warehouse-ops/mover-caixa";
+import { motivoDoMovimento, quemFezOMovimento } from "@/lib/reports";
 import { type ProductPhoto, uploadProductPhoto } from "@/features/warehouse-ops/shared";
 import { ProductPhotoStudio } from "@/features/warehouse-ops/product-photo-studio";
 import { ProductPhotoManager } from "@/features/warehouse-ops/product-photo-manager";
@@ -67,8 +75,8 @@ import Movements, { MovementModal } from "./movements";
 import { DeleteSkuButton, SkuModal } from "./skus";
 import { areaDePassagem, regraDoModelo, rotuloDaEtiqueta } from "@workspace/dominio";
 
-import { customerRows } from "@/lib/active-customer";
 import { desdeEmTexto, locaisValidos, type LocalComDatas } from "@/lib/datas-de-entrada";
+import { FalhaDoClienteAtivo } from "@/components/layout/falha-do-cliente-ativo";
 import { useActiveCustomer } from "@/lib/active-customer-context";
 import { MEMORIA_LIBERADA } from "@/lib/liberacao";
 import {
@@ -130,6 +138,14 @@ const FILTERS: Array<{ value: StockFilter; label: string }> = [
 const ID_DA_LINHA = "estoque-linha-de-estado";
 
 export default function Estoque() {
+  const { code, isLoading, falhou, tentar } = useActiveCustomer();
+  const linkedStock = stockFromSearch(useSearch(), code);
+  if (falhou) return <FalhaDoClienteAtivo />;
+  if (isLoading) return <CarregandoNaRegiao rotulo="Carregando o cliente…" continuaARota onTentar={() => void tentar()} />;
+  return <EstoqueDoCliente key={code + ":" + linkedStock} initialStockId={linkedStock || ORIGINAL_STOCK_ID}/>;
+}
+
+function EstoqueDoCliente({ initialStockId }: { initialStockId: string }) {
   const queryClient = useQueryClient();
   const { user } = useAppUser();
   const role = user?.publicMetadata.role;
@@ -139,7 +155,24 @@ export default function Estoque() {
   const desktop = useIsDesktop();
   // A lista é do cliente ativo; registro sem customer_code é da BTG.
   const { code: customerCode, active: activeCustomer } = useActiveCustomer();
+  const [stockId, setStockId] = useState(initialStockId);
+  const stocks = useCustomerStocks(customerCode);
   const [tab, setTab] = useState<"items" | "history">("items");
+  const mostraAgenda = RESERVA_POR_PERIODO && stockId === ORIGINAL_STOCK_ID && tab === "items"
+    && activeCustomer.profile.template.key === "uniformes" && Boolean(role && WMS_ROLES.includes(role));
+  const agenda = useAgendamentosDoEstoque(customerCode, mostraAgenda);
+  const leituraDaAgenda = useLeituraComFalha(agenda);
+  const falhaDaAgenda = mostraAgenda && falhaDasLeituras([[agenda, leituraDaAgenda]]);
+  const agendaPorSku = useMemo(() => {
+    const porSku = new Map<string, AgendamentoDoEstoque[]>();
+    if (!mostraAgenda) return porSku;
+    for (const entrada of agenda.data?.items ?? []) {
+      const entradas = porSku.get(entrada.sku_code) ?? [];
+      entradas.push(entrada);
+      porSku.set(entrada.sku_code, entradas);
+    }
+    return porSku;
+  }, [agenda.data, mostraAgenda]);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<StockFilter>(() => {
     if (typeof window === "undefined") return "all";
@@ -150,20 +183,16 @@ export default function Estoque() {
   });
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
 
-  const skus = useQuery({
-    queryKey: ["estoque", "skus"],
-    queryFn: () => fetchJson<{ items: AnyRecord[] }>("/api/skus?limit=2000"),
-    refetchInterval: 120_000,
-  });
+  const scope = { customerCode, stockId };
+  const skus = useStockSkus(true, scope);
   const balances = useQuery({
-    queryKey: ["stock-balances", "estoque"],
-    queryFn: () =>
-      fetchJson<{ items: AnyRecord[] }>("/api/stock-balances?limit=2000"),
+    queryKey: ["stock-balances", "estoque", "all-pages", customerCode, stockId],
+    queryFn: async () => ({ items: await fetchWarehouseRows<AnyRecord>(stockItemsUrl("stock-balances", scope)) }),
     refetchInterval: 120_000,
   });
   const products = useQuery({
-    queryKey: ["estoque", "products"],
-    queryFn: () => fetchJson<{ items: AnyRecord[] }>("/api/products?limit=2000"),
+    queryKey: ["estoque", "products", "all-pages", customerCode, stockId],
+    queryFn: async () => ({ items: await fetchWarehouseRows<AnyRecord>(stockItemsUrl("products", scope)) }),
     refetchInterval: 300_000,
   });
   // Os dias parado do cliente ativo: o item que a rotina do núcleo grava e as
@@ -178,11 +207,11 @@ export default function Estoque() {
     queryKey: ["warehouse-boxes", customerCode, "estoque"],
     queryFn: async () =>
       (await fetchWarehouseRows<AnyRecord>(`/api/warehouse/boxes?customer_code=${encodeURIComponent(customerCode)}&limit=1000`)).map(warehouseBoxFromRecord),
-    enabled: MEMORIA_LIBERADA,
+    enabled: MEMORIA_LIBERADA && selectedKey !== null && tab === "items",
     staleTime: 60_000,
   });
   // A lista mostra o catálogo e os saldos (o endereço): só entra com os dois lidos, para nunca dizer "Sem endereço"
-  // antes de ler (carregamento v2, parte 13b; necessidade 3). As fotos esperam a primeira leitura, para nunca dizer
+  // antes de ler (carregamento v2, parte 13b; necessidade 3). As fotos complementares chegam em paralelo; a lista evita dizer
   // "Sem foto" antes dela, mas a falha delas não tira a lista da tela: o aviso das fotos fica acima dela, e a lista
   // não afirma "Sem foto" sem ler. A leitura que falhou sem nada lido fica na tela enquanto tenta de novo (as
   // cópias): o aviso e o "Tentar de novo" não somem com o foco nele, e a falta de conexão não vira o erro genérico
@@ -191,21 +220,21 @@ export default function Estoque() {
   const catalogo = useLeituraComFalha(skus);
   const saldos = useLeituraComFalha(balances);
   const fotosDoCatalogo = useLeituraComFalha(products);
-  const leiturasComFalha = [catalogo, saldos, fotosDoCatalogo];
   const falhaDaLista = falhaDasLeituras([
     [skus, catalogo],
     [balances, saldos],
   ]);
   const falhaDasFotos = falhaDaLista ? null : falhaDasLeituras([[products, fotosDoCatalogo]]);
   const fotosLidas = fotosDoCatalogo.data !== undefined;
-  const aindaLendo = leiturasComFalha.some((leitura) => leitura.isLoading);
+  const aindaLendo = catalogo.isLoading || saldos.isLoading;
   // A linha de estado sob o título e o Atualizar (carregamento v2, parte 7b;
   // o Atualizar de 44 px no celular, decisão 9.4.5): a releitura automática
   // não mostra nada; o Atualizar só mostra a espera quando a pessoa toca
   // nele, e relê junto os dias parado e as caixas; a volta do app ao
   // primeiro plano relê com a barra no topo da lista.
-  const leiturasDaLista = leiturasComFalha;
-  const atualizarLista = useAtualizarLista(leiturasDaLista, () => {
+  const leiturasDaLista = fotosLidas ? [catalogo, saldos, fotosDoCatalogo] : [catalogo, saldos];
+  const atualizarLista = useAtualizarLista([catalogo, saldos, fotosDoCatalogo], () => {
+    if (mostraAgenda) void agenda.refetch();
     void queryClient.invalidateQueries({ queryKey: ["stock-age", customerCode] });
     void queryClient.invalidateQueries({ queryKey: ["warehouse-boxes", customerCode, "estoque"] });
   });
@@ -216,7 +245,16 @@ export default function Estoque() {
     [stockAge.data?.items],
   );
   const giro = useMemo(() => giroPorSku([...parados.values()], regra, hoje), [hoje, parados, regra]);
-  const caixasDoItem = (item: StockItem) => caixasDoSku(item.skuCode, boxes.data ?? [], parados, regra, hoje);
+  const caixasDoItem = (item: StockItem) => {
+    if (!MEMORIA_LIBERADA) return [];
+    if (!boxes.data) return undefined;
+    return caixasDoSku(item.skuCode, rowsInStock(boxes.data, customerCode, stockId), parados, regra, hoje);
+  };
+  const leituraDasCaixas = useLeituraComFalha(boxes);
+  const falhaDasCaixas = falhaDasLeituras([[boxes, leituraDasCaixas]]);
+  const avisoDasCaixas = falhaDasCaixas ? (
+    <FalhaNaLeitura leitura={falhaDasCaixas.leitura} erro={falhaDasCaixas.erro} mensagem="Não consegui carregar as caixas." />
+  ) : null;
   const rotuloDaCaixaParada = rotuloDaEtiqueta("parado", regra);
   // Enquanto a abertura estiver pendente ou em curso, a lista avisa e leva
   // para a Contagem; quem não pode contar (suporte) não vê a faixa.
@@ -225,11 +263,11 @@ export default function Estoque() {
   const items = useMemo(
     () =>
       buildStockItems({
-        skus: customerRows(skus.data?.items, customerCode),
-        balances: customerRows(balances.data?.items, customerCode),
-        products: customerRows(products.data?.items, customerCode),
-      }).map((item) => ({ ...item, giro: giro.get(item.skuCode) })),
-    [balances.data?.items, customerCode, giro, products.data?.items, skus.data?.items],
+        skus: rowsInStock(skus.data?.items, customerCode, stockId),
+        balances: rowsInStock(balances.data?.items, customerCode, stockId),
+        products: rowsInStock(products.data?.items, customerCode, stockId),
+      }).map((item) => ({ ...item, giro: giro.get(item.skuCode), agendamentos: agendaPorSku.get(item.skuCode) })),
+    [agendaPorSku, balances.data?.items, customerCode, giro, products.data?.items, skus.data?.items, stockId],
   );
   const counts = useMemo(() => {
     const result = {} as Record<StockFilter, number>;
@@ -291,7 +329,7 @@ export default function Estoque() {
           <>
             {warehouseWriter ? (
               <Button asChild variant="outline">
-                <Link href="/wms/contagem">
+                <Link href={stockHref("/wms/contagem", customerCode, stockId)}>
                   <ClipboardCheck className="size-4" />
                   Contagem
                 </Link>
@@ -299,6 +337,7 @@ export default function Estoque() {
             ) : null}
             {tab === "history" && warehouseWriter ? (
               <MovementModal
+                stockId={stockId}
                 trigger={
                   <Button>
                     <Plus className="size-4" />
@@ -320,6 +359,9 @@ export default function Estoque() {
           </>
         }
       >
+        <StockSelect stocks={stocks.data?.stocks || []} stockId={stockId} disabled={fichaTravada} onChange={id => { setStockId(id); setSelectedKey(null); }}/>
+        {stocks.error && <div role="alert" className="flex items-center gap-2 text-sm">{stocks.error.message}
+          <Button variant="outline" size="sm" onClick={() => void stocks.refetch()}>Recarregar estoques</Button></div>}
         <Tabs value={tab} onValueChange={(value) => setTab(value as "items" | "history")}>
           <TabsList>
             <TabsTrigger value="items">
@@ -331,7 +373,7 @@ export default function Estoque() {
       </PageHeader>
 
       <OpeningInventoryNotice
-        session={openingSession.data}
+        session={stockId === ORIGINAL_STOCK_ID ? openingSession.data : undefined}
         actions={
           warehouseWriter ? (
             <Button asChild variant="outline" size="sm">
@@ -347,7 +389,7 @@ export default function Estoque() {
       />
 
       {tab === "history" ? (
-        <Movements embedded />
+        <Movements key={stockId} embedded stockId={stockId} />
       ) : (
         <>
           <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
@@ -395,11 +437,16 @@ export default function Estoque() {
               )}
             >
               <div className="flex min-w-0 flex-col gap-3">
+                {falhaDaAgenda ? (
+                  <FalhaNaLeitura leitura={falhaDaAgenda.leitura} erro={falhaDaAgenda.erro} mensagem="Não consegui carregar os agendamentos de eventos." focoAoSair={ID_DA_LINHA} />
+                ) : null}
                 {falhaDasFotos ? (
                   <FalhaNaLeitura leitura={falhaDasFotos.leitura} erro={falhaDasFotos.erro} mensagem="Não consegui carregar as fotos." focoAoSair={ID_DA_LINHA} />
                 ) : null}
                 {/* Sem as fotos lidas, "Sem foto" não tem resposta: o filtro dele não lista nada. */}
-                {filter === "no-photo" && !fotosLidas ? null : (
+                {filter === "no-photo" && !fotosLidas ? (
+                  falhaDasFotos ? null : <CarregandoNaRegiao rotulo="Carregando fotos…" />
+                ) : (
                   <ItemList
                     items={visible}
                     selectedKey={panelItem?.key}
@@ -412,7 +459,7 @@ export default function Estoque() {
               {desktop && panelItem ? (
                 <section className="relative overflow-hidden rounded-lg border border-border bg-card lg:sticky lg:top-0 lg:max-h-[calc(100dvh-160px)] lg:overflow-y-auto">
                   <BotaoRecolherFicha travado={fichaTravada} onRecolher={recolher} />
-                  <ItemCard key={panelItem.key} item={panelItem} caixas={caixasDoItem(panelItem)} rotuloDaCaixaParada={rotuloDaCaixaParada} onOcupar={aoOcupar} />
+                  <ItemCard fotosLidas={fotosLidas} stockId={stockId} key={panelItem.key} item={panelItem} caixas={caixasDoItem(panelItem)} avisoDasCaixas={avisoDasCaixas} rotuloDaCaixaParada={rotuloDaCaixaParada} onOcupar={aoOcupar} />
                 </section>
               ) : null}
             </div>
@@ -425,7 +472,7 @@ export default function Estoque() {
                   <SheetTitle>{selected?.name ?? "Item"}</SheetTitle>
                   <SheetDescription>Ficha do item</SheetDescription>
                 </SheetHeader>
-                {selected ? <ItemCard key={selected.key} item={selected} caixas={caixasDoItem(selected)} rotuloDaCaixaParada={rotuloDaCaixaParada} onOcupar={aoOcupar} /> : null}
+                {selected ? <ItemCard fotosLidas={fotosLidas} stockId={stockId} key={selected.key} item={selected} caixas={caixasDoItem(selected)} avisoDasCaixas={avisoDasCaixas} rotuloDaCaixaParada={rotuloDaCaixaParada} onOcupar={aoOcupar} /> : null}
               </SheetContent>
             </Sheet>
           ) : null}
@@ -468,6 +515,9 @@ function Thumb({ item, size = "md", fotosLidas = true }: { item: StockItem; size
 function StatusChips({ item, fotosLidas = true }: { item: StockItem; fotosLidas?: boolean }) {
   return (
     <div className="flex flex-wrap gap-1">
+      {item.agendamentos?.length ? (
+        <Chip tone="info">{item.agendamentos.length === 1 ? "1 evento agendado" : `${item.agendamentos.length} eventos agendados`}</Chip>
+      ) : null}
       {item.reserved > 0 ? (
         <Chip tone="warn">{numberFormatter.format(item.reserved)} reservados</Chip>
       ) : null}
@@ -482,12 +532,13 @@ function StatusChips({ item, fotosLidas = true }: { item: StockItem; fotosLidas?
   );
 }
 
-function Chip({ tone, children }: { tone: "warn" | "bad" | "muted"; children: ReactNode }) {
+function Chip({ tone, children }: { tone: "warn" | "bad" | "muted" | "info"; children: ReactNode }) {
   return (
     <span
       className={cn(
         "whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold",
         tone === "warn" && "bg-warning-soft text-warning-soft-foreground",
+        tone === "info" && "bg-info-soft text-info-soft-foreground",
         tone === "bad" && "bg-destructive-soft text-destructive-soft-foreground",
         tone === "muted" && "bg-muted text-muted-foreground",
       )}
@@ -692,19 +743,22 @@ type MovementRow = {
   sinal?: number;
   data?: unknown;
   doc_nf?: string | null;
-  motivo?: string | null;
   responsavel?: string | null;
+  /** O movimento como o servidor grava: o `actor` e os vínculos que dizem o motivo (lib/reports.ts). */
+  [campo: string]: unknown;
 };
 
 /**
- * Uma linha de "Últimos movimentos": o tipo, o documento, quem e quando, e a
- * quantidade com o sinal. O mover caixa diz "Mudança de prateleira" nas duas
- * linhas (a saída da origem e a entrada do destino), sem caixa nem prateleira.
+ * Uma linha de "Últimos movimentos": o tipo, o motivo e o documento, quem e
+ * quando, e a quantidade com o sinal; quem e o motivo pela mesma regra das
+ * Movimentações. O mover caixa diz "Mudança de prateleira" nas duas linhas (a
+ * saída da origem e a entrada do destino), sem caixa nem prateleira.
  */
 export function LinhaDoMovimento({ row }: { row: MovementRow }) {
   const quantity = Number(row.qtde ?? 0);
   const positive = /ENTRADA|DEVOLUCAO/i.test(String(row.tipo_mov ?? "")) || Number(row.sinal) > 0;
-  const who = row.responsavel;
+  const who = quemFezOMovimento(row);
+  const motivo = movimentoDoMover(row) ? "" : motivoDoMovimento(row);
   return (
     <div className="flex items-center gap-3 py-1.5 text-sm">
       <span
@@ -721,6 +775,7 @@ export function LinhaDoMovimento({ row }: { row: MovementRow }) {
         ) : (
           <span className="capitalize">{String(row.tipo_mov ?? "").toLowerCase().replace(/_/g, " ")}</span>
         )}
+        {motivo ? ` · ${motivo}` : ""}
         {row.doc_nf ? ` · ${row.doc_nf}` : ""}
         <span className="block text-xs text-foreground/50">{[who, movementDate(row.data)].filter(Boolean).join(" · ")}</span>
       </span>
@@ -765,14 +820,46 @@ export function BotaoRecolherFicha({ travado, onRecolher }: { travado: boolean; 
   );
 }
 
+export function AgendaDoItem({ agendamentos }: { agendamentos?: AgendamentoDoEstoque[] }) {
+  if (!agendamentos?.length) return null;
+  return (
+    <section aria-label="Eventos agendados">
+      <h3 className="text-sm font-semibold">Eventos agendados</h3>
+      <ul className="mt-2 divide-y rounded-lg border px-3">
+        {agendamentos.map(entrada => (
+          <li key={entrada.event_id} className="space-y-1 py-2 text-sm">
+            {entrada.event_edition_id
+              ? <Link className="font-semibold underline" href={hrefDaFicha(entrada.event_edition_id)}>{entrada.event_name}</Link>
+              : <strong>{entrada.event_name}</strong>}
+            <p>{numberFormatter.format(entrada.quantity)} {entrada.quantity === 1 ? "unidade agendada" : "unidades agendadas"}</p>
+            <p className="text-xs text-muted-foreground">
+              Separação em {formatarDataInterna(entrada.separation_date)} · Retorno previsto em {formatarDataInterna(entrada.return_date)}
+              {entrada.return_buffer_days > 0 && ` · Conferência de ${entrada.return_buffer_days} ${entrada.return_buffer_days === 1 ? "dia" : "dias"} após o retorno`}
+            </p>
+            {entrada.deficit_qty > 0 && <p className="text-xs font-semibold text-warning-soft-foreground">
+              {entrada.deficit_qty === 1 ? "Falta 1 unidade" : `Faltam ${numberFormatter.format(entrada.deficit_qty)} unidades`} para esta edição.
+            </p>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function ItemCard({
+  fotosLidas = true,
+  stockId = ORIGINAL_STOCK_ID,
   item,
   caixas,
+  avisoDasCaixas,
   rotuloDaCaixaParada,
   onOcupar,
 }: {
+  stockId?: string;
+  fotosLidas?: boolean;
   item: StockItem;
-  caixas: CaixaParada[];
+  caixas: CaixaParada[] | undefined;
+  avisoDasCaixas?: ReactNode;
   rotuloDaCaixaParada: string;
   /** As fotos sobem ou se registram: quem mostra a ficha não a fecha. */
   onOcupar?: (ocupada: boolean) => void;
@@ -787,8 +874,7 @@ export function ItemCard({
   // O item guardado em caixa se acerta pela contagem por caixa, que grava a caixa e a prateleira juntas: "Contar em …"
   // é a ação principal, e o lançamento manual ("Ajustar saldo"), que não toca a caixa, fica só para o item sem caixa
   // guardada (23/11/2026).
-  const emCaixa = caixas.length > 0;
-  const photoWriter = canAddItemPhotos(role);
+  const photoWriter = canAddItemPhotos(role) && fotosLidas;
   // Contar é de quem opera o armazém; o suporte só consulta a ficha.
   const warehouseWriter = canOperateWarehouse(role);
   // Abrir a guarda do saldo parado numa área é da coordenação (parte 7e).
@@ -804,17 +890,17 @@ export function ItemCard({
   // As datas de entrada por prateleira (FIFO por data, parte 6): enquanto não
   // chegam, ou se a leitura falha, "Onde está" mostra só as quantidades.
   const datas = useQuery({
-    queryKey: ["stock-dates", customerCode, item.skuCode],
-    queryFn: () => buscarDatasDaFicha(customerCode, item.skuCode),
+    queryKey: ["stock-dates", customerCode, stockId, item.skuCode],
+    queryFn: () => buscarDatasDaFicha(customerCode, item.skuCode, stockId),
     enabled: Boolean(customerCode && item.skuCode),
     staleTime: 60_000,
   });
 
   const movements = useQuery({
-    queryKey: ["movements", "item", item.skuCode],
+    queryKey: ["movements", "item", customerCode, stockId, item.skuCode],
     queryFn: () =>
       fetchJson<{ items: MovementRow[] }>(
-        `/api/movements?cod_sku=${encodeURIComponent(item.skuCode)}&limit=5`,
+        `/api/movements?${new URLSearchParams({cod_sku:item.skuCode,customer_code:customerCode,stock_id:stockId,limit:"5"})}`,
       ),
     enabled: Boolean(item.skuCode),
   });
@@ -904,7 +990,7 @@ export function ItemCard({
           {photo ? (
             <img src={photo} alt={item.name} className="size-24 rounded-2xl bg-muted object-cover" />
           ) : (
-            <Thumb item={item} size="lg" />
+            <Thumb item={item} size="lg" fotosLidas={fotosLidas} />
           )}
           {item.photos.length > 1 ? (
             <div className="flex max-w-full flex-wrap gap-1">
@@ -981,7 +1067,7 @@ export function ItemCard({
                   onManage={(change) => savePhotoChange("/api/catalog/photos/manage", change)} />
               </div> : null}
             </>
-          ) : item.photos.length === 0 ? (
+          ) : fotosLidas && item.photos.length === 0 ? (
             <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
               <ImageOff className="size-3.5" /> Sem foto
             </p>
@@ -1010,6 +1096,7 @@ export function ItemCard({
           ) : null}
         </div>
 
+        <AgendaDoItem agendamentos={item.agendamentos} />
         <SecaoOndeEsta
           locations={item.locations}
           locais={datas.data ?? null}
@@ -1029,7 +1116,8 @@ export function ItemCard({
           codigo={[item.skuCode, item.clientCode].filter(Boolean).join(" · ")}
         />
 
-        <SecaoDoGiro giro={item.giro} caixas={caixas} rotuloDaCaixaParada={rotuloDaCaixaParada} />
+        <SecaoDoGiro giro={item.giro} caixas={caixas ?? []} rotuloDaCaixaParada={rotuloDaCaixaParada} />
+        {caixas === undefined && (avisoDasCaixas ?? <CarregandoNaRegiao rotulo="Carregando caixas…" />)}
 
         {item.reserved > 0 ? (
           <Section title="Reservado">
@@ -1062,7 +1150,7 @@ export function ItemCard({
       {warehouseWriter ? (
         <div className="mt-auto flex flex-wrap gap-2 border-t border-border/60 bg-muted/20 p-4">
           <Button asChild className={cn(!catalogWriter && "w-full")}>
-            <Link href={contar.href}>
+            <Link href={stockHref(contar.href, customerCode, stockId)}>
               <ClipboardCheck className="size-4" />
               {contar.rotulo}
             </Link>
@@ -1078,8 +1166,9 @@ export function ItemCard({
                   </Button>
                 }
               />
-              {!emCaixa ? (
+              {caixas?.length === 0 ? (
                 <MovementModal
+                  stockId={stockId}
                   defaultSku={item.skuCode}
                   trigger={
                     <Button type="button" variant="outline">
@@ -1111,9 +1200,10 @@ export function ItemCard({
 
 /** O giro do item e as caixas dele, com os dias parado de cada uma (parte 5.4c). */
 /** As datas de entrada por prateleira do item do cliente ativo, pelo getStockDates. */
-export async function buscarDatasDaFicha(customerCode: string, skuCode: string): Promise<LocalComDatas[]> {
+export async function buscarDatasDaFicha(customerCode: string, skuCode: string, stockId?: string): Promise<LocalComDatas[]> {
   const resposta = await fetch(
     `/api/warehouse/stock-dates/${encodeURIComponent(customerCode)}/${encodeURIComponent(skuCode)}`,
+    stockId ? { headers: { "x-stock-id": stockId } } : undefined,
   );
   if (!resposta.ok) throw new Error("Não consegui carregar as datas de entrada.");
   const corpo = (await resposta.json()) as { locais?: unknown };

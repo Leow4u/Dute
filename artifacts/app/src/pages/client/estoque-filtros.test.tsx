@@ -244,7 +244,7 @@ describe("filtros do catálogo do portal", () => {
 
   it("o pedido abre pelo cabeçalho, separado das ferramentas de resultado e de filtro", async () => {
     await abrir();
-    const abrirPedido = document.querySelector<HTMLButtonElement>('[aria-label^="Abrir pedido de abastecimento"]')!;
+    const abrirPedido = document.querySelector<HTMLButtonElement>('[aria-label^="Abrir pedido com "]')!;
     expect(abrirPedido).not.toBeNull();
     expect(abrirPedido.closest('[data-testid="stock-toolbar"], [data-testid="stock-results-toolbar"]')).toBeNull();
     await clicar(abrirPedido);

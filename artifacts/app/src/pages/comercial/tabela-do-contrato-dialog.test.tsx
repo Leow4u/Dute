@@ -46,7 +46,7 @@ describe("adicionar tabela ao contrato", () => {
     const html = renderToStaticMarkup(<CamposDaTabela form={formDaTabela()} ocupado={false} onForm={noop} onAdicionar={noop} />);
     expect(textosDaTela(html)).toEqual([
       "Nome", "Código da tabela (opcional)", "Variante", "Início (opcional)", "Fim (opcional)", "Itens", "Item 1",
-      "Código", "Descrição", "Unidade", "Preço unitário", "Remover item 1", "Adicionar item",
+      "Código", "Descrição", "Categoria (opcional)", "Item (opcional)", "Serviço (opcional)", "Unidade", "Preço unitário", "Remover item 1", "Adicionar item",
     ]);
     expect(await violacoesDeAcessibilidade(html)).toEqual([]);
   });
@@ -65,7 +65,7 @@ describe("adicionar tabela ao contrato", () => {
     clicar("Salvar tabela");
     expect(salvar).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       nome: "Serviços 2026", vigenteDe: "", vigenteAte: "",
-      itens: [{ chave: "2", codigo: "3.05", descricao: "Transporte de cadeira", unidade: "UN", preco: "12,3456" }],
+      itens: [{ chave: "2", codigo: "3.05", descricao: "Transporte de cadeira", unidade: "UN", preco: "12,3456", categoria: "", item: "", servico: "" }],
     }));
   });
 

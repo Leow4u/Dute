@@ -1,3 +1,9 @@
+import { explicitDestination, isOrderPurpose, type OrderPurpose } from "../api/shared/order-destination.js";
+import { requestFreightFields, requestFreightIssue } from "./request-freight-fields.js";
+import { assertFreightCancellationOpen } from "./order-freight.js";
+import { createLocalShipment, replenishmentRef } from "./local-replenishment-shipping.js";
+import { assertStockAccess, DEFAULT_STOCK_ID, readCustomerStock, stockIdOf } from "./customer-stocks.js";
+import { assertLegacyStockWritable } from "./furniture-legacy.js";
 import { createHash, randomUUID } from "node:crypto";
 import {
   commitRequestNumber,
@@ -94,6 +100,7 @@ import {
 import { problemaDaQuantidadeContada } from "./cycle-count-input.js";
 import {
   FieldValue,
+  Timestamp,
   type DocumentData,
   type DocumentReference,
   type DocumentSnapshot,
@@ -153,6 +160,8 @@ const collections = {
 } as const;
 
 export type OperationalActor = {
+  /** Pessoa que delegou a chave pessoal; a trilha mantém a identidade da chave em uid. */
+  stockAccessUid?: string;
   uid: string;
   email?: string;
   role: string;
@@ -161,6 +170,7 @@ export type OperationalActor = {
 };
 
 export type OperationalRequestItem = {
+  stock_id?: string;
   line_number?: number;
   sku_code?: string;
   client_item_code?: string;
@@ -181,6 +191,10 @@ export type OperationalRequestItem = {
 };
 
 export type CreateOperationalRequestInput = {
+  stock_id?: string;
+  order_purpose?: OrderPurpose;
+  destination_state?: string;
+  destination_postal_code?: string;
   type: string;
   priority: string;
   title?: string;
@@ -204,6 +218,7 @@ export type CreateOperationalRequestInput = {
 };
 
 export type CreateInboundReceiptInput = {
+  stock_id?: string;
   customer_code: string;
   supplier?: string;
   invoice_number?: string;
@@ -227,18 +242,22 @@ export type UpdateInboundReceiptConferenceInput = {
   receipt_id: string;
   expected_status?: string;
   idempotency_key: string;
+  confirmed_box_count?: number | null;
   lines: Array<{
     inbound_item_id: string;
     received_qty: number;
     location_id?: string;
     unit_cost?: number;
     notes?: string;
+    /** Objeto enviado para esta linha durante a conferência. */
+    photo_storage_path?: string;
     /** Código lido na etiqueta, para linha avisada com "código a definir". */
     client_item_code?: string;
   }>;
 };
 
 export type CreateReturnReceiptInput = {
+  stock_id?: string;
   customer_code: string;
   source?: string;
   reference?: string;
@@ -340,6 +359,7 @@ export type AdvanceOperationalTaskInput = {
 };
 
 export type CreateInventoryMovementInput = {
+  stock_id?: string;
   type: "ENTRADA" | "SAIDA";
   quantity: number;
   customer_code: string;
@@ -355,6 +375,7 @@ export type CreateInventoryMovementInput = {
 };
 
 export type RecordCycleCountInput = {
+  stock_id?: string;
   mode?: "cycle" | "opening";
   session_id?: string;
   customer_code: string;
@@ -407,6 +428,8 @@ export type RemoveOpeningInventoryLineInput = {
 };
 
 export type OperationalEventInput = {
+  stock_id?: string;
+  stock_name?: string;
   type: string;
   title: string;
   description?: string;
@@ -525,6 +548,23 @@ function normalizedIdentity(value: unknown) {
     .replace(/\s+/g, " ");
 }
 
+/** A chave histórica permanece válida para o estoque original. O código impresso
+ * do cliente continua em cod_cliente; o estoque adicional tem seu próprio cadastro. */
+export function stockClientCodeKey(customerCode: string, stockId: string, clientCode: string) {
+  const code = normalizedIdentity(clientCode);
+  return stockId === DEFAULT_STOCK_ID ? code : `prod_stock_${digest([customerCode, stockId, code])}`;
+}
+
+export function stockProductId(customerCode: string, stockId: string, clientCode: string) {
+  return safeDocId(stockClientCodeKey(customerCode, stockId, clientCode));
+}
+
+function assertCatalogStock(stockId: string, records: Array<DocumentData | undefined>) {
+  if (records.some(record => record && stockIdOf(record) !== stockId)) {
+    throw new HttpsError("failed-precondition", "O SKU pertence a outro estoque.");
+  }
+}
+
 function number(value: unknown) {
   const parsed = Number(value ?? 0);
   return Number.isFinite(parsed) ? parsed : 0;
@@ -621,6 +661,8 @@ export function createEvent(
     entity_type: input.entity_type,
     entity_id: input.entity_id,
     customer_code: input.customer_code,
+    stock_id: input.stock_id,
+    stock_name: input.stock_name,
     customer_name: input.customer_name,
     payload: compactValue(input.payload ?? {}),
     occurred_at: input.occurred_at ?? new Date().toISOString(),
@@ -647,6 +689,8 @@ export function createEvent(
         title: input.title,
         description: input.description,
         customer_code: input.customer_code,
+        stock_id: input.stock_id,
+        stock_name: input.stock_name,
         entity_type: input.entity_type,
         entity_id: input.entity_id,
         source: "functions_event",
@@ -797,6 +841,7 @@ async function pendingNewSkuFor(
   customerCode: string,
   clientCode: string,
   assignedHere: Map<string, string>,
+  stockId: string,
 ): Promise<string | undefined> {
   const here = assignedHere.get(clientCode);
   if (here) return here;
@@ -806,11 +851,10 @@ async function pendingNewSkuFor(
       .collection(collections.inboundItems)
       .where("customer_code", "==", customerCode)
       .where("client_item_code", "==", clientCode)
-      .where("product_registration", "==", "new")
-      .limit(20),
+      .where("product_registration", "==", "new"),
   );
   const skuCodes = [
-    ...new Set(pending.map((row) => normalizedIdentity(row.data.sku_code)).filter(Boolean)),
+    ...new Set(pending.filter(row => stockIdOf(row.data) === stockId).map((row) => normalizedIdentity(row.data.sku_code)).filter(Boolean)),
   ];
   if (skuCodes.length > 1) {
     throw new HttpsError(
@@ -833,10 +877,11 @@ async function archivedOwnSkuFor(
   db: Firestore,
   customerCode: string,
   clientCode: string,
+  stockId: string,
 ): Promise<string> {
   const rows = await readRows(
     transaction,
-    db.collection(collections.skus).where("cod_cliente_key", "==", clientCode),
+    db.collection(collections.skus).where("cod_cliente_key", "==", stockClientCodeKey(customerCode, stockId, clientCode)),
   );
   const archivedOwn =
     rows.length > 0 &&
@@ -857,6 +902,13 @@ export function skuBalancesQuery(
     .collection(collections.stockBalances)
     .where("customer_code", "==", customerCode)
     .where("sku_code", "==", skuCode);
+}
+
+/** Um SKU físico novo pertence a um único estoque; documentos legados são do STORE. */
+function assertRowsInStock(rows: Row[], stockId: string) {
+  if (rows.some((row) => stockIdOf(row.data) !== stockId)) {
+    throw new HttpsError("failed-precondition", "Vínculo de estoque inconsistente para um dos itens da operação.");
+  }
 }
 
 export function assertSingleBalance(rows: Row[], skuCode: string, locationId: string) {
@@ -1047,6 +1099,7 @@ export function updateClientInventory(
   db: Firestore,
   input: {
     customerCode: string;
+    stockId?: string;
     skuCode: string;
     clientItemCode?: string;
     productName?: string;
@@ -1070,6 +1123,7 @@ export function updateClientInventory(
     .collection(collections.clientInventory)
     .doc(clientScopedInventoryId(input.customerCode, input.skuCode));
   rememberCatalogPrice(transaction, db, {
+    stockId: input.stockId,
     customerCode: input.customerCode,
     skuCode: input.skuCode,
     itemCode: input.clientItemCode,
@@ -1081,6 +1135,7 @@ export function updateClientInventory(
     compact({
       id: ref.id,
       customer_code: input.customerCode,
+      stock_id: input.stockId,
       sku_code: input.skuCode,
       client_item_code: input.clientItemCode,
       product_name: input.productName ?? input.skuCode,
@@ -1114,6 +1169,7 @@ function setClientInventorySnapshot(
   db: Firestore,
   input: {
     customerCode: string;
+    stockId?: string;
     skuCode: string;
     clientItemCode?: string;
     productName?: string;
@@ -1137,6 +1193,7 @@ function setClientInventorySnapshot(
   // Sem o custo (o pedido do portal não leva, e o saldo não guarda), o valor
   // gravado fica como está: qty × 0 zerava o valor da mercadoria do SKU.
   rememberCatalogPrice(transaction, db, {
+    stockId: input.stockId,
     customerCode: input.customerCode,
     skuCode: input.skuCode,
     itemCode: input.clientItemCode,
@@ -1148,6 +1205,7 @@ function setClientInventorySnapshot(
     compact({
       id: ref.id,
       customer_code: input.customerCode,
+      stock_id: input.stockId,
       sku_code: input.skuCode,
       client_item_code: input.clientItemCode,
       product_name: input.productName ?? input.skuCode,
@@ -1211,6 +1269,7 @@ export async function refreshClientInventorySplitTransaction(
     const customerCode = text(data.customer_code);
     const skuCode = text(data.sku_code);
     if (!customerCode || !skuCode) return "same";
+    await assertLegacyStockWritable(transaction, db, customerCode);
     const rows = await readRows(
       transaction,
       skuBalancesQuery(db, customerCode, skuCode),
@@ -1231,7 +1290,16 @@ export async function refreshClientInventorySplitTransaction(
   });
 }
 
+function catalogPhotos(...rows: (DocumentData | undefined)[]): string[] {
+  const urls = rows.flatMap(row => row
+    ? [text(row.primary_photo_url), ...stringList(row.photo_urls), text(row.photo_url || row.image_url)].filter(Boolean)
+    : []);
+  return [...new Set(urls)];
+}
+
 export type CatalogAggregateTarget = {
+  photoUrls?: string[];
+  photoPaths?: string[];
   productRef?: DocumentReference<DocumentData>;
   skuRef?: DocumentReference<DocumentData>;
 };
@@ -1248,52 +1316,48 @@ export async function resolveCatalogAggregateTargets(
   db: Firestore,
   skuCode: string,
   clientItemCode?: string,
+  scope?: { customerCode: string; stockId: string },
 ): Promise<CatalogAggregateTarget> {
   const normalizedSku = normalizedIdentity(skuCode);
   if (!normalizedSku) return {};
   const rawSku = text(skuCode);
-  const skuDirectRef = db.collection(collections.skus).doc(safeDocId(normalizedSku));
-  const clientKey = normalizedIdentity(clientItemCode ?? "");
-  const rawClient = text(clientItemCode ?? "");
-  const productDirectRef = clientKey
-    ? db.collection(collections.products).doc(safeDocId(clientKey))
-    : undefined;
-  // Mesmas consultas de identidade usadas por mutateManagedEntity em
-  // index.ts: docs importados (tools/import_btg_firestore.py) têm ids
-  // stable_id() e só carregam cod_btg/sku_code/cod_cliente crus, sem os
-  // campos *_key normalizados.
-  const skuQueries = [
-    db.collection(collections.skus).where("sku_code_key", "==", normalizedSku),
-    db.collection(collections.skus).where("cod_btg", "==", rawSku),
-    db.collection(collections.skus).where("sku_code", "==", rawSku),
-  ];
-  const productQueries = clientKey
-    ? [
-        db
-          .collection(collections.products)
-          .where("cod_cliente_key", "==", clientKey),
-        db.collection(collections.products).where("cod_cliente", "==", rawClient),
-      ]
-    : [];
-  const [skuSnapshot, productSnapshot, skuRowSets, productRowSets] =
-    await Promise.all([
-      transaction.get(skuDirectRef),
-      productDirectRef
-        ? transaction.get(productDirectRef)
-        : Promise.resolve(undefined),
-      Promise.all(
-        skuQueries.map((query) => readRows(transaction, query.limit(2))),
-      ),
-      Promise.all(
-        productQueries.map((query) => readRows(transaction, query.limit(2))),
-      ),
-    ]);
-  const skuRowRef = skuRowSets.find((rows) => rows.length > 0)?.[0]?.ref;
-  const productRowRef = productRowSets.find((rows) => rows.length > 0)?.[0]?.ref;
-  return {
-    skuRef: skuSnapshot.exists ? skuDirectRef : skuRowRef,
-    productRef: productSnapshot?.exists ? productDirectRef : productRowRef,
+  const skus = db.collection(collections.skus);
+  const [directSku, ...matches] = await Promise.all([
+    transaction.get(skus.doc(safeDocId(normalizedSku))),
+    ...([["sku_code_key", normalizedSku], ["cod_btg", rawSku], ["sku_code", rawSku]] as const).map(
+      ([field, value]) => transaction.get(skus.where(field, "==", value).limit(2)),
+    ),
+  ] as const);
+  const sku = directSku.exists ? directSku : matches.flatMap((match) => match.docs)[0];
+  const skuData = sku?.data();
+  const checkScope = (record: DocumentData | undefined) => {
+    if (!scope || !record) return;
+    assertCatalogOwnedBy(scope.customerCode, [record], `O SKU ${skuCode}`);
+    assertCatalogStock(scope.stockId, [record]);
   };
+  checkScope(skuData);
+  // O código físico identifica o SKU; usa o código externo cadastrado para
+  // atualizar o produto certo, mesmo se o cliente mandou uma descrição antiga.
+  const clientCode = normalizedIdentity(skuData?.cod_cliente || clientItemCode);
+  const targets = (productRef?: DocumentReference, product?: DocumentData) => ({
+    skuRef: sku?.ref, productRef, photoUrls: catalogPhotos(skuData, product),
+    photoPaths: [...new Set([...stringList(skuData?.photo_storage_paths), ...stringList(product?.photo_storage_paths)])],
+  });
+  if (!clientCode) return targets();
+  const customerCode = scope?.customerCode ?? (text(skuData?.customer_code) || LEGACY_CUSTOMER_CODE);
+  const stockId = scope?.stockId ?? stockIdOf(skuData ?? {});
+  const products = db.collection(collections.products);
+  const direct = await transaction.get(products.doc(stockProductId(customerCode, stockId, clientCode)));
+  checkScope(direct.data());
+  if (direct.exists || stockId !== DEFAULT_STOCK_ID) return targets(direct.exists ? direct.ref : undefined, direct.data());
+  // Produtos importados do STORE podem ter ID gerado e apenas o código cru.
+  const legacy = await Promise.all([
+    readRows(transaction, products.where("cod_cliente_key", "==", clientCode)),
+    readRows(transaction, products.where("cod_cliente", "==", text(skuData?.cod_cliente || clientItemCode))),
+  ]);
+  const product = legacy.flat().find((row) => stockIdOf(row.data) === DEFAULT_STOCK_ID);
+  checkScope(product?.data);
+  return targets(product?.ref, product?.data);
 }
 
 /**
@@ -1383,6 +1447,7 @@ export function createMovement(
     type: "ENTRADA" | "SAIDA";
     quantity: number;
     customerCode: string;
+    stockId?: string;
     skuCode: string;
     clientItemCode?: string;
     productName?: string;
@@ -1410,6 +1475,7 @@ export function createMovement(
       quantity: input.quantity,
       qtde: input.quantity,
       customer_code: input.customerCode,
+      stock_id: input.stockId,
       cod_cliente: input.customerCode,
       sku_code: input.skuCode,
       cod_sku: input.skuCode,
@@ -1462,6 +1528,7 @@ export async function createInventoryMovementTransaction(
   const operationRef = db.collection(collections.operations).doc(operationId);
 
   return db.runTransaction(async (transaction) => {
+    await assertLegacyStockWritable(transaction, db, customerCode);
     const operationSnapshot = await transaction.get(operationRef);
     const previous = operationResult<Record<string, unknown>>(
       operationSnapshot,
@@ -1470,6 +1537,7 @@ export async function createInventoryMovementTransaction(
     if (previous) return previous;
 
     await assertInventoryOperationsEnabled(transaction, db);
+    const stock = await readCustomerStock(transaction, db, customerCode, input.stock_id);
 
     const balanceRows = await readRows(
       transaction,
@@ -1487,6 +1555,7 @@ export async function createInventoryMovementTransaction(
       skuBalancesQuery(db, customerCode, skuCode),
     );
 
+    assertRowsInStock(skuRows, stock.stock_id);
     const balanceRow = balanceRows[0];
     const beforeOnHand = number(balanceRow?.data.qty_on_hand);
     const beforeReserved = number(balanceRow?.data.qty_reserved);
@@ -1499,7 +1568,7 @@ export async function createInventoryMovementTransaction(
     }
 
     const sourceArea = areaDePassagem(locationId);
-    if (input.type === "SAIDA" && eventPeriodsEnabled() && sourceArea !== "RECEBIMENTO") {
+    if (input.type === "SAIDA" && stock.stock_id === DEFAULT_STOCK_ID && eventPeriodsEnabled() && sourceArea !== "RECEBIMENTO") {
       await checkPermanentAvailability(transaction, db, customerCode, skuCode, quantity, skuRows, sourceArea === "EXPEDICAO" ? quantity : 0);
     }
 
@@ -1510,6 +1579,7 @@ export async function createInventoryMovementTransaction(
       text(input.client_item_code) ||
         text(balanceRow?.data.client_item_code) ||
         undefined,
+      {customerCode, stockId: stock.stock_id},
     );
     // A movimentação é de um item do cadastro do cliente: o SKU não se
     // digita (nasce no Receber ou na Contagem) e o saldo de um cliente não
@@ -1532,12 +1602,15 @@ export async function createInventoryMovementTransaction(
       `O SKU ${skuCode}`,
     );
 
+    assertCatalogStock(stock.stock_id, [catalogSku?.data(), catalogProduct?.data(), ...skuRows.map(r => r.data)]);
     const delta = input.type === "ENTRADA" ? quantity : -quantity;
     const afterOnHand = beforeOnHand + delta;
     const balanceId =
       balanceRow?.id ??
       safeDocId(`bal_${customerCode}__${skuCode}__${locationId}`);
     const balancePayload = compact({
+      stock_id: stock.stock_id,
+      stock_name: stock.name,
       id: balanceId,
       customer_code: customerCode,
       sku_code: skuCode,
@@ -1588,6 +1661,7 @@ export async function createInventoryMovementTransaction(
         type: input.type,
         quantity,
         customerCode,
+        stockId: stock.stock_id,
         skuCode,
         clientItemCode: text(input.client_item_code) || undefined,
         productName: text(input.product_name) || undefined,
@@ -1606,6 +1680,7 @@ export async function createInventoryMovementTransaction(
     );
 
     updateClientInventory(transaction, db, {
+      stockId: stock.stock_id,
       customerCode,
       skuCode,
       clientItemCode: text(input.client_item_code) || undefined,
@@ -1719,6 +1794,7 @@ export async function createOpeningInventorySessionTransaction(
     .doc(sessionId);
 
   return db.runTransaction(async (transaction) => {
+    await assertLegacyStockWritable(transaction, db, customerCode);
     const [operationSnapshot, sessionSnapshot] = await Promise.all([
       transaction.get(operationRef),
       transaction.get(sessionRef),
@@ -1871,6 +1947,7 @@ export async function completeOpeningInventorySessionTransaction(
     .doc(sessionId);
 
   return db.runTransaction(async (transaction) => {
+    await assertLegacyStockWritable(transaction, db, customerCode);
     const [operationSnapshot, sessionSnapshot] = await Promise.all([
       transaction.get(operationRef),
       transaction.get(sessionRef),
@@ -2000,6 +2077,9 @@ export async function recordCycleCountTransaction(
 ) {
   const mode = input.mode === "opening" ? "opening" : "cycle";
   const customerCode = text(input.customer_code);
+  if (mode === "opening" && stockIdOf(input) !== DEFAULT_STOCK_ID) {
+    throw new HttpsError("failed-precondition", "O inventário de abertura pertence ao estoque original do cliente.");
+  }
   // Produto novo na abertura: o SKU é gerado na sigla do cliente dentro da
   // transação (domain/catalog-codes.ts); o que vier digitado é ignorado.
   const generatesSku =
@@ -2074,6 +2154,7 @@ export async function recordCycleCountTransaction(
   const operationRef = db.collection(collections.operations).doc(operationId);
 
   return db.runTransaction(async (transaction) => {
+    await assertLegacyStockWritable(transaction, db, customerCode);
     const operationSnapshot = await transaction.get(operationRef);
     const previous = operationResult<Record<string, unknown>>(
       operationSnapshot,
@@ -2122,7 +2203,7 @@ export async function recordCycleCountTransaction(
     let skuAllocator: SkuAllocator | undefined;
     let skuCode = requestedSku;
     if (generatesSku) {
-      const clientKey = normalizedIdentity(input.client_item_code);
+      const clientKey = stockClientCodeKey(customerCode, DEFAULT_STOCK_ID, text(input.client_item_code));
       const sameClientCode = clientKey
         ? await readRows(
             transaction,
@@ -2175,6 +2256,7 @@ export async function recordCycleCountTransaction(
           ),
         );
       const lookupClientCode = normalizedIdentity(input.client_item_code || skuCode);
+      const lookupKey = stockClientCodeKey(customerCode, DEFAULT_STOCK_ID, lookupClientCode);
       const [
         sessionSnapshot,
         lineSnapshot,
@@ -2190,19 +2272,20 @@ export async function recordCycleCountTransaction(
             transaction,
             db
               .collection(collections.products)
-              .where("cod_cliente_key", "==", lookupClientCode),
+              .where("cod_cliente_key", "==", lookupKey),
           ),
           readRows(
             transaction,
             db
               .collection(collections.skus)
-              .where("cod_cliente_key", "==", lookupClientCode),
+              .where("cod_cliente_key", "==", lookupKey),
           ),
           transaction.get(
-            db.collection(collections.products).doc(safeDocId(lookupClientCode)),
+            db.collection(collections.products).doc(stockProductId(customerCode, DEFAULT_STOCK_ID, lookupClientCode)),
           ),
           transaction.get(db.collection(collections.skus).doc(safeDocId(skuCode))),
         ]);
+      assertCatalogStock(DEFAULT_STOCK_ID, [sessionSnapshot.data(), skuSnapshot.data(), productSnapshot.data(), ...foundProducts.map(row => row.data), ...foundSkus.map(row => row.data)]);
       // Caixa: precisa existir, ser do cliente e estar guardada nesta posição.
       boxRef = boxCode ? db.collection("warehouse_boxes").doc(boxCode) : undefined;
       const boxSnapshot = boxRef ? await transaction.get(boxRef) : undefined;
@@ -2214,6 +2297,7 @@ export async function recordCycleCountTransaction(
             `Caixa ${boxCode} não encontrada. Crie a caixa antes de lançar o produto.`,
           );
         }
+        assertCatalogStock(DEFAULT_STOCK_ID, [boxData]);
         if (text(boxData.customer_code) !== customerCode) {
           throw new HttpsError("permission-denied", "A caixa pertence a outro cliente.");
         }
@@ -2271,6 +2355,10 @@ export async function recordCycleCountTransaction(
             db.collection(CATALOG_PRICES).doc(catalogPriceId(customerCode, skuCode)),
           )
         : undefined;
+    const stockId = input.stock_id ?? (mode === "opening" ? DEFAULT_STOCK_ID : stockIdOf(balanceRows[0]?.data));
+    const stock = await readCustomerStock(transaction, db, customerCode, stockId);
+    assertRowsInStock(balanceRows, stock.stock_id);
+    if (catalogPriceSnapshot?.exists && stockIdOf(catalogPriceSnapshot.data()) !== stock.stock_id) throw new HttpsError("failed-precondition", "O preço do SKU pertence a outro estoque.");
     if (balanceRows.length > 1) {
       throw new HttpsError(
         "failed-precondition",
@@ -2372,13 +2460,13 @@ export async function recordCycleCountTransaction(
     // (o total sem divergência, e o disponível e o em recebimento sempre);
     // com ajuste em modo cíclico, os agregados de catálogo precisam ser
     // localizados.
-    const projectedDelta = nextOnHand - beforeOnHand;
     let cycleCatalogTargets: CatalogAggregateTarget = {};
     const aggregateBalanceRows = await readRows(
       transaction,
       skuBalancesQuery(db, customerCode, skuCode),
     );
-    if (projectedDelta !== 0 && mode === "cycle") {
+    assertRowsInStock(aggregateBalanceRows, stock.stock_id);
+    if (mode === "cycle") {
       cycleCatalogTargets = await resolveCatalogAggregateTargets(
         transaction,
         db,
@@ -2386,6 +2474,7 @@ export async function recordCycleCountTransaction(
         normalizedIdentity(input.client_item_code) ||
           normalizedIdentity(balanceRow.data.client_item_code) ||
           undefined,
+        { customerCode, stockId: stock.stock_id },
       );
     }
 
@@ -2513,6 +2602,7 @@ export async function recordCycleCountTransaction(
           customerCode,
           requestedClientItemCode,
           catalogSkus.map(catalogSkuCode),
+          stock.stock_id,
         );
         if (
           clientCodeRelease({
@@ -2685,7 +2775,7 @@ export async function recordCycleCountTransaction(
     // Produto novo grava no id canônico e apaga o cartão solto (outro id,
     // mesmo código do cliente). Arquivado ou não, cartão solto com saldo no
     // cadastro ou no ledger não sai: o saldo ficaria sem cadastro.
-    const productId = safeDocId(clientItemCode || skuCode);
+    const productId = stockProductId(customerCode, stock.stock_id, clientItemCode || skuCode);
     const skuId = safeDocId(skuCode);
     const strayCatalogRows =
       mode === "opening" && wantsNewProduct
@@ -2701,6 +2791,7 @@ export async function recordCycleCountTransaction(
         customerCode,
         requestedClientItemCode,
         strayCatalogRows.map((row) => catalogSkuCode(row.data)),
+        stock.stock_id,
       );
       if (
         [...strayCatalogRows.map((row) => row.data), ...strayBalances].some(
@@ -2720,8 +2811,10 @@ export async function recordCycleCountTransaction(
     if (mode === "opening" && openingSessionRef && openingLineRef) {
       const catalogPayload = compact({
         customer_code: customerCode,
+        stock_id: stock.stock_id,
+        stock_name: stock.name,
         cod_cliente: clientItemCode,
-        cod_cliente_key: normalizedIdentity(clientItemCode),
+        cod_cliente_key: stockClientCodeKey(customerCode, stock.stock_id, clientItemCode || skuCode),
         produto: productName,
         category,
         categoria: category,
@@ -2748,6 +2841,7 @@ export async function recordCycleCountTransaction(
         updated_at: FieldValue.serverTimestamp(),
       });
       rememberCatalogPrice(transaction, db, {
+        stockId: stock.stock_id,
         customerCode,
         skuCode,
         itemCode: clientItemCode,
@@ -2786,7 +2880,7 @@ export async function recordCycleCountTransaction(
           productRows[0]?.ref ??
             db
               .collection(collections.products)
-              .doc(safeDocId(requestedClientItemCode)),
+              .doc(stockProductId(customerCode, stock.stock_id, requestedClientItemCode)),
           {
             ...catalogPayload,
             estoque_btg: FieldValue.increment(countedQty),
@@ -2818,6 +2912,8 @@ export async function recordCycleCountTransaction(
           id: openingLineRef.id,
           session_id: sessionId,
           customer_code: customerCode,
+          stock_id: stock.stock_id,
+          stock_name: stock.name,
           sku_code: skuCode,
           client_item_code: clientItemCode,
           product_name: productName,
@@ -2869,6 +2965,8 @@ export async function recordCycleCountTransaction(
     const balancePayload = compact({
       id: balanceRow.id,
       customer_code: customerCode,
+      stock_id: stock.stock_id,
+      stock_name: stock.name,
       sku_code: skuCode,
       client_item_code: clientItemCode,
       product_name: productName,
@@ -2907,6 +3005,8 @@ export async function recordCycleCountTransaction(
       compact({
         id: cycleCountId,
         customer_code: customerCode,
+        stock_id: stock.stock_id,
+        stock_name: stock.name,
         sku_code: skuCode,
         client_item_code: clientItemCode,
         product_name: productName,
@@ -2951,6 +3051,7 @@ export async function recordCycleCountTransaction(
           type: movementType,
           quantity: adjustmentQty,
           customerCode,
+          stockId: stock.stock_id,
           skuCode,
           clientItemCode,
             productName,
@@ -2973,6 +3074,7 @@ export async function recordCycleCountTransaction(
 
       updateClientInventory(transaction, db, {
         customerCode,
+        stockId: stock.stock_id,
         skuCode,
         clientItemCode,
         productName,
@@ -3010,6 +3112,7 @@ export async function recordCycleCountTransaction(
       );
       setClientInventorySnapshot(transaction, db, {
         customerCode,
+        stockId: stock.stock_id,
         skuCode,
         clientItemCode,
         productName,
@@ -3060,6 +3163,8 @@ export async function recordCycleCountTransaction(
           mode === "opening" ? "opening_inventory_line" : "cycle_count",
         entity_id: cycleCountId,
         customer_code: customerCode,
+        stock_id: stock.stock_id,
+        stock_name: stock.name,
         payload: {
           cycle_count_id: cycleCountId,
           movement_id: movementIdValue,
@@ -3170,6 +3275,7 @@ export async function moveOpeningInventoryLineTransaction(
   const targetBoxRef = db.collection("warehouse_boxes").doc(targetBoxCode);
 
   return db.runTransaction(async (transaction) => {
+    await assertLegacyStockWritable(transaction, db, customerCode);
     const [receipt, sessionSnapshot, lineSnapshot, targetBoxSnapshot] = await Promise.all([
       transaction.get(operationRef), transaction.get(sessionRef),
       transaction.get(lineRef), transaction.get(targetBoxRef),
@@ -3185,6 +3291,7 @@ export async function moveOpeningInventoryLineTransaction(
     }
     if (!lineSnapshot.exists) throw new HttpsError("not-found", "Linha do inventário não encontrada.");
     const line = lineSnapshot.data() ?? {};
+    assertCatalogStock(DEFAULT_STOCK_ID, [line, sessionSnapshot.data()]);
     if (text(line.customer_code) !== customerCode || text(line.session_id) !== sessionId) {
       throw new HttpsError("permission-denied", "A linha não pertence à sessão informada.");
     }
@@ -3204,9 +3311,11 @@ export async function moveOpeningInventoryLineTransaction(
       readRows(transaction, db.collection(collections.openingInventoryLines).where("session_id", "==", sessionId)),
       readRows(transaction, skuBalancesQuery(db, customerCode, skuCode)),
     ]);
+    assertRowsInStock(balances, DEFAULT_STOCK_ID);
     for (const boxSnapshot of [sourceBoxSnapshot, targetBoxSnapshot]) {
       if (!boxSnapshot.exists) throw new HttpsError("not-found", "Caixa de origem ou destino não encontrada.");
       const box = boxSnapshot.data() ?? {};
+      assertCatalogStock(DEFAULT_STOCK_ID, [box]);
       if (text(box.customer_code) !== customerCode || text(asRecord(box.origin).session_id) !== sessionId) {
         throw new HttpsError("permission-denied", "As duas caixas precisam pertencer ao mesmo cliente e inventário.");
       }
@@ -3376,6 +3485,7 @@ export async function removeOpeningInventoryLineTransaction(
     .doc(openingLineId);
 
   return db.runTransaction(async (transaction) => {
+    await assertLegacyStockWritable(transaction, db, customerCode);
     const [operationSnapshot, sessionSnapshot, lineSnapshot] =
       await Promise.all([
         transaction.get(operationRef),
@@ -3400,6 +3510,7 @@ export async function removeOpeningInventoryLineTransaction(
     }
 
     const line = lineSnapshot.data() ?? {};
+    assertCatalogStock(DEFAULT_STOCK_ID, [line, sessionSnapshot.data()]);
     if (
       text(line.session_id) !== sessionId ||
       text(line.customer_code) !== customerCode
@@ -3426,9 +3537,10 @@ export async function removeOpeningInventoryLineTransaction(
       );
     }
 
+    const catalogKey = stockClientCodeKey(customerCode, DEFAULT_STOCK_ID, clientItemCode);
     const productRef = db
       .collection(collections.products)
-      .doc(safeDocId(clientItemCode));
+      .doc(stockProductId(customerCode, DEFAULT_STOCK_ID, clientItemCode));
     const skuRef = db.collection(collections.skus).doc(safeDocId(skuCode));
     const projectionRef = db
       .collection(collections.clientInventory)
@@ -3449,14 +3561,16 @@ export async function removeOpeningInventoryLineTransaction(
         readRows(transaction, allOpeningLinesQuery),
         readRows(
           transaction,
-          db.collection(collections.products).where("cod_cliente_key", "==", clientItemCode).limit(10),
+          db.collection(collections.products).where("cod_cliente_key", "==", catalogKey).limit(10),
         ),
         readRows(
           transaction,
-          db.collection(collections.skus).where("cod_cliente_key", "==", clientItemCode).limit(10),
+          db.collection(collections.skus).where("cod_cliente_key", "==", catalogKey).limit(10),
         ),
       ]);
     const boxSnapshot = boxRef ? await transaction.get(boxRef) : undefined;
+    assertRowsInStock(balanceRows, DEFAULT_STOCK_ID);
+    assertCatalogStock(DEFAULT_STOCK_ID, [boxSnapshot?.data(), productSnapshot.data(), skuSnapshot.data(), projectionSnapshot.data(), cycleSnapshot.data(), ...productsByCode.map(row => row.data), ...skusByCode.map(row => row.data)]);
     if (boxSnapshot?.get("status") === "committing") {
       throw new HttpsError("failed-precondition", "Retome e finalize a guarda da caixa antes de remover um lançamento confirmado.");
     }
@@ -3791,6 +3905,12 @@ export async function createReturnReceiptTransaction(
   );
 
   return db.runTransaction(async (transaction) => {
+    await assertLegacyStockWritable(transaction, db, customerCode);
+    const stock = await readCustomerStock(transaction, db, customerCode, input.stock_id);
+    const stockFields = { stock_id: stock.stock_id, stock_name: stock.name };
+    if (normalizedItems.some(item => item.stock_id !== undefined && item.stock_id !== stock.stock_id)) {
+      throw new HttpsError("invalid-argument", "Os itens da devolução devem pertencer ao estoque escolhido.");
+    }
     const operationSnapshot = await transaction.get(operationRef);
     const previous = operationResult<Record<string, unknown>>(
       operationSnapshot,
@@ -3803,7 +3923,7 @@ export async function createReturnReceiptTransaction(
     for (const item of normalizedItems) {
       const clientCode = text(item.client_item_code);
       const declaredSku = text(item.sku_code);
-      const [skuRows, productRows, skuCodeSnapshot] = await Promise.all([
+      const [byExternalSku, byExternalProduct, skuCodeSnapshot] = await Promise.all([
         readRows(
           transaction,
           db.collection(collections.skus).where("cod_cliente", "==", clientCode),
@@ -3816,6 +3936,9 @@ export async function createReturnReceiptTransaction(
         ),
         transaction.get(db.collection(collections.skus).doc(safeDocId(declaredSku))),
       ]);
+      const skuRows = byExternalSku.filter(row => stockIdOf(row.data) === stock.stock_id);
+      const productRows = byExternalProduct.filter(row => stockIdOf(row.data) === stock.stock_id);
+      if (skuCodeSnapshot.exists) assertCatalogStock(stock.stock_id, [skuCodeSnapshot.data()]);
       assertCatalogOwnedBy(
         customerCode,
         [...productRows.map((row) => row.data), ...skuRows.map((row) => row.data)],
@@ -3860,6 +3983,7 @@ export async function createReturnReceiptTransaction(
       compact({
         id: returnId,
         customer_code: customerCode,
+        ...stockFields,
         source: text(input.source) || "cliente",
         reference: text(input.reference) || undefined,
         notes: text(input.notes) || undefined,
@@ -3883,6 +4007,7 @@ export async function createReturnReceiptTransaction(
           id: itemId,
           return_id: returnId,
           customer_code: customerCode,
+          ...stockFields,
           line_number: lineNumber,
           sku_code: item.sku_code,
           client_item_code: item.client_item_code,
@@ -3916,6 +4041,7 @@ export async function createReturnReceiptTransaction(
         entity_type: "return",
         entity_id: returnId,
         customer_code: customerCode,
+        ...stockFields,
         payload: {
           return_id: returnId,
           reference: text(input.reference) || undefined,
@@ -4035,7 +4161,10 @@ export async function setReturnDispositionTransaction(
     );
 
     const customerCode = text(item.customer_code);
+    await assertLegacyStockWritable(transaction, db, customerCode);
+    const stockId = stockIdOf(item);
     const skuCode = text(item.sku_code);
+    if (stockIdOf(returnSnapshot.data()) !== stockId) throw new HttpsError("failed-precondition", "O item pertence a outro estoque.");
     const clientItemCode = text(item.client_item_code) || undefined;
     const productName = text(item.product_name) || skuCode;
     const quantity = requiredPositive(item.quantity, "Quantidade devolvida");
@@ -4047,11 +4176,11 @@ export async function setReturnDispositionTransaction(
     let beforeOnHand = 0;
     let afterOnHand = 0;
 
-    const periodRequestId = eventPeriodsEnabled() ? text(item.event_period_request_id) : "";
+    const periodRequestId = stockId === DEFAULT_STOCK_ID && eventPeriodsEnabled() ? text(item.event_period_request_id) : "";
     const commitment = periodRequestId
       ? await transaction.get(eventReservationRef(db, periodRequestId, skuCode))
       : null;
-    if (commitment && (!commitment.exists || commitment.get("customer_code") !== customerCode ||
+    if (commitment && (!commitment.exists || stockIdOf(commitment.data()) !== DEFAULT_STOCK_ID || commitment.get("customer_code") !== customerCode ||
       number(commitment.get("pending_disposition_qty")) < quantity)) {
       throw new HttpsError("failed-precondition", `O retorno de ${skuCode} diverge da reserva do evento.`);
     }
@@ -4073,11 +4202,13 @@ export async function setReturnDispositionTransaction(
         transaction,
         skuBalancesQuery(db, customerCode, skuCode),
       );
+      assertRowsInStock(skuRows, stockId);
       const returnCatalogTargets = await resolveCatalogAggregateTargets(
         transaction,
         db,
         skuCode,
         clientItemCode,
+        { customerCode, stockId },
       );
       beforeOnHand = number(balanceRow?.data.qty_on_hand);
       const beforeReserved = number(balanceRow?.data.qty_reserved);
@@ -4087,6 +4218,7 @@ export async function setReturnDispositionTransaction(
       const balancePayload = compact({
         id: stockBalanceId,
         customer_code: customerCode,
+        stock_id: stockId,
         sku_code: skuCode,
         client_item_code: clientItemCode,
         product_name: productName,
@@ -4120,6 +4252,7 @@ export async function setReturnDispositionTransaction(
         movementIdValue,
         {
           type: "ENTRADA",
+          stockId,
           quantity,
           customerCode,
           skuCode,
@@ -4140,6 +4273,7 @@ export async function setReturnDispositionTransaction(
         actor,
       );
       updateClientInventory(transaction, db, {
+        stockId,
         customerCode,
         skuCode,
         clientItemCode,
@@ -4212,6 +4346,7 @@ export async function setReturnDispositionTransaction(
         entity_type: "return_item",
         entity_id: returnItemId,
         customer_code: customerCode,
+        stock_id: stockId,
         payload: {
           return_id: returnId,
           return_item_id: returnItemId,
@@ -4309,11 +4444,12 @@ function itemsBySku(items: OperationalRequestItem[]) {
   return reservedBySku;
 }
 
-async function readOrderBalances(transaction: Transaction, db: Firestore, customerCode: string, skuCode: string) {
+async function readOrderBalances(transaction: Transaction, db: Firestore, customerCode: string, skuCode: string, stockId: string) {
   const rows = await readRows(
     transaction,
     skuBalancesQuery(db, customerCode, skuCode),
   );
+  assertRowsInStock(rows, stockId);
   const locationIds = rows.map((row) => text(row.data.location_id));
   if (locationIds.some((locationId) => !locationId)) {
     throw new HttpsError(
@@ -4416,7 +4552,7 @@ async function allocatePhysicalStock(
 
 function commitPhysicalStock(
   transaction: Transaction, db: Firestore, customerCode: string, items: OperationalRequestItem[],
-  balanceRowsBySku: Map<string, Row[]>, reservedBalances: ReservedBalances, catalogTargets: Map<string, CatalogAggregateTarget>,
+  balanceRowsBySku: Map<string, Row[]>, reservedBalances: ReservedBalances, catalogTargets: Map<string, CatalogAggregateTarget>, stockId: string,
 ) {
   for (const balance of reservedBalances.values()) {
     const nextReserved = balance.qtyReserved + balance.quantity;
@@ -4440,6 +4576,7 @@ function commitPhysicalStock(
     setClientInventorySnapshot(transaction, db, {
       customerCode,
       skuCode,
+      stockId,
       clientItemCode:
         item.client_item_code ?? text(source.client_item_code) ?? undefined,
       productName:
@@ -4457,8 +4594,8 @@ function commitPhysicalStock(
 
 function createPickLines(
   transaction: Transaction, db: Firestore,
-  { customerCode, orderId, orderNumber, pickTaskId, requestId }: {
-    customerCode: string; orderId: string; orderNumber: string; pickTaskId: string; requestId: string;
+  { customerCode, orderId, orderNumber, pickTaskId, requestId, stockFields }: {
+    customerCode: string; orderId: string; orderNumber: string; pickTaskId: string; requestId: string; stockFields: { stock_id: string; stock_name?: string };
   },
   allocations: StockAllocation[],
 ) {
@@ -4468,6 +4605,7 @@ function createPickLines(
     const lineId = `${safeDocId(orderId)}_${String(lineNumber).padStart(2, "0")}`;
     const common = compact({
       customer_code: customerCode,
+      ...stockFields,
       order_id: orderId,
       order_number: orderNumber,
       line_number: lineNumber,
@@ -4513,6 +4651,7 @@ function createPickLines(
       compact({
         id: `pli_${lineId}`,
         customer_code: customerCode,
+        ...stockFields,
         pick_task_id: pickTaskId,
         order_id: orderId,
         order_number: orderNumber,
@@ -4547,12 +4686,12 @@ async function startScheduledPick(
   for (const [skuCode, item] of grouped) {
     const ref = eventReservationRef(db, request.id, skuCode);
     const stored = (await transaction.get(ref)).data();
-    if (!stored || stored.status !== "scheduled" || stored.quantity !== item.quantity || stored.customer_code !== ids.customerCode) {
+    if (!stored || stockIdOf(request.data) !== DEFAULT_STOCK_ID || stockIdOf(stored) !== DEFAULT_STOCK_ID || stored.status !== "scheduled" || stored.quantity !== item.quantity || stored.customer_code !== ids.customerCode) {
       throw new HttpsError("failed-precondition", `A reserva do evento para ${skuCode} não confere com o pedido.`);
     }
     // Antecipar o início também antecipa o compromisso. Nunca ocupe uma data de outro evento.
     const separationDate = today < stored.separation_date ? today : stored.separation_date;
-    const rows = await readOrderBalances(transaction, db, ids.customerCode, skuCode);
+    const rows = await readOrderBalances(transaction, db, ids.customerCode, skuCode, DEFAULT_STOCK_ID);
     const availability = await readEventAvailability(transaction, db, {
       customerCode: ids.customerCode, skuCode, quantity: item.quantity, freeStock: clientSplit(rows).qty_available,
       freeInExpedition: expeditionFree(rows),
@@ -4567,8 +4706,8 @@ async function startScheduledPick(
   const reserved: ReservedBalances = new Map();
   const allocations: StockAllocation[] = [];
   await allocatePhysicalStock(transaction, db, ids.customerCode, items, balances, reserved, allocations);
-  commitPhysicalStock(transaction, db, ids.customerCode, items, balances, reserved, targets);
-  createPickLines(transaction, db, ids, allocations);
+  commitPhysicalStock(transaction, db, ids.customerCode, items, balances, reserved, targets, DEFAULT_STOCK_ID);
+  createPickLines(transaction, db, { ...ids, stockFields: { stock_id: DEFAULT_STOCK_ID, stock_name: text(request.data.stock_name) || undefined } }, allocations);
   for (const entry of calendar) {
     transaction.update(entry.ref, {
       separation_date: entry.separationDate, physical_qty: entry.quantity, status: "picking", updated_at: FieldValue.serverTimestamp(),
@@ -4603,8 +4742,24 @@ export async function createCustomerRequestInTransaction(
   db: Firestore,
   pedido: CreateOperationalRequestInput,
   actor: OperationalActor,
+  localReplenishment = false,
 ) {
   const kind = requestType(pedido.type);
+  const freightInput = requestFreightFields.safeParse(pedido);
+  if (!freightInput.success) {
+    throw new HttpsError("invalid-argument", requestFreightIssue(freightInput.error.issues[0]?.path[0]) ?? "Confira os dados de entrega.");
+  }
+  const freight = freightInput.data;
+  if ((freight.order_purpose || freight.destination_state || freight.destination_postal_code) && (!kind.outbound || pedido.event_edition_id)) {
+    throw new HttpsError("invalid-argument", "A finalidade, a UF e o CEP de entrega são dados do pedido de saída do estoque.");
+  }
+  // Pedidos antigos conservam os campos ausentes. Nos novos, só aproveite UF/CEP inequívocos do endereço.
+  const address = freight.order_purpose && !localReplenishment ? explicitDestination(pedido.destination) : null;
+  const deliveryFields = {
+    order_purpose: localReplenishment ? "store_replenishment" : freight.order_purpose,
+    destination_state: freight.destination_state ?? address?.state ?? undefined,
+    destination_postal_code: freight.destination_postal_code ?? address?.postal ?? undefined,
+  };
   // O pedido de saída não leva custo: o preço do SKU é a base do ad valorem
   // do faturamento, e quem pede, o cliente inclusive, não o muda. O custo
   // entra pelo recebimento, pela contagem e pelo movimento manual.
@@ -4615,9 +4770,10 @@ export async function createCustomerRequestInTransaction(
   const awaitsEventConfirmation = kind.outbound && !!input.event_edition_id && eventPeriodsEnabled();
   const reserveNow = kind.outbound && !awaitsEventConfirmation;
   const nonce = input.idempotency_key;
-  const requestId = `creq_${digest({ customer: input.customer_code, nonce })}`;
-  const operationId = `op_request_${digest({ customer: input.customer_code, nonce })}`;
-  const inputHash = digest(pedido, 64);
+  const key = { customer: input.customer_code, nonce, ...(localReplenishment ? { local_depot: true } : {}) };
+  const requestId = `creq_${digest(key)}`;
+  const operationId = `op_request_${digest(key)}`;
+  const inputHash = digest({ ...pedido, ...freight }, 64);
   const operationRef = db.collection(collections.operations).doc(operationId);
   const requestRef = db.collection(collections.customerRequests).doc(requestId);
   const total = input.items.reduce(
@@ -4627,6 +4783,16 @@ export async function createCustomerRequestInTransaction(
   const description = input.description ?? "";
   const eventId = operationEventId(operationId, "request_created");
 
+  await assertLegacyStockWritable(transaction, db, input.customer_code);
+  const stock = actor.role === "cliente"
+    ? await assertStockAccess(transaction, db, { ...actor, uid: actor.stockAccessUid ?? actor.uid }, input.customer_code, input.stock_id)
+    : await readCustomerStock(transaction, db, input.customer_code, input.stock_id);
+  const stockFields = { stock_id: stock.stock_id, stock_name: stock.name };
+  if (input.items.some((item) => item.stock_id !== undefined && item.stock_id !== stock.stock_id)) {
+    throw new HttpsError("invalid-argument", "Todos os itens do pedido devem pertencer ao mesmo estoque.");
+  }
+
+  if (input.event_edition_id && stock.stock_id !== DEFAULT_STOCK_ID) throw new HttpsError("failed-precondition", "O pedido de um evento usa o estoque original.");
   const operationSnapshot = await transaction.get(operationRef);
   const previous = operationResult<Record<string, unknown>>(
     operationSnapshot,
@@ -4657,7 +4823,7 @@ export async function createCustomerRequestInTransaction(
     );
     // Cada cliente segue a própria abertura (domain/customer-scope.ts).
     const requestCustomer = text(input.customer_code);
-    const openingSession = openingUsesGlobalControl(requestCustomer)
+    const openingSession = stock.stock_id !== DEFAULT_STOCK_ID || openingUsesGlobalControl(requestCustomer)
       ? undefined
       : (
           await transaction.get(
@@ -4667,7 +4833,7 @@ export async function createCustomerRequestInTransaction(
           )
         ).data();
     if (
-      openingInventoryBlocksOutbound({
+      stock.stock_id === DEFAULT_STOCK_ID && openingInventoryBlocksOutbound({
         customerCode: requestCustomer,
         control: inventoryControl,
         session: openingSession,
@@ -4696,18 +4862,21 @@ export async function createCustomerRequestInTransaction(
         "Cada item do pedido deve informar sku_code.",
       );
     }
-  }
-
-  if (reserveNow) {
-    const grouped = itemsBySku(input.items);
-    for (const skuCode of grouped.keys()) {
-      balanceRowsBySku.set(skuCode, await readOrderBalances(transaction, db, input.customer_code, skuCode));
+    for (const skuCode of uniqueSkus) {
+      balanceRowsBySku.set(skuCode, await readOrderBalances(transaction, db, input.customer_code, skuCode, stock.stock_id));
     }
 
-    for (const [skuCode, item] of grouped) {
+    for (const item of input.items) {
+      const code = normalizedIdentity(item.client_item_code);
+      const rows = balanceRowsBySku.get(text(item.sku_code)) ?? [];
+      const known = rows.map(row => normalizedIdentity(row.data.client_item_code)).filter(Boolean);
+      if (code && known.length && !known.includes(code)) throw new HttpsError("failed-precondition", "O código do item não corresponde ao SKU deste estoque.");
+    }
+
+    for (const [skuCode, item] of itemsBySku(input.items)) {
       const rows = balanceRowsBySku.get(skuCode) ?? [];
       const sourceRow = rows[0];
-      if (eventPeriodsEnabled()) {
+      if (reserveNow && stock.stock_id === DEFAULT_STOCK_ID && eventPeriodsEnabled()) {
         await checkPermanentAvailability(transaction, db, input.customer_code, skuCode, item.quantity, rows);
       }
       requestCatalogTargets.set(
@@ -4716,13 +4885,12 @@ export async function createCustomerRequestInTransaction(
           transaction,
           db,
           skuCode,
-          text(item.client_item_code) ||
-            text(sourceRow?.data.client_item_code) ||
-            undefined,
+          text(sourceRow?.data.client_item_code) || undefined,
+          { customerCode: input.customer_code, stockId: stock.stock_id },
         ),
       );
     }
-    await allocatePhysicalStock(transaction, db, input.customer_code, input.items, balanceRowsBySku, reservedBalances, allocations);
+    if (reserveNow) await allocatePhysicalStock(transaction, db, input.customer_code, input.items, balanceRowsBySku, reservedBalances, allocations);
   }
 
   const event = eventSummary(eventId, {
@@ -4741,9 +4909,11 @@ export async function createCustomerRequestInTransaction(
     entity_type: "solicitacao_cliente",
     entity_id: requestId,
     customer_code: input.customer_code,
+    ...stockFields,
   });
   const result = {
     id: requestId,
+    ...stockFields,
     request_number: requestNumber.number,
     status: "open",
     item_count: input.items.length,
@@ -4753,7 +4923,7 @@ export async function createCustomerRequestInTransaction(
   };
 
   if (reserveNow) {
-    commitPhysicalStock(transaction, db, input.customer_code, input.items, balanceRowsBySku, reservedBalances, requestCatalogTargets);
+    commitPhysicalStock(transaction, db, input.customer_code, input.items, balanceRowsBySku, reservedBalances, requestCatalogTargets, stock.stock_id);
 
     allocations.forEach((allocation, index) => {
       const item = allocation.item;
@@ -4763,6 +4933,7 @@ export async function createCustomerRequestInTransaction(
         compact({
           id: reservationId,
           customer_code: input.customer_code,
+          ...stockFields,
           customer_request_id: requestId,
           line_number: index + 1,
           client_line_number: allocation.clientLineNumber,
@@ -4789,7 +4960,10 @@ export async function createCustomerRequestInTransaction(
     compact({
       id: requestId,
       request_number: requestNumber.number,
+      local_replenishment: localReplenishment || undefined,
+      ...deliveryFields,
       customer_code: input.customer_code,
+      ...stockFields,
       type: input.type,
       priority: input.priority,
       title: input.title ?? input.type,
@@ -4821,7 +4995,10 @@ export async function createCustomerRequestInTransaction(
     compact({
       id: requestId,
       request_number: requestNumber.number,
+      local_replenishment: localReplenishment || undefined,
+      ...deliveryFields,
       customer_code: input.customer_code,
+      ...stockFields,
       type: input.type,
       priority: input.priority,
       title: input.title ?? input.type,
@@ -4860,6 +5037,7 @@ export async function createCustomerRequestInTransaction(
       entity_type: event.entity_type,
       entity_id: requestId,
       customer_code: input.customer_code,
+      ...stockFields,
       payload: {
         item_count: input.items.length,
         quantity_total: total,
@@ -5012,6 +5190,7 @@ export async function createInboundReceiptTransaction(
   const occurredAt = input.received_at || new Date().toISOString();
 
   return db.runTransaction(async (transaction) => {
+    await assertLegacyStockWritable(transaction, db, input.customer_code);
     const operationSnapshot = await transaction.get(operationRef);
     const previous = operationResult<Record<string, unknown>>(
       operationSnapshot,
@@ -5040,6 +5219,8 @@ export async function createInboundReceiptTransaction(
     // SKU arquivado, sem gastar número; o contador só abre se alguma linha
     // precisar de SKU novo.
     const customerCode = text(input.customer_code);
+    const stock = await readCustomerStock(transaction, db, customerCode, input.stock_id);
+    const stockFields = { stock_id: stock.stock_id, stock_name: stock.name };
     let skuAllocator: SkuAllocator | undefined;
     const reactivatedSkuByLine = new Map<number, string>();
     const items: typeof normalizedItems = [];
@@ -5050,12 +5231,12 @@ export async function createInboundReceiptTransaction(
       }
       const clientCode = normalizedIdentity(item.client_item_code);
       const reactivated = clientCode
-        ? await archivedOwnSkuFor(transaction, db, customerCode, clientCode)
+        ? await archivedOwnSkuFor(transaction, db, customerCode, clientCode, stock.stock_id)
         : "";
       // O código que um aviso aprovado já ligou a um SKU usa o mesmo SKU.
       let generated =
         reactivated ||
-        (clientCode && (await pendingNewSkuFor(transaction, db, customerCode, clientCode, new Map()))) ||
+        (clientCode && (await pendingNewSkuFor(transaction, db, customerCode, clientCode, new Map(), stock.stock_id))) ||
         "";
       if (!generated) {
         skuAllocator ??= await openSkuAllocator(transaction, db, customerCode);
@@ -5077,7 +5258,7 @@ export async function createInboundReceiptTransaction(
         const reactivatedSku = reactivatedSkuByLine.get(index) ?? "";
         const productRef = db
           .collection(collections.products)
-          .doc(safeDocId(clientCode));
+          .doc(stockProductId(customerCode, stock.stock_id, clientCode));
         const skuRef = db
           .collection(collections.skus)
           .doc(safeDocId(declaredSku));
@@ -5087,13 +5268,13 @@ export async function createInboundReceiptTransaction(
               transaction,
             db
               .collection(collections.skus)
-                .where("cod_cliente_key", "==", clientCode),
+                .where("cod_cliente_key", "==", stockClientCodeKey(customerCode, stock.stock_id, clientCode)),
             ),
             readRows(
               transaction,
             db
               .collection(collections.products)
-                .where("cod_cliente_key", "==", clientCode),
+                .where("cod_cliente_key", "==", stockClientCodeKey(customerCode, stock.stock_id, clientCode)),
             ),
             transaction.get(productRef),
             transaction.get(skuRef),
@@ -5125,6 +5306,7 @@ export async function createInboundReceiptTransaction(
         skuCodeSnapshot,
         wantsNewProduct,
       } = check;
+      assertCatalogStock(stock.stock_id, [skuCodeSnapshot.data(), productCodeSnapshot.data(), ...skuRows.map(r => r.data), ...productRows.map(r => r.data)]);
       // Um código de catálogo tem dono: o recebimento de um cliente não
       // reaproveita o cadastro de outro (domain/customer-scope.ts).
       assertCatalogOwnedBy(
@@ -5264,7 +5446,7 @@ export async function createInboundReceiptTransaction(
     // do mesmo cliente é o mesmo produto (domain/catalog-codes.ts).
     for (const item of items) {
       if (item.product_registration !== "new") continue;
-      await assertBarcodeAvailable(transaction, db, customerCode, item.barcode, LEGACY_CUSTOMER_CODE);
+      await assertBarcodeAvailable(transaction, db, customerCode, item.barcode, LEGACY_CUSTOMER_CODE, stock.stock_id);
     }
 
     // Primeira escrita: o contador dos SKUs gerados.
@@ -5291,9 +5473,10 @@ export async function createInboundReceiptTransaction(
         productCodeSnapshot.exists ||
         skuCodeSnapshot.exists;
       const catalogFields = compact({
+        ...stockFields,
         customer_code: input.customer_code,
         cod_cliente: clientCode,
-        cod_cliente_key: normalizedIdentity(clientCode),
+        cod_cliente_key: stockClientCodeKey(customerCode, stock.stock_id, clientCode),
         produto: item.product_name,
         category: item.category,
         categoria: item.category,
@@ -5320,6 +5503,7 @@ export async function createInboundReceiptTransaction(
         sku_code_key: normalizedIdentity(declaredSku),
       };
       rememberCatalogPrice(transaction, db, {
+        stockId: stockFields.stock_id,
         customerCode: input.customer_code,
         skuCode: declaredSku,
         itemCode: clientCode,
@@ -5334,7 +5518,7 @@ export async function createInboundReceiptTransaction(
           created_at: FieldValue.serverTimestamp(),
         };
         transaction.create(productRef, {
-          id: clientCode,
+          id: productRef.id,
           ...baseCatalogPayload,
           estoque_btg: 0,
           num_skus: 1,
@@ -5369,7 +5553,7 @@ export async function createInboundReceiptTransaction(
       }
       if (productRefs.length === 0) {
         transaction.create(productRef, {
-          id: clientCode,
+          id: productRef.id,
           ...reactivation,
           estoque_btg: 0,
           num_skus: 1,
@@ -5407,6 +5591,7 @@ export async function createInboundReceiptTransaction(
       receiptRef,
       compact({
         id: receiptId,
+        ...stockFields,
         customer_code: input.customer_code,
         receipt_number: receiptNumber,
         status: "created",
@@ -5434,6 +5619,7 @@ export async function createInboundReceiptTransaction(
         db.collection(collections.inboundItems).doc(itemId),
         compact({
           id: itemId,
+          ...stockFields,
           customer_code: input.customer_code,
           receipt_id: receiptId,
           receipt_number: receiptNumber,
@@ -5478,6 +5664,7 @@ export async function createInboundReceiptTransaction(
         severity: "attention",
         entity_type: "recebimento",
         entity_id: receiptId,
+        ...stockFields,
         customer_code: input.customer_code,
         payload: {
           receipt_number: receiptNumber,
@@ -5532,6 +5719,7 @@ export async function updateInboundReceiptConferenceTransaction(
   db: Firestore,
   input: UpdateInboundReceiptConferenceInput,
   actor: OperationalActor,
+  readPhoto?: (storagePath: string) => Promise<string>,
 ) {
   const receiptId = safeDocId(input.receipt_id);
   if (!input.lines.length) {
@@ -5539,6 +5727,10 @@ export async function updateInboundReceiptConferenceTransaction(
       "invalid-argument",
       "Informe ao menos uma linha conferida.",
     );
+  }
+  const boxes = input.confirmed_box_count;
+  if (boxes != null && (!Number.isSafeInteger(boxes) || boxes < 0)) {
+    throw new HttpsError("invalid-argument", "Informe um número inteiro de caixas maior ou igual a zero.");
   }
   const operationId = `op_inbound_conference_${digest({
     receiptId,
@@ -5563,6 +5755,7 @@ export async function updateInboundReceiptConferenceTransaction(
       throw new HttpsError("not-found", "Recebimento não encontrado.");
     }
     const receipt = asRecord(receiptSnapshot.data());
+    await assertLegacyStockWritable(transaction, db, receipt.customer_code);
     const currentStatus = text(receipt.status || "created").toLowerCase();
     if (input.expected_status && currentStatus !== input.expected_status) {
       throw new HttpsError(
@@ -5599,12 +5792,16 @@ export async function updateInboundReceiptConferenceTransaction(
         sku_code: string;
         client_item_code: string;
         product_name: string;
+        photo_urls?: string[];
+        primary_photo_url?: string;
+        photo_storage_paths?: string[];
         product_registration: "existing" | "new";
       }
     >();
     // Produto novo achado na conferência: SKU gerado na sigla do cliente
     // (domain/catalog-codes.ts), aberto só quando a primeira linha nova aparece.
     const receiptCustomer = text(receipt.customer_code) || LEGACY_CUSTOMER_CODE;
+    const stockId = stockIdOf(receipt);
     let skuAllocator: SkuAllocator | undefined;
     const newSkusHere = new Map<string, string>();
     for (const line of input.lines) {
@@ -5621,9 +5818,9 @@ export async function updateInboundReceiptConferenceTransaction(
       const [skuRows, productSnapshot] = await Promise.all([
         readRows(
           transaction,
-          db.collection(collections.skus).where("cod_cliente_key", "==", clientCode),
+          db.collection(collections.skus).where("cod_cliente_key", "==", stockClientCodeKey(receiptCustomer, stockId, clientCode)),
         ),
-        transaction.get(db.collection(collections.products).doc(safeDocId(clientCode))),
+        transaction.get(db.collection(collections.products).doc(stockProductId(receiptCustomer, stockId, clientCode))),
       ]);
       const skuCodes = [
         ...new Set(
@@ -5649,6 +5846,9 @@ export async function updateInboundReceiptConferenceTransaction(
         `O código ${clientCode}`,
       );
       const product = productSnapshot.data() ?? {};
+      const catalogRows = [...skuRows.map(sku => sku.data), productSnapshot.data()];
+      assertCatalogStock(stockId, catalogRows);
+      const urls = catalogPhotos(...catalogRows);
       const catalogName = text(
         skuRows[0]?.data.produto ||
           skuRows[0]?.data.product_name ||
@@ -5658,7 +5858,7 @@ export async function updateInboundReceiptConferenceTransaction(
       const exists = skuCodes.length > 0 || productSnapshot.exists;
       let skuCode = skuCodes[0] || clientCode;
       if (!exists) {
-        const pendingSku = await pendingNewSkuFor(transaction, db, receiptCustomer, clientCode, newSkusHere);
+        const pendingSku = await pendingNewSkuFor(transaction, db, receiptCustomer, clientCode, newSkusHere, stockId);
         if (pendingSku) {
           skuCode = pendingSku;
         } else {
@@ -5677,8 +5877,42 @@ export async function updateInboundReceiptConferenceTransaction(
         sku_code: skuCode,
         client_item_code: clientCode,
         product_name: catalogName || nomeNovo || nomeDoAviso || clientCode,
+        ...(urls.length ? {
+          photo_urls: urls,
+          primary_photo_url: urls[0],
+          photo_storage_paths: [...new Set(catalogRows.flatMap(row => stringList(row?.photo_storage_paths)))],
+        } : {}),
         product_registration: exists ? "existing" : "new",
       });
+    }
+
+    const conferencePhotos = new Map<string, { photo_urls: string[]; photo_storage_paths: string[]; primary_photo_url: string }>();
+    const lineIds = new Set<string>();
+    for (const line of input.lines) {
+      const row = rowsById.get(line.inbound_item_id);
+      if (!row) throw new HttpsError("not-found", "A linha não pertence a este recebimento.");
+      if (lineIds.has(row.id)) throw new HttpsError("invalid-argument", "Linha repetida na conferência.");
+      lineIds.add(row.id);
+      if (!line.photo_storage_path) continue;
+      assertRowsInStock([row], stockId);
+      if (text(row.data.customer_code) !== receiptCustomer || text(receipt.source) !== "customer_request") {
+        throw new HttpsError("permission-denied", "Foto fora do recebimento avisado pelo cliente.");
+      }
+      const registration = codeAssignments.get(row.id)?.product_registration ?? text(row.data.product_registration);
+      if (registration !== "new" && registration !== "existing") {
+        throw new HttpsError("failed-precondition", "Defina o código do produto antes de salvar a foto.");
+      }
+      const prefix = `product-photos/${safeDocId(receiptCustomer)}/${safeDocId(row.id)}/`;
+      const path = line.photo_storage_path;
+      if (!readPhoto || !path.startsWith(prefix) || !/^\d{4}-(?:0[1-9]|1[0-2])\/\d+-[\w.-]+$/.test(path.slice(prefix.length))) {
+        throw new HttpsError("permission-denied", "Escolha uma foto enviada para esta linha do recebimento.");
+      }
+      const url = await readPhoto(path);
+      const previous = codeAssignments.get(row.id) ?? row.data;
+      const urls = [...new Set([...catalogPhotos(previous), url])];
+      const paths = [...new Set([...stringList(previous.photo_storage_paths), path])];
+      if (urls.length > 8) throw new HttpsError("invalid-argument", "O produto já possui oito fotos.");
+      conferencePhotos.set(row.id, { photo_urls: urls, photo_storage_paths: paths, primary_photo_url: urls[0] });
     }
 
     // Primeira escrita: o contador dos SKUs gerados.
@@ -5690,13 +5924,7 @@ export async function updateInboundReceiptConferenceTransaction(
     let divergenceCount = 0;
 
     for (const line of input.lines) {
-      const row = rowsById.get(safeDocId(line.inbound_item_id));
-      if (!row) {
-        throw new HttpsError(
-          "not-found",
-          `Linha ${line.inbound_item_id} não pertence ao recebimento.`,
-        );
-      }
+      const row = rowsById.get(line.inbound_item_id)!;
       const receivedQty = number(line.received_qty);
       if (receivedQty < 0) {
         throw new HttpsError(
@@ -5730,6 +5958,7 @@ export async function updateInboundReceiptConferenceTransaction(
               : "divergence",
           conference_notes: text(line.notes) || undefined,
           ...(codeAssignments.get(row.id) ?? {}),
+          ...conferencePhotos.get(row.id),
           ...(codeAssignments.has(row.id)
             ? { code_assigned_by: actorPayload(actor), code_assigned_at: FieldValue.serverTimestamp() }
             : {}),
@@ -5742,6 +5971,7 @@ export async function updateInboundReceiptConferenceTransaction(
 
     transaction.update(receiptRef, {
       status: "checking",
+      ...(boxes !== undefined && { confirmed_box_count: boxes ?? FieldValue.delete() }),
       qty_expected: expectedTotal || number(receipt.qty_expected),
       qty_received: receivedTotal,
       qty_difference: differenceTotal,
@@ -5767,6 +5997,7 @@ export async function updateInboundReceiptConferenceTransaction(
         payload: {
           receipt_number: receipt.receipt_number,
           line_count: input.lines.length,
+          ...(boxes !== undefined && { confirmed_box_count: boxes }),
           expected_qty: expectedTotal || number(receipt.qty_expected),
           received_qty: receivedTotal,
           difference_qty: differenceTotal,
@@ -5810,6 +6041,7 @@ export async function updateInboundReceiptConferenceTransaction(
       receipt_id: receiptId,
       status: "checking",
       checked_lines: input.lines.length,
+      ...(boxes !== undefined && { confirmed_box_count: boxes }),
       expected_quantity: expectedTotal || number(receipt.qty_expected),
       received_quantity: receivedTotal,
       difference_quantity: differenceTotal,
@@ -5929,6 +6161,15 @@ export async function decideCustomerRequestTransaction(
   const releasesRequest = input.action === "reject" || input.action === "cancel";
 
   return db.runTransaction(async (transaction) => {
+    const requestSnapshot = await transaction.get(requestRef);
+    if (!requestSnapshot.exists) throw new HttpsError("not-found", "Solicitação não encontrada.");
+    const request = asRecord(requestSnapshot.data());
+    const customerCode = text(request.customer_code) || LEGACY_CUSTOMER_CODE;
+    await assertLegacyStockWritable(transaction, db, customerCode);
+    const stock = actor.role === "cliente"
+      ? await assertStockAccess(transaction, db, actor, customerCode, stockIdOf(request))
+      : await readCustomerStock(transaction, db, customerCode, stockIdOf(request));
+    const stockFields = { stock_id: stock.stock_id, stock_name: text(request.stock_name) || stock.name };
     const operationSnapshot = await transaction.get(operationRef);
     const previous = operationResult<Record<string, unknown>>(
       operationSnapshot,
@@ -5938,12 +6179,7 @@ export async function decideCustomerRequestTransaction(
 
     await assertInventoryOperationsEnabled(transaction, db);
 
-    const requestSnapshot = await transaction.get(requestRef);
-    if (!requestSnapshot.exists) {
-      throw new HttpsError("not-found", "Solicitação não encontrada.");
-    }
-    const request = asRecord(requestSnapshot.data());
-    const customerCode = text(request.customer_code) || LEGACY_CUSTOMER_CODE;
+    if ((request.event_edition_id || eventEdition) && stock.stock_id !== DEFAULT_STOCK_ID) throw new HttpsError("failed-precondition", "O pedido de um evento usa o estoque original.");
     // O pedido de um evento (eventos, parte 7): a edição, lida antes de
     // qualquer escrita. A aprovação a confirma no gancho, mais abaixo.
     const edicaoDoEvento = await lerEdicaoDoPedido(
@@ -6031,6 +6267,7 @@ export async function decideCustomerRequestTransaction(
           .where("status", "==", "reserved"),
       );
 
+      assertRowsInStock(preReservedRows, stock.stock_id);
       if (scheduledEvent && edicaoDoEvento && preReservedRows.length) {
         const plan = await prepareLegacyEventConversion(
           transaction, db, edicaoDoEvento.view, edicaoDoEvento.data.return_buffer_days, "vinculada",
@@ -6066,7 +6303,7 @@ export async function decideCustomerRequestTransaction(
           ]
         : uniqueSkus;
       for (const skuCode of skusToLoad) {
-        balanceRowsBySku.set(skuCode, await readOrderBalances(transaction, db, customerCode, skuCode));
+        balanceRowsBySku.set(skuCode, await readOrderBalances(transaction, db, customerCode, skuCode, stock.stock_id));
       }
 
       if (scheduledEvent) {
@@ -6081,9 +6318,6 @@ export async function decideCustomerRequestTransaction(
         }
       } else if (!preReservedRows.length) {
         for (const skuCode of skusToLoad) {
-          const sourceItem = items.find(
-            (item) => text(item.sku_code) === skuCode,
-          );
           const sourceRow = balanceRowsBySku.get(skuCode)?.[0];
           decisionCatalogTargets.set(
             skuCode,
@@ -6091,9 +6325,8 @@ export async function decideCustomerRequestTransaction(
               transaction,
               db,
               skuCode,
-              text(sourceItem?.client_item_code) ||
-                text(sourceRow?.data.client_item_code) ||
-                undefined,
+              text(sourceRow?.data.client_item_code) || undefined,
+              { customerCode, stockId: stock.stock_id },
             ),
           );
         }
@@ -6154,7 +6387,7 @@ export async function decideCustomerRequestTransaction(
           );
         }
       } else if (!scheduledEvent) {
-        if (eventPeriodsEnabled()) {
+        if (stock.stock_id === DEFAULT_STOCK_ID && eventPeriodsEnabled()) {
           for (const [skuCode, item] of itemsBySku(items)) {
             await checkPermanentAvailability(transaction, db, customerCode, skuCode, item.quantity, balanceRowsBySku.get(skuCode) ?? []);
           }
@@ -6164,6 +6397,7 @@ export async function decideCustomerRequestTransaction(
     }
 
     if (input.action === "approve" && kind.inbound) {
+      const inboundStockId = stockIdOf(request);
       // Sem código só vale como "código a definir" (o conferente informa o
       // código da etiqueta), e mesmo assim com o nome do produto.
       const invalid = items.some((item) =>
@@ -6199,6 +6433,7 @@ export async function decideCustomerRequestTransaction(
         );
       }
       linkedReceipt = linkedReceipts[0];
+      if (linkedReceipt) assertCatalogStock(inboundStockId, [linkedReceipt.data]);
       // Produto novo avisado no portal: o código digitado é o do cliente, não
       // o SKU. Código já cadastrado para o cliente liga ao SKU dele; senão o
       // SKU é gerado na sigla do cliente (domain/catalog-codes.ts). Com a
@@ -6207,6 +6442,10 @@ export async function decideCustomerRequestTransaction(
       const newSkusHere = new Map<string, string>();
       for (const item of items) {
         if (linkedReceipt) continue;
+        // Anexo da nota e foto de catálogo têm origens diferentes. Na aprovação,
+        // só o catálogo deste estoque fornece a imagem; a nova vem da conferência.
+        item.photo_urls = [];
+        item.photo_storage_paths = [];
         if (text(item.product_registration) !== "new") {
           // O SKU da linha existente vem do portal: só entra o do cadastro
           // deste cliente (domain/customer-scope.ts). O de outro cliente
@@ -6219,34 +6458,34 @@ export async function decideCustomerRequestTransaction(
             db,
             existingSku,
             normalizedIdentity(item.client_item_code),
+            {customerCode, stockId: inboundStockId},
           );
           const [skuSnapshot, productSnapshot] = await Promise.all([
             targets.skuRef ? transaction.get(targets.skuRef) : undefined,
             targets.productRef ? transaction.get(targets.productRef) : undefined,
           ]);
+          assertCatalogStock(inboundStockId, [skuSnapshot?.data(), productSnapshot?.data()]);
+          if (inboundStockId !== DEFAULT_STOCK_ID && !skuSnapshot?.exists) throw new HttpsError("failed-precondition", "SKU não encontrado neste estoque.");
           assertCatalogOwnedBy(
             customerCode,
             [skuSnapshot?.data(), productSnapshot?.data()],
             `O SKU ${existingSku}`,
           );
+          item.photo_urls = targets.photoUrls ?? [];
+          item.photo_storage_paths = targets.photoPaths ?? [];
           continue;
         }
         const clientCode = normalizedIdentity(item.client_item_code || item.sku_code);
         const [skuRows, productSnapshot] = await Promise.all([
           readRows(
             transaction,
-            db.collection(collections.skus).where("cod_cliente_key", "==", clientCode),
+            db.collection(collections.skus).where("cod_cliente_key", "==", stockClientCodeKey(customerCode, inboundStockId, clientCode)),
           ),
-          transaction.get(db.collection(collections.products).doc(safeDocId(clientCode))),
+          transaction.get(db.collection(collections.products).doc(stockProductId(customerCode, inboundStockId, clientCode))),
         ]);
-        assertCatalogOwnedBy(
-          customerCode,
-          [
-            ...skuRows.map((row) => row.data),
-            productSnapshot.exists ? productSnapshot.data() : undefined,
-          ],
-          `O código ${clientCode}`,
-        );
+        const catalogRows = [...skuRows.map(row => row.data), productSnapshot.data()];
+        assertCatalogOwnedBy(customerCode, catalogRows, `O código ${clientCode}`);
+        assertCatalogStock(inboundStockId, catalogRows);
         const skuCodes = [
           ...new Set(
             skuRows
@@ -6264,9 +6503,13 @@ export async function decideCustomerRequestTransaction(
         if (skuCodes.length || productSnapshot.exists) {
           item.sku_code = skuCodes[0] || clientCode;
           item.product_registration = "existing";
+          const sku = skuRows[0]?.data ?? {};
+          const product = productSnapshot.data() ?? {};
+          item.photo_urls = catalogPhotos(sku, product);
+          item.photo_storage_paths = stringList(sku.photo_storage_paths ?? product.photo_storage_paths);
           continue;
         }
-        const pendingSku = await pendingNewSkuFor(transaction, db, customerCode, clientCode, newSkusHere);
+        const pendingSku = await pendingNewSkuFor(transaction, db, customerCode, clientCode, newSkusHere, inboundStockId);
         if (pendingSku) {
           item.sku_code = pendingSku;
           continue;
@@ -6285,6 +6528,7 @@ export async function decideCustomerRequestTransaction(
           .where("customer_request_id", "==", requestId)
           .where("status", "==", "reserved"),
       );
+      assertRowsInStock(releaseReservationRows, stock.stock_id);
       const releaseSkus = [
         ...new Set(
           releaseReservationRows
@@ -6297,6 +6541,7 @@ export async function decideCustomerRequestTransaction(
           transaction,
           skuBalancesQuery(db, customerCode, skuCode),
         );
+        assertRowsInStock(rows, stock.stock_id);
         releaseBalancesBySku.set(skuCode, rows);
         const sourceRow = releaseReservationRows.find(
           (row) => text(row.data.sku_code) === skuCode,
@@ -6308,6 +6553,7 @@ export async function decideCustomerRequestTransaction(
             db,
             skuCode,
             text(sourceRow?.data.client_item_code) || undefined,
+            { customerCode, stockId: stock.stock_id },
           ),
         );
       }
@@ -6345,6 +6591,7 @@ export async function decideCustomerRequestTransaction(
       if (scheduledEvent) {
         for (const [skuCode, item] of itemsBySku(items)) {
           transaction.create(eventReservationRef(db, requestId, skuCode), {
+            ...stockFields,
             ...scheduledEvent,
             event_id: requestId,
             event_edition_id: eventEditionId,
@@ -6359,12 +6606,13 @@ export async function decideCustomerRequestTransaction(
           touchEventCalendar(transaction, db, customerCode, skuCode);
         }
       } else {
-        commitPhysicalStock(transaction, db, customerCode, items, balanceRowsBySku, reservedBalances, decisionCatalogTargets);
+        commitPhysicalStock(transaction, db, customerCode, items, balanceRowsBySku, reservedBalances, decisionCatalogTargets, stock.stock_id);
       }
 
       transaction.create(db.collection(collections.orders).doc(orderId), {
         id: orderId,
         customer_code: customerCode,
+        ...stockFields,
         cod_cliente: customerCode,
         num_pedido: orderNumber,
         order_number: orderNumber,
@@ -6376,8 +6624,12 @@ export async function decideCustomerRequestTransaction(
         item_count: items.length,
         customer_request_id: requestId,
         ...(eventEditionId ? { event_edition_id: eventEditionId } : {}),
+        ...(request.local_replenishment === true ? { order_purpose: "store_replenishment" }
+          : isOrderPurpose(request.order_purpose) ? { order_purpose: request.order_purpose } : {}),
         ...scheduledEvent,
         destination: request.destination ?? null,
+        ...(request.destination_state ? { destination_state: request.destination_state } : {}),
+        ...(request.destination_postal_code ? { destination_postal_code: request.destination_postal_code } : {}),
         source: "customer_request",
         created_at: FieldValue.serverTimestamp(),
         updated_at: FieldValue.serverTimestamp(),
@@ -6385,6 +6637,7 @@ export async function decideCustomerRequestTransaction(
       transaction.create(db.collection(collections.pickTasks).doc(pickTaskId), {
         id: pickTaskId,
         customer_code: customerCode,
+        ...stockFields,
         order_id: orderId,
         order_number: orderNumber,
         status: "planned",
@@ -6399,7 +6652,7 @@ export async function decideCustomerRequestTransaction(
         updated_at: FieldValue.serverTimestamp(),
       });
 
-      createPickLines(transaction, db, { customerCode, orderId, orderNumber, pickTaskId, requestId }, allocations);
+      createPickLines(transaction, db, { customerCode, orderId, orderNumber, pickTaskId, requestId, stockFields }, allocations);
       Object.assign(created, {
         order_id: orderId,
         order_number: orderNumber,
@@ -6430,6 +6683,7 @@ export async function decideCustomerRequestTransaction(
       }
       updateClientTracking(transaction, db, orderId, {
         customer_code: customerCode,
+        ...stockFields,
         order_number: orderNumber,
         status: "pending",
         status_label: "Pedido recebido",
@@ -6456,6 +6710,7 @@ export async function decideCustomerRequestTransaction(
             entity_type: "pedido",
             entity_id: orderId,
             customer_code: customerCode,
+            ...stockFields,
             payload: {
               customer_request_id: requestId,
               pick_task_id: pickTaskId,
@@ -6472,6 +6727,7 @@ export async function decideCustomerRequestTransaction(
             entity_type: "reserva_estoque",
             entity_id: orderId,
             customer_code: customerCode,
+            ...stockFields,
             payload: { customer_request_id: requestId, quantity_total: total },
           },
         ],
@@ -6485,6 +6741,7 @@ export async function decideCustomerRequestTransaction(
             entity_type: "tarefa_picking",
             entity_id: pickTaskId,
             customer_code: customerCode,
+            ...stockFields,
             payload: { customer_request_id: requestId, order_id: orderId },
           },
         ],
@@ -6523,6 +6780,7 @@ export async function decideCustomerRequestTransaction(
             entity_type: "recebimento",
             entity_id: linkedReceipt.id,
             customer_code: customerCode,
+            ...stockFields,
             payload: {
               customer_request_id: requestId,
               linked_receipt: true,
@@ -6546,6 +6804,7 @@ export async function decideCustomerRequestTransaction(
         compact({
           id: inboundId,
           customer_code: customerCode,
+          ...stockFields,
           receipt_number: receiptNumber,
           status: "created",
           priority: request.priority ?? "normal",
@@ -6580,6 +6839,7 @@ export async function decideCustomerRequestTransaction(
           compact({
             id: itemId,
             customer_code: customerCode,
+            ...stockFields,
             receipt_id: inboundId,
             receipt_number: receiptNumber,
             line_number: lineNumber,
@@ -6592,6 +6852,7 @@ export async function decideCustomerRequestTransaction(
             brand: item.brand,
             size: nomeNovo?.tamanho ?? item.size,
             color: item.color,
+            primary_photo_url: item.photo_urls?.[0],
             photo_urls: item.photo_urls?.length ? item.photo_urls : undefined,
             photo_storage_paths: item.photo_storage_paths?.length
               ? item.photo_storage_paths
@@ -6628,6 +6889,7 @@ export async function decideCustomerRequestTransaction(
             entity_type: "recebimento",
             entity_id: inboundId,
             customer_code: customerCode,
+            ...stockFields,
             payload: {
               customer_request_id: requestId,
               quantity_total: total,
@@ -6741,6 +7003,7 @@ export async function decideCustomerRequestTransaction(
         );
         const source = skuRows[0]?.data ?? {};
         setClientInventorySnapshot(transaction, db, {
+          stockId: stockFields.stock_id,
           customerCode,
           skuCode,
           clientItemCode:
@@ -6778,6 +7041,7 @@ export async function decideCustomerRequestTransaction(
             entity_type: "reserva_estoque",
             entity_id: requestId,
             customer_code: customerCode,
+            ...stockFields,
             payload: {
               customer_request_id: requestId,
               released_qty_total: releasedQtyTotal,
@@ -6804,6 +7068,7 @@ export async function decideCustomerRequestTransaction(
       entity_type: "solicitacao_cliente",
       entity_id: requestId,
       customer_code: customerCode,
+      ...stockFields,
       payload: { action: input.action, reason: input.reason, ...created },
     };
     events.unshift(
@@ -6844,6 +7109,12 @@ export async function decideCustomerRequestTransaction(
       );
       if (cancelada) events.push(cancelada);
     }
+    if (request.local_replenishment === true && nextStatus !== "closed") {
+      transaction.update(replenishmentRef(db, customerCode, stock.stock_id, requestId), compact({
+        status: nextStatus, order_id: created.order_id, order_number: created.order_number,
+        pick_task_id: created.pick_task_id, updated_at: FieldValue.serverTimestamp(),
+      }));
+    }
     const cancelledBeforeConfirmation = releasesRequest && request.stock_reservation_status === "awaiting_confirmation";
     transaction.update(
       requestRef,
@@ -6871,6 +7142,7 @@ export async function decideCustomerRequestTransaction(
         customer_code: customerCode,
         ...(scheduledEvent ? { ...scheduledEvent, stock_reservation_status: "scheduled", reserved_quantity_total: total } : {}),
         ...(cancelledBeforeConfirmation ? { stock_reservation_status: "released", reserved_quantity_total: 0 } : {}),
+        ...stockFields,
         status: linkedReceived ? "closed" : nextStatus,
         operational_status: created.pick_task_id
           ? "picking_planned"
@@ -6956,6 +7228,8 @@ export async function cancelWarehouseOrderTransaction(
       throw new HttpsError("not-found", "Pedido não encontrado.");
     }
     const order = asRecord(orderSnapshot.data());
+    const customerCode = text(order.customer_code) || LEGACY_CUSTOMER_CODE;
+    await assertLegacyStockWritable(transaction, db, customerCode);
     const statusBefore = text(order.status).toUpperCase();
     const orderNumber = text(order.order_number || order.num_pedido) || orderId;
     if (pedidoJaCancelado(statusBefore)) {
@@ -6965,8 +7239,9 @@ export async function cancelWarehouseOrderTransaction(
     }
     const problem = problemaDoCancelamento(statusBefore);
     if (problem) throw new HttpsError("failed-precondition", problem);
+    await assertFreightCancellationOpen(transaction, db, orderId, order);
 
-    const customerCode = text(order.customer_code) || LEGACY_CUSTOMER_CODE;
+    if (order.event_edition_id && stockIdOf(order) !== DEFAULT_STOCK_ID) throw new HttpsError("failed-precondition", "O pedido de um evento usa o estoque original.");
     // O pedido de um evento (eventos, parte 7): a edição, lida antes de
     // qualquer escrita; o gancho a cancela mais abaixo.
     const edicaoDoEvento = await lerEdicaoDoPedido(
@@ -6975,6 +7250,7 @@ export async function cancelWarehouseOrderTransaction(
       order.event_edition_id,
       customerCode,
     );
+    const stockFields = { stock_id: stockIdOf(order), ...(text(order.stock_name) && { stock_name: text(order.stock_name) }) };
     const requestId = text(order.customer_request_id);
     const requestRef = requestId
       ? db.collection(collections.customerRequests).doc(requestId)
@@ -6997,6 +7273,7 @@ export async function cancelWarehouseOrderTransaction(
       readRows(transaction, db.collection(collections.shipmentItems).where("shipment_id", "==", shipmentId)),
     ]);
 
+    assertRowsInStock(reservations, stockFields.stock_id);
     // A reserva ainda presa ao pedido: a separada volta à posição pela guarda.
     const releaseRows = reservations.filter((row) =>
       ["reserved", "picked"].includes(text(row.data.status)),
@@ -7017,6 +7294,7 @@ export async function cancelWarehouseOrderTransaction(
     const catalogTargets = new Map<string, CatalogAggregateTarget>();
     for (const skuCode of [...new Set(releaseRows.map((row) => text(row.data.sku_code)).filter(Boolean))]) {
       balancesBySku.set(skuCode, await readRows(transaction, skuBalancesQuery(db, customerCode, skuCode)));
+      assertRowsInStock(balancesBySku.get(skuCode)!, stockFields.stock_id);
       const sourceRow = releaseRows.find((row) => text(row.data.sku_code) === skuCode);
       catalogTargets.set(
         skuCode,
@@ -7025,6 +7303,7 @@ export async function cancelWarehouseOrderTransaction(
           db,
           skuCode,
           text(sourceRow?.data.client_item_code) || undefined,
+          { customerCode, stockId: stockFields.stock_id },
         ),
       );
     }
@@ -7161,6 +7440,7 @@ export async function cancelWarehouseOrderTransaction(
           compact({
             id: entry.id,
             customer_code: customerCode,
+            ...stockFields,
             sku_code: entry.skuCode,
             client_item_code: entry.clientItemCode,
             product_name: entry.productName,
@@ -7216,7 +7496,7 @@ export async function cancelWarehouseOrderTransaction(
               afterQty: after,
               source: "wms_order_cancel",
               occurredAt,
-              entity: { ...entity, movement_kind: kind },
+              entity: { ...entity, ...stockFields, movement_kind: kind },
             },
             actor,
           );
@@ -7227,6 +7507,7 @@ export async function cancelWarehouseOrderTransaction(
         compact({
           id: putawayTaskId,
           customer_code: customerCode,
+          ...stockFields,
           order_id: orderId,
           order_number: orderNumber,
           customer_request_id: requestId || undefined,
@@ -7268,6 +7549,7 @@ export async function cancelWarehouseOrderTransaction(
           }),
         }));
       setClientInventorySnapshot(transaction, db, {
+        stockId: stockFields.stock_id,
         customerCode,
         skuCode,
         clientItemCode: released.clientItemCode ?? (text(source.client_item_code) || undefined),
@@ -7317,7 +7599,7 @@ export async function cancelWarehouseOrderTransaction(
     }
 
     const reservationStatus = requestSnapshot?.get("stock_reservation_status");
-    const cancelsEvent = eventPeriodsEnabled() && (reservationStatus === "scheduled" || reservationStatus === "picking");
+    const cancelsEvent = stockFields.stock_id === DEFAULT_STOCK_ID && eventPeriodsEnabled() && (reservationStatus === "scheduled" || reservationStatus === "picking");
     if (cancelsEvent) {
       const items = normalizeStoredItems(requestSnapshot!.data()!);
       for (const skuCode of itemsBySku(items).keys()) {
@@ -7336,6 +7618,11 @@ export async function cancelWarehouseOrderTransaction(
       cancelled_by: actorPayload(actor),
       updated_at: FieldValue.serverTimestamp(),
     });
+    if (requestSnapshot?.get("local_replenishment") === true) {
+      transaction.update(replenishmentRef(db, customerCode, stockFields.stock_id, requestId), {
+        status: "cancelled", updated_at: FieldValue.serverTimestamp(),
+      });
+    }
     if (requestRef && requestSnapshot?.exists) {
       transaction.update(
         requestRef,
@@ -7357,6 +7644,7 @@ export async function cancelWarehouseOrderTransaction(
         db.collection(collections.clientRequestStatus).doc(requestId),
         {
           customer_code: customerCode,
+          ...stockFields,
           status: "cancelled",
           operational_status: "cancelled",
           ...(cancelsEvent ? { stock_reservation_status: "released", reserved_quantity_total: 0 } : {}),
@@ -7370,6 +7658,7 @@ export async function cancelWarehouseOrderTransaction(
     }
     updateClientTracking(transaction, db, orderId, {
       customer_code: customerCode,
+      ...stockFields,
       order_number: orderNumber,
       status: "cancelled",
       status_label: ROTULO_DO_CANCELADO,
@@ -7408,6 +7697,7 @@ export async function cancelWarehouseOrderTransaction(
           entity_type: "pedido",
           entity_id: orderId,
           customer_code: customerCode,
+          ...stockFields,
           payload: {
             order_id: orderId,
             order_number: orderNumber,
@@ -7438,6 +7728,7 @@ export async function cancelWarehouseOrderTransaction(
             entity_type: "reserva_estoque",
             entity_id: orderId,
             customer_code: customerCode,
+            ...stockFields,
             payload: {
               order_id: orderId,
               customer_request_id: requestId || undefined,
@@ -7468,6 +7759,7 @@ export async function cancelWarehouseOrderTransaction(
             entity_type: "pedido",
             entity_id: orderId,
             customer_code: customerCode,
+            ...stockFields,
             payload: { order_id: orderId, order_number: orderNumber, demanda },
             occurred_at: occurredAt,
           },
@@ -7627,6 +7919,8 @@ export async function advanceWarehouseTaskTransaction(
         : text(row.data.location_id || task.location_id || task.receiving_location) ||
           "RECEBIMENTO";
     const customerCode = text(task.customer_code) || LEGACY_CUSTOMER_CODE;
+    await assertLegacyStockWritable(transaction, db, customerCode);
+    const stockFields = { stock_id: stockIdOf(task), ...(text(task.stock_name) && { stock_name: text(task.stock_name) }) };
     const orderId = text(task.order_id);
     const requestId = text(task.customer_request_id);
     const operation = input.operation ?? {};
@@ -7675,6 +7969,7 @@ export async function advanceWarehouseTaskTransaction(
     let reservations: Row[] = [];
     let shipmentItems: Row[] = [];
     let packages: Row[] = [];
+    let localPackedContents: Row[] = [];
     let orderRow: Row | undefined;
     let requestRow: Row | undefined;
     const balanceStates = new Map<string, BalanceState>();
@@ -7689,7 +7984,9 @@ export async function advanceWarehouseTaskTransaction(
           await readRows(transaction, skuBalancesQuery(db, customerCode, skuCode)),
         );
       }
-      return skuBalanceRows.get(skuCode)!;
+      const rows = skuBalanceRows.get(skuCode)!;
+      assertRowsInStock(rows, stockFields.stock_id);
+      return rows;
     };
     /** O saldo de BalanceState como a tarefa grava. */
     const stateWrite = (state: BalanceState): BalanceWrite => ({
@@ -7725,6 +8022,7 @@ export async function advanceWarehouseTaskTransaction(
         };
       }
     }
+    if ((orderRow?.data.event_edition_id || task.event_period_request_id) && stockFields.stock_id !== DEFAULT_STOCK_ID) throw new HttpsError("failed-precondition", "O pedido de um evento usa o estoque original.");
     // O pedido de um evento (eventos, parte 7): a edição, lida antes da
     // primeira escrita. As tarefas não levam o campo; o pedido leva. O
     // packing concluído a separa e a entrega a leva ao evento, mais abaixo.
@@ -7735,12 +8033,14 @@ export async function advanceWarehouseTaskTransaction(
       customerCode,
     );
 
+    assertRowsInStock([...(orderRow ? [orderRow] : []), ...(requestRow ? [requestRow] : [])], stockFields.stock_id);
     if (type === "receiving" && targetStatus === "received") {
       if (!boxEntry) assertLineConference(task, "concluir");
       inboundItems = await readRows(
         transaction,
         db.collection(collections.inboundItems).where("receipt_id", "==", id),
       );
+      assertRowsInStock(inboundItems, stockFields.stock_id);
       if (!inboundItems.length) {
         throw new HttpsError(
           "failed-precondition",
@@ -7759,6 +8059,7 @@ export async function advanceWarehouseTaskTransaction(
             db.collection(WAREHOUSE_COUNTERS_COLLECTION).doc(BOX_COUNTER_DOC),
           ),
         ]);
+        assertRowsInStock(boxRows, stockFields.stock_id);
         boxEntryPlan = entradaPorCaixa({
           receiptId: id,
           receiptNumber: text(task.receipt_number) || id,
@@ -7865,6 +8166,7 @@ export async function advanceWarehouseTaskTransaction(
             db,
             skuCode,
             clientItemCode,
+            { customerCode, stockId: stockFields.stock_id },
           ),
         );
       }
@@ -7891,6 +8193,7 @@ export async function advanceWarehouseTaskTransaction(
           .collection(collections.stockReservations)
           .where("order_id", "==", orderId),
       );
+      assertRowsInStock([...pickLines, ...orderItems, ...reservations], stockFields.stock_id);
       if (!pickLines.length || !orderItems.length || !reservations.length) {
         throw new HttpsError(
           "failed-precondition",
@@ -8010,7 +8313,7 @@ export async function advanceWarehouseTaskTransaction(
           if (!taskCatalogTargets.has(short.skuCode)) {
             taskCatalogTargets.set(
               short.skuCode,
-              await resolveCatalogAggregateTargets(transaction, db, short.skuCode, short.clientItemCode),
+              await resolveCatalogAggregateTargets(transaction, db, short.skuCode, short.clientItemCode, { customerCode, stockId: stockFields.stock_id }),
             );
           }
         }
@@ -8042,6 +8345,7 @@ export async function advanceWarehouseTaskTransaction(
           db.collection(collections.orderItems).where("order_id", "==", orderId),
         )
       ).filter((row) => text(row.data.status) !== "short");
+      assertRowsInStock(orderItems, stockFields.stock_id);
       if (!orderItems.length) {
         throw new HttpsError(
           "failed-precondition",
@@ -8166,6 +8470,7 @@ export async function advanceWarehouseTaskTransaction(
         transaction,
         db.collection(collections.packages).where("order_id", "==", orderId),
       );
+      assertRowsInStock([...shipmentItems, ...packages], stockFields.stock_id);
       if (!shipmentItems.length || !packages.length) {
         throw new HttpsError(
           "failed-precondition",
@@ -8238,7 +8543,12 @@ export async function advanceWarehouseTaskTransaction(
       }
     }
 
-    if (type === "shipping" && targetStatus === "delivered") {
+    const localReplenishment = requestRow?.data.local_replenishment === true;
+    const debitShipment = type === "shipping" && targetStatus === (localReplenishment ? "dispatched" : "delivered");
+    if (localReplenishment && type === "shipping" && targetStatus === "dispatched") {
+      localPackedContents = await readRows(transaction, db.collection(collections.packageItems).where("shipment_id", "==", id));
+    }
+    if (debitShipment) {
       // A reserva que a separação a menos soltou inteira não se consome (pergunta 59).
       reservations = (
         await readRows(
@@ -8248,6 +8558,7 @@ export async function advanceWarehouseTaskTransaction(
             .where("order_id", "==", orderId),
         )
       ).filter((row) => text(row.data.status) !== "released");
+      assertRowsInStock(reservations, stockFields.stock_id);
       if (!reservations.length) {
         throw new HttpsError(
           "failed-precondition",
@@ -8321,6 +8632,7 @@ export async function advanceWarehouseTaskTransaction(
             db,
             skuCode,
             clientItemCode,
+            { customerCode, stockId: stockFields.stock_id },
           ),
         );
       }
@@ -8339,7 +8651,7 @@ export async function advanceWarehouseTaskTransaction(
     const events: OperationalEventSummary[] = [];
     let storedArrival: { ref: DocumentReference<DocumentData>; payload: StoredArrivalPayload } | undefined;
 
-    if (type === "picking" && targetStatus === "in_progress" && eventPeriodsEnabled() && requestRow?.data.stock_reservation_status === "scheduled") {
+    if (type === "picking" && targetStatus === "in_progress" && stockFields.stock_id === DEFAULT_STOCK_ID && eventPeriodsEnabled() && requestRow?.data.stock_reservation_status === "scheduled") {
       if (!orderRow || !edicaoDoEvento) throw new HttpsError("failed-precondition", "A tarefa não está vinculada ao pedido da edição.");
       taskUpdate.total_lines = await startScheduledPick(transaction, db, requestRow, {
         customerCode, orderId, orderNumber: text(orderRow.data.order_number), pickTaskId: id, requestId,
@@ -8489,7 +8801,7 @@ export async function advanceWarehouseTaskTransaction(
         ...publishedMoneyDeletes(),
         updated_at: FieldValue.serverTimestamp(),
       });
-      if (eventPeriodsEnabled() && task.event_period_request_id) {
+      if (stockFields.stock_id === DEFAULT_STOCK_ID && eventPeriodsEnabled() && task.event_period_request_id) {
         // Ao encerrar a guarda, só o que realmente chegou à prateleira repõe o saldo livre.
         transaction.update(eventReservationRef(db, text(task.event_period_request_id), skuCode), {
           pending_putaway_qty: 0,
@@ -8497,6 +8809,7 @@ export async function advanceWarehouseTaskTransaction(
         touchEventCalendar(transaction, db, customerCode, skuCode);
       }
       rememberCatalogPrice(transaction, db, {
+        stockId: stockFields.stock_id,
         customerCode,
         skuCode,
         itemCode: clientItemCode,
@@ -8504,6 +8817,7 @@ export async function advanceWarehouseTaskTransaction(
       });
       const destinationPayload = compact({
         customer_code: customerCode,
+        ...stockFields,
         sku_code: skuCode,
         client_item_code: clientItemCode,
         product_name: productName,
@@ -8557,6 +8871,7 @@ export async function advanceWarehouseTaskTransaction(
           source: "wms_putaway",
           occurredAt,
           entity: {
+            ...stockFields,
             putaway_task_id: id,
             origem: sourceLocationId,
             destino: destinationLocationId,
@@ -8582,6 +8897,7 @@ export async function advanceWarehouseTaskTransaction(
           source: "wms_putaway",
           occurredAt,
           entity: {
+            ...stockFields,
             putaway_task_id: id,
             origem: sourceLocationId,
             destino: destinationLocationId,
@@ -8617,7 +8933,8 @@ export async function advanceWarehouseTaskTransaction(
           brand?: string;
           size?: string;
           color?: string;
-          photoUrls?: string[];
+          photoUrls: string[];
+          photoPaths: string[];
           productRegistration?: string;
           unitCost?: number;
         }
@@ -8663,10 +8980,13 @@ export async function advanceWarehouseTaskTransaction(
           brand: text(row.data.brand) || undefined,
           size: text(row.data.size) || undefined,
           color: text(row.data.color) || undefined,
-          photoUrls: stringList(row.data.photo_urls),
+          photoUrls: [...(taskCatalogTargets.get(skuCode)?.photoUrls ?? [])],
+          photoPaths: [...(taskCatalogTargets.get(skuCode)?.photoPaths ?? [])],
           productRegistration: text(row.data.product_registration) || undefined,
           unitCost: number(row.data.unit_cost),
         };
+        projected.photoUrls = [...new Set([...projected.photoUrls, ...stringList(row.data.photo_urls)])].slice(0, 8);
+        projected.photoPaths = [...new Set([...projected.photoPaths, ...stringList(row.data.photo_storage_paths)])].slice(0, 8);
         projected.quantity += quantity;
         receivedBySku.set(skuCode, projected);
         transaction.update(row.ref, {
@@ -8699,6 +9019,7 @@ export async function advanceWarehouseTaskTransaction(
             compact({
               id: putawayTaskId,
               customer_code: customerCode,
+              ...stockFields,
               receipt_id: id,
               receipt_number: task.receipt_number,
               inbound_item_id: row.id,
@@ -8741,6 +9062,7 @@ export async function advanceWarehouseTaskTransaction(
             source: "wms_receiving",
             occurredAt,
             entity: {
+              ...stockFields,
               receipt_id: id,
               receipt_number: task.receipt_number,
               inbound_item_id: row.id,
@@ -8759,6 +9081,7 @@ export async function advanceWarehouseTaskTransaction(
           compact({
             id: putawayTaskId,
             customer_code: customerCode,
+            ...stockFields,
             receipt_id: id,
             receipt_number: task.receipt_number,
             invoice_number: text(task.invoice_number) || undefined,
@@ -8791,8 +9114,10 @@ export async function advanceWarehouseTaskTransaction(
             text(row.data.sku_code) === state.skuCode &&
             receivingLocationOf(row) === state.locationId,
         );
+        const itemPhotos = receivedBySku.get(state.skuCode);
         const balancePayload = compact({
           customer_code: customerCode,
+          ...stockFields,
           sku_code: state.skuCode,
           client_item_code:
             state.row.data.client_item_code ??
@@ -8804,11 +9129,9 @@ export async function advanceWarehouseTaskTransaction(
           brand: state.row.data.brand ?? sourceItem?.data.brand,
           size: state.row.data.size ?? sourceItem?.data.size,
           color: state.row.data.color ?? sourceItem?.data.color,
-          photo_urls:
-            state.row.data.photo_urls ?? sourceItem?.data.photo_urls,
-          primary_photo_url:
-            state.row.data.primary_photo_url ??
-            stringList(sourceItem?.data.photo_urls)[0],
+          photo_urls: itemPhotos?.photoUrls.length ? itemPhotos.photoUrls : state.row.data.photo_urls,
+          primary_photo_url: itemPhotos?.photoUrls[0] || state.row.data.primary_photo_url,
+          photo_storage_paths: itemPhotos?.photoPaths.length ? itemPhotos.photoPaths : state.row.data.photo_storage_paths,
           location_id: state.locationId,
           qty_on_hand: state.qtyOnHand,
           qty_reserved: state.qtyReserved,
@@ -8843,6 +9166,7 @@ export async function advanceWarehouseTaskTransaction(
           .filter((write) => write.skuCode === skuCode)
           .map(({ ref, data }) => ({ ref, data }));
         updateClientInventory(transaction, db, {
+          stockId: stockFields.stock_id,
           customerCode,
           skuCode,
           clientItemCode: projected.clientItemCode,
@@ -8859,6 +9183,10 @@ export async function advanceWarehouseTaskTransaction(
             balancesAfter(skuBalanceRows.get(skuCode) ?? [], writes),
           ),
         });
+        const photoFields = projected.photoUrls.length ? {
+          photo_urls: projected.photoUrls, primary_photo_url: projected.photoUrls[0],
+          ...(projected.photoPaths.length ? {photo_storage_paths: projected.photoPaths} : {}),
+        } : {};
         if (
           projected.productRegistration === "new" &&
           projected.clientItemCode
@@ -8873,12 +9201,15 @@ export async function advanceWarehouseTaskTransaction(
           transaction.set(
             db
               .collection(collections.products)
-              .doc(safeDocId(normalizedClientCode)),
+              .doc(stockProductId(customerCode, stockFields.stock_id, normalizedClientCode)),
             {
-              id: normalizedClientCode,
+              id: stockProductId(customerCode, stockFields.stock_id, normalizedClientCode),
               customer_code: customerCode,
+              ...stockFields,
               cod_cliente: normalizedClientCode,
-              cod_cliente_key: normalizedClientCode,
+              cod_cliente_key: stockClientCodeKey(customerCode, stockFields.stock_id, normalizedClientCode),
+              ...(!taskCatalogTargets.get(skuCode)?.productRef ? { produto: projected.productName || normalizedClientCode } : {}),
+              ...photoFields,
               estoque_btg: FieldValue.increment(projected.quantity),
               ...publishedMoneyDeletes(),
               updated_at: FieldValue.serverTimestamp(),
@@ -8890,11 +9221,14 @@ export async function advanceWarehouseTaskTransaction(
             {
               id: normalizedSkuCode,
               customer_code: customerCode,
+              ...stockFields,
               cod_btg: normalizedSkuCode,
               sku_code: normalizedSkuCode,
               sku_code_key: normalizedSkuCode,
               cod_cliente: normalizedClientCode,
-              cod_cliente_key: normalizedClientCode,
+              cod_cliente_key: stockClientCodeKey(customerCode, stockFields.stock_id, normalizedClientCode),
+              ...(!taskCatalogTargets.get(skuCode)?.skuRef ? { produto: projected.productName || normalizedClientCode } : {}),
+              ...photoFields,
               estoque_atual: FieldValue.increment(projected.quantity),
               estoque_disponivel: FieldValue.increment(projected.quantity),
               ...publishedMoneyDeletes(),
@@ -8903,6 +9237,11 @@ export async function advanceWarehouseTaskTransaction(
             { merge: true },
           );
         } else {
+          const target = taskCatalogTargets.get(skuCode);
+          if (projected.photoUrls.length > (target?.photoUrls?.length ?? 0)) {
+            if (target?.skuRef) transaction.set(target.skuRef, photoFields, {merge:true});
+            if (target?.productRef) transaction.set(target.productRef, photoFields, {merge:true});
+          }
           applyCatalogStockAggregates(
             transaction,
             taskCatalogTargets.get(skuCode) ?? {},
@@ -8915,7 +9254,9 @@ export async function advanceWarehouseTaskTransaction(
       }
       Object.assign(taskUpdate, {
         qty_received: receivedQty,
-        received_at: FieldValue.serverTimestamp(),
+        // A entrada física e os movimentos das peças pertencem ao mesmo
+        // instante, inclusive se a transação concluir na virada do mês.
+        received_at: Timestamp.fromDate(new Date(occurredAt)),
       });
       if (boxEntryPlan) {
         // A chegada fica received e em aberto até a última guarda (decisão 5).
@@ -8956,6 +9297,7 @@ export async function advanceWarehouseTaskTransaction(
             entity_type: "recebimento",
             entity_id: id,
             customer_code: customerCode,
+            ...stockFields,
             payload: compact({
               received_qty: receivedQty,
               movement_count: inboundItems.length,
@@ -8982,6 +9324,7 @@ export async function advanceWarehouseTaskTransaction(
               entity_type: "recebimento",
               entity_id: id,
               customer_code: customerCode,
+              ...stockFields,
               payload: {
                 receipt_id: id,
                 receipt_number: receiptNumber,
@@ -9012,6 +9355,7 @@ export async function advanceWarehouseTaskTransaction(
           db.collection(collections.clientRequestStatus).doc(requestRow.id),
           {
             customer_code: customerCode,
+            ...stockFields,
             operational_status: "received",
             status: "closed",
             ...summary,
@@ -9147,7 +9491,7 @@ export async function advanceWarehouseTaskTransaction(
       }
       for (const [key, entry] of releasedBySku) {
         const skuCode = key.split("\u0000")[0]!;
-        if (eventPeriodsEnabled() && requestRow?.data.stock_reservation_status === "picking") {
+        if (stockFields.stock_id === DEFAULT_STOCK_ID && eventPeriodsEnabled() && requestRow?.data.stock_reservation_status === "picking") {
           transaction.update(eventReservationRef(db, requestId, skuCode), {
             physical_qty: FieldValue.increment(-entry.released), quantity: FieldValue.increment(-entry.released),
             updated_at: FieldValue.serverTimestamp(),
@@ -9161,6 +9505,7 @@ export async function advanceWarehouseTaskTransaction(
             data: { qty_reserved: balance.qtyReserved - balance.released },
           }));
         updateClientInventory(transaction, db, {
+          stockId: stockFields.stock_id,
           customerCode,
           skuCode,
           clientItemCode: entry.clientItemCode,
@@ -9187,6 +9532,7 @@ export async function advanceWarehouseTaskTransaction(
       transaction.create(db.collection(collections.packTasks).doc(packTaskId), {
         id: packTaskId,
         customer_code: customerCode,
+        ...stockFields,
         order_id: orderId,
         order_number: task.order_number ?? orderRow?.data.order_number ?? null,
         status: "ready",
@@ -9245,6 +9591,7 @@ export async function advanceWarehouseTaskTransaction(
               entity_type: "pedido",
               entity_id: orderId,
               customer_code: customerCode,
+              ...stockFields,
               payload: {
                 order_id: orderId,
                 order_number: orderNumber,
@@ -9287,6 +9634,7 @@ export async function advanceWarehouseTaskTransaction(
               entity_type: "reserva_estoque",
               entity_id: orderId,
               customer_code: customerCode,
+              ...stockFields,
               payload: {
                 order_id: orderId,
                 customer_request_id: requestId || undefined,
@@ -9313,6 +9661,7 @@ export async function advanceWarehouseTaskTransaction(
             entity_type: "tarefa_packing",
             entity_id: packTaskId,
             customer_code: customerCode,
+            ...stockFields,
             payload: {
               pick_task_id: id,
               order_id: orderId,
@@ -9346,6 +9695,9 @@ export async function advanceWarehouseTaskTransaction(
       // Os volumes da bancada viram um `packages` cada (parte 4a). Sem eles,
       // o pedido fecha no volume único de sempre, `_001`, com tudo dentro.
       const bench = Array.isArray(operation.volumes) ? operation.volumes : [];
+      if (localReplenishment && !bench.length && number(operation.package_count) > 1) {
+        throw new HttpsError("failed-precondition", "Distribua as peças nos volumes da bancada para que cada caixa da reposição tenha sua etiqueta.");
+      }
       const volumes = bench.length
         ? [...bench]
             .sort((left, right) => number(left.number) - number(right.number))
@@ -9404,6 +9756,7 @@ export async function advanceWarehouseTaskTransaction(
           compact({
             id: volume.id,
             customer_code: customerCode,
+            ...stockFields,
             pack_task_id: id,
             order_id: orderId,
             order_number: orderNumber,
@@ -9426,6 +9779,7 @@ export async function advanceWarehouseTaskTransaction(
       transaction.create(db.collection(collections.shipments).doc(shipmentId), {
         id: shipmentId,
         customer_code: customerCode,
+        ...stockFields,
         order_id: orderId,
         order_number: orderNumber,
         status: "ready_to_dispatch",
@@ -9450,6 +9804,7 @@ export async function advanceWarehouseTaskTransaction(
         );
         const common = compact({
           customer_code: customerCode,
+          ...stockFields,
           order_id: orderId,
           order_number: orderNumber,
           line_number: number(row.data.line_number) || index + 1,
@@ -9553,6 +9908,7 @@ export async function advanceWarehouseTaskTransaction(
             entity_type: "expedicao",
             entity_id: shipmentId,
             customer_code: customerCode,
+            ...stockFields,
             payload: {
               pack_task_id: id,
               package_id: packageId,
@@ -9586,6 +9942,10 @@ export async function advanceWarehouseTaskTransaction(
     }
 
     if (type === "shipping" && targetStatus === "dispatched") {
+      if (localReplenishment) {
+        createLocalShipment(transaction, db, { customerCode, stockId: stockFields.stock_id, orderId, requestId,
+          orderNumber: text(task.order_number || orderRow?.data.order_number) || orderId }, packages, localPackedContents);
+      }
       const carrier = text(operation.carrier || task.carrier);
       const driverName = text(operation.driver_name || task.driver_name);
       const vehiclePlate = text(operation.vehicle_plate || task.vehicle_plate);
@@ -9631,10 +9991,8 @@ export async function advanceWarehouseTaskTransaction(
       }
     }
 
-    if (type === "shipping" && targetStatus === "delivered") {
-      const proofReference = text(operation.proof_reference || task.proof_reference);
-      const hasEventCommitment = eventPeriodsEnabled() && edicaoDoEvento !== null && requestRow?.data.stock_reservation_status === "picking";
-      const deliveryNotes = text(operation.delivery_notes || task.delivery_notes);
+    const hasEventCommitment = type === "shipping" && stockFields.stock_id === DEFAULT_STOCK_ID && eventPeriodsEnabled() && edicaoDoEvento !== null && requestRow?.data.stock_reservation_status === "picking";
+    if (debitShipment) {
       const reservationTotal = reservations.reduce(
         (sum, row) =>
           sum +
@@ -9723,6 +10081,7 @@ export async function advanceWarehouseTaskTransaction(
             source: "wms_shipping",
             occurredAt,
             entity: {
+              ...stockFields,
               order_id: orderId,
               order_number: task.order_number ?? orderRow?.data.order_number,
               shipment_id: id,
@@ -9755,6 +10114,7 @@ export async function advanceWarehouseTaskTransaction(
           touchEventCalendar(transaction, db, customerCode, skuCode);
         }
         updateClientInventory(transaction, db, {
+          stockId: stockFields.stock_id,
           customerCode,
           skuCode,
           clientItemCode: projected.clientItemCode,
@@ -9781,6 +10141,35 @@ export async function advanceWarehouseTaskTransaction(
           },
         );
       }
+      effects.stock_consumed = consumedQty;
+      effects.movement_count = reservations.length;
+      events.push(
+        createEvent(
+          transaction,
+          db,
+          operationEventId(operationId, "inventory_shipped"),
+          {
+            type: "inventory.shipped",
+            title: "Estoque expedido e contabilizado",
+            description: `${consumedQty} unidade(s) baixada(s) na expedição ${id}.`,
+            severity: "info",
+            entity_type: "expedicao",
+            entity_id: id,
+            customer_code: customerCode,
+            ...stockFields,
+            payload: {
+              stock_consumed: consumedQty,
+              movement_count: reservations.length,
+            },
+          },
+          actor,
+        ),
+      );
+    }
+
+    if (type === "shipping" && targetStatus === "delivered") {
+      const proofReference = text(operation.proof_reference || task.proof_reference);
+      const deliveryNotes = text(operation.delivery_notes || task.delivery_notes);
       for (const row of shipmentItems) {
         transaction.update(row.ref, {
           status: "delivered",
@@ -9833,6 +10222,7 @@ export async function advanceWarehouseTaskTransaction(
           db.collection(collections.clientRequestStatus).doc(requestRow.id),
           {
             customer_code: customerCode,
+            ...stockFields,
             operational_status: "delivered",
             ...(hasEventCommitment ? { stock_reservation_status: "dispatched" } : {}),
             status: "closed",
@@ -9847,30 +10237,7 @@ export async function advanceWarehouseTaskTransaction(
         proof_reference: proofReference,
         delivery_notes: deliveryNotes || undefined,
       });
-      effects.stock_consumed = consumedQty;
-      effects.movement_count = reservations.length;
       effects.proof_reference = proofReference;
-      events.push(
-        createEvent(
-          transaction,
-          db,
-          operationEventId(operationId, "inventory_shipped"),
-          {
-            type: "inventory.shipped",
-            title: "Estoque expedido e contabilizado",
-            description: `${consumedQty} unidade(s) baixada(s) na entrega ${id}.`,
-            severity: "info",
-            entity_type: "expedicao",
-            entity_id: id,
-            customer_code: customerCode,
-            payload: {
-              stock_consumed: consumedQty,
-              movement_count: reservations.length,
-            },
-          },
-          actor,
-        ),
-      );
     }
 
     if (orderId) {
@@ -9905,6 +10272,7 @@ export async function advanceWarehouseTaskTransaction(
       if (tracking) {
         const trackingPayload = compact({
           customer_code: customerCode,
+          ...stockFields,
           order_number: task.order_number ?? orderRow?.data.order_number,
           status: tracking.status,
           status_label: tracking.label,
@@ -9958,6 +10326,7 @@ export async function advanceWarehouseTaskTransaction(
             db.collection(collections.clientRequestStatus).doc(requestRow.id),
             {
               customer_code: customerCode,
+              ...stockFields,
               operational_status: tracking.status,
               published_at: FieldValue.serverTimestamp(),
               updated_at: FieldValue.serverTimestamp(),
@@ -9980,6 +10349,7 @@ export async function advanceWarehouseTaskTransaction(
         entity_type: "recebimento",
         entity_id: payload.receipt_id,
         customer_code: customerCode,
+        ...stockFields,
         payload,
       }, actor));
       const completion = {
@@ -10010,6 +10380,7 @@ export async function advanceWarehouseTaskTransaction(
           entity_type: collection,
           entity_id: id,
           customer_code: customerCode,
+          ...stockFields,
           payload: {
             task_uid: input.task_uid,
             before_status: currentStatus,
@@ -10094,6 +10465,7 @@ export async function addCatalogPhotosTransaction(
     .doc(clientScopedInventoryId(customerCode, skuCode));
 
   return db.runTransaction(async (transaction) => {
+    await assertLegacyStockWritable(transaction, db, customerCode);
     const previous = operationResult<Record<string, unknown>>(
       await transaction.get(operationRef),
       inputHash,
@@ -10165,6 +10537,7 @@ export async function addCatalogPhotosTransaction(
         asRecord(skuSnapshot?.data()).custo_total,
     );
     rememberCatalogPrice(transaction, db, {
+      stockId: stockIdOf(priced),
       customerCode,
       skuCode,
       itemCode: clientItemCode,

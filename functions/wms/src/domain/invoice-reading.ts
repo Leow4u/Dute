@@ -24,12 +24,15 @@ function safeSegment(value: string) {
 }
 
 /** O arquivo precisa estar na pasta do próprio cliente no Storage. */
-export function assertOwnInvoicePath(storagePath: string, customerCode: string) {
+export function assertOwnInvoicePath(storagePath: string, customerCode: string, stockId = "store") {
   const path = text(storagePath);
   const prefix = `operational-documents/${safeSegment(customerCode)}/`;
   if (!path.startsWith(prefix) || path.includes("..") || path.includes("//")) {
     throw new HttpsError("permission-denied", "Este arquivo não pertence ao seu cliente.");
   }
+  const segments = path.slice(prefix.length).split("/");
+  const fileStock = segments[0] === "stocks" ? segments[1] : "store";
+  if (fileStock !== stockId) throw new HttpsError("permission-denied", "Este arquivo não pertence ao estoque selecionado.");
   return path;
 }
 

@@ -141,7 +141,8 @@ export async function agenda(leitor: LeitorDoAgente, escopo: EscopoDoAgente, ago
     limite: 300,
   });
   const linhas = ordens
-    .filter((os) => texto(os.status) !== "cancelada")
+    // A aberta é rascunho: pode ter data gravada e continua fora da agenda.
+    .filter((os) => texto(os.status) !== "cancelada" && texto(os.status) !== "aberta")
     .map((os) => ({ ...osResumida(os), demanda: texto(os.demanda) || undefined, ...(escopo.audiencia === "equipe" ? equipeDaOs(os) : {}) }))
     .sort((a, b) => (a.dia ?? "").localeCompare(b.dia ?? "") || (a.horario ?? "").localeCompare(b.horario ?? "") || a.numero.localeCompare(b.numero));
   return { periodo: { de, ate }, ordens: linhas.length, agenda: linhas.slice(0, 60), observacao: linhas.length > 60 ? `Mostrando 60 de ${linhas.length} OS.` : undefined };

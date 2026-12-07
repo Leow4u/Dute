@@ -38,6 +38,9 @@ function fila(overrides: Partial<FilaViewProps>): ReactElement {
   const props: FilaViewProps = {
     estado: "pronto",
     itens: [],
+    visiveis: [],
+    ordem: "tempo",
+    onOrdem: noop,
     agora: new Date("2026-11-14T13:42:00Z"),
     segmento: "todas",
     onSegmento: noop,
@@ -93,7 +96,10 @@ function clientes(overrides: Partial<ClientesViewProps>): ReactElement {
 }
 
 /** O cabeçalho e os segmentos da fila, que ficam em todo estado. */
-const DA_FILA = ["Orçamentos", "Buscar", "Novo orçamento", "Orçar execução", "Para enviar", "Para planejar", "A faturar", "—", /^Todas|^Em montagem|^Para aprovar|^Aprovad|^Enviad|^Aguardando|^Fechad|^Perdid|^Cancelad|^Execução|^Vistoria|^\d+$/];
+const DA_FILA = [
+  "Comercial", "/", "Orçamentos", "14 de nov. de 2026", "Novo orçamento", "Orçar execução",
+  "Todos", "Mais etapas", "Tempo na etapa", "Cliente (A–Z)", "Maior valor", "—", "0",
+];
 const DOS_CLIENTES = ["Clientes", "Buscar", "Novo prospect", "—", /^Todos|^Clientes$|^Prospects$|^\d+$/];
 
 describe("Comercial › Orçamentos sem conexão", () => {

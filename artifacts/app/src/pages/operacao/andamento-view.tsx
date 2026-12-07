@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { FileSignature, ImagePlus, Plus, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -282,6 +282,12 @@ export function AndamentoView({
   onRegistrar: () => void;
 }) {
   const id = useId();
+  const alerta = useRef<HTMLDivElement>(null);
+  const textoDosProblemas = problemas.join("\n");
+  useEffect(() => {
+    if (!textoDosProblemas && !erro) return;
+    alerta.current?.scrollIntoView?.({ block: "nearest" });
+  }, [textoDosProblemas, erro]);
   const etapas = etapasPossiveis(ficha);
   const previstos = new Map(itensDaFicha(ficha).map((item) => [item.id, item.previsto]));
   return (
@@ -391,19 +397,23 @@ export function AndamentoView({
 
       {form.tipo === "conclusao" ? <Conclusao ficha={ficha} form={form} onForm={onForm} anexos={anexos} prefixo={`${id}-conclusao`} /> : null}
 
-      {problemas.length ? (
-        <div role="alert">
-          <ul className="flex flex-col gap-1 text-sm text-destructive">
-            {problemas.map((problema) => (
-              <li key={problema}>{problema}</li>
-            ))}
-          </ul>
+      {problemas.length || erro ? (
+        <div ref={alerta} className="flex flex-col gap-2">
+          {problemas.length ? (
+            <div role="alert">
+              <ul className="flex flex-col gap-1 text-sm text-destructive">
+                {problemas.map((problema) => (
+                  <li key={problema}>{problema}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {erro ? (
+            <p role="alert" className="text-sm text-destructive">
+              {erro}
+            </p>
+          ) : null}
         </div>
-      ) : null}
-      {erro ? (
-        <p role="alert" className="text-sm text-destructive">
-          {erro}
-        </p>
       ) : null}
 
       <div className="flex flex-wrap justify-end gap-2">

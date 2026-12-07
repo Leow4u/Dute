@@ -1,6 +1,6 @@
 /** Receber: ficha da chegada, chegada avulsa e conferência física. */
 
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { problemaDoNome, tamanhoDoCodigo } from "@workspace/dominio";
 import {
@@ -96,7 +96,10 @@ import {
   productLookupFromRecord,
   uploadProductPhoto,
 } from "@/features/warehouse-ops/shared";
-import { customerRows } from "@/lib/active-customer";
+import { StockSelect } from "@/components/estoques/stock-select";
+import type { CustomerStock } from "@/lib/wms/customer-stocks";
+import { fetchWarehouseRows } from "@/lib/warehouse-rows";
+import { ORIGINAL_STOCK_ID, recordStockId, rowsInStock, stockDisplayName } from "@/lib/wms/stock-scope";
 import { useActiveCustomer } from "@/lib/active-customer-context";
 import { RECEBIMENTO_POR_CAIXA_LIBERADO } from "@/lib/liberacao";
 import { modoDaChegadaAvulsa } from "@/lib/wms/caixas-do-recebimento";
@@ -249,6 +252,17 @@ export function findExistingProduct(
   );
 }
 
+export async function fetchStockProductLookup(customerCode: string, stockId: string) {
+  const [skus, products] = await Promise.all([
+    fetchWarehouseRows<AnyRecord>("/api/skus?limit=5000"),
+    fetchWarehouseRows<AnyRecord>("/api/products?limit=5000"),
+  ]);
+  return mergeProductLookup(
+    rowsInStock(skus, customerCode, stockId).map(productLookupFromRecord),
+    rowsInStock(products, customerCode, stockId).map(productLookupFromRecord),
+  );
+}
+
 export function normalizeApiRows(payload: unknown): AnyRecord[] {
   if (Array.isArray(payload)) {
     return payload.filter(
@@ -375,6 +389,7 @@ export function ReceivingTaskDetailCard({
   const { toast } = useToast();
   // A justificativa é da chegada aberta: quem renderiza troca a `key` com a tarefa.
   const [justificativa, setJustificativa] = useState("");
+  const [conferenciaPendente, setConferenciaPendente] = useState(false);
   // Salvando a conferência, a entrada espera: concluir no meio levaria a contagem de antes (o diagnóstico, 4.5).
   const salvandoConferencia = useIsMutating({ mutationKey: chaveDaConferencia(entry?.task.id ?? "") }) > 0;
   if (!entry) {
@@ -449,7 +464,7 @@ export function ReceivingTaskDetailCard({
                 icone={<CheckCircle2 aria-hidden="true" />}
                 rotulo="Concluir entrada"
                 andamento="Concluindo…"
-                bloqueado={advancingTaskId !== task.id && salvandoConferencia}
+                bloqueado={advancingTaskId !== task.id && (salvandoConferencia || conferenciaPendente)}
                 onClick={concluir}
               />
             ) : null}
@@ -487,7 +502,7 @@ export function ReceivingTaskDetailCard({
           </Alert>
         ) : null}
 
-        <ReceivingConferenceSection task={task} concluindo={advancingTaskId === task.id} />
+        <ReceivingConferenceSection task={task} concluindo={advancingTaskId === task.id} onConferenciaPendente={setConferenciaPendente} />
 
         {pedeJustificativa && canAdvance ? (
           <div className="flex flex-col gap-2">
@@ -527,18 +542,38 @@ export function ReceivingTaskDetailCard({
   );
 }
 
+type ReceiptIntent = { signature: string; payload: Record<string, unknown> };
+type StockReceiptDraft = {
+  supplier: string;
+  invoiceNumber: string;
+  notes: string;
+  lines: ReceiptDraftLine[];
+  activeLineIndex: number;
+  submitError: string;
+  confirmedDuplicate: string;
+  intent: ReceiptIntent | null;
+};
+
 export function UnplannedReceiptDialog({
   open,
   isPending,
   onOpenChange,
   onCreate,
   receipts = [],
+  stocks,
+  initialStockId = ORIGINAL_STOCK_ID,
+  stockError,
+  onRetryStocks,
   onOpenReceipt,
 }: {
   open: boolean;
   isPending: boolean;
   onOpenChange: (open: boolean) => void;
   onCreate: (payload: Record<string, unknown>) => Promise<unknown> | void;
+  stocks?: CustomerStock[];
+  initialStockId?: string;
+  stockError?: Error | null;
+  onRetryStocks?: () => void;
   receipts?: WarehouseTask[];
   onOpenReceipt?: (task: WarehouseTask) => void;
 }) {
@@ -547,6 +582,9 @@ export function UnplannedReceiptDialog({
   const { code: customerCode, active: activeCustomer } = useActiveCustomer();
   // Por caixa onde a liberação vale e o modelo do cliente confere por caixa (parte 5g, decisão 1).
   const conferenceMode = modoDaChegadaAvulsa(RECEBIMENTO_POR_CAIXA_LIBERADO, activeCustomer?.profile?.template);
+  const [stockId, setStockId] = useState(initialStockId);
+  const destinations = stocks ?? [{stock_id: ORIGINAL_STOCK_ID, name: stockDisplayName({customer_code: customerCode})}];
+  const destination = destinations.find(stock => stock.stock_id === stockId);
   const [supplier, setSupplier] = useState("");
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [notes, setNotes] = useState("");
@@ -556,7 +594,8 @@ export function UnplannedReceiptDialog({
   const [submitError, setSubmitError] = useState("");
   const [confirmedDuplicate, setConfirmedDuplicate] = useState("");
   const sending = useRef(false);
-  const intent = useRef<{ signature: string; payload: Record<string, unknown> } | null>(null);
+  const intent = useRef<ReceiptIntent | null>(null);
+  const draftsByStock = useRef(new Map<string, StockReceiptDraft>());
   const session = useRef({ customerCode, revision: 0 });
   if (session.current.customerCode !== customerCode) session.current = { customerCode, revision: session.current.revision + 1 };
   const mounted = useRef(true);
@@ -589,41 +628,44 @@ export function UnplannedReceiptDialog({
     },
   });
   const fotosSubindoNa = (index: number) => fotos.enviando && alvoDasFotos.current?.index === index;
-  function clearDraft() {
+  function restoreDraft(draft?: StockReceiptDraft) {
     fotos.limpar();
     alvoDasFotos.current = null;
-    setSupplier("");
-    setInvoiceNumber("");
-    setNotes("");
-    setLines([emptyReceiptLine()]);
-    setActiveLineIndex(0);
-    setSubmitError("");
-    setConfirmedDuplicate("");
-    intent.current = null;
+    setSupplier(draft?.supplier ?? "");
+    setInvoiceNumber(draft?.invoiceNumber ?? "");
+    setNotes(draft?.notes ?? "");
+    setLines(draft?.lines ?? [emptyReceiptLine()]);
+    setActiveLineIndex(draft?.activeLineIndex ?? 0);
+    setSubmitError(draft?.submitError ?? "");
+    setConfirmedDuplicate(draft?.confirmedDuplicate ?? "");
+    intent.current = draft?.intent ?? null;
   }
   useEffect(() => {
-    clearDraft();
+    draftsByStock.current.clear();
+    setStockId(initialStockId);
+    restoreDraft();
     sending.current = false;
     setSubmitting(false);
-  }, [customerCode]);
+  }, [customerCode, initialStockId]);
   const busy = isPending || submitting;
+  const uploadingPhoto = fotos.enviando;
+
+  function changeDestination(nextId: string) {
+    if (nextId === stockId || sending.current || isPending || uploadingPhoto) return;
+    draftsByStock.current.set(stockId, {
+      supplier, invoiceNumber, notes, lines, activeLineIndex, submitError, confirmedDuplicate, intent: intent.current,
+    });
+    const nextDraft = draftsByStock.current.get(nextId);
+    draftsByStock.current.delete(nextId);
+    setStockId(nextId);
+    restoreDraft(nextDraft);
+  }
+
   const lookupQuery = useQuery({
-    queryKey: ["receiving-product-lookup", customerCode],
+    queryKey: ["receiving-product-lookup", customerCode, stockId],
     enabled: open,
     staleTime: 60_000,
-    queryFn: async () => {
-      // O catálogo inteiro do cliente, como na Contagem: sem `limit`, a API
-      // devolve a página padrão (50 linhas) e o produto além dela não era
-      // achado; a pessoa cadastrava como novo e as Functions recusavam
-      // ("já existe no cadastro com SKU BTG-000090", 30/10/2026).
-      const [skusPayload, productsPayload] = await Promise.all([
-        fetchJson<unknown>("/api/skus?limit=5000"),
-        fetchJson<unknown>("/api/products?limit=5000"),
-      ]);
-      const skus = customerRows(normalizeApiRows(skusPayload), customerCode).map(productLookupFromRecord);
-      const products = customerRows(normalizeApiRows(productsPayload), customerCode).map(productLookupFromRecord);
-      return mergeProductLookup(skus, products);
-    },
+    queryFn: () => fetchStockProductLookup(customerCode, stockId),
   });
   const productLookup = lookupQuery.data ?? [];
   // Antes de o catálogo chegar (ou quando ele não vem), a tela não diz que o
@@ -705,7 +747,7 @@ export function UnplannedReceiptDialog({
     return Boolean(barcode) && barcode === barcodeKey(other.barcode);
   }
 
-  const draftSignature = JSON.stringify({ customerCode, supplier: supplier.trim(), invoiceNumber: invoiceNumber.trim(), notes: notes.trim(), conferenceMode, lines });
+  const draftSignature = JSON.stringify({ customerCode, stockId, supplier: supplier.trim(), invoiceNumber: invoiceNumber.trim(), notes: notes.trim(), conferenceMode, lines });
   const retryingIntent = intent.current?.signature === draftSignature;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -714,7 +756,7 @@ export function UnplannedReceiptDialog({
     // Uma resposta perdida pode atualizar catálogo/fila. A mesma intenção
     // repete o payload congelado antes de revalidar esses dados externos.
     if (!retryingIntent) {
-      if (estadoDoCatalogo !== "pronto") return;
+      if (!destination || estadoDoCatalogo !== "pronto") return;
       if (duplicates.length > 0 && confirmedDuplicate !== duplicateSignature) return;
       const hasInvalidLine = lines.some((line, index) => {
         const currentKey = normalizeProductKey(line.clientCode || line.sku);
@@ -777,6 +819,7 @@ export function UnplannedReceiptDialog({
 
       const draft = {
         customer_code: customerCode,
+        stock_id: stockId,
         supplier: supplier.trim() || undefined,
         invoice_number: invoiceNumber.trim() || undefined,
         notes: notes.trim() || undefined,
@@ -794,7 +837,7 @@ export function UnplannedReceiptDialog({
     try {
       await onCreate(submittedIntent.payload);
       if (mounted.current && session.current === submittedSession) {
-        clearDraft();
+        restoreDraft();
         onOpenChange(false);
       }
     } catch (error) {
@@ -819,8 +862,8 @@ export function UnplannedReceiptDialog({
         quantity: Number(line.quantity), size: existing?.size || line.size, color: existing?.color || line.color };
     }),
   };
-  const duplicates = possiveisChegadasDuplicadas(receipts, duplicateDraft);
-  const duplicateSignature = JSON.stringify(duplicateDraft);
+  const duplicates = possiveisChegadasDuplicadas(receipts.filter(receipt => recordStockId(receipt) === stockId), duplicateDraft);
+  const duplicateSignature = JSON.stringify({ ...duplicateDraft, stock_id: stockId });
   const duplicateConfirmed = confirmedDuplicate === duplicateSignature;
 
   const lineIssues = lines.map((line, index) => {
@@ -851,7 +894,7 @@ export function UnplannedReceiptDialog({
       photoUploading: fotosSubindoNa(index),
     };
   });
-  const canSubmit =
+  const canSubmit = Boolean(destination) &&
     estadoDoCatalogo === "pronto" &&
     lines.some((line) => line.clientCode.trim() || line.sku.trim()) &&
     lineIssues.every(
@@ -892,6 +935,15 @@ export function UnplannedReceiptDialog({
         </DialogHeader>
         <form className="space-y-5" onSubmit={submit}>
           <fieldset className="min-w-0 space-y-5" disabled={busy}>
+          <StockSelect
+            label="Estoque de destino"
+            stocks={destinations}
+            stockId={destination?.stock_id || ""}
+            onChange={changeDestination}
+            disabled={busy || uploadingPhoto}
+          />
+          {stockError && <div role="alert" className="flex items-center gap-2 text-sm text-destructive">{stockError.message}
+            <Button type="button" variant="outline" size="sm" onClick={onRetryStocks}>Recarregar estoques</Button></div>}
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="chegada-fornecedor">Fornecedor</Label>
@@ -1467,6 +1519,7 @@ function linhasDaConferencia(items: NonNullable<WarehouseTask["items"]>) {
     unitCost: typeof item.unit_cost === "number" && item.unit_cost > 0 ? String(item.unit_cost) : "",
     notes: "",
     code: "",
+    photo: null as ProductPhoto | null,
   }));
 }
 
@@ -1478,7 +1531,9 @@ export function chaveDaConferencia(taskId: string) {
 export function ReceivingConferenceSection({
   task,
   concluindo = false,
+  onConferenciaPendente,
 }: {
+  onConferenciaPendente?: (pending: boolean) => void;
   task: WarehouseTask;
   /** A entrada está sendo concluída: a conferência espera. */
   concluindo?: boolean;
@@ -1486,6 +1541,11 @@ export function ReceivingConferenceSection({
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [lines, setLines] = useState(() => linhasDaConferencia(task.items ?? []));
+  const boxInputId = useId();
+  const [boxDraft, setBoxDraft] = useState<{ receipt: string; value: string } | null>(null);
+  const boxDraftValue = boxDraft?.receipt === task.id ? boxDraft.value : undefined;
+  const boxValue = boxDraftValue ?? String(task.confirmed_box_count ?? "");
+  const invalidBoxCount = boxValue !== "" && (!/^\d+$/.test(boxValue) || !Number.isSafeInteger(Number(boxValue)));
   // A releitura da ficha (o intervalo de 60 s do Receber, a volta da rede, o Atualizar) traz as linhas do servidor, mas
   // não apaga o que só a pessoa tem: a observação e o código da etiqueta não voltam na ficha. Sem isso, a conferência
   // que valeu sem resposta, relida, virava outro pedido (chave nova) e gravava de novo (carregamento v2, parte 13k).
@@ -1500,10 +1560,35 @@ export function ReceivingConferenceSection({
       const digitadas = new Map(atuais.filter((linha) => linha.id).map((linha) => [linha.id, linha]));
       return daFicha.map((linha) => {
         const antes = digitadas.get(linha.id);
-        return antes ? { ...linha, notes: antes.notes, code: antes.code } : linha;
+        return antes ? { ...linha, notes: antes.notes, code: antes.code, photo: antes.photo } : linha;
       });
     });
   }, [task.id, task.items]);
+
+  const [photoLineId, setPhotoLineId] = useState("");
+  const photoTarget = useRef<{ taskId: string; lineId: string; customer: string } | null>(null);
+  const photos = useFotosDoProduto<ProductPhoto>({
+    enviarUma: (file, progress, signal) => {
+      const target = photoTarget.current;
+      if (!target) throw new Error("Linha de recebimento indisponível.");
+      return uploadProductPhoto(file, target.lineId, target.customer, progress, signal);
+    },
+    aoConcluir: ([photo]) => {
+      const target = photoTarget.current;
+      if (!photo || !target || chegadaDasLinhas.current !== target.taskId) return;
+      setLines(current => current.map(line => line.id === target.lineId ? {...line, photo} : line));
+    },
+  });
+  useEffect(() => {
+    photoTarget.current = null;
+    setPhotoLineId("");
+    photos.limpar();
+  }, [task.id, photos.limpar]);
+  const pendingConference = photos.enviando || lines.some(line => line.photo) || boxDraftValue !== undefined;
+  useEffect(() => {
+    onConferenciaPendente?.(pendingConference);
+    return () => onConferenciaPendente?.(false);
+  }, [onConferenciaPendente, pendingConference]);
 
   const conferenceRows = (task.items ?? []).map((item, index) => {
     const line = lines[index];
@@ -1590,8 +1675,13 @@ export function ReceivingConferenceSection({
       unit_cost: line.unitCost.trim() ? Number(line.unitCost) : undefined,
       notes: line.notes || undefined,
       client_item_code: line.code.trim() || undefined,
+      photo_storage_path: line.photo?.storagePath,
     }));
-  const pedidoDaConferencia = { receiptId: receiptIdFromTask(task), lines: linhasParaGravar };
+  const conferencia = {
+    lines: linhasParaGravar,
+    ...(boxDraftValue !== undefined && { confirmed_box_count: boxDraftValue === "" ? null : Number(boxDraftValue) }),
+  };
+  const pedidoDaConferencia = { receiptId: receiptIdFromTask(task), ...conferencia };
   const saveConference = useMutation<unknown, Error>({
     mutationKey: chaveDaConferencia(task.id),
     mutationFn: () => {
@@ -1600,7 +1690,7 @@ export function ReceivingConferenceSection({
         pedidoDaConferencia,
         () => ({
           expected_status: normalizeStatus(task.status),
-          lines: linhasParaGravar,
+          ...conferencia,
         }),
         (corpo) =>
           fetchJson(`/api/warehouse/receipts/${encodeURIComponent(receiptId)}/conference`, {
@@ -1610,7 +1700,8 @@ export function ReceivingConferenceSection({
           }),
       );
     },
-    onSuccess: () => {
+    onSuccess: async () => {
+      setLines(current => current.map(line => line.photo ? {...line, photo: null} : line));
       toast({
         title: "Conferência salva",
         description: hasDivergence
@@ -1620,7 +1711,8 @@ export function ReceivingConferenceSection({
       void queryClient.invalidateQueries({ queryKey: ["ai-overview"] });
       // A gravação só acaba quando a bancada relê: até lá, "Concluir entrada" espera, porque a chegada na ficha ainda
       // é a de antes (sem a divergência que pede a justificativa).
-      return queryClient.invalidateQueries({ queryKey: ["warehouse-ops"] });
+      await queryClient.invalidateQueries({ queryKey: ["warehouse-ops"] });
+      setBoxDraft(current => current?.receipt === task.id ? null : current);
     },
     onError: (error) => {
       toast({ ...avisoDoErroDaEscrita(error, "Não foi possível salvar a conferência"), description: getErrorMessage(error) });
@@ -1656,13 +1748,45 @@ export function ReceivingConferenceSection({
               className="max-md:min-h-11"
               rotulo={tentativaDaConferencia.repete(pedidoDaConferencia) ? "Tentar de novo" : "Salvar conferência"}
               andamento="Salvando…"
-              bloqueado={!saveConference.isPending && (hasInvalidLine || concluindo)}
+              bloqueado={!saveConference.isPending && (hasInvalidLine || invalidBoxCount || concluindo || photos.enviando)}
               onClick={() => saveConference.mutate()}
             />
           </div>
         ) : null}
       </div>
 
+      {task.conference_mode !== "per_box" && (editavel || task.confirmed_box_count != null) && (
+        <div className="mt-4 space-y-1.5">
+          {editavel ? (
+            <>
+              <Label htmlFor={boxInputId}>Caixas recebidas</Label>
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  id={boxInputId}
+                  className="min-h-11 w-28"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  value={boxValue}
+                  aria-invalid={invalidBoxCount || undefined}
+                  aria-describedby={invalidBoxCount ? boxInputId + "-erro" : undefined}
+                  disabled={saveConference.isPending || concluindo}
+                  onChange={e => setBoxDraft({ receipt: task.id, value: e.target.value })}
+                />
+                {task.declared_box_count != null && boxValue !== String(task.declared_box_count) && (
+                  <Button type="button" variant="outline" className="min-h-11"
+                    disabled={saveConference.isPending || concluindo}
+                    onClick={() => setBoxDraft({ receipt: task.id, value: String(task.declared_box_count) })}>
+                    Usar {task.declared_box_count} {task.declared_box_count === 1 ? "caixa" : "caixas"} da nota
+                  </Button>
+                )}
+              </div>
+              {invalidBoxCount && <p id={boxInputId + "-erro"} className="text-sm text-destructive">Informe um número inteiro maior ou igual a zero.</p>}
+            </>
+          ) : (
+            <p className="text-sm">Caixas recebidas <strong>{formatNumber(task.confirmed_box_count)}</strong></p>
+          )}
+        </div>
+      )}
       <div className="mt-4 grid grid-cols-2 gap-2 @xl:grid-cols-4">
         <div className="rounded-md border border-border bg-card px-3 py-2">
           <div className="text-xs text-muted-foreground">Esperado</div>
@@ -1792,6 +1916,32 @@ export function ReceivingConferenceSection({
                 </div>
                 </div>
               </div>
+              {task.source === "customer_request" && task.customer_code && item.id ? (
+                <div className="mt-3 space-y-2">
+                  {line?.photo || item.photo_url ? (
+                    <div className="flex items-center gap-2">
+                      <img src={line?.photo?.fileUrl || item.photo_url!} alt={`Foto de ${item.product_name || item.name || item.client_item_code || "produto"}`} className="h-14 w-14 rounded-md border object-contain" />
+                      {line?.photo ? <span className="text-xs text-muted-foreground">Foto pronta para salvar na conferência</span> : null}
+                    </div>
+                  ) : (
+                    <>
+                      <Label htmlFor={`foto-conferencia-${item.id}`}>Foto do produto</Label>
+                      <Input id={`foto-conferencia-${item.id}`} type="file" accept="image/jpeg,image/png,image/webp"
+                        disabled={saveConference.isPending || concluindo || photos.enviando}
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          event.target.value = "";
+                          if (!file || !item.id || !task.customer_code) return;
+                          photos.limpar();
+                          photoTarget.current = {taskId: task.id, lineId: item.id, customer: task.customer_code};
+                          setPhotoLineId(item.id);
+                          photos.escolher([file], 1);
+                        }} />
+                    </>
+                  )}
+                  {photoLineId === item.id ? <ProgressoDasFotosDoProduto fotos={photos} /> : null}
+                </div>
+              ) : null}
               <Textarea
                 value={line?.notes ?? ""}
                 onChange={(event) => setLine(index, { notes: event.target.value })}

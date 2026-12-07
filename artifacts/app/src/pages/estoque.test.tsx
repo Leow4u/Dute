@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { JSDOM } from "jsdom";
 import { renderToStaticMarkup } from "react-dom/server";
+import { Router } from "wouter";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { StockToolbar } from "@/components/stock/stock-workbench";
@@ -12,7 +13,7 @@ import type { LocalComDatas } from "@/lib/datas-de-entrada";
 import { functionRoute } from "@/lib/functions-api";
 import { textosDaTela, textosForaDaLista } from "@/test/textos";
 
-import { ItemList, LinhaDoMovimento, SecaoDoGiro, SecaoOndeEsta, buscarDatasDaFicha } from "./estoque";
+import { AgendaDoItem, ItemList, LinhaDoMovimento, SecaoDoGiro, SecaoOndeEsta, buscarDatasDaFicha } from "./estoque";
 import { payloadDaMovimentacao } from "./movements";
 
 /**
@@ -52,6 +53,29 @@ function lista(selectedKey?: string) {
 }
 
 describe("Estoque na v3", () => {
+  it("o espelho segue disponível na lista e a ficha apresenta cada compromisso com seu período", () => {
+    const janeiro = {
+      sku_code: "BTG-000227", event_id: "sol-jan", event_name: "Necton janeiro", event_edition_id: "edicao-jan",
+      quantity: 1, separation_date: "2027-01-26", return_date: "2027-01-31", return_buffer_days: 1, deficit_qty: 0,
+    };
+    const fevereiro = { ...janeiro, event_id: "sol-fev", event_name: "Evento fevereiro", event_edition_id: null,
+      separation_date: "2027-02-15", return_date: "2027-02-18", deficit_qty: 1 };
+    const espelho = item("000227", { clientCode: "MAT-014", name: "Espelho", onHand: 1, available: 1, agendamentos: [janeiro, fevereiro] });
+    const html = renderToStaticMarkup(<ItemList items={[espelho]} onSelect={() => undefined} />);
+    const linha = new JSDOM(html).window.document.querySelector("button")!;
+    expect(linha.textContent).toContain("2 eventos agendados");
+    expect(linha.textContent).not.toContain("reservados");
+    expect(linha.lastElementChild?.textContent).toContain("1");
+    const htmlFicha = renderToStaticMarkup(<Router ssrPath="/estoque"><AgendaDoItem agendamentos={espelho.agendamentos} /></Router>);
+    const ficha = new JSDOM(htmlFicha).window.document;
+    expect(ficha.querySelectorAll("li")).toHaveLength(2);
+    expect(ficha.querySelectorAll("a")).toHaveLength(1);
+    expect(ficha.querySelector("a")?.getAttribute("href")).toBe("/eventos/edicao?id=edicao-jan");
+    expect(ficha.body.textContent).toMatch(/1 unidade agendada.*26\/01\/2027.*31\/01\/2027.*Conferência de 1 dia/);
+    expect(ficha.querySelectorAll("li")[1]?.textContent).toContain("Falta 1 unidade para esta edição.");
+    expect(renderToStaticMarkup(<AgendaDoItem />)).toBe("");
+  });
+
   it("a tela está na lista da v3; o Mapa, as Posições e as Etiquetas, ainda não", () => {
     expect(telaDoWmsNaV3("/estoque")).toBe(true);
     for (const tela of ["/estoque/mapa", "/estoque/posicoes", "/estoque/etiquetas"]) expect(telaDoWmsNaV3(tela), tela).toBe(false);
@@ -94,11 +118,11 @@ describe("Estoque na v3", () => {
     const fonte = readFileSync(new URL("./estoque.tsx", import.meta.url), "utf8");
     // Só o "Contagem" do cabeçalho vai à entrada; o aviso da abertura vai à tela da abertura, e "Contar este item" à
     // prateleira do item ou à rodada (18/11/2026).
-    expect(fonte.match(/href="\/wms\/contagem"/g)).toHaveLength(1);
-    expect(fonte).toMatch(/\{warehouseWriter \? \(\s*<Button asChild variant="outline">\s*<Link href="\/wms\/contagem">/);
+    expect(fonte).toContain('href={stockHref("/wms/contagem", customerCode, stockId)}');
+    expect(fonte).toMatch(/\{warehouseWriter \? \(\s*<Button asChild variant="outline">\s*<Link href=\{stockHref\("\/wms\/contagem", customerCode, stockId\)\}>/);
     expect(fonte).toMatch(/warehouseWriter \? \(\s*<Button asChild variant="outline" size="sm">\s*<Link href=\{ROTA_DA_ABERTURA\}>/);
     expect(fonte).toContain("const contar = contarOItem(item.locations);");
-    expect(fonte).toMatch(/\{warehouseWriter \? \(\s*<div className="mt-auto flex[\s\S]{0,400}?<Link href=\{contar\.href\}>/);
+    expect(fonte).toMatch(/\{warehouseWriter \? \(\s*<div className="mt-auto flex[\s\S]{0,400}?<Link href=\{stockHref\(contar\.href, customerCode, stockId\)\}>/);
     expect(fonte).toMatch(/\{warehouseWriter \? \(\s*<div className="mt-auto flex/);
     expect(fonte).toContain('{tab === "history" && warehouseWriter ? (');
   });
@@ -280,6 +304,9 @@ describe("as datas de entrada na ficha (FIFO por data, parte 6)", () => {
     const route = functionRoute(caminho, "GET");
     expect(route?.name).toBe("getStockDates");
     expect(await route?.payload(caminho)).toEqual({ customer_code: "BTG Pactual", sku_code: "BTG-000214" });
+    expect(await route?.payload(caminho, { headers: { "x-stock-id": "inst" } })).toEqual({
+      customer_code: "BTG Pactual", sku_code: "BTG-000214", stock_id: "inst",
+    });
     expect(functionRoute(caminho, "POST")).toBeNull();
 
     const chamadas: string[] = [];
@@ -335,9 +362,7 @@ describe("Estoque sem conexão", () => {
   it("a lista lida fica com a hora; sem nada lido, o aviso; a falta de conexão não troca a lista pelo erro", () => {
     // A falha sai das cópias da useLeituraComFalha: na nova tentativa, a falta de conexão continua a falta, e o aviso
     // fica com o foco nele (parte 13b). As fotos ficam fora da falha da lista: a falha delas tem o aviso próprio.
-    expect(fonte).toContain("const leiturasComFalha = [catalogo, saldos, fotosDoCatalogo];");
     expect(fonte).toContain("const falhaDaLista = falhaDasLeituras([");
-    expect(fonte).toContain("const leiturasDaLista = leiturasComFalha;");
     // A lista lida, com a falta: a hora dela fica na linha de estado sob o título (parte 7b), não na faixa que empurra a lista.
     expect(fonte).toContain('estado={<LinhaDeEstado id={ID_DA_LINHA} leitura={leiturasDaLista} objeto="estoque" pedidaPelaPessoa={atualizarLista.voltando} />}');
     expect(fonte).not.toContain("FaixaSemConexao");
@@ -368,5 +393,137 @@ describe("o mover nos Últimos movimentos do item", () => {
     const html = renderToStaticMarkup(<LinhaDoMovimento row={{ id: "m3", tipo_mov: "AJUSTE_ENTRADA", qtde: 3, sinal: 1 }} />);
     expect(html).toContain("ajuste entrada");
     expect(html).not.toContain("Mudança de prateleira");
+  });
+});
+
+/**
+ * Um movimento como o servidor grava (`createMovement`, em
+ * functions/wms/src/domain/operations.ts): o ator e os vínculos, sem o
+ * `responsavel` nem o `motivo` do razão de antes das Functions.
+ */
+function movimentoGravado(campos: Record<string, unknown>) {
+  return {
+    id: "mov_op_1",
+    data: "2026-11-27T15:00:00.000Z",
+    occurred_at: "2026-11-27T15:00:00.000Z",
+    type: "inventory.shipped",
+    tipo_mov: "SAIDA",
+    sign: -1,
+    sinal: -1,
+    quantity: 4,
+    qtde: 4,
+    customer_code: "BTG Pactual",
+    cod_cliente: "BTG Pactual",
+    sku_code: "BTG-000126",
+    cod_sku: "BTG-000126",
+    client_item_code: "A.01.0806.005.XG",
+    product_name: "Polo Masculino Piquet Preto",
+    produto: "Polo Masculino Piquet Preto",
+    location_id: "B-05",
+    qty_before: 30,
+    estoque_anterior: 30,
+    qty_after: 26,
+    estoque_resultante: 26,
+    saldo_delta: -4,
+    source: "wms_shipping",
+    actor: { uid: "u-guilherme", email: "guilherme@dutelog.com.br", name: "Guilherme Dantas", role: "admin" },
+    created_at: { seconds: 1_764_255_600, nanoseconds: 0 },
+    ...campos,
+  };
+}
+
+/** Quem fez e por quê nos Últimos movimentos do item, como nas Movimentações (anotado em 18/11/2026). */
+describe("quem fez e por quê nos Últimos movimentos do item", () => {
+  it("o movimento gravado pelo servidor diz quem fez e por quê", async () => {
+    const saidaDoPedido = movimentoGravado({
+      order_id: "creq_1",
+      order_number: "PED-0012",
+      shipment_id: "shp_1",
+      stock_reservation_id: "res_1",
+      origem: "B-05",
+      destino: "Faria Lima",
+    });
+    const ajusteManual = movimentoGravado({
+      id: "mov_op_2",
+      type: "inventory.received",
+      tipo_mov: "ENTRADA",
+      sign: 1,
+      sinal: 1,
+      quantity: 2,
+      qtde: 2,
+      qty_before: 26,
+      estoque_anterior: 26,
+      qty_after: 28,
+      estoque_resultante: 28,
+      saldo_delta: 2,
+      source: "functions_manual_inventory",
+      actor: { uid: "u-rafael", email: "rafael@dutelog.com.br", role: "interno" },
+      reason: "Achado na conferência",
+      operational_operation_id: "op_inventory_1",
+    });
+    const html = renderToStaticMarkup(
+      <div>
+        <LinhaDoMovimento row={saidaDoPedido} />
+        <LinhaDoMovimento row={ajusteManual} />
+      </div>,
+    );
+    expect(textosDaTela(html)).toEqual([
+      "saida",
+      "· Pedido PED-0012",
+      expect.stringMatching(/^Guilherme Dantas · 27\/11\/2026, \d\d:\d\d$/),
+      "−4",
+      "entrada",
+      "· Ajuste: Achado na conferência",
+      expect.stringMatching(/^rafael@dutelog\.com\.br · 27\/11\/2026, \d\d:\d\d$/),
+      "+2",
+    ]);
+    expect(await violacoesDeAcessibilidade(html)).toEqual([]);
+  });
+
+  it("o mover diz quem fez, sem caixa nem prateleira", () => {
+    const comum = {
+      reason: "Mudança de prateleira",
+      box_code: "CX-000121",
+      from_location_id: "A-01",
+      to_location_id: "B-09",
+      box_move_id: "bmv_1",
+      operational_operation_id: "op_box_move_1",
+      source: "functions_box_move",
+    };
+    const html = renderToStaticMarkup(
+      <div>
+        <LinhaDoMovimento row={movimentoGravado({ ...comum, movement_kind: "box_move_out", location_id: "A-01" })} />
+        <LinhaDoMovimento
+          row={movimentoGravado({
+            ...comum,
+            id: "mov_op_3",
+            type: "inventory.received",
+            tipo_mov: "ENTRADA",
+            sign: 1,
+            sinal: 1,
+            movement_kind: "box_move_in",
+            location_id: "B-09",
+            fifo_day: "2026-10-22",
+            fifo_from_location_id: "A-01",
+          })}
+        />
+      </div>,
+    );
+    expect(textosDaTela(html)).toEqual([
+      "Mudança de prateleira",
+      expect.stringMatching(/^Guilherme Dantas · 27\/11\/2026, \d\d:\d\d$/),
+      "−4",
+      "+4",
+    ]);
+    expect(html).not.toMatch(/CX-|A-01|B-09/);
+  });
+
+  it("o movimento antigo segue com o responsavel e o documento", () => {
+    const html = renderToStaticMarkup(
+      <LinhaDoMovimento
+        row={{ id: "m4", tipo_mov: "ENTRADA", qtde: 6, sinal: 1, data: "2026-07-30T15:00:00.000Z", doc_nf: "NF 7.640", responsavel: "João Operador", source: "wms_receiving" }}
+      />,
+    );
+    expect(textosDaTela(html)).toEqual(["entrada", "· NF 7.640", expect.stringMatching(/^João Operador · 30\/07\/2026, \d\d:\d\d$/), "+6"]);
   });
 });

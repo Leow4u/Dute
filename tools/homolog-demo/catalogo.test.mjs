@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { lpuItemId } from "../../functions/comercial/lib/domain/catalogo.js";
+import { SAVE_CONTRACT_PRICE_TABLE_INPUT } from "../../functions/comercial/lib/domain/contract-price-tables.js";
 import { cnpjDaEntrada } from "../../functions/comercial/lib/domain/customer-identity.js";
 import { precificarLinhas } from "../../functions/comercial/lib/domain/orcamento.js";
 import { SaveQuoteInput } from "../../functions/comercial/lib/domain/quotes.js";
@@ -9,6 +10,7 @@ import {
   priceTableId,
   tabelaVigente,
 } from "../../functions/comercial/lib/domain/tabelas.js";
+import { CONTRATO_DEMO_IRIS_ID, entradaDaTabelaIris } from "./catalogo.mjs";
 import { entries } from "./manifesto.mjs";
 
 test("o CNPJ fictício de IRIS atende ao cadastro comercial e ao formato lido pelo Financeiro", () => {
@@ -32,10 +34,14 @@ test("um orçamento de IRIS seleciona a tabela ativa e precifica os quatro itens
   );
   const consulta = {
     customer_code: cliente,
-    contract_id: null,
+    contract_id: CONTRATO_DEMO_IRIS_ID,
     variante: "Comercial",
     data: "2026-12-04",
   };
+  assert.equal(
+    tabelaVigente(tabelas, { ...consulta, contract_id: null }),
+    null,
+  );
   const selecao = tabelaVigente(tabelas, consulta);
   assert.equal(selecao.origem, "cliente");
   const { tabela } = selecao;
@@ -69,6 +75,9 @@ test("um orçamento de IRIS seleciona a tabela ativa e precifica os quatro itens
     itens: catalogo,
     novoId: (index) => `DEMO-LINHA-${index}`,
   });
+  const entrada = SAVE_CONTRACT_PRICE_TABLE_INPUT.parse(entradaDaTabelaIris);
+  assert.equal(entrada.contrato_id, CONTRATO_DEMO_IRIS_ID);
+  assert.equal(tabela.contract_id, entrada.contrato_id);
   assert.equal(orcamento.total_cents, 95250);
   assert.ok(
     orcamento.linhas.every(

@@ -1,6 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { type Sku, useListSkus, useCreateSku, useUpdateSku, useDeleteSku, getListSkusQueryKey } from "@workspace/api-client-react";
-import { tamanhoDoCodigo } from "@workspace/dominio";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { type Sku, useListSkus, useUpdateSku, useDeleteSku, getListSkusQueryKey } from "@workspace/api-client-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { FalhaNaLeitura } from "@/components/ui/erro-na-leitura";
@@ -14,19 +13,20 @@ import { useLeituraComFalha } from "@/lib/carregando/use-leitura-com-falha";
 import { ConteudoEmTroca, useListaComFiltro, useListaEmTroca } from "@/lib/carregando/use-lista-em-troca";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { AlertTriangle, ArrowRight, Boxes, ClipboardCheck, Edit, Layers, MapPin, PackageCheck, PackagePlus, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowRight, Boxes, ClipboardCheck, Edit, Layers, MapPin, PackageCheck, PackagePlus, Trash2 } from "lucide-react";
 import { BotaoDeAcao } from "@/components/ui/botao-de-acao";
 import { Dialog, DialogCancelar, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { useForm } from "react-hook-form";
+import { CatalogIntakeActions } from "@/features/warehouse-ops/catalog-intake-actions";
 import { useAppUser } from "@/lib/auth";
-import { canWriteCatalog, humanApiError } from "@/lib/permissions";
+import { canOperateWarehouse, canWriteCatalog, humanApiError } from "@/lib/permissions";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { useToast } from "@/hooks/use-toast";
 import { useOpeningInventorySession } from "@/features/warehouse-ops/opening-inventory-status";
 import { ROTA_DA_ABERTURA } from "@/lib/opening-inventory";
-import { atributosDoProblema, problemaDoNomeNoCadastro, seguirSugestao } from "@/features/warehouse-ops/product-identity";
+import { atributosDoProblema, problemaDoNomeNoCadastro } from "@/features/warehouse-ops/product-identity";
 import { cn } from "@/lib/utils";
 import { Link } from "wouter";
 import {
@@ -68,7 +68,7 @@ type SkuFormValues = z.infer<typeof skuSchema>;
 
 /**
  * O nome no padrão de 06/11/2026, como no Cadastro (products.tsx): recusa
- * antes de enviar na criação e quando o nome ou o tamanho mudam na edição.
+ * antes de enviar quando o nome ou o tamanho muda na edição.
  */
 function skuSchemaFor(sku?: { produto?: unknown; tamanho?: unknown }) {
   return skuSchema.superRefine((dados, ctx) => {
@@ -221,7 +221,7 @@ export default function Skus() {
     <StockPageShell
       title="SKUs e saldos"
       icon={<Layers className="h-6 w-6" />}
-      actions={catalogWriter ? <SkuModal /> : undefined}
+      actions={canOperateWarehouse(user?.publicMetadata.role) ? <CatalogIntakeActions /> : undefined}
       // A casa do estado da lista, sob o título, sem empurrar a lista: "Carregando SKUs…" na primeira leitura, com as
       // linhas-fantasma no lugar da tabela (carregamento v2, parte 13d).
       // Os saldos (os endereços) são da primeira leitura da tela: até chegarem, a linha diz que lê, com a demora aos 10 s e
@@ -304,16 +304,16 @@ export default function Skus() {
             {...troca.props}
           >
             <ConteudoEmTroca trocando={lista.trocando}>
-            <table className="w-full text-sm text-left">
+            <table aria-label="SKUs e saldos" className="tabela-registros w-full text-sm text-left">
               <thead className="text-xs text-muted-foreground uppercase border-b border-border/80 bg-card">
                 <tr>
-                  <th className="px-5 py-4 font-medium">Cod. cliente</th>
-                  <th className="px-4 py-4 font-medium">SKU interno</th>
-                  <th className="px-4 py-3 font-medium">Detalhes do Produto</th>
-                  <th className="px-4 py-3 font-medium text-center">Status</th>
-                  <th className="px-4 py-3 font-medium">Localização</th>
-                  <th className="px-4 py-3 font-medium text-right">Estoque Atual</th>
-                  <th className="px-4 py-3 font-medium text-center">Ações</th>
+                  <th scope="col" className="px-5 py-4 font-medium">Cod. cliente</th>
+                  <th scope="col" className="px-4 py-4 font-medium">SKU interno</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Detalhes do Produto</th>
+                  <th scope="col" className="px-4 py-3 font-medium text-center">Status</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Localização</th>
+                  <th scope="col" className="px-4 py-3 font-medium text-right">Estoque Atual</th>
+                  <th scope="col" className="px-4 py-3 font-medium text-center">Ações</th>
                 </tr>
               </thead>
               <tbody {...corpoDaTabela({ lendo: lendoAsLinhas, visivel: fantasmas.visivel, chegando, idDaLinha, className: "divide-y divide-border" })}>
@@ -338,9 +338,9 @@ export default function Skus() {
 
                     return (
                       <tr key={sku.id} className="hover:bg-muted/80 transition-colors">
-                        <td className="px-5 py-3 font-mono text-xs text-primary font-bold">{sku.cod_cliente}</td>
-                        <td className="px-4 py-3 font-mono text-xs text-muted-foreground">{sku.cod_btg}</td>
-                        <td className="px-4 py-2">
+                        <td data-rotulo="Código do cliente" className="px-5 py-3 font-mono text-xs text-primary font-bold">{sku.cod_cliente}</td>
+                        <td data-rotulo="SKU interno" className="px-4 py-3 font-mono text-xs text-muted-foreground">{sku.cod_btg}</td>
+                        <td data-rotulo="Produto" data-destaque="titulo" className="px-4 py-2">
                           <div className="font-medium text-foreground truncate max-w-[200px]" title={sku.produto}>{sku.produto}</div>
                           <div className="text-xs text-muted-foreground mt-0.5">
                             {sku.categoria && `${sku.categoria} • `}
@@ -351,7 +351,7 @@ export default function Skus() {
                             exclusivo da planilha Excel — o fluxo nativo nunca
                             o preenche e o histórico foi zerado no go-live.
                             Status sem estado legado = OK (saldo saudável). */}
-                        <td className="px-4 py-2 text-center">
+                        <td data-rotulo="Status" className="px-4 py-2 text-center">
                           <Badge variant="secondary" className={
                             current <= 0 ? 'bg-destructive-soft text-destructive-soft-foreground' :
                             isLow ? 'bg-warning-soft text-warning-soft-foreground' :
@@ -361,7 +361,7 @@ export default function Skus() {
                             {current <= 0 ? "ZERADO" : isLow ? "BAIXO" : sku.estado || "OK"}
                           </Badge>
                         </td>
-                        <td className="px-4 py-2">
+                        <td data-rotulo="Localização" className="px-4 py-2">
                           {enderecos === null ? (
                             // Os saldos ainda não chegaram (ou falharam): o lugar do endereço fica neutro, nunca "Sem endereço".
                             falhaDosEnderecos ? (
@@ -382,7 +382,7 @@ export default function Skus() {
                             <span className="text-xs text-warning-soft-foreground">Sem endereço</span>
                           )}
                         </td>
-                        <td className="px-4 py-2 text-right">
+                        <td data-rotulo="Estoque atual" data-destaque="resumo" className="px-4 py-2 text-right">
                           <div className={`font-semibold ${current === 0 ? 'text-destructive-soft-foreground' : 'text-foreground'}`}>
                             {current.toLocaleString('pt-BR')}
                           </div>
@@ -391,7 +391,7 @@ export default function Skus() {
                             {reserved > 0 ? ` · res. ${reserved.toLocaleString('pt-BR')}` : ""}
                           </div>
                         </td>
-                        <td className="px-4 py-2 text-center">
+                        <td data-rotulo="Ações" data-destaque="acoes" className="px-4 py-2 text-center">
                           {catalogWriter ? (
                             <div className="flex items-center justify-center gap-2">
                               <SkuModal sku={sku} />
@@ -430,27 +430,23 @@ export default function Skus() {
   );
 }
 
-export function SkuModal({ sku, trigger }: { sku?: any; trigger?: ReactNode }) {
+export function SkuModal({ sku, trigger }: { sku: any; trigger?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const createSku = useCreateSku();
   const updateSku = useUpdateSku();
 
-  const isEdit = !!sku;
   // Depois da abertura concluída, saldo novo só entra por recebimento; o
   // atalho para a abertura some para não levar a um beco sem saída.
   const openingSession = useOpeningInventorySession();
   const openingAvailable = openingSession.data?.status !== "completed";
 
   const schema = useMemo(() => skuSchemaFor(sku), [sku]);
-  // O Tamanho que o código pôs sozinho no item novo (seguirSugestao).
-  const tamanhoPosto = useRef("");
 
-  const { register, handleSubmit, formState: { errors, isSubmitted }, reset, getValues, setValue, trigger: validar } = useForm<SkuFormValues>({
+  const { register, handleSubmit, formState: { errors, isSubmitted }, trigger: validar } = useForm<SkuFormValues>({
     resolver: zodResolver(schema),
     // Campo nulo no cadastro vira vazio: o schema só aceita texto.
-    defaultValues: sku ? {
+    defaultValues: {
       ...sku,
       estoque_tipo: sku.estoque_tipo ?? "",
       genero: sku.genero ?? "",
@@ -459,94 +455,49 @@ export function SkuModal({ sku, trigger }: { sku?: any; trigger?: ReactNode }) {
       tamanho: sku.tamanho ?? "",
       estado: sku.estado ?? "",
       estoque_minimo: sku.estoque_minimo ?? "",
-    } : {
-      cod_btg: "",
-      cod_cliente: "",
-      produto: "",
-      estoque_tipo: "",
-      genero: "",
-      categoria: "",
-      cor: "",
-      tamanho: "",
-      estado: "NOVO",
-      estoque_minimo: "",
-    }
+    },
   });
 
-  // No item novo, o fim do código preenche o Tamanho (A.01.0806.005.XG → XG).
   const codCliente = register("cod_cliente", {
-    onChange: (event) => {
-      if (!isEdit) {
-        const atual = getValues("tamanho") ?? "";
-        const sugestao = seguirSugestao(atual, tamanhoPosto.current, tamanhoDoCodigo(event.target.value) ?? "");
-        tamanhoPosto.current = sugestao.posto;
-        if (sugestao.valor !== atual) setValue("tamanho", sugestao.valor);
-      }
+    onChange: () => {
       // A recusa do nome depende do código: depois de tentar salvar, ela acompanha.
       if (isSubmitted) void validar(["produto", "tamanho"]);
     },
   });
 
   const onSubmit = (data: SkuFormValues) => {
-    if (isEdit) {
-      updateSku.mutate(
-        { id: sku.id, data },
-        {
-          onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: getListSkusQueryKey() });
-            queryClient.invalidateQueries({ queryKey: ["estoque"] });
-            toast({ title: "SKU atualizado com sucesso" });
-            setOpen(false);
-          },
-          onError: (error) => {
-            toast({
-              title: "Erro ao atualizar SKU",
-              description: humanApiError(error, "Tente novamente em instantes."),
-              variant: "destructive",
-            });
-          }
+    updateSku.mutate(
+      { id: sku.id, data },
+      {
+        onSuccess: () => {
+          queryClient.invalidateQueries({ queryKey: getListSkusQueryKey() });
+          queryClient.invalidateQueries({ queryKey: ["estoque"] });
+          toast({ title: "SKU atualizado com sucesso" });
+          setOpen(false);
+        },
+        onError: (error) => {
+          toast({
+            title: "Erro ao atualizar SKU",
+            description: humanApiError(error, "Tente novamente em instantes."),
+            variant: "destructive",
+          });
         }
-      );
-    } else {
-      createSku.mutate(
-        { data },
-        {
-          onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: getListSkusQueryKey() });
-            queryClient.invalidateQueries({ queryKey: ["estoque"] });
-            toast({ title: "SKU criado com sucesso" });
-            setOpen(false);
-            reset();
-            tamanhoPosto.current = "";
-          },
-          onError: (error) => {
-            toast({
-              title: "Erro ao criar SKU",
-              description: humanApiError(error, "Tente novamente em instantes."),
-              variant: "destructive",
-            });
-          }
-        }
-      );
-    }
+      }
+    );
   };
 
   return (
-    <Dialog open={open} ocupado={createSku.isPending || updateSku.isPending} onOpenChange={setOpen}>
+    <Dialog open={open} ocupado={updateSku.isPending} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        {trigger ? trigger : isEdit ? (
-          <Button variant="ghost" size="icon" aria-label={`Editar ${sku.cod_btg}`} className="h-8 w-8 text-info-soft-foreground hover:text-info-soft-foreground hover:bg-info-soft">
+        {trigger ?? (
+        <Button variant="ghost" size="icon" aria-label={`Editar ${sku.cod_btg}`} className="h-8 w-8 text-info-soft-foreground hover:text-info-soft-foreground hover:bg-info-soft">
             <Edit className="h-4 w-4" aria-hidden="true" />
-          </Button>
-        ) : (
-          <Button>
-            <Plus className="mr-2 h-4 w-4" /> Adicionar SKU
-          </Button>
+        </Button>
         )}
       </DialogTrigger>
       <DialogContent className="sm:max-w-[600px] max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{isEdit ? "Editar cadastro mestre" : "Novo cadastro mestre de SKU"}</DialogTitle>
+          <DialogTitle>Editar cadastro mestre</DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-6 py-4">
           <div className="space-y-4">
@@ -556,12 +507,12 @@ export function SkuModal({ sku, trigger }: { sku?: any; trigger?: ReactNode }) {
                   troca (catalogCodeForMutation), então a edição só os mostra. */}
               <div className="space-y-2">
                 <Label htmlFor="cod_btg">SKU *</Label>
-                <Input id="cod_btg" readOnly={isEdit} className="read-only:bg-muted read-only:text-muted-foreground" {...register("cod_btg")} />
+                <Input id="cod_btg" readOnly className="read-only:bg-muted read-only:text-muted-foreground" {...register("cod_btg")} />
                 {errors.cod_btg && <span className="text-xs text-destructive">{errors.cod_btg.message}</span>}
               </div>
               <div className="space-y-2">
                 <Label htmlFor="cod_cliente">Cod. Cliente *</Label>
-                <Input id="cod_cliente" readOnly={isEdit} className="read-only:bg-muted read-only:text-muted-foreground" {...codCliente} {...atributosDoProblema(errors.cod_cliente, "cod_cliente")} />
+                <Input id="cod_cliente" readOnly className="read-only:bg-muted read-only:text-muted-foreground" {...codCliente} {...atributosDoProblema(errors.cod_cliente, "cod_cliente")} />
                 {errors.cod_cliente && <span id="cod_cliente-problema" className="text-xs text-destructive">{errors.cod_cliente.message}</span>}
               </div>
               <div className="space-y-2 col-span-2">
@@ -665,7 +616,7 @@ export function SkuModal({ sku, trigger }: { sku?: any; trigger?: ReactNode }) {
             </div>
 
             <p className="mt-3 text-xs text-muted-foreground">
-              {isEdit ? "Caminhos" : "Salve este cadastro antes de seguir. Depois, use"}:{" "}
+              Caminhos:{" "}
               {openingAvailable
                 ? "Estoque › Contagem, aba Inventário de abertura, ou Estoque › Receber."
                 : "Estoque › Receber. O inventário de abertura já foi concluído; saldo novo entra por recebimento."}
@@ -674,7 +625,7 @@ export function SkuModal({ sku, trigger }: { sku?: any; trigger?: ReactNode }) {
 
           <DialogFooter className="pt-4 border-t border-border">
             <DialogCancelar />
-            <BotaoDeAcao type="submit" estado={createSku.isPending || updateSku.isPending ? "andamento" : "repouso"} rotulo="Salvar SKU" andamento="Salvando…" />
+            <BotaoDeAcao type="submit" estado={updateSku.isPending ? "andamento" : "repouso"} rotulo="Salvar SKU" andamento="Salvando…" />
           </DialogFooter>
         </form>
       </DialogContent>

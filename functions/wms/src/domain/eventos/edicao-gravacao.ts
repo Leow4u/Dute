@@ -1,3 +1,4 @@
+import { conferirEstoqueDeEventos, itemDoEstoqueDeEventos } from "./estoque.js";
 import { createHash, randomBytes } from "node:crypto";
 
 import { FieldValue, type DocumentReference, type Firestore, type Transaction } from "firebase-admin/firestore";
@@ -7,7 +8,7 @@ import { editionEventPeriod, eventReservationRef, rescheduleEventReservation, to
 import { DEFAULT_RETURN_BUFFER_DAYS, eventPeriodsEnabled } from "../event-periods.js";
 import type { OperationalActor } from "../operations.js";
 
-import { ROTULO_DO_MOMENTO, TIPOS_DE_MOMENTO, edicaoAberta, labelPadrao, type MomentoPrevisto, type StatusDaEdicao, type TipoDeMomento } from "./dominio.js";
+import { ROTULO_DO_MOMENTO, edicaoAberta, labelPadrao, type MomentoPrevisto, type StatusDaEdicao, type TipoDeMomento } from "./dominio.js";
 import {
   camposDaSolicitacao,
   descricaoDaEdicao,
@@ -163,6 +164,7 @@ export async function tamanhoETipoDosItens(
 ): Promise<Map<string, SkuNoEstoque>> {
   const unicos = [...new Set(skuCodes.filter((sku) => typeof sku === "string" && sku))];
   const mapa = new Map<string, SkuNoEstoque>();
+  const outros = new Set<string>();
   for (let inicio = 0; inicio < unicos.length; inicio += BLOCO_DO_IN) {
     const bloco = unicos.slice(inicio, inicio + BLOCO_DO_IN);
     const snapshot = await transaction.get(
@@ -170,6 +172,11 @@ export async function tamanhoETipoDosItens(
     );
     for (const documento of snapshot.docs) {
       const dados = documento.data();
+      if (!itemDoEstoqueDeEventos(dados)) {
+        if (!mapa.has(String(dados.sku_code))) outros.add(String(dados.sku_code));
+        continue;
+      }
+      outros.delete(String(dados.sku_code));
       mapa.set(String(dados.sku_code), {
         size: texto(dados.size),
         category: texto(dados.category),
@@ -178,6 +185,7 @@ export async function tamanhoETipoDosItens(
       });
     }
   }
+  if (outros.size) throw new HttpsError("failed-precondition", "Um dos itens não pertence ao estoque de eventos.");
   return mapa;
 }
 
@@ -247,9 +255,8 @@ function momentosLigados(edicao: Data): Set<string> {
  * id (e do mesmo tipo) ou, sem id e fora do outro, com o do mesmo tipo; o
  * casado mantém o id e o feito e troca só o previsto (e o rótulo, no outro);
  * a linha sem par ganha id novo e feito null. O momento gravado que fica sem
- * linha e tem feito, foto ou documento recusa. Grava na ordem dos tipos, com
- * os outros por último, como o formulário mostra: a ordem das datas do
- * domínio (problemaDoCronograma) lê a ordem da lista.
+ * linha e tem feito, foto ou documento recusa. A edição guarda a ordem
+ * escolhida no formulário, inclusive para momentos personalizados.
  */
 export function fundirCronograma(gravado: readonly Data[], linhas: readonly MomentoPrevistoEntrada[], ligados: ReadonlySet<string>): Data[] {
   const usados = new Set<string>();
@@ -280,8 +287,7 @@ export function fundirCronograma(gravado: readonly Data[], linhas: readonly Mome
       throw new HttpsError("failed-precondition", `${nomeDoMomento(momento)} já tem registro e não sai do cronograma`);
     }
   }
-  const ordem = (tipo: TipoDeMomento) => TIPOS_DE_MOMENTO.indexOf(tipo);
-  return fundido.sort((a, b) => ordem(a.tipo) - ordem(b.tipo));
+  return fundido;
 }
 
 /**
@@ -344,6 +350,7 @@ async function criarEdicao(db: Firestore, input: NoCliente<CriarEdicao>, actor: 
   const priceRef = db.collection(PRECOS_COLLECTION).doc(editionId);
 
   return db.runTransaction(async (transaction) => {
+    await conferirEstoqueDeEventos(transaction, db, actor, input.customer_code);
     const existente = await transaction.get(editionRef);
     if (existente.exists) {
       const data = existente.data() ?? {};
@@ -483,6 +490,7 @@ async function mudarEdicao(db: Firestore, input: NoCliente<PatchDaEdicao>, actor
   conferirForma(patch);
 
   return db.runTransaction(async (transaction) => {
+    await conferirEstoqueDeEventos(transaction, db, actor, input.customer_code);
     const { ref, data } = await lerEdicaoDoCliente(transaction, db, input.id, customerCode);
     if (Number(data.edicao) !== input.expected_edicao) throw new HttpsError("failed-precondition", "A edição mudou em outra aba");
     const problema = problemaDoPatch(String(data.status ?? "") as StatusDaEdicao, actor.role, patch);
@@ -656,6 +664,7 @@ export async function sendEventEditionTransaction(
   const inputHash = digest(input, 64);
 
   return db.runTransaction(async (transaction) => {
+    await conferirEstoqueDeEventos(transaction, db, actor, input.customer_code);
     const previous = await transaction.get(opRef);
     if (previous.exists) {
       if (previous.get("input_hash") !== inputHash) {
@@ -757,6 +766,7 @@ export async function cancelEventEditionTransaction(
   const inputHash = digest(input, 64);
 
   return db.runTransaction(async (transaction) => {
+    await conferirEstoqueDeEventos(transaction, db, actor, input.customer_code);
     const previous = await transaction.get(opRef);
     if (previous.exists) {
       if (previous.get("input_hash") !== inputHash) {
@@ -908,6 +918,7 @@ export async function archiveClientEventTransaction(
   const eventRef = db.collection(EVENTOS_COLLECTION).doc(input.event_id);
 
   return db.runTransaction(async (transaction) => {
+    await conferirEstoqueDeEventos(transaction, db, actor, input.customer_code);
     const previous = await transaction.get(opRef);
     if (previous.exists) {
       if (previous.get("input_hash") !== inputHash) {

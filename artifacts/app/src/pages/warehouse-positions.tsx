@@ -498,138 +498,117 @@ export default function WarehousePositionsPage() {
       ) : null}
 
       {!loading && !falhou && !empty ? (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="grid grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1fr)_320px]">
           <section className="overflow-hidden rounded-lg border border-border bg-card">
             <div className="border-b border-border/60 px-4 py-3">
-              <Button type="button" variant="outline" className="min-h-11 w-full justify-start md:hidden" aria-expanded={filtrosAbertos} onClick={() => setFiltrosAbertos((aberto) => !aberto)}>
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11 w-full justify-start md:hidden"
+                aria-expanded={filtrosAbertos}
+                aria-controls="filtros-posicoes"
+                onClick={() => setFiltrosAbertos((aberto) => !aberto)}
+              >
                 Filtros
               </Button>
-            <div className={cn("flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end", filtrosAbertos ? "mt-3" : "max-md:hidden md:mt-0")}>
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <Label htmlFor="positions-search">Buscar</Label>
-                <Input
-                  id="positions-search"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Código, ex.: B-05"
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="positions-aisle">Rua</Label>
-                <Select value={aisleFilter} onValueChange={setAisleFilter}>
-                  <SelectTrigger id="positions-aisle" className="w-full sm:w-32">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={ALL}>Todas</SelectItem>
-                    {aisles.map((aisle) => (
-                      <SelectItem key={aisle} value={aisle}>
-                        Rua {aisle}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="positions-zone">Zona</Label>
-                <Select value={zoneFilter} onValueChange={setZoneFilter}>
-                  <SelectTrigger id="positions-zone" className="w-full sm:w-44">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={ALL}>Todas</SelectItem>
-                    {zones.map((zone) => (
-                      <SelectItem key={zone.customer_code ?? NO_CUSTOMER} value={zone.customer_code ?? NO_CUSTOMER}>
-                        {zone.customer_code ?? "Sem cliente (livres)"}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="positions-status">Situação</Label>
-                <Select value={statusFilter} onValueChange={setStatusFilter}>
-                  <SelectTrigger id="positions-status" className="w-full sm:w-40">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={ALL}>Todas</SelectItem>
-                    {(Object.keys(POSITION_STATUS_LABELS) as PositionStatus[]).map((status) => (
-                      <SelectItem key={status} value={status}>
-                        {POSITION_STATUS_LABELS[status]}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+              <div id="filtros-posicoes" className={cn("flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end", filtrosAbertos ? "mt-3 md:mt-0" : "max-md:hidden")}>
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <Label htmlFor="positions-search">Buscar</Label>
+                  <Input
+                    id="positions-search"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    placeholder="Código, ex.: B-05"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="positions-aisle">Rua</Label>
+                  <Select value={aisleFilter} onValueChange={setAisleFilter}>
+                    <SelectTrigger id="positions-aisle" className="w-full sm:w-32">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ALL}>Todas</SelectItem>
+                      {aisles.map((aisle) => (
+                        <SelectItem key={aisle} value={aisle}>
+                          Rua {aisle}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="positions-zone">Zona</Label>
+                  <Select value={zoneFilter} onValueChange={setZoneFilter}>
+                    <SelectTrigger id="positions-zone" className="w-full sm:w-44">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ALL}>Todas</SelectItem>
+                      {zones.map((zone) => (
+                        <SelectItem key={zone.customer_code ?? NO_CUSTOMER} value={zone.customer_code ?? NO_CUSTOMER}>
+                          {zone.customer_code ?? "Sem cliente (livres)"}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="positions-status">Situação</Label>
+                  <Select value={statusFilter} onValueChange={setStatusFilter}>
+                    <SelectTrigger id="positions-status" className="w-full sm:w-40">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ALL}>Todas</SelectItem>
+                      {(Object.keys(POSITION_STATUS_LABELS) as PositionStatus[]).map((status) => (
+                        <SelectItem key={status} value={status}>
+                          {POSITION_STATUS_LABELS[status]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
             </div>
-            </div>
-            <ul className="flex flex-col gap-2 p-3 md:hidden">
-              {filtered.map((position) => (
-                <li key={position.code} className="flex flex-col gap-2 rounded-lg border border-border p-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <p className="break-words text-base font-semibold text-foreground">{position.code}</p>
-                    {statusBadge(position.status)}
-                  </div>
-                  <p className="break-words text-sm text-foreground">
-                    Rua {position.aisle} · Prat. {position.shelf} · {formatMeters(position.length_m)} × {formatMeters(position.depth_m)} × {formatMeters(position.height_m)}
-                  </p>
-                  <p className="break-words text-sm text-muted-foreground">
-                    {position.customer_code || "sem cliente"}
-                    {position.notes ? ` · ${position.notes}` : ""}
-                  </p>
-                  {canEdit ? (
-                    <div className="flex gap-2">
-                      <Button type="button" variant="outline" className="min-h-11 flex-1" aria-label={`Editar posição ${position.code}`} onClick={() => openEdit(position)}>
-                        Editar
-                      </Button>
-                      <Button type="button" variant="outline" className="min-h-11" aria-label={`Remover posição ${position.code}`} onClick={() => setRemoving(position)}>
-                        <Trash2 className="size-4" />
-                      </Button>
-                    </div>
-                  ) : null}
-                </li>
-              ))}
-              {filtered.length === 0 ? <li className="px-1 py-6 text-center text-sm text-muted-foreground">Nenhuma posição com esses filtros.</li> : null}
-            </ul>
-            <div className="hidden overflow-x-auto md:block">
-              <Table className="min-w-[880px] whitespace-nowrap">
+            <div className="@container/posicoes">
+              <Table aria-label="Posições do armazém" className="tabela-registros">
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Código</TableHead>
-                    <TableHead>Rua</TableHead>
-                    <TableHead>Prat.</TableHead>
-                    <TableHead>Comprimento</TableHead>
-                    <TableHead>Largura</TableHead>
-                    <TableHead>Altura</TableHead>
-                    <TableHead>Peso máx.</TableHead>
-                    <TableHead>Seq.</TableHead>
-                    <TableHead>Zona</TableHead>
-                    <TableHead>Situação</TableHead>
-                    <TableHead>Observações</TableHead>
-                    {canEdit ? <TableHead className="text-right">Ações</TableHead> : null}
+                    <TableHead scope="col">Código</TableHead>
+                    <TableHead scope="col">Rua</TableHead>
+                    <TableHead scope="col">Prat.</TableHead>
+                    <TableHead scope="col">Comprimento</TableHead>
+                    <TableHead scope="col">Largura</TableHead>
+                    <TableHead scope="col">Altura</TableHead>
+                    <TableHead scope="col">Peso máx.</TableHead>
+                    <TableHead scope="col">Seq.</TableHead>
+                    <TableHead scope="col">Zona</TableHead>
+                    <TableHead scope="col">Situação</TableHead>
+                    <TableHead scope="col">Observações</TableHead>
+                    {canEdit ? <TableHead scope="col" className="text-right">Ações</TableHead> : null}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {filtered.map((position) => (
                     <TableRow key={position.code}>
-                      <TableCell className="font-semibold">{position.code}</TableCell>
-                      <TableCell>{position.aisle}</TableCell>
-                      <TableCell>{position.shelf}</TableCell>
-                      <TableCell>{formatMeters(position.length_m)}</TableCell>
-                      <TableCell>{formatMeters(position.depth_m)}</TableCell>
-                      <TableCell>{formatMeters(position.height_m)}</TableCell>
-                      <TableCell>{formatKilos(position.max_weight_kg)}</TableCell>
-                      <TableCell>{position.sequence ?? "—"}</TableCell>
-                      <TableCell className={cn(!position.customer_code && "text-muted-foreground")}>
+                      <TableCell data-rotulo="Código" data-destaque="titulo" className="font-semibold">{position.code}</TableCell>
+                      <TableCell data-rotulo="Rua">{position.aisle}</TableCell>
+                      <TableCell data-rotulo="Prateleira">{position.shelf}</TableCell>
+                      <TableCell data-rotulo="Comprimento" className="whitespace-nowrap">{formatMeters(position.length_m)}</TableCell>
+                      <TableCell data-rotulo="Largura" className="whitespace-nowrap">{formatMeters(position.depth_m)}</TableCell>
+                      <TableCell data-rotulo="Altura" className="whitespace-nowrap">{formatMeters(position.height_m)}</TableCell>
+                      <TableCell data-rotulo="Peso máximo">{formatKilos(position.max_weight_kg)}</TableCell>
+                      <TableCell data-rotulo="Sequência">{position.sequence ?? "—"}</TableCell>
+                      <TableCell data-rotulo="Zona" className={cn("wrap-anywhere", !position.customer_code && "text-muted-foreground")}>
                         {position.customer_code || "sem cliente"}
                       </TableCell>
-                      <TableCell>{statusBadge(position.status)}</TableCell>
-                      <TableCell className="max-w-64 truncate text-muted-foreground" title={position.notes ?? undefined}>
+                      <TableCell data-rotulo="Situação" data-destaque="resumo">{statusBadge(position.status)}</TableCell>
+                      <TableCell data-rotulo="Observações" data-destaque="longo" className="max-w-64 wrap-anywhere text-muted-foreground">
                         {position.notes || ""}
                       </TableCell>
                       {canEdit ? (
-                        <TableCell className="text-right">
+                        <TableCell data-rotulo="Ações" data-destaque="acoes" className="text-right">
                           <div className="flex justify-end gap-1">
                             <Button variant="ghost" size="icon" aria-label={`Editar ${position.code}`} onClick={() => openEdit(position)}>
                               <Pencil className="size-4" />

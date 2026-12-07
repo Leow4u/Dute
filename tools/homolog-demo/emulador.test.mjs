@@ -121,8 +121,76 @@ test("a CLI simula, aplica e limpa no namespace de homologação do emulador", a
       (doc) => doc.get("demoSeed") === "DEMO-seed-homolog",
     ),
   );
+
+  const { FieldValue } = await import("firebase-admin/firestore");
+  const {
+    apagarRastrosDaTabelaIris,
+    caminhoDaTabelaAntigaIris,
+    caminhoDoEventoDaTabelaIris,
+    caminhoDoReciboDaTabelaIris,
+    garantirTabelaDoContratoIris,
+    idDaOperacaoDaTabelaIris,
+  } = await import("./tabela-iris.mjs");
+  const { CONTRATO_DEMO_IRIS_ID, tabelaIris } = await import("./catalogo.mjs");
+  const nova = db.doc(`price_tables/${tabelaIris.id}`);
+  const recibo = db.doc(caminhoDoReciboDaTabelaIris);
+  const evento = db.doc(caminhoDoEventoDaTabelaIris);
+  await nova.delete();
+  await apagarRastrosDaTabelaIris(db);
+  const criada = await garantirTabelaDoContratoIris(db);
+  const repetida = await garantirTabelaDoContratoIris(db);
+  assert.ok(criada > 0);
+  assert.equal(repetida, 0);
+  const tabelas = await db
+    .collection("price_tables")
+    .where("customer_code", "==", "DEMO-IRIS")
+    .get();
+  assert.equal(tabelas.size, 1);
+  assert.equal(tabelas.docs[0].get("vigente_de"), tabelaIris.vigente_de);
+  assert.equal(tabelas.docs[0].get("validade_dias"), 30);
+  assert.equal(tabelas.docs[0].get("contract_id"), CONTRATO_DEMO_IRIS_ID);
+  assert.equal(tabelas.docs[0].get("operation_id"), idDaOperacaoDaTabelaIris);
+  assert.equal((await recibo.get()).exists, true);
+  assert.equal((await evento.get()).get("type"), "price_table.imported");
+  await nova.update({
+    demoSeed: FieldValue.delete(),
+    fonte: { tipo: "fora-do-seed" },
+  });
+  await garantirTabelaDoContratoIris(db);
+  assert.equal((await nova.get()).get("demoSeed"), "DEMO-seed-homolog");
+  assert.equal((await nova.get()).get("fonte").tipo, "fora-do-seed");
+  assert.equal((await nova.get()).get("validade_dias"), 30);
+  await nova.update({ fonte: { tipo: "cadastro_contrato" } });
+  assert.equal(await garantirTabelaDoContratoIris(db), 0);
+
+  const antiga = db.doc(caminhoDaTabelaAntigaIris);
+  await antiga.set({
+    customer_code: "DEMO-IRIS",
+    contract_id: null,
+    demoSeed: "DEMO-seed-homolog",
+    nome: "DEMO-Tabela antiga",
+  });
+  await nova.update({ demoSeed: FieldValue.delete() });
+  executar("--aplicar");
+  assert.equal((await antiga.get()).exists, false);
+  assert.equal((await nova.get()).get("demoSeed"), "DEMO-seed-homolog");
+  assert.equal((await nova.get()).get("contract_id"), CONTRATO_DEMO_IRIS_ID);
+  executar("--aplicar");
+  assert.equal((await nova.get()).get("demoSeed"), "DEMO-seed-homolog");
+  assert.equal((await antiga.get()).exists, false);
+
+  await antiga.set({
+    customer_code: "DEMO-IRIS",
+    contract_id: null,
+    demoSeed: "DEMO-seed-homolog",
+  });
   assert.match(executar("--apagar"), /dry-run/);
   assert.ok((await db.getAll(...refs)).every((doc) => doc.exists));
+  assert.equal((await recibo.get()).exists, true);
+  assert.equal((await evento.get()).exists, true);
   executar("--apagar", "--aplicar");
   assert.ok((await db.getAll(...refs)).every((doc) => !doc.exists));
+  assert.equal((await antiga.get()).exists, false);
+  assert.equal((await recibo.get()).exists, false);
+  assert.equal((await evento.get()).exists, false);
 });

@@ -2,6 +2,8 @@ export type CustomerRequest = {
   id: string;
   request_number?: string | null;
   customer_code?: string;
+  stock_id?: string | null;
+  stock_name?: string | null;
   type?: string;
   priority?: string;
   title?: string;
@@ -49,6 +51,25 @@ export type CustomerRequest = {
     name?: string;
     email?: string;
   } | null;
+};
+
+export type StockBalance = {
+  id?: string | number | null;
+  _docId?: string | null;
+  customer_code?: string | null;
+  stock_id?: string | null;
+  sku_code?: string | null;
+  cod_sku?: string | null;
+  client_item_code?: string | null;
+  cod_cliente?: string | null;
+  product_name?: string | null;
+  location_id?: string | null;
+  location?: string | null;
+  qty_available?: number | string | null;
+  available_pieces?: number | string | null;
+  qty_on_hand?: number | string | null;
+  qty_reserved?: number | string | null;
+  status?: string | null;
 };
 
 export type CustomerRequestItem =

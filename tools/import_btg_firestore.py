@@ -1003,6 +1003,13 @@ def load_billing(
                         "managed_by": MANAGED_BY,
                     },
                 )
+                if (
+                    slug(item) == "quantidade-de-moveis-armazenados"
+                    and slug(unidade) in {"peca", "pecas", "peca-s"}
+                ):
+                    # A linha da planilha conserva sua medida histórica em peças.
+                    # Os pallets de móveis são informados na posição de armazenagem.
+                    current_price.update(ativo=False, archived=True)
                 # The most recent non-future sheet is the active price reference.
                 current_price["valor_unit"] = valor
                 manual.append(
@@ -1179,6 +1186,12 @@ def build_billing_writes(
                 database=database,
             )
         )
+        # A planilha também traz o mês em andamento e históricos sem emissão confirmada.
+        # O período administrativo é preservado; só publica comprovadamente emitidos ou pagos.
+        if period["status"] not in {"emitido", "emitida", "issued", "pago", "paga", "paid"} and not (
+            period["status"] == "historico" and period.get("payment_status") == "paid"
+        ):
+            continue
         writes.append(
             upsert(
                 "client_invoices",

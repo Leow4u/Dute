@@ -50,7 +50,7 @@ vi.mock("@/lib/warehouse-ops/model", async (importOriginal) => {
       if (casa(estado.faltaPorCaminho, pathname)) throw new SemResposta();
       if (casa(estado.falhaPorCaminho, pathname)) throw new Error("Falha no servidor");
       if (pathname.startsWith("/api/warehouse/opening-inventory/session/")) return estado.sessao;
-      if (pathname === "/api/skus" || pathname === "/api/products") return { items: [] };
+      if (pathname === "/api/skus" || pathname === "/api/products") return { items: [], has_more: false };
       if (pathname === "/api/warehouse/boxes") return { items: estado.caixas, has_more: false };
       if (pathname === "/api/warehouse/positions") return { items: [], has_more: false };
       if (pathname.endsWith("/read")) {

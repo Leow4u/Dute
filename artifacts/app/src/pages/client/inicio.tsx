@@ -3,7 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
 import { ArrowUp, Box, CalendarClock, ChevronRight, PackagePlus, Sparkles, type LucideIcon } from "lucide-react";
 
-import { fetchChatJson } from "@/components/agent/chat";
+import { chaveNoAlvo } from "@/lib/agente/cliente";
+import { useAgenteDoPortal } from "@/lib/portal/use-agente-do-portal";
 import { StatusDoPedido } from "@/components/portal/status-do-pedido";
 import { FalhaNaSecao } from "@/components/ui/falha-na-secao";
 import { useLeituraComFalha } from "@/lib/carregando/use-leitura-com-falha";
@@ -137,7 +138,7 @@ export function ClienteInicio() {
                   <section className="min-w-0">
                     <div className="mb-3 flex items-center justify-between px-1">
                       <h2 className="text-sm font-semibold">Pedidos em andamento</h2>
-                      <Link href="/portal/pedidos" className="text-sm font-medium text-primary-texto hover:underline">
+                      <Link href="/portal/pedidos" className="inline-flex min-h-11 min-w-11 items-center justify-end text-sm font-medium text-primary-texto hover:underline">
                         Ver todos ›
                       </Link>
                     </div>
@@ -293,9 +294,11 @@ function OrderCard({ order }: { order: OrderView }) {
 
 /** Resposta nova de rotina do Agent Dute (ainda não aberta neste navegador). */
 function RoutineNews() {
+  const agente = useAgenteDoPortal();
   const leitura = useQuery<{ conversations: ConversationSummary[] }, Error>({
-    queryKey: ["agent-dute-conversations"],
-    queryFn: () => fetchChatJson<{ conversations: ConversationSummary[] }>("/api/agent-dute/conversations"),
+    queryKey: agente ? chaveNoAlvo(agente, ["agent-dute-conversations"]) : ["portal-sem-agente"],
+    enabled: Boolean(agente),
+    queryFn: () => agente!.conversas(),
     staleTime: 60_000,
   });
   // A nova tentativa sem dado fica na falha, com "Tentando de novo…" e o foco no botão (parte 13f).
@@ -426,7 +429,7 @@ function Panel({
     <section className="h-fit overflow-hidden rounded-lg border border-border bg-card">
       <div className="flex items-center justify-between border-b border-border/60 px-5 py-3">
         <h2 className="text-sm font-semibold">{title}</h2>
-        <Link href={href} className="text-sm font-medium text-primary-texto hover:underline">
+        <Link href={href} className="inline-flex min-h-11 min-w-11 items-center justify-end text-sm font-medium text-primary-texto hover:underline">
           {linkLabel} ›
         </Link>
       </div>

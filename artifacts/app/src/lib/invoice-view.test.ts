@@ -7,13 +7,13 @@ const preview = {
     {
       grupo: "ad_valorem",
       itens: [
-        { item: "Ad Valorem sobre estoque", unidade: "% estoque", qtde: 854773.4, valor_unit: 0.005, total: 4273.87, auto: true, auto_source: "ad_valorem" },
+        { item: "Ad Valorem sobre estoque", unidade: "% estoque", qtde: 854773.4, valor_unit: 0.0032, total: 2735.27, auto: true, auto_source: "ad_valorem" },
       ],
     },
     {
       grupo: "armazenamento",
       itens: [
-        { item: "Movimentação Estoque Sistêmico", unidade: "Evento/mês", qtde: 1, valor_unit: 350, total: 350 },
+        { item: "Organização do acervo", unidade: "Evento/mês", qtde: 1, valor_unit: 242, total: 242 },
         { item: "Etiquetagem", unidade: "Etiqueta", qtde: 0, valor_unit: 1.2, total: 0 },
       ],
     },
@@ -26,12 +26,12 @@ describe("fatura para a cliente", () => {
 
   it("mostra só serviços com quantidade e esconde grupos vazios", () => {
     expect(view.groups.map((group) => group.label)).toEqual(["Armazenamento", "Ad Valorem"]);
-    expect(view.groups[0].lines.map((line) => line.item)).toEqual(["Movimentação Estoque Sistêmico"]);
+    expect(view.groups[0].lines.map((line) => line.item)).toEqual(["Organização do acervo"]);
   });
 
   it("põe o Ad Valorem por último e soma em centavos", () => {
     expect(view.groups.at(-1)?.lines[0]).toMatchObject({ adValorem: true, qtde: 854773.4 });
-    expect(view.total).toBe(4623.87);
+    expect(view.total).toBe(2977.27);
   });
 
   it("aceita o formato do portal (groups/lines)", () => {
@@ -49,5 +49,11 @@ describe("fatura para a cliente", () => {
         lines: [{ item: "Recebimento – Caixa", unidade: "", qtde: 2, valorUnit: 10, total: 20, adValorem: false }],
       },
     ]);
+  });
+
+  it("preserva o total fechado quando o histórico não guardou as linhas", () => {
+    expect(buildInvoiceView({ total: 237.41, grupos: [] })).toEqual({ groups: [], total: 237.41 });
+    expect(buildInvoiceView({ total_cents: 23741, groups: [] }).total).toBe(237.41);
+    expect(buildInvoiceView({ ...preview, total: 0 }).total).toBe(0);
   });
 });

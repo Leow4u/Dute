@@ -1,3 +1,4 @@
+import { recordStockId } from "../wms/stock-scope";
 import { nomeComTamanho, nomeSemTamanho, tamanhoDoProduto } from "@workspace/dominio";
 import {
   type NormalizedQueue,
@@ -221,6 +222,8 @@ function unitsText(task: WarehouseTask) {
 }
 
 export type ShipmentNotice = {
+  stock_id?: string;
+  stock_name?: string;
   id: string;
   customer_code: string;
   number: string;
@@ -250,6 +253,8 @@ export function openShipmentNotices(requests: Array<Record<string, unknown>>): S
     return [{
       id,
       customer_code: coerceText(request.customer_code),
+      ...(request.stock_id ? {stock_id: coerceText(request.stock_id)} : {}),
+      ...(request.stock_name ? {stock_name: coerceText(request.stock_name)} : {}),
       number: coerceText(request.request_number),
       supplier: coerceText(request.supplier),
       invoice: coerceText(request.invoice_number),
@@ -357,7 +362,7 @@ export function noticeLinkChoice(
     options: [
       { id: "", title: "Sem aviso", detail: "" },
       ...(linkedOption && !openNotice ? [linkedOption] : []),
-      ...notices.map(openNoticeOption),
+      ...notices.filter(notice => recordStockId(notice) === recordStockId(task)).map(openNoticeOption),
     ],
   };
 }

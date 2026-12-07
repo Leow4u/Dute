@@ -648,6 +648,24 @@ describe("enviar, contestar, reabrir e aprovar", () => {
     semDinheiroNemPessoa(await eventos());
   });
 
+  it("a revisão do pedido é conferida no envio e novamente na aprovação da medição", async () => {
+    const numero = await fechada();
+    const source = db.doc(`demands/${numero}`);
+    const customer = (await source.get()).get("customer_code");
+    const orderId = "pedido-medicao-demo";
+    await source.update({ pedido_wms: { order_id: orderId } });
+    await db.doc(`orders/${orderId}`).set({ customer_code: customer, entrega: { demanda: numero } });
+    await abrir();
+    await salvar({ demanda_numero: numero, itens: [{ origem: "avulso", descricao: "Transporte do pedido", motivo: "Ensaio", quantidade: "1", preco: "3.72" }] });
+    await rejeita(avancar("send"), "failed-precondition", /frete separado aprovado/);
+    const decision = db.doc(`order_freight_finance/${orderId}`);
+    await decision.set({ order_id: orderId, customer_code: customer, stock_id: "store", billing_basis: "separate", review_status: "approved", customer_charge_cents: 372 });
+    assert.equal((await avancar("send")).status, "enviada");
+    await decision.update({ billing_basis: "no_charge" });
+    await rejeita(avancar("approve"), "failed-precondition", /frete separado aprovado/);
+    assert.equal((await doc(`medicoes/${MEDICAO}`)).status, "enviada");
+  });
+
   it("aprovar cria a autorização medicao_aprovada ligada às demandas e leva a a faturar as que o cliente fechou", async () => {
     // D1: validada pelo orçamento, a faturar com a medição pendente.
     const d1 = await fechada();

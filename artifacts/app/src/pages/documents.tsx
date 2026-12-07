@@ -715,15 +715,15 @@ export default function Documents() {
             />
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-2">
-                <Label>Tipo</Label>
+                <Label htmlFor="document-type">Tipo</Label>
                 {isFinance ? (
-                  <Input value="Fatura" disabled />
+                  <Input id="document-type" value="Fatura" disabled />
                 ) : (
                   <Select
                     value={form.documentType}
                     onValueChange={(documentType) => setForm((state) => ({ ...state, documentType }))}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger id="document-type">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>

@@ -39,7 +39,7 @@ export const ROTULO_DO_STATUS: Record<StatusDaEdicao, string> = {
   cancelado: "Cancelado",
 };
 
-/** Os tipos de momento do cronograma, na ordem do formulário. Só o `outro` leva rótulo. */
+/** Os tipos de momento na sequência operacional. Só o `outro` leva rótulo. */
 export const TIPOS_DE_MOMENTO = [
   "coleta_no_cliente",
   "entrega_no_local",
@@ -145,11 +145,9 @@ export type MomentoPrevisto = {
  * estoque, a entrega no local com data e hora e o retorno ao estoque com
  * data; sem eles, a entrega no local que estiver no cronograma também com a
  * hora (decisão 12); com coleta, a coleta no cliente com data; e as datas
- * dos tipos fixos crescendo na ordem da lista (o mesmo instante vale). O
- * outro fica fora da ordem: o formulário o põe depois dos sete, com a data
- * que tiver. Sem a hora (decisão 12: no rascunho toda linha grava com o
- * dia), vale o dia: o momento sem hora não fica antes de um do mesmo dia, e
- * a hora ordena entre os que têm hora.
+ * dos tipos fixos crescendo na sequência operacional, independentemente da
+ * posição na lista. O outro pode ter qualquer data. Entre momentos no
+ * mesmo dia, a hora só define a ordem quando ambos têm hora.
  */
 export function problemaDoCronograma(
   momentos: readonly MomentoPrevisto[],
@@ -176,7 +174,9 @@ export function problemaDoCronograma(
   }
   if (contexto.comItensDoEstoque && !preenchido(doTipo("retorno_ao_estoque")?.data)) return "Informe a data do retorno ao estoque";
   if (contexto.comColeta && !preenchido(doTipo("coleta_no_cliente")?.data)) return "Informe a data da coleta no cliente";
-  const fixos = momentos.filter((momento) => momento.tipo !== "outro");
+  const fixos = momentos
+    .filter((momento) => momento.tipo !== "outro")
+    .sort((a, b) => TIPOS_DE_MOMENTO.indexOf(a.tipo) - TIPOS_DE_MOMENTO.indexOf(b.tipo));
   // O último dia e a última hora até aqui: o dia vale para todos, a hora só entre os que a têm.
   let ultimoDia: MomentoPrevisto | null = null;
   let ultimaHora: MomentoPrevisto | null = null;

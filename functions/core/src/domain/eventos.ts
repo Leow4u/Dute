@@ -136,6 +136,7 @@ export type CoreEventInput<T extends CoreEventType> = {
   type: T;
   payload: z.input<(typeof CORE_EVENT_PAYLOADS)[T]>;
   customer_code: string;
+  stock_id?: string;
   actor: CoreProfile | CoreSystemActor;
   occurred_at: string;
   /** O que distingue dois eventos do mesmo tipo e da mesma entidade (a edição do playbook). */
@@ -169,6 +170,7 @@ export function buildCoreEvent<T extends CoreEventType>(input: CoreEventInput<T>
     entity_type: TIPO_DA_ENTIDADE[input.type],
     entity_id: payload.data.id,
     customer_code: customerCode,
+    ...(input.stock_id && { stock_id: input.stock_id }),
     payload: payload.data,
     occurred_at: input.occurred_at,
     source: CORE_EVENT_SOURCE,

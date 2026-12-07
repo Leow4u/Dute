@@ -5,7 +5,7 @@
  */
 
 import { portalInvoiceStatus, type PortalInvoiceStatus } from "@workspace/dominio";
-import { buildInvoiceView } from "./invoice-view";
+import { buildInvoiceView, type StoragePallets } from "./invoice-view";
 import { competenciaOf } from "./reports";
 
 type AnyRecord = Record<string, unknown>;
@@ -50,6 +50,7 @@ export function monthRange(from: string, to: string) {
 }
 
 export type ClosedInvoice = {
+  pallets?: StoragePallets;
   competencia: string;
   total: number;
   status: PortalInvoiceStatus;
@@ -72,6 +73,7 @@ export function closedInvoices(invoices: AnyRecord[], now = new Date()): ClosedI
       status,
       issuedAt: text(invoice.emitido_em) || text(invoice.issued_at),
       paidAt: text(invoice.pago_em),
+      ...(view.pallets && { pallets: view.pallets }),
       services: view.groups.map((group) => ({ key: group.key, label: group.label, total: group.total })),
     });
   }
