@@ -305,12 +305,21 @@ jobs:
           VITE_FIREBASE_STORAGE_BUCKET: ${{ inputs.project_id }}.firebasestorage.app
           VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ inputs.project_number }}
           VITE_FIREBASE_APP_ID: ${{ inputs.firebase_app_id }}
+          AMBIENTE: ${{ inputs.ambiente }}
         run: |
           pnpm install --frozen-lockfile
           pnpm --filter "@workspace/app" run build
           if ! grep -q "${VITE_FIREBASE_AUTH_DOMAIN}" artifacts/app/dist/public/assets/*.js; then
             echo "::error::O build saiu sem a configuração do Firebase (VITE_FIREBASE_*); não vai subir."
             exit 1
+          fi
+          # Só a homologação: a produção continua index, follow.
+          if [ "$AMBIENTE" = "homologacao" ]; then
+            python3 tools/noindex_homolog.py \
+              --html artifacts/app/dist/public/index.html \
+              --robots artifacts/app/dist/public/robots.txt \
+              --nginx deploy/cloud-run/nginx.conf \
+              --nginx-saida "$RUNNER_TEMP/nginx-homolog.conf"
           fi
 
       # Sem --with-deps, como no ci.yml: o apt das fontes e do xvfb levou 12 min
@@ -341,13 +350,19 @@ jobs:
           password: ${{ steps.auth.outputs.access_token }}
 
       - name: Build image and deploy to Cloud Run
+        env:
+          AMBIENTE: ${{ inputs.ambiente }}
         run: |
           set -euo pipefail
           STAGE_DIR="${RUNNER_TEMP}/cloud-run-src"
           mkdir -p "${STAGE_DIR}/deploy/cloud-run"
           mkdir -p "${STAGE_DIR}/artifacts/app/dist"
           cp Dockerfile "${STAGE_DIR}/"
-          cp deploy/cloud-run/nginx.conf "${STAGE_DIR}/deploy/cloud-run/"
+          if [ "$AMBIENTE" = "homologacao" ]; then
+            cp "$RUNNER_TEMP/nginx-homolog.conf" "${STAGE_DIR}/deploy/cloud-run/nginx.conf"
+          else
+            cp deploy/cloud-run/nginx.conf "${STAGE_DIR}/deploy/cloud-run/"
+          fi
           cp -r artifacts/app/dist/public "${STAGE_DIR}/artifacts/app/dist/"
 
           SHORT_SHA="${COMMIT_SHA:0:7}"
