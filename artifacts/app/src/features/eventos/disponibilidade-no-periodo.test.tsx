@@ -24,6 +24,7 @@ const painel = document.createElement("div");
 let raiz: ReturnType<typeof createRoot>;
 let cache: QueryClient;
 beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   gate.ligado = true;
   vi.mocked(preverReserva).mockReset();
   raiz = createRoot(painel);
@@ -32,6 +33,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => raiz.unmount());
   cache.clear();
+  vi.unstubAllGlobals();
 });
 async function mostrar(consulta: ConsultaDoRascunho | null | undefined, aviso = false) {
   await act(async () => raiz.render(
@@ -90,7 +92,7 @@ it("distingue datas incompletas, resposta pendente e falha de um saldo zero", as
   vi.mocked(preverReserva).mockImplementation(() => new Promise((_resolve, reject) => { falhar = reject; }));
   await mostrar(janeiro);
   expect(painel.textContent).toBe("Disponível no período · Consultando…");
-  falhar(new Error("Sem conexão"));
+  await act(async () => falhar(new Error("Sem conexão")));
   await vi.waitFor(() => expect(painel.textContent).toBe("Disponível no período · Consulta indisponível"));
 });
 
