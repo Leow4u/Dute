@@ -17,6 +17,10 @@ import {
 import { Link, useSearch } from "wouter";
 import { StockSelect } from "@/components/estoques/stock-select";
 import { stockItemsUrl, useCustomerStocks, useStockSkus } from "@/lib/wms/customer-stocks";
+import { useAgendamentosDoEstoque, type AgendamentoDoEstoque } from "@/lib/wms/agendamentos-do-estoque";
+import { RESERVA_POR_PERIODO } from "@/lib/eventos/reserva";
+import { hrefDaFicha } from "@/lib/eventos/ficha";
+import { WMS_ROLES } from "@/lib/modules";
 import { ORIGINAL_STOCK_ID, rowsInStock, stockFromSearch, stockHref } from "@/lib/wms/stock-scope";
 
 import { Button } from "@/components/ui/button";
@@ -153,6 +157,21 @@ function EstoqueDoCliente({ initialStockId }: { initialStockId: string }) {
   const [stockId, setStockId] = useState(initialStockId);
   const stocks = useCustomerStocks(customerCode);
   const [tab, setTab] = useState<"items" | "history">("items");
+  const mostraAgenda = RESERVA_POR_PERIODO && stockId === ORIGINAL_STOCK_ID && tab === "items"
+    && activeCustomer.profile.template.key === "uniformes" && Boolean(role && WMS_ROLES.includes(role));
+  const agenda = useAgendamentosDoEstoque(customerCode, mostraAgenda);
+  const leituraDaAgenda = useLeituraComFalha(agenda);
+  const falhaDaAgenda = mostraAgenda && falhaDasLeituras([[agenda, leituraDaAgenda]]);
+  const agendaPorSku = useMemo(() => {
+    const porSku = new Map<string, AgendamentoDoEstoque[]>();
+    if (!mostraAgenda) return porSku;
+    for (const entrada of agenda.data?.items ?? []) {
+      const entradas = porSku.get(entrada.sku_code) ?? [];
+      entradas.push(entrada);
+      porSku.set(entrada.sku_code, entradas);
+    }
+    return porSku;
+  }, [agenda.data, mostraAgenda]);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<StockFilter>(() => {
     if (typeof window === "undefined") return "all";
@@ -214,6 +233,7 @@ function EstoqueDoCliente({ initialStockId }: { initialStockId: string }) {
   // primeiro plano relê com a barra no topo da lista.
   const leiturasDaLista = fotosLidas ? [catalogo, saldos, fotosDoCatalogo] : [catalogo, saldos];
   const atualizarLista = useAtualizarLista([catalogo, saldos, fotosDoCatalogo], () => {
+    if (mostraAgenda) void agenda.refetch();
     void queryClient.invalidateQueries({ queryKey: ["stock-age", customerCode] });
     void queryClient.invalidateQueries({ queryKey: ["warehouse-boxes", customerCode, "estoque"] });
   });
@@ -245,8 +265,8 @@ function EstoqueDoCliente({ initialStockId }: { initialStockId: string }) {
         skus: rowsInStock(skus.data?.items, customerCode, stockId),
         balances: rowsInStock(balances.data?.items, customerCode, stockId),
         products: rowsInStock(products.data?.items, customerCode, stockId),
-      }).map((item) => ({ ...item, giro: giro.get(item.skuCode) })),
-    [balances.data?.items, customerCode, giro, products.data?.items, skus.data?.items, stockId],
+      }).map((item) => ({ ...item, giro: giro.get(item.skuCode), agendamentos: agendaPorSku.get(item.skuCode) })),
+    [agendaPorSku, balances.data?.items, customerCode, giro, products.data?.items, skus.data?.items, stockId],
   );
   const counts = useMemo(() => {
     const result = {} as Record<StockFilter, number>;
@@ -416,6 +436,9 @@ function EstoqueDoCliente({ initialStockId }: { initialStockId: string }) {
               )}
             >
               <div className="flex min-w-0 flex-col gap-3">
+                {falhaDaAgenda ? (
+                  <FalhaNaLeitura leitura={falhaDaAgenda.leitura} erro={falhaDaAgenda.erro} mensagem="Não consegui carregar os agendamentos de eventos." focoAoSair={ID_DA_LINHA} />
+                ) : null}
                 {falhaDasFotos ? (
                   <FalhaNaLeitura leitura={falhaDasFotos.leitura} erro={falhaDasFotos.erro} mensagem="Não consegui carregar as fotos." focoAoSair={ID_DA_LINHA} />
                 ) : null}
@@ -491,6 +514,9 @@ function Thumb({ item, size = "md", fotosLidas = true }: { item: StockItem; size
 function StatusChips({ item, fotosLidas = true }: { item: StockItem; fotosLidas?: boolean }) {
   return (
     <div className="flex flex-wrap gap-1">
+      {item.agendamentos?.length ? (
+        <Chip tone="info">{item.agendamentos.length === 1 ? "1 evento agendado" : `${item.agendamentos.length} eventos agendados`}</Chip>
+      ) : null}
       {item.reserved > 0 ? (
         <Chip tone="warn">{numberFormatter.format(item.reserved)} reservados</Chip>
       ) : null}
@@ -505,12 +531,13 @@ function StatusChips({ item, fotosLidas = true }: { item: StockItem; fotosLidas?
   );
 }
 
-function Chip({ tone, children }: { tone: "warn" | "bad" | "muted"; children: ReactNode }) {
+function Chip({ tone, children }: { tone: "warn" | "bad" | "muted" | "info"; children: ReactNode }) {
   return (
     <span
       className={cn(
         "whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold",
         tone === "warn" && "bg-warning-soft text-warning-soft-foreground",
+        tone === "info" && "bg-info-soft text-info-soft-foreground",
         tone === "bad" && "bg-destructive-soft text-destructive-soft-foreground",
         tone === "muted" && "bg-muted text-muted-foreground",
       )}
@@ -788,6 +815,32 @@ export function BotaoRecolherFicha({ travado, onRecolher }: { travado: boolean; 
   );
 }
 
+export function AgendaDoItem({ agendamentos }: { agendamentos?: AgendamentoDoEstoque[] }) {
+  if (!agendamentos?.length) return null;
+  return (
+    <section aria-label="Eventos agendados">
+      <h3 className="text-sm font-semibold">Eventos agendados</h3>
+      <ul className="mt-2 divide-y rounded-lg border px-3">
+        {agendamentos.map(entrada => (
+          <li key={entrada.event_id} className="space-y-1 py-2 text-sm">
+            {entrada.event_edition_id
+              ? <Link className="font-semibold underline" href={hrefDaFicha(entrada.event_edition_id)}>{entrada.event_name}</Link>
+              : <strong>{entrada.event_name}</strong>}
+            <p>{numberFormatter.format(entrada.quantity)} {entrada.quantity === 1 ? "unidade agendada" : "unidades agendadas"}</p>
+            <p className="text-xs text-muted-foreground">
+              Separação em {formatarDataInterna(entrada.separation_date)} · Retorno previsto em {formatarDataInterna(entrada.return_date)}
+              {entrada.return_buffer_days > 0 && ` · Conferência de ${entrada.return_buffer_days} ${entrada.return_buffer_days === 1 ? "dia" : "dias"} após o retorno`}
+            </p>
+            {entrada.deficit_qty > 0 && <p className="text-xs font-semibold text-warning-soft-foreground">
+              {entrada.deficit_qty === 1 ? "Falta 1 unidade" : `Faltam ${numberFormatter.format(entrada.deficit_qty)} unidades`} para esta edição.
+            </p>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function ItemCard({
   fotosLidas = true,
   stockId = ORIGINAL_STOCK_ID,
@@ -1037,6 +1090,7 @@ export function ItemCard({
           ) : null}
         </div>
 
+        <AgendaDoItem agendamentos={item.agendamentos} />
         <SecaoOndeEsta
           locations={item.locations}
           locais={datas.data ?? null}

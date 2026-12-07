@@ -225,6 +225,7 @@ import {
   type BucketDosEventos,
 } from "./domain/eventos/arquivos.js";
 import { PreviewEventReservationSchema, previewEditionReservation } from "./domain/eventos/preview-reservation.js";
+import { ScheduledStockEventsSchema, listScheduledStockEventsFor } from "./domain/eventos/agendamentos-do-estoque.js";
 import { eventPeriodsEnabled } from "./domain/event-periods.js";
 import { assertEventosLiberado } from "./domain/eventos/liberacao.js";
 import { ROTULOS_DO_REGISTRO, RegistrarMomentoSchema, registerEventMomentTransaction } from "./domain/eventos/momentos.js";
@@ -7618,6 +7619,19 @@ export const saveEventEdition = onCall(async (request) => {
   const input = entradaDoSalvar(request.data ?? {});
   const customer_code = requireCustomerScope(profile, input.customer_code);
   return saveEventEditionTransaction(db, { ...input, customer_code }, { ...profile, customer_code });
+});
+
+/** Compromissos agendados do estoque principal, visíveis à equipe de Armazenagem. */
+export const listScheduledStockEvents = onCall(async (request) => {
+  const profile = await getProfile(request);
+  if (!["owner", "admin", "interno", "wms", "suporte"].includes(profile.role)) {
+    throw new HttpsError("permission-denied", "Agendamentos do estoque visíveis somente para a equipe de Armazenagem.");
+  }
+  assertEventosLiberado(PROJECT_ID);
+  if (!eventPeriodsEnabled(PROJECT_ID)) throw new HttpsError("failed-precondition", "Reserva por período disponível na homologação.");
+  const parsed = ScheduledStockEventsSchema.safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Informe o cliente e o estoque principal.");
+  return listScheduledStockEventsFor(db, parsed.data.customer_code, profile);
 });
 
 /** A disponibilidade prevista para os itens da própria edição ou do rascunho em digitação. */

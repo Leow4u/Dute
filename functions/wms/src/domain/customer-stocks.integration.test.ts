@@ -4,6 +4,7 @@ import { deleteApp, initializeApp } from "firebase-admin/app";
 import { getFirestore, Transaction, type Firestore } from "firebase-admin/firestore";
 import { LEGACY_CUSTOMER_CODE } from "./customer-scope.js";
 import { CATALOG_PRICES } from "./catalog-prices.js";
+import { listScheduledStockEventsFor, ScheduledStockEventsSchema } from "./eventos/agendamentos-do-estoque.js";
 import { readPortalStockDataFor, readPortalNotificationsFor } from "./portal-stock-data.js";
 import {
   DEFAULT_STOCK_ID,
@@ -91,6 +92,40 @@ after(async () => {
 });
 
 describe("registro e acessos de estoques do cliente", () => {
+  it("lista só agendamentos do estoque principal e calcula o déficit por SKU e período", async () => {
+    const sku = "BTG-000227";
+    const agendamentos = db.collection("event_reservations");
+    const base = {
+      sku_code: sku, customer_code: customer, quantity: 1, separation_date: "2099-01-20", return_date: "2099-01-25",
+      status: "scheduled", event_name: "Espelho em janeiro", return_buffer_days: 1, event_edition_id: "edicao-jan",
+    };
+    const batch = db.batch();
+    const agenda = (event_id: string, extra = {}) => batch.set(agendamentos.doc(event_id), { ...base, event_id, ...extra });
+    agenda("jan");
+    agenda("fev", { separation_date: "2099-02-20", return_date: "2099-02-25", event_edition_id: null });
+    agenda("cancelado", { status: "cancelled" });
+    agenda("estoque-local", { stock_id: "local", quantity: 50 });
+    agenda("outro-cliente", { customer_code: another });
+    agenda("retornado", { status: "returned", separation_date: "2099-01-09", return_date: "2099-01-19",
+      returns: [{ date: "2099-01-19", quantity: 1 }], outstanding_qty: 0 });
+    const balances = db.collection("stock_balances");
+    batch.set(balances.doc("prateleira"), { customer_code: customer, sku_code: sku, location_id: "A-04", qty_on_hand: 1, qty_reserved: 0 });
+    batch.set(balances.doc("de-outro-estoque"), { customer_code: customer, stock_id: "local", sku_code: sku, location_id: "B-01", qty_on_hand: 20 });
+    await batch.commit();
+    const list = () => listScheduledStockEventsFor(db, customer, { uid: "warehouse", role: "wms" });
+    const { items } = await list();
+    assert.deepEqual(items.map(i => [i.event_id, i.event_edition_id, i.quantity, i.deficit_qty]), [
+      ["jan", "edicao-jan", 1, 1], ["fev", null, 1, 0],
+    ]);
+    await agendamentos.doc("atrasado").set({ ...base, event_id: "atrasado", separation_date: "2000-02-20", return_date: "2000-02-25",
+      status: "dispatched", outstanding_qty: 1 });
+    await balances.doc("prateleira").update({ qty_on_hand: 0 });
+    assert.deepEqual((await list()).items.map(i => i.deficit_qty), [1, 1]);
+    assert.equal(ScheduledStockEventsSchema.safeParse({ customer_code: customer, stock_id: "local" }).success, false);
+    await db.collection("furniture_accounts").doc(customer).set({ enabled: true });
+    await assert.rejects(list, { code: "failed-precondition" });
+  });
+
   it("preserva o cadastro e os acessos enquanto a zeragem total está em andamento", async () => {
     const stock = await create("INSTITUCIONAL", ["ana"]);
     const control = db.doc("system_controls/inventory");

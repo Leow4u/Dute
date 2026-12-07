@@ -14,6 +14,7 @@ import { dataValida, LIMITES } from "@workspace/dominio";
 import { ChevronLeft, Package, Paperclip, Plus, Send, X } from "lucide-react";
 import { AvisoDaReserva } from "@/features/eventos/aviso-da-reserva";
 import { consultaDoRascunho, RESERVA_POR_PERIODO } from "@/lib/eventos/reserva";
+import { DisponibilidadeNoPeriodo, SaldoNoPeriodo } from "@/features/eventos/disponibilidade-no-periodo";
 import { Link, Redirect, useLocation, useSearch } from "wouter";
 
 import { BotaoDeAcao } from "@/components/ui/botao-de-acao";
@@ -232,8 +233,11 @@ function Familias({ form, produtos, onVerItens }: { form: FormularioDaEdicao; pr
               </span>
               <span className="col-span-3 flex flex-wrap gap-1.5 md:col-span-1">
                 {familia.tamanhos.map(({ item, tamanho }) => (
-                  <span key={item.sku_code} className="inline-flex h-6 items-center gap-1 rounded-md border border-border bg-muted px-2 text-xs font-semibold text-muted-foreground">
-                    {tamanho ?? "Único"} <b className="font-bold text-foreground">{item.quantity.toLocaleString("pt-BR")}</b>
+                  <span key={item.sku_code}>
+                    <span className="inline-flex h-6 items-center gap-1 rounded-md border border-border bg-muted px-2 text-xs font-semibold text-muted-foreground">
+                      {tamanho ?? "Único"} <b className="font-bold text-foreground">{item.quantity.toLocaleString("pt-BR")}</b>
+                    </span>
+                    <SaldoNoPeriodo sku={item.sku_code} />
                   </span>
                 ))}
               </span>
@@ -268,6 +272,7 @@ export function FormularioDaEdicaoView(props: FormularioDaEdicaoViewProps) {
   useEffect(() => salvoAs && !salvando ? anunciar("Rascunho salvo") : undefined, [anunciar, salvoAs, salvando]);
   const resumo = resumoDaEdicao(form, produtos, hojeIso());
   const falta = !RESERVA_POR_PERIODO && form.itens.length ? textoDasFaltas(faltasDeSaldo(form.itens, produtos)) : null;
+  const consulta = consultaDoRascunho(form.cronograma, form.itens, props.codigoDoCliente ?? "");
   const onde = <K extends keyof FormularioDaEdicao["onde"]>(campo: K, valor: string) => acoes.mudar("onde", { ...form.onde, [campo]: valor });
   const coleta = <K extends keyof FormularioDaEdicao["coleta"]>(campo: K, valor: string) => acoes.mudar("coleta", { ...form.coleta, [campo]: valor });
   const nova = form.etapaEmCriacao;
@@ -400,10 +405,14 @@ export function FormularioDaEdicaoView(props: FormularioDaEdicaoViewProps) {
             }
           >
             {form.itens.length ? <p className="-mt-2 text-sm text-muted-foreground">{resumoComValor(form.itens, produtos)}</p> : null}
-            <AvisoDaReserva consulta={consultaDoRascunho(form.cronograma, form.itens, props.codigoDoCliente ?? "")} />
+            <AvisoDaReserva consulta={consulta} />
             {falta && falta !== erros.itens ? <p className="text-sm font-semibold text-warning-soft-foreground">{falta}</p> : null}
             <ProblemaDaSecao id="evento-itens-problema" texto={erros.itens} />
-            {form.itens.length ? <Familias form={form} produtos={produtos} onVerItens={acoes.verItens} /> : null}
+            {form.itens.length ? (
+              <DisponibilidadeNoPeriodo consulta={consulta}>
+                <Familias form={form} produtos={produtos} onVerItens={acoes.verItens} />
+              </DisponibilidadeNoPeriodo>
+            ) : null}
           </Secao>
 
           <Secao titulo="O que vai · coleta no cliente">

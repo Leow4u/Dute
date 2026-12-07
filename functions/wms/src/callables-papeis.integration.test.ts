@@ -225,6 +225,10 @@ const MATRIZ: Record<string, Linha> = {
     passam: ["owner", "admin", "interno", "wms", "suporte", "cliente"],
     recusa: "Reservas visíveis somente para a operação ou o cliente.",
   },
+  listScheduledStockEvents: {
+    passam: [...ARMAZEM, "suporte"],
+    recusa: "Agendamentos do estoque visíveis somente para a equipe de Armazenagem.",
+  },
   getStockDates: {
     passam: ["owner", "admin", "interno", "wms", "suporte", "cliente"],
     recusa: "Datas do estoque visíveis somente para a operação ou o cliente.",

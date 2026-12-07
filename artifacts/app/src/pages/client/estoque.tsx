@@ -78,7 +78,8 @@ import {
   type EnvioDoPedido,
   type StoredCart,
 } from "@/lib/client-cart";
-import { RESERVA_POR_PERIODO } from "@/lib/eventos/reserva";
+import { consultaDoRascunho, RESERVA_POR_PERIODO } from "@/lib/eventos/reserva";
+import { DisponibilidadeNoPeriodo, SaldoNoPeriodo } from "@/features/eventos/disponibilidade-no-periodo";
 import { comQuantidade, resumoDosItens } from "@/lib/eventos/itens";
 import { itensComProduto, limiteDosItensAtingido, quantidadesNoEvento } from "@/lib/eventos/itens-do-estoque";
 import { eventoDaBusca, hrefDaEdicao } from "@/lib/eventos/navegacao";
@@ -1351,7 +1352,15 @@ function CatalogoDoEstoque({ stock, connectionNotice }: { stock: PortalStock; co
           </button>
         ) : null;
 
+        const produtosDoPeriodo = RESERVA_POR_PERIODO && modoDoEvento ? [
+          ...(viewMode === "cards" ? visibleFamilies.flatMap((familia) => familia.variants.map(({ item }) => item)) : visibleProducts),
+          ...(selectedFamily?.variants.map(({ item }) => item) ?? (selectedProduct ? [selectedProduct] : [])),
+        ].map((produto) => ({ sku_code: produto.sku, quantity: getDraftQuantity(produto) })) : [];
         return (
+          <DisponibilidadeNoPeriodo consulta={edicaoAberta && RESERVA_POR_PERIODO ? consultaDoRascunho(
+            edicaoAberta.cronograma.map((momento) => ({ tipo: momento.tipo, ...momento.previsto })),
+            produtosDoPeriodo, edicaoAberta.customer_code,
+          ) : undefined}>
           <ClientModuleShell
             overview={overview}
             title={managed ? `Estoque · ${stock.name}` : "Estoque"}
@@ -1597,6 +1606,7 @@ function CatalogoDoEstoque({ stock, connectionNotice }: { stock: PortalStock; co
               barraDoCelular
             )}
           </ClientModuleShell>
+          </DisponibilidadeNoPeriodo>
         );
       }}
     </ClientDataBoundary>
@@ -2254,7 +2264,7 @@ export function StockList({
                   <p className="font-semibold text-foreground">
                     {formatNumber(product.available)}
                   </p>
-
+                  {evento && <SaldoNoPeriodo sku={product.sku} />}
                 </TableCell>
                 <TableCell className="text-right">
                   <ReceivingQuantity quantity={product.receiving} />
@@ -2632,6 +2642,7 @@ export function FamilyCard({
         {showVariants ? (
           <VariantButtons
             variants={family.variants}
+            noPeriodo={Boolean(evento && RESERVA_POR_PERIODO)}
             selectedKey={product.key}
             onSelect={(variant) => setSelectedKey(variant.key)}
           />
@@ -2647,6 +2658,7 @@ export function FamilyCard({
             `Sem saldo no momento${quantosNoEvento(noEventoDoTamanho)}`
           )}
         </p>
+        {evento && <SaldoNoPeriodo sku={product.sku} />}
         {product.receiving > 0 ? (
           <p className="-mt-1.5 text-xs text-muted-foreground">
             <span className="font-semibold text-info-soft-foreground">{formatNumber(product.receiving)}</span>{" "}
@@ -2727,12 +2739,14 @@ function VariantButtons({
   variants,
   selectedKey,
   onSelect,
+  noPeriodo = false,
   labelledBy,
   large = false,
 }: {
   variants: Family<StockProduct>["variants"];
   selectedKey: string;
   onSelect: (product: StockProduct) => void;
+  noPeriodo?: boolean;
   /** O id do rótulo à vista; sem ele, o grupo se chama "Tamanho" só para o leitor de tela. */
   labelledBy?: string;
   large?: boolean;
@@ -2746,7 +2760,7 @@ function VariantButtons({
       {variants.map((entry) => {
         const available = entry.item.available;
         const active = entry.item.key === selectedKey;
-        const semPeca = entry.item.available <= 0 && entry.item.receiving <= 0;
+        const semPeca = !noPeriodo && entry.item.available <= 0 && entry.item.receiving <= 0;
         return (
           <button
             key={entry.item.key}
@@ -2766,7 +2780,7 @@ function VariantButtons({
               {variantLabel(entry.variant ?? entry.item.clientCode)}
             </span>
             <span className="text-xs text-muted-foreground">
-              {entry.item.available > 0
+              {noPeriodo ? <SaldoNoPeriodo sku={entry.item.sku} compacto /> : entry.item.available > 0
                 ? `${formatNumber(available)} disp.`
                 : entry.item.receiving > 0
                   ? "em recebimento"
@@ -3309,6 +3323,7 @@ export function ProductDetailPanel({
             </p>
             <VariantButtons
               variants={variants}
+              noPeriodo={Boolean(evento && RESERVA_POR_PERIODO)}
               selectedKey={product.key}
               onSelect={(variant) => onSelectVariant?.(variant)}
               labelledBy={tamanhoId}
@@ -3322,6 +3337,7 @@ export function ProductDetailPanel({
             label={evento ? (RESERVA_POR_PERIODO ? "Disponível hoje" : "Disponível para pedido") : "Disponível em estoque"}
             value={formatNumber(product.available)}
           />
+          {evento && <SaldoNoPeriodo sku={product.sku} />}
           <StockFact
             label={evento ? "No evento" : "No carrinho"}
             value={formatNumber(evento ? noEventoDoTamanho : (cart[product.key] ?? 0))}

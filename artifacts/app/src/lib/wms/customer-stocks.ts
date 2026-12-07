@@ -12,7 +12,7 @@ export type ManagedStock = CustomerStock & { allowed_user_ids: string[]; furnitu
 export type StockUser = { uid: string; name: string; email: string; furniture_billing_consolidated?: boolean };
 type Management = { stocks: ManagedStock[]; users: StockUser[] };
 
-async function callStock<T>(name: string, data: Record<string, unknown>) {
+export async function callStock<T>(name: string, data: Record<string, unknown>) {
   if (!firebaseApp) throw new Error("Firebase não configurado.");
   try {
     return (await httpsCallable<Record<string, unknown>, T>(functionsDoApp(firebaseApp), name)(data)).data;
