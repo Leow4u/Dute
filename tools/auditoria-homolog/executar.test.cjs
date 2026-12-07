@@ -270,3 +270,71 @@ test("conservar comprovante exige Campo como único módulo e aceitação explí
   );
   assert.equal(codeFor({ code: "storage/unauthorized" }), "permission-denied");
 });
+
+test("reter foto é opt-in exclusivo da suíte de mobiliário", () => {
+  const {retainFurniturePhotoFor} = require("./executar.cjs");
+  for (const raw of [undefined, "", "false"]) assert.equal(retainFurniturePhotoFor(["mobiliario"], raw), false);
+  assert.equal(retainFurniturePhotoFor(["mobiliario"], "true"), true);
+  for (const selection of [[], ["campo"], ["mobiliario", "armazenagem"]]) assert.throws(() => retainFurniturePhotoFor(selection, "true"));
+  assert.throws(() => retainFurniturePhotoFor(["mobiliario"], "sim"));
+});
+
+test("foto retida registra apenas bucket, caminho e hash do único PNG sintético, mesmo se a leitura falhar", async (t) => {
+  const {createHash} = require("node:crypto");
+  const {fotoDePatrimonio} = require("./mobiliario.cjs");
+  for (const outcome of ["confirmado", "falha-na-leitura", "resposta-incerta", "path-externo"]) {
+    await t.test(outcome, async () => {
+      const runId = "43210-1", customer = "DEMO-AUD-OUTRO-" + runId;
+      const bucket = "dute-homolog.firebasestorage.app", stock = "s_" + "a".repeat(64);
+      const object = "furniture/" + customer + "/" + stock + "/photos/12345678-1234-4321-8123-123456789abc.png";
+      const dir = mkdtempSync(join(tmpdir(), "foto-mobiliario-teste-"));
+      const lines = [], log = journal(runId, dir, line => lines.push(line));
+      let sends = 0, content;
+      const receipt = () => JSON.parse(readFileSync(join(dir,"resultado.json"), "utf8")).foto_mobiliario;
+      const ctx = {
+        runId, otherCustomerCode:customer, furnitureBucket:{name:bucket},
+        recordFurniturePhoto:log.furniturePhoto,
+        cleanup:() => assert.fail("Um objeto autorizado para retenção seria apagado."),
+        async call(role, name, data) {
+          if (name === "uploadFurniturePhoto") {
+            assert.equal(role, "admin");
+            assert.equal(receipt().status, "envio_iniciado");
+            sends++; content = data.content;
+            if (outcome === "resposta-incerta") throw Object.assign(new Error("resposta perdida"), {code:"unavailable"});
+            if (outcome === "path-externo") return {path:"https://dominio.invalid/?token=SIGILO"};
+            return {path:object, token:"SIGILO"};
+          }
+          assert.equal(name, "getFurniturePhoto");
+          assert.equal(data.path, object);
+          if (role === "other") throw Object.assign(new Error("negado"), {code:"permission-denied"});
+          assert.equal(receipt().status, "caminho_recebido");
+          assert.equal(receipt().path, object);
+          if (outcome === "falha-na-leitura") throw new Error("leitura falhou");
+          return {mime:"image/png", content};
+        },
+      };
+      try {
+        if (outcome === "confirmado") assert.equal(await fotoDePatrimonio(ctx,stock),object);
+        else await assert.rejects(fotoDePatrimonio(ctx,stock));
+        const result = receipt();
+        assert.equal(result.sha256, createHash("sha256").update(Buffer.from(content,"base64")).digest("hex"));
+        assert.equal(result.bucket,bucket);
+        assert.equal(result.run_id,runId);
+        assert.equal(result.prefix,"furniture/" + customer + "/" + stock + "/photos/");
+        assert.equal(result.path, ["confirmado","falha-na-leitura"].includes(outcome) ? object : null);
+        assert.equal(result.status, ({confirmado:"conteudo_verificado","falha-na-leitura":"caminho_recebido","resposta-incerta":"resposta_incerta","path-externo":"resposta_incerta"})[outcome]);
+        await assert.rejects(fotoDePatrimonio(ctx,stock));
+        assert.equal(sends,1);
+        assert.doesNotMatch(lines.join(" "), /SIGILO|https:|iVBORw0K/);
+      } finally { rmSync(dir,{recursive:true, force:true}); }
+    });
+  }
+});
+
+test("conferência do SKU recém-cadastrado exige o item no catálogo e saldo físico zero", async () => {
+  const {confirmarCadastroSemSaldo}=require("./mobiliario.cjs");
+  const view=(products,balances)=>async()=>({products,balances});
+  await confirmarCadastroSemSaldo(view([{sku:"MON"}],[{sku:"CAD",quantity:4}]),"MON");
+  await assert.rejects(confirmarCadastroSemSaldo(view([],[]),"MON"));
+  await assert.rejects(confirmarCadastroSemSaldo(view([{sku:"MON"}],[{sku:"MON",quantity:1}]),"MON"));
+});

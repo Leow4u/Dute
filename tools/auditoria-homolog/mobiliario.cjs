@@ -78,13 +78,11 @@ function imagem(runId) {
 
 async function fotoDePatrimonio(ctx, stock) {
   const customer = ctx.otherCustomerCode;
+  assert.match(ctx.runId, /^\d{1,20}-\d{1,5}$/);
+  assert.equal(customer, "DEMO-AUD-OUTRO-" + ctx.runId);
   assert.match(stock, /^s_[a-f0-9]{64}$/);
   const bucket = ctx.furnitureBucket;
   assert.equal(bucket.name, "dute-homolog.firebasestorage.app");
-  const permissions = ["storage.objects.get", "storage.objects.delete"];
-  const [allowed] = await bucket.iam.testPermissions([...permissions, "storage.objects.list"]);
-  if (!permissions.every(p => allowed[p])) throw Object.assign(new Error("permission-denied"), {code:"permission-denied"});
-
   const prefix = "furniture/" + customer + "/" + stock + "/photos/";
   const validate = (name) => {
     assert.ok(typeof name === "string" && name.startsWith(prefix));
@@ -93,32 +91,44 @@ async function fotoDePatrimonio(ctx, stock) {
   const bytes = imagem(ctx.runId);
   const md5 = createHash("md5").update(bytes).digest("base64");
   let uploaded, rejected = false;
-  ctx.cleanup(async () => {
-    if (rejected) return;
-    let file;
-    if (uploaded) {
-      validate(uploaded);
-      file = bucket.file(uploaded);
-    } else {
-      // Só na resposta perdida procuramos o objeto deste envio. Sem listagem, a incerteza permanece no relatório.
-      if (!allowed["storage.objects.list"]) throw Object.assign(new Error("object-unconfirmed"), {code:"object-unconfirmed"});
-      const [files, more] = await bucket.getFiles({prefix, maxResults: 2, autoPaginate: false});
-      assert.ok(!more && files.length <= 1);
-      if (!files.length) return;
-      file = files[0];
-      validate(file.name);
-    }
-    let info;
-    try { [info] = await file.getMetadata(); }
-    catch (error) { if (Number(error.code) === 404) return; throw error; }
-    assert.equal(info.bucket, bucket.name);
-    assert.equal(info.name, file.name);
-    assert.equal(info.contentType, "image/png");
-    assert.equal(info.md5Hash, md5);
-    assert.equal(Number(info.size), bytes.length);
-    assert.match(String(info.generation), /^\d+$/);
-    await file.delete({ifGenerationMatch:info.generation});
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const record = (status) => ctx.recordFurniturePhoto?.({
+    status, run_id: ctx.runId, bucket: bucket.name, prefix, path: uploaded ?? null, sha256,
   });
+  if (ctx.recordFurniturePhoto) {
+    record("envio_iniciado");
+  } else {
+    const permissions = ["storage.objects.get", "storage.objects.delete"];
+    const [allowed] = await bucket.iam.testPermissions([...permissions, "storage.objects.list"]);
+    if (!permissions.every(p => allowed[p])) throw Object.assign(new Error("permission-denied"), {code:"permission-denied"});
+
+    ctx.cleanup(async () => {
+      if (rejected) return;
+      let file;
+      if (uploaded) {
+        validate(uploaded);
+        file = bucket.file(uploaded);
+      } else {
+        // Só na resposta perdida procuramos o objeto deste envio. Sem listagem, a incerteza permanece no relatório.
+        if (!allowed["storage.objects.list"]) throw Object.assign(new Error("object-unconfirmed"), {code:"object-unconfirmed"});
+        const [files, more] = await bucket.getFiles({prefix, maxResults: 2, autoPaginate: false});
+        assert.ok(!more && files.length <= 1);
+        if (!files.length) return;
+        file = files[0];
+        validate(file.name);
+      }
+      let info;
+      try { [info] = await file.getMetadata(); }
+      catch (error) { if (Number(error.code) === 404) return; throw error; }
+      assert.equal(info.bucket, bucket.name);
+      assert.equal(info.name, file.name);
+      assert.equal(info.contentType, "image/png");
+      assert.equal(info.md5Hash, md5);
+      assert.equal(Number(info.size), bytes.length);
+      assert.match(String(info.generation), /^\d+$/);
+      await file.delete({ifGenerationMatch:info.generation});
+    });
+  }
   try {
     const response = await ctx.call("admin", "uploadFurniturePhoto", {
       customer_code: customer, stock_id: stock, mime: "image/png", content: bytes.toString("base64"),
@@ -128,16 +138,24 @@ async function fotoDePatrimonio(ctx, stock) {
   } catch (error) {
     // Recusas de autenticação, escopo e formato do handler ocorrem antes de persistir a foto.
     rejected = ["unauthenticated", "permission-denied", "invalid-argument"].includes(error.code);
+    record(rejected ? "recusado" : "resposta_incerta");
     throw error;
   }
+  record("caminho_recebido");
   const path = uploaded;
   const copy = await ctx.call("admin", "getFurniturePhoto", {customer_code: customer, path});
   assert.equal(copy.mime, "image/png");
   assert.ok(Buffer.from(copy.content, "base64").equals(bytes));
+  record("conteudo_verificado");
   await assert.rejects(ctx.call("other", "getFurniturePhoto", {customer_code: customer, path}), {code:"permission-denied"});
   return path;
 }
 
+async function confirmarCadastroSemSaldo(view, sku) {
+  const snapshot = await view("admin");
+  assert.ok(snapshot.products.some(product => product.sku === sku));
+  assert.equal(snapshot.balances.filter(row => row.sku === sku).reduce((sum, row) => sum + row.quantity, 0), 0);
+}
 async function run(ctx) {
   const position = await preparar(ctx);
   const customer_code = ctx.otherCustomerCode;
@@ -174,6 +192,7 @@ async function run(ctx) {
   if (!configured) return;
   const received = await ctx.step("receber-e-guardar-em-duas-areas", async () => {
     await call(admin, "product.save", { sku, name, tracking: "quantity" });
+    await confirmarCadastroSemSaldo(view, sku);
     for (const [stock_id, quantity] of [[own, 20], [privateStock, 10]]) {
       const receipt = await call(admin, "receipt.receive", { stock_id, sku, quantity, condition: "bom" }, "receber-" + stock_id);
       await call(admin, "receipt.store", { receipt_id: receipt.receipt_id, location: position, area_m2: 1, volume: "palete" }, "guardar-" + stock_id);
@@ -245,6 +264,7 @@ async function run(ctx) {
   await ctx.step("reservar-monitor-por-patrimonio-na-outra-area", async () => {
     const monitor = ctx.marker + "-MON";
     await call(admin, "product.save", { sku: monitor, name: "Monitor sintético", tracking: "piece" }, "cadastrar-monitor");
+    await confirmarCadastroSemSaldo(view, monitor);
     const received = await call(admin, "receipt.receive", {
       sku: monitor, stock_id: privateStock, quantity: 1, condition:"bom", photo,
       asset_tag: ctx.marker + "-PAT", serial: ctx.marker + "-SER", project_id: project,
@@ -265,4 +285,4 @@ async function run(ctx) {
   }, admin);
 }
 
-module.exports = { run, confereEscopo };
+module.exports = { run, confereEscopo, fotoDePatrimonio, confirmarCadastroSemSaldo };

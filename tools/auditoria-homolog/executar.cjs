@@ -61,13 +61,19 @@ function parseSuites(raw) {
   if (selected.includes("mobiliario")) assert.equal(selected.length, 1, "Execute Mobiliário isoladamente.");
   return selected;
 }
-function retainFieldEvidenceFor(selection, raw) {
+function retainEvidenceFor(selection, raw, suite) {
   if (raw === undefined || raw === "" || raw === "false") return false;
   assert.ok(
-    raw === "true" && selection.length === 1 && selection[0] === "campo",
-    "Retenção exige seleção exclusiva de Campo.",
+    raw === "true" && selection.length === 1 && selection[0] === suite,
+    "Retenção exige seleção exclusiva do módulo autorizado.",
   );
   return true;
+}
+function retainFieldEvidenceFor(selection, raw) {
+  return retainEvidenceFor(selection, raw, "campo");
+}
+function retainFurniturePhotoFor(selection, raw) {
+  return retainEvidenceFor(selection, raw, "mobiliario");
 }
 const limit = (value, re) => typeof value === "string" && re.test(value);
 const slug = (s) => limit(s, /^[a-z][a-z0-9_-]{0,100}$/);
@@ -185,6 +191,36 @@ function journal(runId, dir, announce = console.log) {
     out,
     write,
     record,
+    furniturePhoto({status, run_id, bucket, prefix, path: object, sha256}) {
+      assert.equal(run_id, runId);
+      assert.match(run_id, /^\d{1,20}-\d{1,5}$/);
+      assert.equal(bucket, "dute-homolog.firebasestorage.app");
+      const expected = "furniture/DEMO-AUD-OUTRO-" + runId + "/";
+      assert.ok(typeof prefix === "string" && prefix.startsWith(expected));
+      assert.match(prefix.slice(expected.length), /^s_[a-f0-9]{64}\/photos\/$/);
+      assert.match(sha256, /^[a-f0-9]{64}$/);
+      const stages = ["envio_iniciado", "recusado", "resposta_incerta", "caminho_recebido", "conteudo_verificado"];
+      assert.ok(stages.includes(status));
+      if (status === "caminho_recebido" || status === "conteudo_verificado") {
+        assert.ok(typeof object === "string" && object.startsWith(prefix));
+        assert.match(object.slice(prefix.length), /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.png$/);
+      } else assert.equal(object, null);
+      const previous = out.foto_mobiliario;
+      if (previous) {
+        assert.equal(previous.prefix, prefix);
+        assert.equal(previous.sha256, sha256);
+        if (status === "conteudo_verificado") {
+          assert.equal(previous.status, "caminho_recebido");
+          assert.equal(previous.path, object);
+        } else {
+          assert.equal(previous.status, "envio_iniciado");
+          assert.notEqual(status, "envio_iniciado");
+        }
+      } else assert.equal(status, "envio_iniciado");
+      out.foto_mobiliario = {status, run_id, bucket, prefix, path: object, sha256};
+      write("resultado.json", out);
+      announce("DUTE_AUDITORIA_FOTO_MOBILIARIO " + JSON.stringify(out.foto_mobiliario));
+    },
     async step(scenario, label, fn, role) {
       try {
         await fn();
@@ -732,6 +768,8 @@ function callableClient(accounts) {
 async function main() {
   const runId = ambienteDoEnsaio();
   const selectedSuites = parseSuites(process.env.AUDITORIA_SUITES);
+  const retainFurniturePhoto = retainFurniturePhotoFor(selectedSuites, process.env.AUDITORIA_RETER_FOTO_MOBILIARIO);
+  if (retainFurniturePhoto) assert.equal(process.env.GITHUB_RUN_ATTEMPT, "1", "Uma foto retida requer um disparo novo e explícito.");
   const retainFieldEvidence = retainFieldEvidenceFor(
     selectedSuites,
     process.env.AUDITORIA_RETER_COMPROVANTE,
@@ -855,6 +893,9 @@ async function main() {
           call,
           atStage,
           ...(scenario === "mobiliario" ? {
+            ...(retainFurniturePhoto ? {
+              recordFurniturePhoto: log.furniturePhoto,
+            } : {}),
             furnitureBucket: fromWms("firebase-admin/storage").getStorage(app).bucket("dute-homolog.firebasestorage.app"),
           } : {}),
           ...(scenario === "armazenagem" ? {
@@ -976,6 +1017,7 @@ module.exports = {
   journal,
   parseSuites,
   retainFieldEvidenceFor,
+  retainFurniturePhotoFor,
   diagnostic,
 };
 if (require.main === module)

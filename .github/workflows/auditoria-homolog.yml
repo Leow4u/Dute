@@ -11,6 +11,11 @@ on:
         description: "Revisão publicada esperada para medir o tempo de Pedidos"
         type: string
         default: ""
+      reter_foto_mobiliario:
+        description: "Conservar uma foto sintética de monitor em homologação (somente módulo mobiliario)"
+        required: false
+        type: boolean
+        default: false
       reter_comprovante_campo:
         description: "Conservar a OS sintética e o comprovante em homologação (somente módulo campo)"
         required: false
@@ -56,11 +61,29 @@ jobs:
           project_id: dute-homolog
           workload_identity_provider: projects/368642218894/locations/global/workloadIdentityPools/github-pool/providers/github-provider
           service_account: github-actions-functions@dute-homolog.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v2
+        if: inputs.reter_foto_mobiliario
+      - name: Conferir o destino da foto antes do envio
+        if: inputs.reter_foto_mobiliario
+        shell: bash
+        run: |
+          set -euo pipefail
+          for function_name in uploadFurniturePhoto getFurniturePhoto; do
+            gcloud functions describe "$function_name" --gen2 --region southamerica-east1 --project dute-homolog \
+              --format='json(name,serviceConfig.environmentVariables.DOCUMENT_STORAGE_BUCKET,serviceConfig.environmentVariables.FIREBASE_STORAGE_BUCKET)' |
+              jq -e --arg function "$function_name" '
+                select(.name | endswith("/locations/southamerica-east1/functions/" + $function)) |
+                (.serviceConfig.environmentVariables // {}) as $config |
+                [$config.DOCUMENT_STORAGE_BUCKET, $config.FIREBASE_STORAGE_BUCKET, "dute-homolog.firebasestorage.app"] |
+                map(select(type == "string" and length > 0)) | first == "dute-homolog.firebasestorage.app"
+              ' >/dev/null
+          done
       - name: Executar percursos no site publicado
         env:
           PLAYWRIGHT_TOOL_DIR: ${{ runner.temp }}/auditoria-browser
           AUDITORIA_SUITES: ${{ inputs.suites }}
           AUDITORIA_REVISAO_ESPERADA: ${{ inputs.revisao_esperada }}
+          AUDITORIA_RETER_FOTO_MOBILIARIO: ${{ inputs.reter_foto_mobiliario }}
           AUDITORIA_RETER_COMPROVANTE: ${{ inputs.reter_comprovante_campo }}
         run: node tools/auditoria-homolog/executar.cjs
       - uses: actions/upload-artifact@v4
