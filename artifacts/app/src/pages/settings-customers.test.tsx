@@ -156,7 +156,8 @@ async function preencher(id: string, value: string) {
 
 async function buscar(value: string) {
   await act(async () => {
-    const input = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+    const input = container.querySelector<HTMLInputElement>('input[type="search"][aria-label="Buscar cliente"]')!;
+    expect(input, "busca da galeria").toBeTruthy();
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
@@ -164,11 +165,14 @@ async function buscar(value: string) {
 
 /** O filtro da galeria pelo rótulo (o botão traz a contagem junto). */
 async function filtrar(rotulo: string) {
-  const button = [...container.querySelectorAll<HTMLButtonElement>('[aria-label="Filtrar clientes"] button')].find((item) =>
+  const botoes = [...container.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Filtrar clientes"] button')];
+  const button = botoes.find((item) =>
     item.textContent?.startsWith(rotulo),
   );
   expect(button, `filtro ${rotulo}`).toBeTruthy();
   await act(async () => button!.click());
+  expect(botoes.filter((item) => item.getAttribute("aria-pressed") === "true")).toEqual([button]);
+  expect(botoes.filter((item) => item.getAttribute("aria-pressed") === "false")).toHaveLength(3);
 }
 
 function cartoes() {
@@ -319,7 +323,6 @@ const TEXTOS_DA_GALERIA = [
   "sigla do SKU", "Armazenagem", "Financeiro", "4 prateleiras · 2 no portal",
   // Itaú, sem sigla nem zona
   "IU", "Itaú Unibanco", "ITAU", "Mobiliário", "—", "zona a definir", "A definir", "Operação",
-  "Zona a definir · 0 no portal · sigla a definir",
 ];
 
 const UNIFORMES = operationTemplate("uniformes")!;
@@ -356,8 +359,14 @@ describe("Configurações › Clientes, a galeria", () => {
     for (const texto of ["ITAU", "Sem portal", "Mobiliário", "zona a definir", "A definir", "Operação"]) {
       expect(itau!.textContent).toContain(texto);
     }
-    const filtros = [...container.querySelectorAll('[aria-label="Filtrar clientes"] button')].map((button) => button.textContent);
-    expect(filtros).toEqual(["Todos2", "Com portal1", "Sem portal1", "Arquivados1"]);
+    expect(btg!.textContent).toContain("4 prateleiras · 2 no portal");
+    const itauSemIndicadores = itau!.cloneNode(true) as HTMLElement;
+    itauSemIndicadores.querySelector("dl")!.remove();
+    expect(itauSemIndicadores.textContent).not.toMatch(/zona a definir|sigla a definir|0 no portal|0 prateleiras/i);
+    const filtros = [...container.querySelectorAll('[role="group"][aria-label="Filtrar clientes"] button')];
+    expect(filtros.map((button) => [button.textContent, button.getAttribute("aria-pressed")])).toEqual([
+      ["Todos2", "true"], ["Com portal1", "false"], ["Sem portal1", "false"], ["Arquivados1", "false"],
+    ]);
     expect(textosForaDaLista(container.innerHTML, TEXTOS_DA_GALERIA)).toEqual([]);
     expect(await violacoesDeAcessibilidade(document.body.innerHTML)).toEqual([]);
   });
@@ -382,6 +391,30 @@ describe("Configurações › Clientes, a galeria", () => {
     await buscar("");
     await filtrar("Sem portal");
     expect(cartoes().map((cartao) => cartao.textContent?.includes("Itaú Unibanco"))).toEqual([true]);
+  });
+
+  it("combina Arquivados e busca pelo fim de nomes e códigos longos e abre o cadastro pelo código completo", async () => {
+    const nomeBase = "AdministradoraDePatrimonioEmEmpreendimentosComerciais";
+    const codigoBase = "AdministrativoPatrimonialRegiaoMetropolitana";
+    const arquivado = { ...SAFRA, id: "antigo-norte", name: nomeBase + "SetorNorte", code: codigoBase + "-DivisãoNorte" };
+    const outroArquivado = { ...SAFRA, id: "antigo-sul", name: nomeBase + "SetorSul", code: codigoBase + "-DivisãoSul" };
+    const ativo = { ...ITAU, id: "atual-norte", name: nomeBase + "SetorNorteAtual", code: codigoBase + "-DivisãoNorteAtual" };
+    clientes = [arquivado, ativo, outroArquivado];
+    await abrirGaleria();
+    await buscar("setornorte");
+    expect(cartoes().map((cartao) => cartao.querySelector("h2")?.textContent)).toEqual([ativo.name]);
+    await filtrar("Arquivados");
+    expect(cartoes().map((cartao) => cartao.querySelector("h2")?.textContent)).toEqual([arquivado.name]);
+    await buscar("divisaosul");
+    expect(cartoes()).toHaveLength(1);
+    const cartao = cartoes()[0]!;
+    expect(cartao.querySelector("h2")?.textContent).toBe(outroArquivado.name);
+    expect(cartao.textContent).toContain(outroArquivado.code);
+    expect(cartao.textContent).toContain("Arquivado");
+    expect(cartao.getAttribute("href")).toBe(`/configuracoes/clientes?cliente=${encodeURIComponent(outroArquivado.code)}`);
+    await act(async () => cartao.click());
+    await esperar(() => expect(container.querySelector("h1#cliente-titulo")?.textContent).toContain(outroArquivado.name));
+    expect(new URLSearchParams(window.location.search).get("cliente")).toBe(outroArquivado.code);
   });
 
   it("a leitura que falhou mostra o aviso com 'Tentar de novo', nunca o vazio; tentar de novo lê outra vez", async () => {
@@ -413,6 +446,7 @@ describe("Configurações › Clientes, a galeria", () => {
     expect(cartoes()[0]!.querySelectorAll("dd")[0]!.textContent).toBe("—");
     expect(container.textContent).not.toContain("zona a definir");
     expect(container.textContent).not.toContain("Ruas A e B");
+    expect(cartoes()[0]!.textContent).toContain("2 no portal");
   });
 
   it("o cartão abre a página do cliente, e o caminho volta à galeria", async () => {
@@ -881,6 +915,7 @@ describe("Configurações › Clientes enquanto lê", () => {
     expect(noPortal.querySelector('[data-esqueleto][data-forma="contagem"]')).not.toBeNull();
     expect(noPortal.querySelector("dd")!.textContent).toBe("");
     expect(btg.textContent).not.toMatch(/\d+ no portal/);
+    await esperar(() => expect(btg.textContent).toContain("4 prateleiras"));
   });
 
   it("a página do cliente: o bloco no lugar do número de pessoas, Pessoas · ▪ e a espera aos 300 ms", async () => {
