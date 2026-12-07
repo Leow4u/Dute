@@ -14,7 +14,7 @@ vi.mock("@/lib/warehouse-ops/model", async (original) => ({
   ...await original<typeof import("@/lib/warehouse-ops/model")>(),
   fetchJson: async (url: string, options?: RequestInit) => {
     state.calls.push(url);
-    if (url === "/api/warehouse/ops") return { queues: { receiving: { key: "receiving", tasks: state.tasks }, putaway: { key: "putaway", tasks: [{ id: "putaway:1", title: "Guardar caixa", status: "planned", box_code: "CX-1", customer: state.code }, ...state.extraGuards] } }, alerts: [] };
+    if (url === "/api/warehouse/ops" || url === "/api/warehouse/receber") return { queues: { receiving: { key: "receiving", tasks: state.tasks }, putaway: { key: "putaway", tasks: [{ id: "putaway:1", title: "Guardar caixa", status: "planned", box_code: "CX-1", customer: state.code }, ...state.extraGuards] } }, alerts: [] };
     if (url.startsWith("/api/customer-requests?")) return { items: state.requests };
     if (url === "/api/warehouse/receipts") return state.create(JSON.parse(String(options?.body)));
     throw new Error(`API inesperada: ${url}`);

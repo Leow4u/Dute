@@ -170,6 +170,8 @@ const ACCESS_ADMIN_COLLECTIONS = ["invites", "users"] as const;
 
 const WAREHOUSE_AND_ORDER_QUEUES = [["warehouse-ops"], ["warehouse-ops", "orders"]] as const;
 
+const RECEIVING_QUEUE = ["warehouse-ops", "receber"] as const;
+
 const COLLECTION_QUERY_KEYS: Record<string, readonly (readonly string[])[]> = {
   products: [
     ["/api/products"],
@@ -215,21 +217,21 @@ const COLLECTION_QUERY_KEYS: Record<string, readonly (readonly string[])[]> = {
   customers: [["admin-customers"], ["documents-customers"], ["support-customers"]],
   customer_accounts: [["admin-customer-accounts"]],
   locations: [["warehouse-ops"], ["operational-foundation"]],
-  inbound_receipts: [["warehouse-ops"], ["ai-overview"], ["operational-foundation"]],
-  inbound_items: [["warehouse-ops"]],
-  putaway_tasks: [["warehouse-ops"], ["ai-overview"]],
+  inbound_receipts: [["warehouse-ops"], RECEIVING_QUEUE, ["ai-overview"], ["operational-foundation"]],
+  inbound_items: [["warehouse-ops"], RECEIVING_QUEUE],
+  putaway_tasks: [["warehouse-ops"], RECEIVING_QUEUE, ["ai-overview"]],
   pick_tasks: [...WAREHOUSE_AND_ORDER_QUEUES, ["ai-overview"]],
   pick_lines: WAREHOUSE_AND_ORDER_QUEUES,
   pack_tasks: [...WAREHOUSE_AND_ORDER_QUEUES, ["ai-overview"]],
   shipments: [...WAREHOUSE_AND_ORDER_QUEUES, ["ai-overview"], ["operational-foundation"]],
-  quality_exceptions: [...WAREHOUSE_AND_ORDER_QUEUES, ["warehouse-exceptions"]],
+  quality_exceptions: [...WAREHOUSE_AND_ORDER_QUEUES, RECEIVING_QUEUE, ["warehouse-exceptions"]],
   returns: [["warehouse-ops"], ["returns-pending"]],
   billing_periods: [["/api/billing/periods"], ["ai-overview"], ["client-portal-overview"]],
   billing_price_list: [["/api/price-list"], ["/api/billing/config"]],
   billing_manual: [["/api/billing/periods"]],
   billing_config: [["/api/billing/config"]],
   events: [["ai-overview"], ["warehouse-ops"]],
-  ai_agent_inbox: [["ai-overview"], ...WAREHOUSE_AND_ORDER_QUEUES, ["support-ai-overview"]],
+  ai_agent_inbox: [["ai-overview"], ...WAREHOUSE_AND_ORDER_QUEUES, RECEIVING_QUEUE, ["support-ai-overview"]],
   ai_agent_memory: [["ai-overview"]],
   ai_agent_knowledge: [["agent-knowledge-documents"], ["ai-overview"]],
   ai_agent_knowledge_chunks: [["agent-knowledge-documents"]],

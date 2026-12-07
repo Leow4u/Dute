@@ -6,7 +6,8 @@ import { CARREGANDO } from "./carregando/tempo";
  * A abertura do app (carregamento v2, momento 5, decisão P4 de 12/11/2026): o
  * `#abertura` do index.html, preto, fora do `#root`, com a marca, a palavra e
  * o trilho chanfrado. Ela é pintada antes do JavaScript e da fonte, e quem a
- * fecha é o AuthProvider, quando o perfil chega e as rotas param de esperar.
+ * fecha é a rota pedida, na hora, e também o AuthProvider quando a sessão
+ * da entrada chega.
  * O desenho e os avisos de 3 s e de 10 s moram no index.html.
  */
 export const ID_DA_ABERTURA = "abertura";

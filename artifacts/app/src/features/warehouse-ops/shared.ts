@@ -3,7 +3,7 @@
 import { getDownloadURL, ref } from "firebase/storage";
 import { enviarComProgresso } from "@/lib/envio-de-fotos";
 import { prepararFotoInterna } from "@/lib/foto-interna";
-import { firebaseStorage } from "@/lib/firebase";
+import { obterStorage } from "@/lib/storage-do-app";
 import {
   type AnyRecord,
   coerceText,
@@ -74,7 +74,8 @@ export async function uploadProductPhoto(
   aoProgredir?: (fracao: number) => void,
   sinal?: AbortSignal,
 ) {
-  if (!firebaseStorage) {
+  const storage = await obterStorage();
+  if (!storage) {
     throw new Error("Firebase Storage não está configurado neste ambiente.");
   }
   if (!original.size) {
@@ -107,7 +108,7 @@ export async function uploadProductPhoto(
     throw new Error("Servidor não retornou destino de upload da foto.");
   }
 
-  const objectRef = ref(firebaseStorage, target.storage_path);
+  const objectRef = ref(storage, target.storage_path);
 
   // Não enviar firebaseStorageDownloadTokens como customMetadata: a chave é
   // reservada e o Storage de produção rejeita o upload com 400
