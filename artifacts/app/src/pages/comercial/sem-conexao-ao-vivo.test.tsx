@@ -38,6 +38,9 @@ function fila(overrides: Partial<FilaViewProps>): ReactElement {
   const props: FilaViewProps = {
     estado: "pronto",
     itens: [],
+    visiveis: [],
+    ordem: "tempo",
+    onOrdem: noop,
     agora: new Date("2026-11-14T13:42:00Z"),
     segmento: "todas",
     onSegmento: noop,
