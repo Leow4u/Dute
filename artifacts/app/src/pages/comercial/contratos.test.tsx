@@ -87,6 +87,7 @@ describe("tabela criada na ficha do contrato", () => {
     campo("tabela-item-1-descricao", "Armazenagem");
     campo("tabela-item-1-unidade", "UN");
     campo("tabela-item-1-preco", "12,50");
+    expect(document.body.textContent).toContain("Item não orçável: o nome contém armazenagem.");
     estado.falhar = false;
     // O Salvar é o BotaoDeAcao, que ignora o segundo toque dentro de 1 s (o toque duplo): a nova tentativa vem depois.
     const voltarORelogio = depoisDoToqueDuplo();
@@ -111,14 +112,18 @@ describe("tabela criada na ficha do contrato", () => {
     campo("tabela-nome", "LPU 2026");
     campo("tabela-codigo", "ITAU-26");
     campo("tabela-item-1-codigo", "3.05");
-    campo("tabela-item-1-descricao", "Transporte de cadeira");
+    campo("tabela-item-1-descricao", "Armazenagem");
+    campo("tabela-item-1-categoria", "Serviços");
+    campo("tabela-item-1-item", "Cadeira");
+    campo("tabela-item-1-servico", "Transporte");
     campo("tabela-item-1-unidade", "UN");
     campo("tabela-item-1-preco", "12,3456");
+    expect(document.body.textContent).not.toContain("Item não orçável: o nome contém armazenagem.");
     await clicar("Salvar tabela");
     expect(document.querySelector('[role="alert"]')?.textContent).toBe("A conexão caiu. Tente novamente.");
     expect(estado.chamadas[0]).toEqual({ nome: "saveContractPriceTable", dados: {
       contrato_id: "ct_itau", idempotency_key: expect.any(String), nome: "LPU 2026", codigo: "ITAU-26", variante: "Comercial",
-      vigente_de: null, vigente_ate: null, itens: [{ codigo: "3.05", descricao: "Transporte de cadeira", unidade: "UN", preco: "12.3456" }],
+      vigente_de: null, vigente_ate: null, itens: [{ codigo: "3.05", descricao: "Armazenagem", unidade: "UN", preco: "12.3456", categoria: "Serviços", item: "Cadeira", servico: "Transporte" }],
     } });
     estado.falhar = false;
     // O Salvar é o BotaoDeAcao, que ignora o segundo toque dentro de 1 s (o toque duplo): a nova tentativa vem depois.
