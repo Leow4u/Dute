@@ -189,12 +189,12 @@ export async function assertLocalDepot(
   mode: "read" | "operate" | "manage",
 ) {
   if (mode === "manage") {
+    const source = await sourceSettingsScope(tx, db, actor, customer, stock);
     if (!["owner", "admin"].includes(actor.role))
       throw new HttpsError(
         "permission-denied",
         "Somente a administração pode configurar o depósito local.",
       );
-    const source = await sourceSettingsScope(tx, db, actor, customer, stock);
     await assertManagedWarehouseCustomer(tx, db, customer);
     return source;
   }
