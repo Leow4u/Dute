@@ -3,6 +3,9 @@ import { before, beforeEach, after, describe, it } from "node:test";
 import { initializeApp, deleteApp } from "firebase-admin/app";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 import { clientScopedInventoryId } from "./operations.js";
+import type { CallableRequest } from "firebase-functions/https";
+import { customerStockHandlers } from "../customer-stock-callables.js";
+import { localDepotHandlers } from "../local-depot-callables.js";
 import {
   assertLocalDepot,
   assertStockConnectionManager,
@@ -10,7 +13,7 @@ import {
   localStockRef,
   saveLocalDepotConfig,
 } from "./local-depot-access.js";
-import { saveCustomerStockFor } from "./customer-stocks.js";
+import { saveCustomerStockFor, type StockActor } from "./customer-stocks.js";
 import { LEGACY_CUSTOMER_CODE } from "./customer-scope.js";
 import {
   getLocalDepotFor,
@@ -110,6 +113,91 @@ beforeEach(async () => {
 });
 
 describe("Depósito local por estoque do cliente", () => {
+  describe("depósito com destino cadastrado", () => {
+    const destination = { ...scope, stock_id: "s_filial_02" };
+    const warehouseUser = { ...client, uid: "usuario-galpao" };
+    const reader = { ...client, uid: "leitor-filial" };
+    const both = { ...client, uid: "consulta-dos-dois" };
+    const online = { ...client, uid: "usuario-online" };
+    const request = <T>(data: T) => ({ data } as CallableRequest<T>);
+    const configure = (origin: string, target: string, operators = [client.uid]) =>
+      localDepotHandlers(db, async () => admin).configure(request({
+        customer_code: scope.customer_code, stock_id: origin,
+        enabled: true, operator_ids: operators, destination_stock_id: target,
+      }));
+    async function visibleDepots(actor: StockActor) {
+      const registry = await customerStockHandlers(db, async () => actor, () => {}).list(request({}));
+      return registry.stocks.map(stock => [
+        stock.stock_id, "local_depot_enabled" in stock && stock.local_depot_enabled === true,
+      ]);
+    }
+    beforeEach(async () => {
+      await Promise.all([
+        ...[warehouseUser, reader, both, online].map(user => db.doc("users/" + user.uid).set(user)),
+        stock().set({ name: "Galpão", allowed_user_ids: [warehouseUser.uid, both.uid] }),
+        localStockRef(db, scope.customer_code, destination.stock_id).set({
+          name: "Filial", allowed_user_ids: [client.uid, reader.uid, both.uid],
+        }),
+        localStockRef(db, scope.customer_code, "online").set({ name: "Loja virtual", allowed_user_ids: [online.uid] }),
+      ]);
+      await configure(scope.stock_id, destination.stock_id);
+    });
+
+    it("exibe o depósito no destino e protege as consultas independentemente do menu", async () => {
+      assert.deepEqual(await visibleDepots(warehouseUser), [["store", false]]);
+      assert.deepEqual(await visibleDepots(online), [["online", false]]);
+      assert.deepEqual(await visibleDepots(reader), [[destination.stock_id, true]]);
+      assert.deepEqual(await visibleDepots(both), [["store", false], [destination.stock_id, true]]);
+      for (const actor of [warehouseUser, online]) {
+        await assert.rejects(getLocalDepotFor(db, actor, destination), denied);
+      }
+      for (const actor of [warehouseUser, both]) {
+        await assert.rejects(getLocalDepotFor(db, actor, scope), denied);
+      }
+      const local = await getLocalDepotFor(db, reader, destination);
+      assert.equal(local.can_operate, false);
+      assert.deepEqual(local.items.map(item => [item.sku_code, item.local_on_hand, item.central_available]), [
+        [sku, 4, null],
+      ]);
+      assert.equal((await getLocalDepotFor(db, both, destination)).items[0]?.central_available, 20);
+    });
+
+    it("preserva o vínculo em uma edição antiga e rejeita duas origens para o mesmo destino", async () => {
+      const configuration = localDepotHandlers(db, async () => admin);
+      const input = { ...scope, enabled: true, operator_ids: [client.uid] };
+      await configuration.configure(request(input));
+      const conflict = { code: "failed-precondition" };
+      await assert.rejects(configure("online", destination.stock_id, []), conflict);
+      // A origem já contém saldo local. Mudá-la de destino exporia o histórico da filial à loja virtual.
+      await assert.rejects(configure(scope.stock_id, "online", []), conflict);
+      const sourceConfig = await configuration.config(request(scope));
+      assert.equal(sourceConfig.destination_stock_id, destination.stock_id);
+      assert.deepEqual(await visibleDepots(online), [["online", false]]);
+      assert.deepEqual(await visibleDepots(client), [[destination.stock_id, true]]);
+    });
+
+    it("permite operar pelo destino, cria a reposição na origem e revalida a ACL antes de uma retentativa", async () => {
+      const data = { items: [line], idempotency_key: "reposicao-filial", source: "manual" };
+      await assert.rejects(mutateLocalDepot(db, reader, destination, data, "replenish"), denied);
+      await assert.rejects(mutateLocalDepot(db, warehouseUser, scope, data, "replenish"), denied);
+      const created = await mutateLocalDepot(db, client, destination, data, "replenish");
+      const fromWarehouse = await db.collection("customer_requests").doc(created.id).get();
+      assert.equal(fromWarehouse.get("stock_id"), scope.stock_id);
+      assert.equal(fromWarehouse.get("local_replenishment"), true);
+      assert.equal((await db.doc("stock_balances/bal").get()).get("qty_reserved"), line.quantity);
+      assert.equal((await stock().collection("local_replenishments").doc(created.id).get()).exists, true);
+      assert.equal((await getLocalDepotFor(db, client, destination)).can_operate, true);
+      await mutateLocalDepot(db, client, destination, { ...data, idempotency_key: "saida-filial" }, "issue");
+      assert.equal((await balance().get()).get("qty_on_hand"), 1);
+
+      await saveCustomerStockFor(db, admin.uid, { ...destination, allowed_user_ids: [reader.uid, both.uid] }, false);
+      assert.deepEqual(await visibleDepots(client), []);
+      await assert.rejects(getLocalDepotFor(db, client, destination), denied);
+      await assert.rejects(mutateLocalDepot(db, client, destination, data, "replenish"), denied);
+      assert.equal((await db.collection("customer_requests").get()).size, 1);
+    });
+  });
+
   it("autoriza a conexão do STORE separadamente da operação e revalida a concessão em cada uso", async () => {
     const customer = LEGACY_CUSTOMER_CODE;
     const store = { customer_code: customer, stock_id: "store" };

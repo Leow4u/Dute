@@ -42,7 +42,7 @@ import {
   temRetornoBling,
   type SessaoBling,
 } from "@/lib/portal/retorno-bling";
-import type { PortalStock } from "@/lib/portal/stock-context";
+import { usePortalStock, type PortalStock } from "@/lib/portal/stock-context";
 
 const habilitado =
   import.meta.env.VITE_FIREBASE_PROJECT_ID === "dute-homolog" ||
@@ -56,7 +56,7 @@ export function permiteConexaoDaLoja(
     habilitado &&
     customer === LEGACY_CUSTOMER_CODE &&
     stock?.id === "store" &&
-    stock.localDepotEnabled === true
+    stock.stockConnectionEnabled === true
   );
 }
 
@@ -196,7 +196,11 @@ export function ConexoesDaLoja(props: Props) {
     connection.data.provider === "bling"
       ? connection.data
       : null;
-  const viewerWithoutConnection = !!data && !data.can_manage && !data.deposit;
+  const { stock, stocks, select } = usePortalStock();
+  const destinationId = stock?.id === stockId ? stock.shopDepotStockId : undefined;
+  const canViewBalance = destinationId !== undefined &&
+    stocks.some((item) => item.id === destinationId && item.localDepotEnabled);
+  const viewerWithoutConnection = !!data && !data.can_manage && (!data.deposit || !canViewBalance);
 
   useEffect(() => {
     if (viewerWithoutConnection) {
@@ -280,6 +284,7 @@ export function ConexoesDaLoja(props: Props) {
             {...props}
             notice={panelNotice}
             data={data}
+            selectBalanceDepot={canViewBalance ? () => select(destinationId) : undefined}
             onBusy={setBusy}
             onComplete={(text) => {
               changeOpen(false);
@@ -300,10 +305,12 @@ function ConexaoBling({
   products,
   notice,
   data,
+  selectBalanceDepot,
   onBusy,
   onComplete,
 }: Props & {
   data: ConexaoDaLoja;
+  selectBalanceDepot?: () => void;
   onBusy: (busy: boolean) => void;
   onComplete: (message: string) => void;
 }) {
@@ -478,9 +485,9 @@ function ConexaoBling({
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        {linked && (
+        {linked && selectBalanceDepot && (
           <Button asChild variant="outline" size="sm">
-            <Link href="/portal/estoque/loja">
+            <Link href="/portal/estoque/loja" onClick={selectBalanceDepot}>
               Ver saldo <ArrowRight aria-hidden="true" />
             </Link>
           </Button>

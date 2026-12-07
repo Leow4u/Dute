@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { deleteApp, initializeApp } from "firebase-admin/app";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
-import { localBalanceRef, localStockRef } from "./local-depot-access.js";
+import type { CallableRequest } from "firebase-functions/https";
+import { localDepotHandlers } from "../local-depot-callables.js";
+import { assertStockConnectionManager, localBalanceRef, localStockRef } from "./local-depot-access.js";
+import { getLocalShopBalancesFor } from "./bling-shop-mirror.js";
 import { createLocalShipment } from "./local-replenishment-shipping.js";
 import {
   getLocalDepotReceipt,
@@ -150,6 +153,52 @@ beforeEach(async () => {
 });
 
 describe("recebimento de reposição do depósito local", () => {
+  it("confere o recebimento pelo destino e conserva a autorização do Bling na origem", async () => {
+    const destination = { ...scope, stock_id: "filial" };
+    const storeManager = { ...actor, uid: "gestor-conexao" };
+    await Promise.all([
+      db.doc("users/" + storeManager.uid).set(storeManager),
+      root().update({ allowed_user_ids: [storeManager.uid] }),
+      localStockRef(db, customer, destination.stock_id).set({
+        name: "Depósito da filial", allowed_user_ids: [actor.uid],
+      }),
+    ]);
+    const data = {
+      ...scope, enabled: true, operator_ids: [actor.uid],
+      destination_stock_id: destination.stock_id, connection_manager_ids: [storeManager.uid],
+    };
+    await localDepotHandlers(db, async () => staff).configure({ data } as CallableRequest<typeof data>);
+    const grant = (user: typeof actor) => db.runTransaction(tx => assertStockConnectionManager(tx, db, user, customer, stock));
+    await grant(storeManager);
+    const denied = { code: "permission-denied" };
+    await assert.rejects(grant(actor), denied);
+    const shopBalances = (user: typeof actor) => getLocalShopBalancesFor(db, user, scope, async () => {
+      throw new Error("A conexão externa não deve ser consultada.");
+    });
+    await assert.rejects(shopBalances(storeManager), denied);
+    await assert.rejects(shopBalances(actor), denied);
+    await assert.rejects(getLocalDepotReceipt(db, storeManager, destination), denied);
+    await assert.rejects(getLocalDepotReceipt(db, storeManager, scope), denied);
+    const receipt = await getLocalDepotReceipt(db, actor, destination);
+    assert.equal(receipt.can_operate, true);
+    assert.equal(receipt.boxes[0].expected[0].photo_url, "https://example.test/polo.jpg");
+    const arrival = { ...destination, action: "arrive", box_code: labelA, idempotency_key: "chegada-pelo-destino" };
+    await updateLocalDepotReceipt(db, actor, arrival);
+    await updateLocalDepotReceipt(db, actor, { ...arrival, box_code: labelB, idempotency_key: "chegada-b" });
+    await updateLocalDepotReceipt(db, actor, {
+      ...destination, action: "scan", box_code: labelB, piece_code: "7890000000017", idempotency_key: "leitura-b",
+    });
+    const revision = (await getLocalDepotReceipt(db, actor, destination)).boxes.find(b => b.code === labelB)!.revision;
+    const finish = { ...destination, action: "finish", box_code: labelB, idempotency_key: "conferencia-b", expected_revision: revision };
+    await updateLocalDepotReceipt(db, actor, finish);
+    assert.equal((await local("BTG-1").get()).get("qty_on_hand"), 1);
+    await localStockRef(db, customer, destination.stock_id).update({ allowed_user_ids: [storeManager.uid] });
+    assert.equal((await shopBalances(storeManager)).status, "not_configured");
+    await assert.rejects(getLocalDepotReceipt(db, actor, destination), denied);
+    await assert.rejects(updateLocalDepotReceipt(db, actor, finish), denied);
+    assert.equal((await shipment().get()).get("checked_count"), 1);
+  });
+
   it("chegada sem crédito, conferência por caixa, retentativas, falta e sobra somente no local autorizado", async () => {
     const view = await getLocalDepotReceipt(db, actor, scope);
     assert.equal(

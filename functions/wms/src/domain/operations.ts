@@ -2,6 +2,7 @@ import { explicitDestination, isOrderPurpose, type OrderPurpose } from "../api/s
 import { requestFreightFields, requestFreightIssue } from "./request-freight-fields.js";
 import { assertFreightCancellationOpen } from "./order-freight.js";
 import { createLocalShipment, replenishmentRef } from "./local-replenishment-shipping.js";
+import { assertLocalDepot, canReadDepotSource } from "./local-depot-access.js";
 import { assertStockAccess, DEFAULT_STOCK_ID, readCustomerStock, stockIdOf } from "./customer-stocks.js";
 import { assertLegacyStockWritable } from "./furniture-legacy.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -4468,19 +4469,27 @@ async function readOrderBalances(transaction: Transaction, db: Firestore, custom
 
 async function checkPermanentAvailability(
   transaction: Transaction, db: Firestore, customerCode: string, skuCode: string, quantity: number, rows: Row[],
-  expeditionWithdrawal = 0,
+  expeditionWithdrawal = 0, showSourceBalance = true,
 ) {
   const availability = await readEventAvailability(transaction, db, {
     customerCode, skuCode, quantity, freeStock: clientSplit(rows).qty_available, freeInExpedition: expeditionFree(rows), expeditionWithdrawal,
     period: { separation_date: eventToday(), return_date: "9999-12-31" }, returnBufferDays: 0,
   });
   // A falta física sem evento conserva a explicação do alocador (inclusive o local solicitado).
-  if (availability.conflicts.length) assertEventAvailable(skuCode, quantity, availability);
+  if (availability.conflicts.length) {
+    if (!showSourceBalance && quantity > availability.available) throw unavailableForReplenishment(skuCode);
+    assertEventAvailable(skuCode, quantity, availability);
+  }
+}
+
+function unavailableForReplenishment(sku: string) {
+  return new HttpsError("failed-precondition", `A origem não pode atender a quantidade solicitada para ${sku}.`);
 }
 
 async function allocatePhysicalStock(
   transaction: Transaction, db: Firestore, customerCode: string, items: OperationalRequestItem[],
   balanceRowsBySku: Map<string, Row[]>, reservedBalances: ReservedBalances, allocations: StockAllocation[],
+  showSourceBalance = true,
 ) {
   const ledgerEntries = await ledgerEntriesForOrder(
     transaction,
@@ -4542,6 +4551,7 @@ async function allocatePhysicalStock(
     }
 
     if (remaining > 0) {
+      if (!showSourceBalance) throw unavailableForReplenishment(skuCode);
       throw new HttpsError(
         "failed-precondition",
         `Saldo insuficiente para o SKU ${skuCode}. Disponível: ${availableTotal}; solicitado: ${item.quantity}.`,
@@ -4742,8 +4752,9 @@ export async function createCustomerRequestInTransaction(
   db: Firestore,
   pedido: CreateOperationalRequestInput,
   actor: OperationalActor,
-  localReplenishment = false,
+  replenishment?: { destinationStockId: string },
 ) {
+  const localReplenishment = replenishment !== undefined;
   const kind = requestType(pedido.type);
   const freightInput = requestFreightFields.safeParse(pedido);
   if (!freightInput.success) {
@@ -4784,9 +4795,19 @@ export async function createCustomerRequestInTransaction(
   const eventId = operationEventId(operationId, "request_created");
 
   await assertLegacyStockWritable(transaction, db, input.customer_code);
-  const stock = actor.role === "cliente"
+  // A chamada pública exige acesso à origem. Para abastecer um depósito, a transação
+  // autoriza o operador no destino e aceita somente a origem daquela relação.
+  if (replenishment) {
+    const grant = await assertLocalDepot(transaction, db, actor, input.customer_code, replenishment.destinationStockId, "operate");
+    if (grant.source_stock_id !== input.stock_id)
+      throw new HttpsError("permission-denied", "Este estoque não abastece o depósito solicitado.");
+  }
+  const stock = actor.role === "cliente" && !replenishment
     ? await assertStockAccess(transaction, db, { ...actor, uid: actor.stockAccessUid ?? actor.uid }, input.customer_code, input.stock_id)
     : await readCustomerStock(transaction, db, input.customer_code, input.stock_id);
+  const showSourceBalance = !replenishment || await canReadDepotSource(
+    transaction, db, actor, input.customer_code, replenishment.destinationStockId, stock.stock_id,
+  );
   const stockFields = { stock_id: stock.stock_id, stock_name: stock.name };
   if (input.items.some((item) => item.stock_id !== undefined && item.stock_id !== stock.stock_id)) {
     throw new HttpsError("invalid-argument", "Todos os itens do pedido devem pertencer ao mesmo estoque.");
@@ -4877,7 +4898,7 @@ export async function createCustomerRequestInTransaction(
       const rows = balanceRowsBySku.get(skuCode) ?? [];
       const sourceRow = rows[0];
       if (reserveNow && stock.stock_id === DEFAULT_STOCK_ID && eventPeriodsEnabled()) {
-        await checkPermanentAvailability(transaction, db, input.customer_code, skuCode, item.quantity, rows);
+        await checkPermanentAvailability(transaction, db, input.customer_code, skuCode, item.quantity, rows, 0, showSourceBalance);
       }
       requestCatalogTargets.set(
         skuCode,
@@ -4890,7 +4911,7 @@ export async function createCustomerRequestInTransaction(
         ),
       );
     }
-    if (reserveNow) await allocatePhysicalStock(transaction, db, input.customer_code, input.items, balanceRowsBySku, reservedBalances, allocations);
+    if (reserveNow) await allocatePhysicalStock(transaction, db, input.customer_code, input.items, balanceRowsBySku, reservedBalances, allocations, showSourceBalance);
   }
 
   const event = eventSummary(eventId, {

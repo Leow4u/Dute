@@ -9,7 +9,7 @@ export type LocalDepotItem = {
   detail?: string | null;
   size?: string | null;
   color?: string | null;
-  central_available: number;
+  central_available: number | null;
   local_on_hand: number;
   awaiting_qty: number;
   in_transit_qty: number;
@@ -50,6 +50,7 @@ export type LocalDepot = {
   can_operate: boolean;
   can_manage_connections?: boolean;
   has_shop_mirror: boolean;
+  shop_stock_id?: string;
   stock_id: string;
   stock_name: string;
   items: LocalDepotItem[];

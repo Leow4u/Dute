@@ -62,13 +62,13 @@ export function useStockSkus(enabled = true, scope?: StockListScope) {
   });
 }
 
-export type LocalDepotConfig = { destination_state?: string | null; enabled: boolean; operator_ids: string[]; connection_manager_ids?: string[]; stock_id: string };
+export type LocalDepotConfig = { source_stock_id?: string; destination_stock_id?: string | null; destination_state?: string | null; enabled: boolean; operator_ids: string[]; connection_manager_ids?: string[]; stock_id: string };
 
 export function getLocalDepotConfig(customerCode: string, stockId: string) {
   return callStock<LocalDepotConfig>("getLocalDepotConfig", { customer_code: customerCode, stock_id: stockId });
 }
 
-export function setLocalDepotConfig(customerCode: string, config: LocalDepotConfig & {expected_connection_manager_ids?: string[]}) {
+export function setLocalDepotConfig(customerCode: string, config: LocalDepotConfig & { expected_connection_manager_ids?: string[]; expected_destination_stock_id?: string | null }) {
   return callStock<LocalDepotConfig>("setLocalDepotConfig", { customer_code: customerCode, ...config });
 }
 

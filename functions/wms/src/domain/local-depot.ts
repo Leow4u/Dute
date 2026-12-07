@@ -10,6 +10,7 @@ import { HttpsError } from "firebase-functions/https";
 import { stockIdOf, type StockActor } from "./customer-stocks.js";
 import {
   assertLocalDepot,
+  canReadDepotSource,
   localBalanceRef,
   localDepotScope,
   localDocumentId,
@@ -112,7 +113,7 @@ function policyValues(row?: Row): Policy {
 export async function setLocalPolicy(
   db: Firestore,
   actor: StockActor,
-  scope: StockScope,
+  selected: StockScope,
   data: Row,
 ) {
   const sku = localDocumentId(data.sku_code, "SKU");
@@ -146,10 +147,12 @@ export async function setLocalPolicy(
       tx,
       db,
       actor,
-      scope.customer_code,
-      scope.stock_id,
+      selected.customer_code,
+      selected.stock_id,
       "manage",
     );
+    const depot = await localDepotScope(tx, db, actor, selected.customer_code, selected.stock_id);
+    const scope = { ...selected, stock_id: depot.source_stock_id };
     await findCatalogItem(tx, db, scope, sku);
     tx.set(
       localStockRef(db, scope.customer_code, scope.stock_id)
@@ -216,25 +219,23 @@ async function pipeline(
 export async function getLocalDepotFor(
   db: Firestore,
   actor: StockActor,
-  scope: StockScope,
+  selected: StockScope,
 ) {
   return db.runTransaction(
     async (tx) => {
-      const auth = await localDepotScope(
-        tx,
-        db,
-        actor,
-        scope.customer_code,
-        scope.stock_id,
+      const auth = await localDepotScope(tx, db, actor, selected.customer_code, selected.stock_id);
+      const scope = { ...selected, stock_id: auth.source_stock_id };
+      const canReadCentral = auth.enabled && await canReadDepotSource(
+        tx, db, actor, scope.customer_code, selected.stock_id, scope.stock_id,
       );
+      const hasShopMirror = auth.enabled && canReadCentral && supportsLocalShopMirror(scope.customer_code, scope.stock_id);
       const summary = {
         enabled: auth.enabled,
-        has_shop_mirror:
-          auth.enabled &&
-          supportsLocalShopMirror(scope.customer_code, scope.stock_id),
+        has_shop_mirror: hasShopMirror,
+        ...(hasShopMirror && { shop_stock_id: scope.stock_id }),
         can_operate: auth.can_operate,
         can_manage_connections: auth.can_manage_connections,
-        stock_id: scope.stock_id,
+        stock_id: selected.stock_id,
         stock_name: auth.name,
       };
       if (!auth.enabled)
@@ -284,6 +285,7 @@ export async function getLocalDepotFor(
             sku = item.sku_code;
           return {
             ...item,
+            central_available: canReadCentral ? item.central_available : null,
             local_on_hand: local.get(sku) || 0,
             ...(policy.get(sku) || policyValues()),
             awaiting_qty: awaiting.get(sku) || 0,
@@ -324,7 +326,7 @@ export async function getLocalDepotFor(
 export async function mutateLocalDepot(
   db: Firestore,
   actor: OperationalActor,
-  scope: StockScope,
+  selected: StockScope,
   data: Row,
   kind: "issue" | "replenish",
 ) {
@@ -335,24 +337,12 @@ export async function mutateLocalDepot(
     throw new HttpsError("invalid-argument", "Informe a origem da reposição.");
   const checksum = (input: unknown) =>
     createHash("sha256").update(JSON.stringify(input)).digest("hex");
-  const id = checksum([
-    actor.uid,
-    scope.customer_code,
-    scope.stock_id,
-    kind,
-    key,
-  ]);
   const signature = checksum([src, items]);
   const submit = () =>
     db.runTransaction(async (tx) => {
-      const stock = await assertLocalDepot(
-        tx,
-        db,
-        actor,
-        scope.customer_code,
-        scope.stock_id,
-        "operate",
-      );
+      const stock = await assertLocalDepot(tx, db, actor, selected.customer_code, selected.stock_id, "operate");
+      const scope = { ...selected, stock_id: stock.source_stock_id };
+      const id = checksum([actor.uid, scope.customer_code, scope.stock_id, kind, key]);
       const ref = localStockRef(db, scope.customer_code, scope.stock_id);
       const command = ref.collection("local_commands").doc(id);
       const replay = await tx.get(command);
@@ -500,7 +490,7 @@ export async function mutateLocalDepot(
             items: lines,
           },
           actor,
-          true,
+          { destinationStockId: selected.stock_id },
         );
         tx.set(planning, { version: FieldValue.increment(1) });
         result = {

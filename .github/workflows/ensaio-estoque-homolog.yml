@@ -1,6 +1,20 @@
 name: Ensaio de estoque em homologação
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      acao:
+        description: Operação na homologação
+        type: choice
+        default: ensaio
+        options:
+          - ensaio
+          - conferir-deposito-btg
+          - vincular-deposito-btg
+      conta_sha256:
+        description: Para conferir o depósito, SHA-256 do e-mail da conta do portal em minúsculas
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -11,8 +25,8 @@ concurrency:
 
 jobs:
   navegador:
-    name: Validar estoque no portal publicado
-    if: github.ref == 'refs/heads/main'
+    name: ${{ inputs.acao || 'ensaio' }} em homologação
+    if: github.repository == 'Leow4u/Dute' && github.ref == 'refs/heads/main'
     runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-24.04' }}
     timeout-minutes: 25
     permissions:
@@ -35,24 +49,34 @@ jobs:
           project_id: dute-homolog
           workload_identity_provider: projects/368642218894/locations/global/workloadIdentityPools/github-pool/providers/github-provider
           service_account: github-actions-functions@dute-homolog.iam.gserviceaccount.com
-      - name: Preparar os mesmos helpers do WMS e o Chromium do ensaio
+      - name: Preparar os helpers do WMS
         run: |
           npm ci --prefix functions/wms --no-audit --no-fund
           npm --prefix functions/wms run build
+      - name: Conferir ou vincular o depósito do BTG
+        if: inputs.acao == 'conferir-deposito-btg' || inputs.acao == 'vincular-deposito-btg'
+        env:
+          ACAO_DEPOSITO: ${{ inputs.acao }}
+          CONTA_SHA256: ${{ inputs.conta_sha256 }}
+        run: node tools/homolog-estoque-local/vinculo-btg.cjs
+      - name: Preparar o Chromium do ensaio
+        if: inputs.acao == 'ensaio' || !inputs.acao
+        run: |
           npm install --prefix "$RUNNER_TEMP/navegador-estoque" --no-audit --no-fund --no-package-lock playwright@1.56.1
           node "$RUNNER_TEMP/navegador-estoque/node_modules/playwright/cli.js" install chromium
       - name: Testar a homologação com dados sintéticos
+        if: inputs.acao == 'ensaio' || !inputs.acao
         env:
           EVIDENCIAS: ${{ runner.temp }}/estoque-homolog
           PLAYWRIGHT_TOOL_DIR: ${{ runner.temp }}/navegador-estoque
         run: node tools/homolog-estoque-local/executar.cjs
       - name: Conferir configuração do STORE e metadados do Bling em homologação
-        if: success() || failure()
+        if: (success() || failure()) && (inputs.acao == 'ensaio' || !inputs.acao)
         env:
           EVIDENCIAS: ${{ runner.temp }}/estoque-homolog
         run: node tools/homolog-estoque-local/conexao-bling.cjs
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && (inputs.acao == 'ensaio' || !inputs.acao)
         with:
           name: estoque-homolog-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/estoque-homolog/

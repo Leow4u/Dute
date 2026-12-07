@@ -1,7 +1,13 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-export type PortalStock = { id: string; name: string; localDepotEnabled?: boolean };
+export type PortalStock = {
+  id: string;
+  name: string;
+  localDepotEnabled?: boolean;
+  stockConnectionEnabled?: boolean;
+  shopDepotStockId?: string;
+};
 // Os IDs reais do WMS não podem começar e terminar com dois sublinhados.
 export const CONSOLIDATED_STOCK = "__todos__";
 const legacyStock: PortalStock = { id: "store", name: "STORE" };
@@ -63,10 +69,18 @@ export async function fetchPortalStocks(): Promise<{
   return {
     managed: data.managed === true,
     stocks: data.stocks.map(
-      ({ stock_id, name, local_depot_enabled }: { stock_id: string; name: string; local_depot_enabled?: boolean }) => ({
+      ({ stock_id, name, local_depot_enabled, stock_connection_enabled, shop_depot_stock_id }: {
+        stock_id: string;
+        name: string;
+        local_depot_enabled?: boolean;
+        stock_connection_enabled?: boolean;
+        shop_depot_stock_id?: string;
+      }) => ({
         id: stock_id,
         name,
         ...(local_depot_enabled === true && { localDepotEnabled: true }),
+        ...(stock_connection_enabled === true && { stockConnectionEnabled: true }),
+        ...(typeof shop_depot_stock_id === "string" && { shopDepotStockId: shop_depot_stock_id }),
       }),
     ),
   };

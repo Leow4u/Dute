@@ -132,8 +132,9 @@ async function shipment(
   scope: Scope,
   mode: "read" | "operate",
 ) {
-  const { customer_code: customer, stock_id: stock } = scope;
-  const grant = await assertLocalDepot(tx, db, actor, customer, stock, mode);
+  const customer = scope.customer_code;
+  const grant = await assertLocalDepot(tx, db, actor, customer, scope.stock_id, mode);
+  const stock = grant.source_stock_id;
   const root = localStockRef(db, customer, stock);
   const requestRef = root
     .collection("local_replenishments")
@@ -161,7 +162,7 @@ async function shipment(
       "Recebimento não encontrado neste estoque.",
     );
   }
-  return { receipt, receiptRef, requestRef, canOperate: grant.can_operate };
+  return { receipt, receiptRef, requestRef, stock, canOperate: grant.can_operate };
 }
 
 function enrich(item: Item, catalog: Row): Item {
@@ -215,7 +216,7 @@ export async function getLocalDepotReceipt(
 ) {
   const scope = parse(scopeSchema, raw);
   return db.runTransaction(async (tx) => {
-    const { receipt, receiptRef, canOperate } = await shipment(
+    const { receipt, receiptRef, stock, canOperate } = await shipment(
       tx,
       db,
       actor,
@@ -233,7 +234,7 @@ export async function getLocalDepotReceipt(
         ),
       ),
     ];
-    const catalog = await catalogData(tx, db, scope, skus);
+    const catalog = await catalogData(tx, db, { ...scope, stock_id: stock }, skus);
     const details = (list: Item[]) =>
       list.map((item) => enrich(item, catalog.get(item.sku_code) || {}));
     return {
@@ -342,29 +343,17 @@ export async function updateLocalDepotReceipt(
   actor: StockActor,
   raw: unknown,
 ) {
-  const input = parse(mutationSchema, raw);
-  const {
-    customer_code: customer,
-    stock_id: stock,
-    request_id: request,
-  } = input;
+  const selected = parse(mutationSchema, raw);
+  const { customer_code: customer, request_id: request } = selected;
   const hash = (v: unknown) =>
     createHash("sha256").update(JSON.stringify(v)).digest("hex");
-  const operation = db
-    .collection("operational_operations")
-    .doc(
-      "local_receipt_" +
-        hash([customer, stock, request, actor.uid, input.idempotency_key]),
-    );
-  const fingerprint = hash(input);
   return db.runTransaction(async (tx) => {
-    const { receipt, receiptRef, requestRef } = await shipment(
-      tx,
-      db,
-      actor,
-      input,
-      "operate",
+    const { receipt, receiptRef, requestRef, stock } = await shipment(tx, db, actor, selected, "operate");
+    const input = { ...selected, stock_id: stock };
+    const operation = db.collection("operational_operations").doc(
+      "local_receipt_" + hash([customer, stock, request, actor.uid, input.idempotency_key]),
     );
+    const fingerprint = hash(input);
     const previous = await tx.get(operation);
     if (previous.exists) {
       if (previous.get("input_hash") !== fingerprint)

@@ -8,6 +8,7 @@ import {
   assertStockAccess,
   assertManagedWarehouseCustomer,
   DEFAULT_STOCK_ID,
+  readCustomerStock,
   type StockActor,
 } from "./customer-stocks.js";
 import { CLIENT_ACCESS_COLLECTION } from "./customer-profile.js";
@@ -68,6 +69,7 @@ export async function localDepotSettings(
     enabled: doc.exists
       ? doc.get("enabled") === true
       : customer === LEGACY_CUSTOMER_CODE && stock === DEFAULT_STOCK_ID,
+    destination_stock_id: typeof doc.get("destination_stock_id") === "string" ? String(doc.get("destination_stock_id")) : null,
     destination_state: typeof doc.get("destination_state") === "string" ? String(doc.get("destination_state")) : null,
     operator_ids: (Array.isArray(doc.get("operator_ids"))
       ? doc.get("operator_ids")
@@ -81,32 +83,84 @@ export async function localDepotSettings(
   };
 }
 
-export async function localDepotScope(
-  tx: Transaction,
-  db: Firestore,
-  actor: StockActor,
-  customer: string,
-  stock: string,
-) {
-  const identity = await assertStockAccess(tx, db, actor, customer, stock);
-  const settings = await localDepotSettings(
-    tx,
-    db,
-    customer,
-    identity.stock_id,
-  );
+function sourceLink(db: Firestore, customer: string, destination: string) {
+  return localStockRef(db, customer, destination).collection("local_settings").doc("source");
+}
+
+export async function incomingDepotSourceId(tx: Transaction, db: Firestore, customer: string, destination: string) {
+  const link = await tx.get(sourceLink(db, customer, destination));
+  return link.exists ? localDocumentId(link.get("stock_id"), "Origem") : null;
+}
+
+async function depotAtStock(tx: Transaction, db: Firestore, customer: string, stock: string) {
+  const [settings, sourceId] = await Promise.all([
+    localDepotSettings(tx, db, customer, stock),
+    incomingDepotSourceId(tx, db, customer, stock),
+  ]);
+  if (!sourceId) return { own: settings, source: settings, incoming: false };
+  const source = await localDepotSettings(tx, db, customer, sourceId);
+  return { own: settings, source, incoming: true };
+}
+
+/** O seletor do portal anuncia a operação no destino. A conexão da loja continua na origem. */
+export async function depotPortalFlags(tx: Transaction, db: Firestore, customer: string, stock: string, visibleStocks: Set<string>) {
+  const { own, source, incoming } = await depotAtStock(tx, db, customer, stock);
+  const local = source.enabled && (incoming ? source.destination_stock_id === stock : !own.destination_stock_id);
+  const shop = own.enabled && supportsLocalShopMirror(customer, stock);
+  const shopDepot = own.destination_stock_id ?? stock;
   return {
-    ...identity,
-    ...settings,
-    can_operate:
-      settings.enabled &&
-      actor.role === "cliente" &&
-      settings.operator_ids.includes(actor.uid),
-    can_manage_connections:
-      settings.enabled &&
-      actor.role === "cliente" &&
-      settings.connection_manager_ids?.includes(actor.uid) === true,
+    ...(local && { local_depot_enabled: true }),
+    ...(shop && { stock_connection_enabled: true }),
+    ...(shop && visibleStocks.has(shopDepot) && { shop_depot_stock_id: shopDepot }),
   };
+}
+
+async function sourceSettingsScope(tx: Transaction, db: Firestore, actor: StockActor, customer: string, stock: string) {
+  const identity = await assertStockAccess(tx, db, actor, customer, stock);
+  const settings = await localDepotSettings(tx, db, customer, identity.stock_id);
+  return {
+    ...settings,
+    ...identity,
+    source_stock_id: identity.stock_id,
+    can_operate: settings.enabled && actor.role === "cliente" && settings.operator_ids.includes(actor.uid),
+    can_manage_connections: settings.enabled && actor.role === "cliente" && settings.connection_manager_ids?.includes(actor.uid) === true,
+  };
+}
+
+export async function localDepotScope(tx: Transaction, db: Firestore, actor: StockActor, customer: string, stock: string) {
+  const identity = await assertStockAccess(tx, db, actor, customer, stock);
+  const { source, incoming } = await depotAtStock(tx, db, customer, identity.stock_id);
+  // A operação interna pode consultar o livro da origem. No portal o único endereço autorizado é o destino.
+  if ((incoming && source.destination_stock_id !== stock) ||
+      (!incoming && source.destination_stock_id && actor.role === "cliente")) {
+    throw new HttpsError("permission-denied", "Você não tem acesso a este depósito local.");
+  }
+  return {
+    ...source,
+    ...identity,
+    source_stock_id: source.stock_id,
+    can_operate: source.enabled && actor.role === "cliente" && source.operator_ids.includes(actor.uid),
+    can_manage_connections: !incoming && source.enabled && actor.role === "cliente" && source.connection_manager_ids?.includes(actor.uid) === true,
+  };
+}
+
+export async function canReadDepotSource(
+  tx: Transaction, db: Firestore, actor: StockActor, customer: string, destination: string, source: string,
+) {
+  if (source === destination || actor.role !== "cliente") return true;
+  try {
+    await assertStockAccess(tx, db, actor, customer, source);
+    return true;
+  } catch (error) {
+    if (error instanceof HttpsError && error.code === "permission-denied") return false;
+    throw error;
+  }
+}
+
+export async function assertStockConnectionReader(tx: Transaction, db: Firestore, actor: StockActor, customer: string, stock: string) {
+  const scope = await sourceSettingsScope(tx, db, actor, customer, stock);
+  if (!scope.enabled) throw new HttpsError("failed-precondition", "Depósito local desativado para este estoque.");
+  return scope;
 }
 
 /** Revalida a ACL do estoque e a concessão da conexão na própria transação. */
@@ -117,7 +171,7 @@ export async function assertStockConnectionManager(
   customer: string,
   stock: string,
 ) {
-  const scope = await localDepotScope(tx, db, actor, customer, stock);
+  const scope = await sourceSettingsScope(tx, db, actor, customer, stock);
   if (!scope.can_manage_connections)
     throw new HttpsError(
       "permission-denied",
@@ -134,27 +188,75 @@ export async function assertLocalDepot(
   stock: string,
   mode: "read" | "operate" | "manage",
 ) {
-  const scope = await localDepotScope(tx, db, actor, customer, stock);
   if (mode === "manage") {
     if (!["owner", "admin"].includes(actor.role))
       throw new HttpsError(
         "permission-denied",
         "Somente a administração pode configurar o depósito local.",
       );
+    const source = await sourceSettingsScope(tx, db, actor, customer, stock);
     await assertManagedWarehouseCustomer(tx, db, customer);
-  } else {
-    if (!scope.enabled)
-      throw new HttpsError(
-        "failed-precondition",
-        "Depósito local desativado para este estoque.",
-      );
-    if (mode === "operate" && !scope.can_operate)
-      throw new HttpsError(
-        "permission-denied",
-        "Você não está liberado para operar este depósito local.",
-      );
+    return source;
   }
+  const scope = await localDepotScope(tx, db, actor, customer, stock);
+  if (!scope.enabled)
+    throw new HttpsError(
+      "failed-precondition",
+      "Depósito local desativado para este estoque.",
+    );
+  if (mode === "operate" && !scope.can_operate)
+    throw new HttpsError(
+      "permission-denied",
+      "Você não está liberado para operar este depósito local.",
+    );
   return scope;
+}
+
+function signalDepotChange(tx: Transaction, db: Firestore, customer: string) {
+  tx.set(db.collection("client_portal_status").doc(customer), {
+    customer_code: customer, stock_access_updated_at: FieldValue.serverTimestamp(),
+  }, { merge: true });
+}
+
+async function hasDepotHistory(tx: Transaction, db: Firestore, customer: string, stock: string) {
+  const root = localStockRef(db, customer, stock);
+  const collections = ["local_replenishments", "local_issues", "local_balances", "local_receipts", "local_policies"];
+  const history = await Promise.all(collections.map(name => tx.get(root.collection(name).limit(1))));
+  return history.some(result => !result.empty);
+}
+
+/** Após autorização administrativa, altera ambas as pontas sem mover o livro existente nem alterar concessões. */
+export async function setLocalDepotDestinationInTransaction(
+  tx: Transaction, db: Firestore, customer: string, stock: string, destination: string | null, expectedDestination: string | null,
+) {
+  if (destination === stock) throw new HttpsError("invalid-argument", "Escolha um estoque de destino diferente da origem.");
+  await readCustomerStock(tx, db, customer, stock);
+  const current = await depotAtStock(tx, db, customer, stock);
+  if (current.incoming) throw new HttpsError("failed-precondition", "Este estoque já recebe reposições de uma origem.");
+  const previous = current.own.destination_stock_id;
+  if (previous !== expectedDestination) throw new HttpsError("failed-precondition", "O destino mudou. Reabra a configuração do depósito.");
+  if (previous) {
+    const link = await tx.get(sourceLink(db, customer, previous));
+    if (link.get("stock_id") !== stock) throw new HttpsError("failed-precondition", "Confira o vínculo de origem deste depósito.");
+  }
+  if (destination === previous) return;
+  if (destination) {
+    await readCustomerStock(tx, db, customer, destination);
+    const target = await depotAtStock(tx, db, customer, destination);
+    if (target.incoming || target.own.enabled || target.own.destination_stock_id ||
+      await hasDepotHistory(tx, db, customer, destination)) {
+      throw new HttpsError("failed-precondition", "Este estoque já participa de outro depósito local.");
+    }
+  }
+  // O histórico de uma relação explícita pertence ao seu destino, inclusive após uma desativação.
+  if (previous && await hasDepotHistory(tx, db, customer, stock)) {
+    throw new HttpsError("failed-precondition", "Este vínculo possui histórico no depósito. Desative-o para suspender a operação.");
+  }
+  if (previous) tx.delete(sourceLink(db, customer, previous));
+  if (destination) tx.create(sourceLink(db, customer, destination), { stock_id: stock });
+  const config = localStockRef(db, customer, stock).collection("local_settings").doc("depot");
+  tx.set(config, { destination_stock_id: destination, enabled: current.own.enabled }, { merge: true });
+  signalDepotChange(tx, db, customer);
 }
 
 export async function saveLocalDepotConfig(
@@ -167,6 +269,8 @@ export async function saveLocalDepotConfig(
   connectionManagers?: unknown,
   expectedManagers?: unknown,
   destinationState?: unknown,
+  destinationStock?: unknown,
+  expectedDestination?: unknown,
 ) {
   if (destinationState != null && (typeof destinationState !== "string" ||
     !/^(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)$/.test(destinationState))) {
@@ -224,19 +328,24 @@ export async function saveLocalDepotConfig(
         "failed-precondition",
         "As permissões da conexão mudaram. Reabra a configuração para revisar a seleção.",
       );
-    // Cada concessão depende do usuário ativo do cliente e da ACL do estoque. O operador
-    // é revalidado no momento de cada movimento, inclusive quando seu acesso for revogado.
-    await Promise.all(
-      [...new Set([...ids, ...(managers ?? [])])].map((uid) =>
-        assertStockAccess(
-          tx,
-          db,
-          { uid, role: "cliente", customer_code: customer },
-          customer,
-          stock,
-        ),
-      ),
-    );
+    if (expectedDestination !== undefined && expectedDestination !== current.destination_stock_id) {
+      throw new HttpsError("failed-precondition", "O destino mudou. Reabra a configuração do depósito.");
+    }
+    const destination = destinationStock === undefined ? current.destination_stock_id :
+      destinationStock === null ? null : localDocumentId(destinationStock, "Estoque de destino");
+    if (enabled && !destination && (await tx.get(sourceLink(db, customer, stock))).exists)
+      throw new HttpsError("failed-precondition", "Este estoque já recebe reposições de uma origem.");
+    const validateMember = (uid: string, stockId: string) =>
+      assertStockAccess(tx, db, { uid, role: "cliente", customer_code: customer }, customer, stockId);
+    await Promise.all([
+      ...ids.map(uid => validateMember(uid, destination ?? stock)),
+      ...(managers ?? []).map(uid => validateMember(uid, stock)),
+    ]);
+    if (destination !== current.destination_stock_id) {
+      await setLocalDepotDestinationInTransaction(tx, db, customer, stock, destination, current.destination_stock_id);
+    } else {
+      signalDepotChange(tx, db, customer);
+    }
     const ref = localStockRef(db, customer, stock)
       .collection("local_settings")
       .doc("depot");
@@ -258,6 +367,7 @@ export async function saveLocalDepotConfig(
       enabled,
       operator_ids: ids,
       stock_id: stock,
+      destination_stock_id: destination,
       destination_state: destinationState === undefined ? current.destination_state : destinationState,
       ...(current.connection_manager_ids !== undefined
         ? { connection_manager_ids: managers ?? current.connection_manager_ids }
