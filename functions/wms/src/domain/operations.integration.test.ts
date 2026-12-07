@@ -16,6 +16,9 @@ import {
   decideCustomerRequestTransaction,
   openingInventorySessionDocumentId,
   recordCycleCountTransaction,
+  stockClientCodeKey,
+  stockProductId,
+  clientScopedInventoryId,
   removeOpeningInventoryLineTransaction,
   setReturnDispositionTransaction,
   updateInboundReceiptConferenceTransaction,
@@ -64,6 +67,9 @@ async function clearFirestore() {
     `http://${host}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`,
     { method: "DELETE" },
   );
+  await Promise.all(["client-1", "client-opening-block", "client-custo", "client-rej", "client-inbox", "client-ped"].map(uid =>
+    db.collection("users").doc(uid).set({ role: "cliente", customer_code: "BTG Pactual" }),
+  ));
   assert.equal(response.ok, true, await response.text());
   // Produto novo ganha SKU na sigla do cliente (domain/catalog-codes.ts).
   await db.collection("customers").doc("BTG_Pactual").set({
@@ -157,7 +163,8 @@ after(async () => {
 });
 
 describe("fluxo WMS transacional", () => {
-  it("aloca endereços internamente, impede sobre-reserva e conclui a entrega", async () => {
+  async function exerciseOutbound(localDepot: boolean) {
+    await clearFirestore();
     await Promise.all([
       db.collection("stock_balances").doc("balance-a").set({
         id: "balance-a",
@@ -209,6 +216,12 @@ describe("fluxo WMS transacional", () => {
       { ...actor, role: "cliente", uid: "client-1" },
     );
     const requestId = String(created.id);
+    const localRoot = db.collection("client_access").doc("BTG Pactual").collection("stocks").doc("store");
+    const localRequest = localRoot.collection("local_replenishments").doc(requestId);
+    if (localDepot) {
+      await db.collection("customer_requests").doc(requestId).update({ local_replenishment: true });
+      await localRequest.set({ status: "requested" });
+    }
     const approved = (await decideCustomerRequestTransaction(
       db,
       {
@@ -338,6 +351,19 @@ describe("fluxo WMS transacional", () => {
       driver_name: "Rafael",
       vehicle_plate: "DUTE-001",
     });
+    const receipt = localRoot.collection("local_receipts").doc(orderId);
+    assert.equal((await receipt.get()).exists, localDepot);
+    if (localDepot) {
+      assert.equal((await localRequest.get()).get("status"), "shipped");
+      assert.equal((await receipt.get()).get("arrived_count"), 0);
+      const volumes = await receipt.collection("volumes").get();
+      assert.equal(volumes.size, 1);
+      assert.equal(volumes.docs[0].get("code"), String(approved.order_number) + "-V1");
+      assert.equal(volumes.docs[0].get("expected")[0].quantity, 6);
+      assert.equal((await localRoot.collection("local_balances").get()).size, 0);
+    }
+    const inTransit = await db.collection("stock_balances").where("sku_code", "==", "BTG-TEST-1").get();
+    assert.equal(inTransit.docs.reduce((total, doc) => total + Number(doc.get("qty_on_hand")), 0), localDepot ? 1 : 7);
     await assert.rejects(
       advance(`shipping:${shipmentId}`, "dispatched"),
       /comprovante de entrega/,
@@ -391,7 +417,9 @@ describe("fluxo WMS transacional", () => {
     assert.equal(projection.data()?.qty_on_hand, 1);
     assert.equal(projection.data()?.qty_reserved, 0);
     assert.equal(projection.data()?.qty_available, 1);
-  });
+  }
+  it("aloca endereços internamente, impede sobre-reserva e conclui a entrega", () => exerciseOutbound(false));
+  it("expede a reposição pelo packing oficial, baixa no despacho e preserva o saldo na entrega", () => exerciseOutbound(true));
 
   it("permite somente uma reserva quando duas aprovações concorrem pelo mesmo saldo", async () => {
     await clearFirestore();
@@ -768,6 +796,77 @@ describe("fluxo WMS transacional", () => {
     await advance(`receiving:${inboundId}`, "checking");
     const skus = await db.collection("skus").where("cod_cliente_key", "==", "MOLETOM-1").get();
     assert.deepEqual(skus.docs.map((doc) => [doc.id, doc.data().estoque_atual]), [["BTG-000001", 14]]);
+  });
+
+  it("recebe o mesmo código de etiqueta e de barras em dois estoques e reserva somente na origem escolhida", async () => {
+    await clearFirestore();
+    const customer = "BTG Pactual";
+    const registry = db.collection("client_access").doc(customer).collection("stocks");
+    await Promise.all([
+      registry.doc("store").set({ stock_id: "store", name: "STORE", customer_code: customer, allowed_user_ids: [] }),
+      registry.doc("institucional").set({ stock_id: "institucional", name: "INSTITUCIONAL", customer_code: customer, allowed_user_ids: ["client-ped"] }),
+    ]);
+    const skus: string[] = [];
+    for (const [stockId, qty] of [["store", 9], ["institucional", 5]] as const) {
+      const receipt = await createInboundReceiptTransaction(db, {
+        customer_code: customer, stock_id: stockId, idempotency_key: "entrada-" + stockId,
+        items: [{ product_registration: "new", client_item_code: "CAD-A5", product_name: "Caderno", category: "Papelaria",
+          barcode: "123456789", photo_urls: ["https://example.test/caderno.jpg"], unit_cost: 10, quantity: qty, location_id: "A-01" }],
+      }, actor);
+      const id = String(receipt.receipt_id);
+      const [line] = (await db.collection("inbound_items").where("receipt_id", "==", id).get()).docs;
+      skus.push(line!.get("sku_code"));
+      await advance(`receiving:${id}`, "created");
+      await updateInboundReceiptConferenceTransaction(db, { receipt_id: id, expected_status: "checking", idempotency_key: "conf-" + id,
+        lines: [{ inbound_item_id: line!.id, received_qty: qty, location_id: "A-01" }] }, actor);
+      await advance(`receiving:${id}`, "checking");
+    }
+    assert.notEqual(skus[0], skus[1]);
+    const profile = { uid: "client-ped", role: "cliente", customer_code: customer };
+    const order = (sku: string, stockId: string, key: string) => createCustomerRequestTransaction(db, {
+      type: "retirada", priority: "normal", customer_code: customer, stock_id: stockId, destination: "Escritório",
+      idempotency_key: key, items: [{ sku_code: sku, client_item_code: "CAD-A5", product_name: "Caderno", quantity: 2 }],
+    }, profile);
+    await assert.rejects(order(skus[0]!, "store", "sem-acesso"), { code: "permission-denied" });
+    await assert.rejects(order(skus[0]!, "institucional", "origem-errada"));
+    // A abertura do legado STORE também não bloqueia o estoque recém-recebido.
+    await db.doc("system_controls/inventory").set({ stock_initialized: false, opening_inventory_required: true });
+    await order(skus[1]!, "institucional", "pedido-institucional");
+    const inventory = await db.collection("client_inventory").where("customer_code", "==", customer).get();
+    assert.deepEqual(inventory.docs.map(d => [d.get("stock_id"), d.get("qty_on_hand"), Number(d.get("qty_reserved") ?? 0)]).sort(),
+      [["institucional", 5, 2], ["store", 9, 0]]);
+    const requests = await db.collection("customer_requests").get();
+    assert.deepEqual(requests.docs.map(d => d.get("stock_id")), ["institucional"]);
+  });
+
+  it("registra as caixas físicas uma vez por recebimento e distingue ausência de zero", async () => {
+    await clearFirestore();
+    const receipt = db.collection("inbound_receipts").doc("entrega-caixas");
+    const lines = [2, 3].map((qty, index) => ({ inbound_item_id: "entrega-linha-" + index, received_qty: qty }));
+    await receipt.set({ customer_code: "BTG Pactual", status: "checking" });
+    await Promise.all(lines.map(line => db.collection("inbound_items").doc(line.inbound_item_id).set({
+      receipt_id: receipt.id, sku_code: line.inbound_item_id, expected_qty: line.received_qty,
+    })));
+    const conferir = (key: string, boxes?: number | null) => updateInboundReceiptConferenceTransaction(db, {
+      receipt_id: receipt.id, expected_status: "checking", lines, idempotency_key: key,
+      ...(boxes !== undefined && { confirmed_box_count: boxes }),
+    }, actor);
+    const count = async () => (await receipt.get()).get("confirmed_box_count");
+
+    await conferir("somente-pecas");
+    assert.equal(await count(), undefined);
+    for (const invalid of [-1, 1.5]) await assert.rejects(conferir("invalido", invalid), { code: "invalid-argument" });
+    const first = await conferir("conferir-caixas", 2);
+    assert.equal(first.received_quantity, 5);
+    assert.equal(first.confirmed_box_count, 2);
+    assert.deepEqual(await conferir("conferir-caixas", 2), first);
+    assert.equal(await count(), 2);
+    await conferir("revisar-pecas");
+    assert.equal(await count(), 2);
+    await conferir("corrigir-caixas", 0);
+    assert.equal(await count(), 0);
+    await conferir("retirar-contagem", null);
+    assert.equal(await count(), undefined);
   });
 
   it("cadastra produto e SKU novos no recebimento avulso sem antecipar o saldo", async () => {
@@ -1653,6 +1752,46 @@ describe("inventário de abertura transacional", () => {
 });
 
 describe("ledger manual e congelamento", () => {
+  it("conta somente o estoque do SKU, inclusive quando dois estoques usam o mesmo código externo", async () => {
+    await clearFirestore();
+    const customer = "BTG Pactual";
+    const external = "CAMISA";
+    const stock = "institucional";
+    const location = "A-01";
+    await registerPosition(location, customer);
+    const originalSku = "BTG-001";
+    const institutionalSku = "BTG-002";
+    await db.doc(`client_access/${customer}/stocks/${stock}`).set({ name: "INSTITUCIONAL", stock_id: stock, customer_code: customer, allowed_user_ids: [] });
+    for (const [stockId, sku] of [["store", originalSku], [stock, institutionalSku]]) {
+      const scope = stockId === "store" ? {} : { stock_id: stockId };
+      const common = { customer_code: customer, sku_code: sku, ...scope };
+      const productId = stockProductId(customer, stockId, external);
+      const catalog = { ...common, cod_cliente: external, cod_cliente_key: stockClientCodeKey(customer, stockId, external) };
+      await Promise.all([
+        db.doc(`products/${productId}`).set({ ...catalog, estoque_btg: 10 }),
+        db.doc(`skus/${sku}`).set({ ...catalog, cod_btg: sku, estoque_atual: 10, estoque_disponivel: 10 }),
+        db.doc(`stock_balances/${sku}`).set({ ...common, id: sku, client_item_code: external, location_id: location, qty_on_hand: 10, qty_reserved: 0, qty_available: 10 }),
+        db.doc(`client_inventory/${clientScopedInventoryId(customer, sku)}`).set({ ...common, qty_on_hand: 10, qty_available: 10 }),
+      ]);
+    }
+    const count = { customer_code: customer, stock_id: stock, sku_code: institutionalSku, client_item_code: external, location_id: location, counted_qty: 8, reason: "Auditoria dos estoques", idempotency_key: "audit-inst" };
+    await assert.rejects(recordCycleCountTransaction(db, { ...count, stock_id: "store" }, actor), /estoque/);
+    await assert.rejects(recordCycleCountTransaction(db, openingCountInput(openingInventorySessionDocumentId(customer), { stock_id: stock }), actor), /estoque original/);
+    const result = await recordCycleCountTransaction(db, count, actor);
+    assert.equal(result.adjustment_delta, -2);
+    assert.deepEqual(await recordCycleCountTransaction(db, count, actor), result);
+    for (const [stockId, sku, expected] of [["store", originalSku, 10], [stock, institutionalSku, 8]] as const) {
+      assert.equal((await db.doc(`stock_balances/${sku}`).get()).get("qty_on_hand"), expected);
+      assert.equal((await db.doc(`skus/${sku}`).get()).get("estoque_atual"), expected);
+      assert.equal((await db.doc(`products/${stockProductId(customer, stockId, external)}`).get()).get("estoque_btg"), expected);
+      assert.equal((await db.doc(`client_inventory/${clientScopedInventoryId(customer, sku)}`).get()).get("qty_on_hand"), expected);
+    }
+    const movements = await db.collection("movements").get();
+    assert.equal(movements.size, 1);
+    assert.equal(movements.docs[0]?.get("stock_id"), stock);
+    assert.equal((await db.collection("cycle_counts").doc(String(result.cycle_count_id)).get()).get("stock_id"), stock);
+  });
+
   it("registra inventário cíclico transacional sem romper reservas", async () => {
     await clearFirestore();
     await registerPosition("LOC-CYCLE");

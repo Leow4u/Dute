@@ -69,6 +69,8 @@ const OPS = {
           can_advance: true,
           exception_count: 0,
           customer_code: "BTG",
+          stock_id: "store",
+          stock_name: "STORE",
           items: [{ id: "pli_1", line_number: 1, sku_code: "BTG-000206", product_name: "Copo Beercup em Inox", quantity: 4, expected_quantity: 4, location: "B-03" }],
         },
       ],
@@ -128,7 +130,7 @@ const atualizar = () => container.querySelector<HTMLButtonElement>("button[data-
 describe("o Para quando que não chegou, em Pedidos (parte 13m)", () => {
   it("em dia, a linha diz o prazo", async () => {
     await montar("conectado");
-    expect(textosDaTela(linha().innerHTML).slice(0, 3)).toEqual(["PED-0001", "1 item · 4 un.", "Para quando Seg 16/11 11:36"]);
+    expect(textosDaTela(linha().innerHTML).slice(0, 3)).toEqual(["PED-0001", "Estoque de origem · STORE · 1 item · 4 un.", "Para quando Seg 16/11 11:36"]);
   });
 
   it("o servidor que recusa o prazo: a linha diz que ele não veio, sem afirmar o vazio", async () => {
@@ -136,7 +138,7 @@ describe("o Para quando que não chegou, em Pedidos (parte 13m)", () => {
     await montar("conectado");
     const textos = textosDaTela(linha().innerHTML);
     // O rótulo novo, no lugar do "Para quando" (a trava dos textos: só ele entra).
-    expect(textos.slice(0, 3)).toEqual(["PED-0001", "1 item · 4 un.", "Prazo não carregado"]);
+    expect(textos.slice(0, 3)).toEqual(["PED-0001", "Estoque de origem · STORE · 1 item · 4 un.", "Prazo não carregado"]);
     expect(textos.join(" ")).not.toContain("Para quando");
     expect(await violacoesDeAcessibilidade(container.innerHTML)).toEqual([]);
   });

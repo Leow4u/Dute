@@ -162,6 +162,29 @@ async function eventos(tipo: string) {
 }
 
 describe("Iniciar a rodada", () => {
+  it("conta duas carteiras do mesmo cliente separadamente, inclusive na mesma posição", async () => {
+    await db.doc("client_access/" + BTG + "/stocks/institucional").set({ name: "Institucional" });
+    const sku = "BTG-INST";
+    const box = "CX-000022";
+    await caixa(box, "A-03", "2026-11-01T12:00:00Z", 6, { kind: "receipt" }, {
+      stock_id: "institucional", sku_codes: [sku], lines: [{ sku_code: sku, counted_qty: 6 }],
+    });
+    await db.doc("stock_balances/institucional").set({
+      stock_id: "institucional", customer_code: BTG, sku_code: sku, location_id: "A-03", qty_on_hand: 6, qty_reserved: 0,
+    });
+    const store = await iniciar({ scope: "general" });
+    const institucional = await startCountRoundTransaction(db, entradaDoInicio({ customer_code: BTG, scope: "general", stock_id: "institucional", idempotency_key: chave() }), guilherme);
+    const contagem = { box_code: box, location_id: "A-03", lines: [{ sku_code: sku, counted_qty: 5 }], stock_id: "institucional" };
+    await assert.rejects(recontar({ ...contagem, round_id: store.round_id }), { code: "failed-precondition" });
+    await recontar({ ...contagem, round_id: institucional.round_id });
+    await assert.rejects(concluir(institucional.round_id), { code: "failed-precondition" });
+    const fim = await completeCountRoundTransaction(db, entradaDaConclusao({ customer_code: BTG, stock_id: "institucional", round_id: institucional.round_id, idempotency_key: chave() }), guilherme);
+    assert.deepEqual([fim.boxes_total, fim.boxes_counted, fim.difference_units], [1, 1, -1]);
+    assert.equal((await todos("movements"))[0].stock_id, "institucional");
+    assert.equal((await db.doc("client_inventory/" + clientScopedInventoryId(BTG, sku)).get()).get("stock_id"), "institucional");
+    assert.equal((await concluir(store.round_id)).boxes_total, 2);
+  });
+
   it("cria a rodada aberta com o título, o recibo e o evento; a mesma chave devolve o mesmo resultado sem gravar de novo", async () => {
     const primeira = await iniciar({ scope: "general" }, { chave: "rodada-fixa-000001" });
     assert.match(primeira.round_id, /^cr_[0-9a-f]{24}$/);

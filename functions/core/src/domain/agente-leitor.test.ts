@@ -133,6 +133,19 @@ describe("o leitor só lê", () => {
     await assert.rejects(daEquipe.geral("users" as never, { limite: 20 }), falhaDoLeitor(/fora da lista/));
   });
 
+  it("protege o rascunho e o histórico sem pagamento tanto pela lista quanto pelo id", async () => {
+    const { db } = bancoFalso({ client_invoices: [
+      { id: "aberto", dados: { customer_code: "ITAU", status: "aberto", payment_status: "paid" } },
+      { id: "historico", dados: { customer_code: "ITAU", status: "historico", payment_status: "unverified_history" } },
+      { id: "paga", dados: { customer_code: "ITAU", status: "historico", payment_status: "paid" } },
+    ] });
+    const leitor = leitorDoAgente(db, { customerCode: "ITAU", audiencia: "cliente", leValor: true });
+    assert.deepEqual((await leitor.doCliente("client_invoices", { limite: 12 })).map((item) => item.id), ["paga"]);
+    assert.equal(await leitor.documento("client_invoices", "aberto"), null);
+    assert.equal(await leitor.documento("client_invoices", "historico"), null);
+    assert.equal((await leitor.documento("client_invoices", "paga"))?.id, "paga");
+  });
+
   it("o que tem valor só abre para quem lê valor, antes de consultar", async () => {
     const { db, chamadas, lidosPorId } = bancoFalso({ quotes: [{ id: "10050", dados: { customer_code: "ITAU", total_cents: 100 } }] });
     const semValor = leitorDoAgente(db, { customerCode: "ITAU", audiencia: "equipe", leValor: false });

@@ -23,7 +23,7 @@ export function isAcceptedAttachment(file: File) {
   return file.size > 0 && file.size <= SOURCE_MAX_BYTES && (ACCEPTED_TYPES as readonly string[]).includes(file.type);
 }
 
-export async function uploadAttachment(file: File, entityId: string): Promise<ClientRequestAttachment> {
+export async function uploadAttachment(file: File, entityId: string, stockId?: string): Promise<ClientRequestAttachment> {
   if (file.size > ATTACHMENT_MAX_BYTES) throw new Error("Arquivo grande demais. Use até 15 MB.");
   const response = await fetch("/api/client/shipments/attachments", {
     method: "POST",
@@ -33,6 +33,7 @@ export async function uploadAttachment(file: File, entityId: string): Promise<Cl
       content_type: file.type,
       data_base64: await fileToBase64(file),
       entity_id: entityId,
+      ...(stockId ? { stock_id: stockId } : {}),
     }),
   });
   const payload = (await response.json().catch(() => null)) as (ClientRequestAttachment & { message?: string }) | null;

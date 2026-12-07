@@ -245,6 +245,24 @@ describe("tela de Clientes e prospects", () => {
     expect(lista).toEqual(["Contrato Itaú", "01/07/2025 a 30/06/2027", "Vigente", "RFQ 2021", "01/07/2021 a 30/06/2023", "Encerrado"]);
   });
 
+  it("o selo Armazenagem segue o módulo wms, não a sigla do SKU", () => {
+    const comSigla = cadastroDoDocumento("alfa", {
+      customer_code: "ALFA",
+      name: "Alfa Papel",
+      sku_prefix: "ALFA",
+      modules: ["operacao"],
+    })!;
+    const comModulo = cadastroDoDocumento("beta", { customer_code: "BETA", name: "Beta Feltro", modules: ["wms"] })!;
+    const legado = cadastroDoDocumento("legado", { code: LEGACY_CUSTOMER_CODE, name: "Cadastro legado" })!;
+    expect(comSigla.armazenagem).toBe(true);
+    expect(comSigla.moduloArmazenagem).toBe(false);
+    const base = { cadastros: [comSigla, comModulo, legado], contratos: [] as ContratoResumo[], locais: [], contatos: [], responsavel: null };
+    const daLista = texts(render({ ...base, selecionado: comSigla })).filter((texto) => texto === "Armazenagem");
+    expect(daLista).toEqual(["Armazenagem", "Armazenagem"]);
+    const ficha = texts(render({ ...base, selecionado: comModulo }));
+    expect(ficha.filter((texto) => texto === "Armazenagem").length).toBe(3);
+  });
+
   it("prospect: selo Prospect, Sem contrato e a ação Marcar como cliente", () => {
     const sbf = CADASTROS.find((cadastro) => cadastro.id === "GRUPO-SBF")!;
     const ficha = texts(render({ selecionado: sbf, locais: [], contatos: [], responsavel: null })).slice(CABECALHO_E_LISTA.length);

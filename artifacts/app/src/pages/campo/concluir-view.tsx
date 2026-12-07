@@ -1,9 +1,11 @@
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { Link } from "wouter";
 import { AlertTriangle, ArrowLeft, Camera, Check, Pencil } from "lucide-react";
 
 import { QuadroDeAssinatura } from "@/components/campo/quadro-de-assinatura";
 import { selo, seloAlerta } from "@/components/operacao/partes";
+import { BotaoDeAcao } from "@/components/ui/botao-de-acao";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -95,7 +97,9 @@ export function CampoConcluirView({
   const [assinatura, setAssinatura] = useState<Blob | null>(null);
   const [limpar, setLimpar] = useState(0);
   const [tentou, setTentou] = useState(false);
+  const [enviando, setEnviando] = useState(false);
   const [enviada, setEnviada] = useState(false);
+  const trava = useRef(false);
 
   // O nome sugerido chega com a OS (a primeira leitura vem vazia).
   const sugerido = ficha ? responsavelSugerido(ficha) : "";
@@ -179,11 +183,14 @@ export function CampoConcluirView({
       className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault();
+        if (trava.current) return;
         setTentou(true);
         if (problemas.length) return;
+        trava.current = true;
+        flushSync(() => setEnviando(true));
         const comAssinatura = aceite === "assinatura" && assinatura ? { arquivo: assinatura, nome: nomeDaAssinatura() } : null;
         onConcluir(registroDeConclusao(ficha, formulario, itens, comAssinatura, agora()));
-        setEnviada(true);
+        requestAnimationFrame(() => setEnviada(true));
       }}
     >
       {voltar}
@@ -350,10 +357,16 @@ export function CampoConcluirView({
           </ul>
         </div>
       ) : null}
-      <Button type="submit" size="lg" className="h-14 w-full text-base">
-        <Check aria-hidden="true" className="size-5" />
-        {semResponsavel ? "Concluir sem aceite no local" : "Concluir com assinatura"}
-      </Button>
+      <BotaoDeAcao
+        type="submit"
+        size="lg"
+        naHora
+        className="h-14 w-full text-base"
+        estado={enviando ? "andamento" : "repouso"}
+        andamento="Enviando…"
+        rotulo={semResponsavel ? "Concluir sem aceite no local" : "Concluir com assinatura"}
+        icone={<Check aria-hidden="true" className="size-5" />}
+      />
     </form>
   );
 }

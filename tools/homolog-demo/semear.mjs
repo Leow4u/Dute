@@ -4,6 +4,25 @@ async function main() {
   assertHomolog(process.env);
   const { action, dryRun } = parseArgs(process.argv.slice(2));
   const { entries } = await import("./manifesto.mjs");
+  const {
+    apagarRastrosDaTabelaIris,
+    caminhoDaTabelaAntigaIris,
+    caminhoDoEventoDaTabelaIris,
+    caminhoDoReciboDaTabelaIris,
+    caminhosDaTabelaIris,
+    garantirTabelaDoContratoIris,
+  } = await import("./tabela-iris.mjs");
+  const tabelaAntiga = {
+    database: "(default)",
+    path: caminhoDaTabelaAntigaIris,
+    data: {},
+  };
+  const rastros = [
+    { database: "(default)", path: caminhoDoReciboDaTabelaIris, data: {} },
+    { database: "(default)", path: caminhoDoEventoDaTabelaIris, data: {} },
+  ];
+  const lista =
+    action === "clean" ? [...entries, tabelaAntiga, ...rastros] : entries;
 
   if (dryRun) {
     const operacao =
@@ -11,9 +30,9 @@ async function main() {
         ? "criação dos ausentes e atualização do CNPJ da Íris"
         : "remoção dos documentos deste seed";
     console.log(
-      `Simulação (--dry-run) em ${PROJECT}: ${operacao}. ${entries.length} caminhos previstos:`,
+      `Simulação (--dry-run) em ${PROJECT}: ${operacao}. ${lista.length} caminhos previstos:`,
     );
-    for (const { path, data } of entries) {
+    for (const { path, data } of lista) {
       const nome =
         data.titulo ??
         data.nome ??
@@ -31,7 +50,13 @@ async function main() {
   const { Firestore } = await import("firebase-admin/firestore");
   const db = new Firestore({ projectId: PROJECT });
   try {
-    const changed = await applyFixtures(db, entries, action);
+    const alvo =
+      action === "seed"
+        ? entries.filter((entry) => !caminhosDaTabelaIris.has(entry.path))
+        : [...entries, tabelaAntiga];
+    let changed = await applyFixtures(db, alvo, action);
+    if (action === "seed") changed += await garantirTabelaDoContratoIris(db);
+    if (action === "clean") changed += await apagarRastrosDaTabelaIris(db);
     const verb = action === "seed" ? "criados ou atualizados" : "apagados";
     console.log(
       `${PROJECT}: ${changed} documentos DEMO ${verb} (${entries.length} no manifesto).`,

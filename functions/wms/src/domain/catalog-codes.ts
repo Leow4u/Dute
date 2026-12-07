@@ -6,6 +6,8 @@ import {
 } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/https";
 
+import { DEFAULT_STOCK_ID, stockIdOf } from "./customer-stocks.js";
+import { LEGACY_CUSTOMER_CODE } from "./customer-scope.js";
 import { canonicalSkuPrefix } from "./customer-profile.js";
 
 /**
@@ -120,6 +122,13 @@ export function normalizeBarcode(value: unknown): string {
   return text(value).toUpperCase().replace(/\s+/g, "");
 }
 
+/** Um leitor HID pode antepor o identificador AIM. Conserve o literal para detectar colisões. */
+export function scanCodeCandidates(raw: string) {
+  const literal = raw.trim().toUpperCase();
+  const value = literal.replace(/^\](?:C[01]|E[0-6]|Q[0-3]|A0|I0)(?=.)/, "");
+  return [...new Set([literal, value])];
+}
+
 /**
  * Código de barras é único dentro do cliente: produto novo com o código de
  * barras de um produto ativo do mesmo cliente é o mesmo produto. Outro
@@ -131,18 +140,20 @@ export async function assertBarcodeAvailable(
   customerCode: string,
   barcode: unknown,
   legacyCustomerCode: string,
+  stockId = "store",
 ): Promise<void> {
   const key = normalizeBarcode(barcode);
   if (!key) return;
   const [byKey, byRaw] = await Promise.all([
-    transaction.get(db.collection("skus").where("barcode_key", "==", key).limit(10)),
-    transaction.get(db.collection("skus").where("barcode", "==", text(barcode)).limit(10)),
+    transaction.get(db.collection("skus").where("barcode_key", "==", key)),
+    transaction.get(db.collection("skus").where("barcode", "==", text(barcode))),
   ]);
   const owner = (row: QueryDocumentSnapshot) =>
     text(row.get("customer_code")) || legacyCustomerCode;
   const taken = [...byKey.docs, ...byRaw.docs].find(
     (row) =>
       owner(row) === customerCode &&
+      (row.get("stock_id") ?? "store") === stockId &&
       row.get("archived") !== true &&
       text(row.get("status")) !== "archived",
   );
@@ -217,39 +228,31 @@ export function clientCodeStillHasStockMessage(code: string): string {
   return `O código ${code} ficou sem SKU ativo, mas ainda tem saldo. Corrija o saldo antes de cadastrar de novo.`;
 }
 
-/**
- * Saldos do código, para a decisão acima. Uma igualdade por campo: não cria
- * índice composto. O teto é de propósito baixo — um código da abertura não
- * chega perto disso, e estourar o teto conta como saldo para não liberar
- * no escuro.
- */
+/** Saldos deste cliente e estoque, inclusive os legados associados ao código externo. */
 export async function readCatalogQuantities(
   transaction: Transaction,
   db: Firestore,
   customerCode: string,
   clientCode: string,
   skuCodes: string[],
+  stockId = DEFAULT_STOCK_ID,
 ): Promise<Record<string, unknown>[]> {
   const unique = [...new Set(skuCodes.map((code) => text(code)).filter(Boolean))];
   const snapshots = await Promise.all([
     transaction.get(
-      db.collection("stock_balances").where("client_item_code", "==", clientCode).limit(20),
+      db.collection("stock_balances").where("client_item_code", "==", clientCode),
     ),
     ...unique.map((code) =>
       transaction.get(
         db
           .collection("stock_balances")
           .where("customer_code", "==", customerCode)
-          .where("sku_code", "==", code)
-          .limit(20),
+          .where("sku_code", "==", code),
       ),
     ),
   ]);
   const rows = snapshots.flatMap((snapshot) => snapshot.docs.map((doc) => doc.data()));
-  if (snapshots.some((snapshot) => snapshot.size >= 20)) {
-    rows.push({ qty_on_hand: 1 });
-  }
-  return rows;
+  return rows.filter(row => (text(row.customer_code) || LEGACY_CUSTOMER_CODE) === customerCode && stockIdOf(row) === stockId);
 }
 
 /**

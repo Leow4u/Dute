@@ -15,10 +15,14 @@ import { relerDoZero } from "@/lib/carregando/reler-do-zero";
 import { useLeituraComFalha } from "@/lib/carregando/use-leitura-com-falha";
 import { buildInvoiceView } from "@/lib/invoice-view";
 
-function competenciaFromUrl() {
-  if (typeof window === "undefined") return currentCompetencia();
-  const value = new URLSearchParams(window.location.search).get("competencia");
-  return value && /^\d{4}-\d{2}$/.test(value) ? value : currentCompetencia();
+function invoiceLocation() {
+  const query = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);
+  const month = query.get("competencia");
+  return {
+    competencia: month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : currentCompetencia(),
+    expectedRevision: query.get("review_version"),
+    customer: query.get("customer_code"),
+  };
 }
 
 /**
@@ -26,12 +30,13 @@ function competenciaFromUrl() {
  * cálculo da emissão; emitida = snapshot congelado.
  */
 export default function BillingInvoice() {
-  const competencia = competenciaFromUrl();
+  const { competencia, expectedRevision, customer } = invoiceLocation();
   // A fatura do cliente ativo, como no Fechamento do mês (pages/billing.tsx).
   const { code: cliente, isLoading: carregandoCliente, falhou: clienteFalhou, tentar: lerOsClientes } = useActiveCustomer();
   // Sem o cliente ativo confirmado (lendo, ou a lista dos clientes que falhou), nada do cliente padrão é lido.
-  const semCliente = carregandoCliente || clienteFalhou;
-  const chave = [...getGetBillingPeriodQueryKey(competencia), cliente];
+  const outroCliente = Boolean(customer && customer !== cliente);
+  const semCliente = carregandoCliente || clienteFalhou || outroCliente;
+  const chave = [...getGetBillingPeriodQueryKey(competencia), cliente, "documento", expectedRevision];
   const leitura = useGetBillingPeriod(competencia, {
     query: { queryKey: chave, enabled: !semCliente },
     request: { headers: { [CABECALHO_DO_CLIENTE]: cliente } },
@@ -47,10 +52,6 @@ export default function BillingInvoice() {
   // Enquanto o cliente ativo lê, o `code` ainda é o do cliente padrão: a fatura dele nunca entra na tela.
   const data = semCliente ? undefined : leitura.data;
   const idDaVolta = useId();
-  const period = data as unknown as
-    | { status?: string; emitido_em?: string | null }
-    | undefined;
-
   return (
     <div className="space-y-4">
       <Link
@@ -64,17 +65,26 @@ export default function BillingInvoice() {
       {clienteFalhou ? (
         // A lista dos clientes que falhou: a falha do cliente ativo, e "Tentar de novo" lê a lista dos clientes.
         <FalhaDoClienteAtivo className="no-print" focoAoSair={idDaVolta} />
+      ) : outroCliente && !carregandoCliente ? (
+        <p role="alert" className="rounded-lg border border-border bg-card p-4 text-sm">
+          Esta prévia pertence a outro cliente. Abra a fatura pelo fechamento do cliente desejado.
+        </p>
       ) : comFalha.isError && data === undefined ? (
         <FalhaNaLeitura leitura={leitura} erro={comFalha.error} mensagem="Não consegui carregar a fatura." className="no-print" focoAoSair={idDaVolta} />
       ) : !data ? (
         // A espera em bloco: nada antes de 300 ms, depois a caixa e "Carregando a fatura…", com o anúncio.
         <CarregandoNaRegiao rotulo="Carregando a fatura…" className="no-print" continuaARota onTentar={tentarDeNovo} focoAoSair={idDaVolta} />
+      ) : expectedRevision && data.review_version !== expectedRevision ? (
+        <p role="alert" className="rounded-lg border border-border bg-card p-4 text-sm">
+          Os valores desta competência mudaram. Volte ao fechamento e confira a nova revisão antes de abrir a prévia.
+        </p>
       ) : (
         <InvoiceDocument
           competencia={competencia}
           view={buildInvoiceView(data as unknown as Record<string, unknown>)}
-          issuedAt={period?.emitido_em ?? null}
-          draft={(period?.status ?? "aberto") === "aberto"}
+          customerName={data.customer_name || cliente}
+          issuedAt={data.emitido_em ?? null}
+          draft={data.status === "aberto"}
         />
       )}
     </div>

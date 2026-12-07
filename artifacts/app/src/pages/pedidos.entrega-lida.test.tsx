@@ -146,7 +146,7 @@ describe("a entrega do pedido antes de ler as entregas", () => {
     expect(tentar).toBeDefined();
     // Só rótulos, dados e ações na linha da entrega que falhou (as camadas do botão incluídas).
     const linha = tentar!.closest("li") ?? tentar!.parentElement!.parentElement!;
-    expect(textosForaDaLista(linha.outerHTML, ["Não consegui carregar a entrega.", "Tentar de novo", "Tentando de novo…", "Conferir", "Etiquetas dos volumes", "Romaneio", "Entregue"]).filter((texto) => !texto.includes("PED-0001"))).toEqual([]);
+    expect(textosForaDaLista(linha.outerHTML, ["Não consegui carregar a entrega.", "Tentar de novo", "Tentando de novo…", "Conferir", "Etiquetas dos volumes", "Romaneio", "Entregue", "Entrega e frete"]).filter((texto) => !texto.includes("PED-0001"))).toEqual([]);
     tentar!.focus();
     estado.daNovaAssinatura = { itens: [], erro: false };
     await act(async () => tentar!.click());

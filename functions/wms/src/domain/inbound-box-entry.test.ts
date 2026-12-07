@@ -71,6 +71,15 @@ describe("a porta da conclusão por caixa", () => {
 });
 
 describe("a entrada pelas caixas", () => {
+  it("exige todas as etiquetas anunciadas mesmo se uma caixa foi removida após a conferência", () => {
+    const dados = montagem();
+    const caixas = dados.caixas.map((box) => ({ ...box, arrival_expected_boxes: 2, supplier_box_code: "FORN-" + box.code }));
+    const entrada = { ...CHEGADA, linhas: dados.linhas, caixas, nota: "Falta declarada" };
+    assert.equal(entradaPorCaixa(entrada).caixas.length, 2);
+    assert.throws(() => entradaPorCaixa({ ...entrada, caixas: caixas.slice(0, 1) }), /todas as caixas do romaneio/);
+    assert.throws(() => entradaPorCaixa({ ...entrada, caixas: [caixas[0]!, dados.caixas[1]!] }), /todas as caixas do romaneio/);
+  });
+
   it("a soma das caixas por linha, com a falta marcada e a divergência justificada", () => {
     const entrada = entradaPorCaixa({ ...CHEGADA, ...montagem(), nota: "Fornecedor mandou 12 XG a menos" });
     assert.deepEqual(Object.fromEntries(entrada.linhas), {

@@ -24,7 +24,7 @@ deploy, regras, auditoria e faturamento para o mesmo galpão e a mesma equipe).
 | Chave | Modelo | Situação | Portal |
 |---|---|---|---|
 | `uniformes` | Uniformes e materiais (a operação BTG de hoje) | Pronto | Agent Dute, Início, Estoque, Eventos, Envios para a Dutelog, Pedidos, Faturas, Documentos |
-| `mobiliario` | Mobiliário: peça com patrimônio, foto e estado de conservação; posição de piso | Em construção | Sem Eventos. Peças, Solicitações (retirada, devolução, manutenção, descarte), LPU própria e etiqueta de peça vêm nos próximos PRs; até lá, Pedidos é o canal |
+| `mobiliario` | Móveis, equipamentos e outros bens por área, quantidade ou patrimônio | Disponível para piloto por cliente | Estoque, Obras, Serviços do estoque e faturamento conforme concessão. [Operar e ativar o piloto](estoques-por-area-e-obra.md) |
 | `insumos` | Insumos internos da Dutelog (plástico bolha, caixas, fita, ferramentas) | Em construção | Não tem portal |
 
 Pacotes: `btg` (sobre `uniformes`, código operacional `BTG Pactual`). Hoje é só
@@ -400,7 +400,9 @@ Pendências conhecidas:
 - "Trocar perfil" para `cliente` em Pessoas e acessos (`set_role`) não confere
   o cadastro: só o convite confere.
 
-## Próximos PRs
+## Próximos PRs registrados em 19/10/2026
+
+O fluxo de Mobiliário abaixo evoluiu para o [piloto de estoques por área e obra](estoques-por-area-e-obra.md).
 
 1. **Mobiliário**: estado de conservação (ótimo, bom, ruim, danificado) com
    foto no recebimento e etiqueta por peça; peças serializadas (patrimônio)

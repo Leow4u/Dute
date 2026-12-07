@@ -10,6 +10,7 @@ import {
   assertCompetenciaCanBeOpen,
   assertCompetenciaClosed,
   billingCustomerOf,
+  billingReviewLines,
   competenciaOfInstant,
   emissionAvailableFrom,
   buildInvoiceSnapshot,
@@ -274,6 +275,28 @@ describe("calculo da LPU", () => {
 });
 
 describe("snapshot e emissao", () => {
+  it("permite faturar zero confirmado, preserva a sugestão incompleta e restringe a justificativa à revisão", () => {
+    const input = calculationInput();
+    input.usage = {
+      ...input.usage,
+      evidence: {
+        mov_entrada_pecas: { source: "recebimentos", status: "partial", description: "Conferência pendente", record_count: 3, unresolved_count: 1 },
+      },
+    };
+    const emitir = () => prepareInvoiceEmission({ competencia: input.competencia, status: "aberto" }, input, { issuedAt: AFTER_CLOSE });
+    assert.throws(emitir, errorWithCode("INCOMPLETE_REVIEW"));
+    input.reviewItems = [{ price_list_id: 2, override_qty: 0, internal_note: "Justificativa privada" }];
+    const revista = billingReviewLines(input).find((row) => row.price_list_id === 2);
+    assert.equal(revista?.suggested_qty, 10);
+    assert.equal(revista?.override_qty, 0);
+    assert.equal(revista?.pending_reason, null);
+    const { snapshot } = emitir();
+    assert.equal(snapshot.linhas.find((row) => row.price_list_id === 2)?.total_cents, 0);
+    assert.doesNotMatch(JSON.stringify(snapshot), /Justificativa privada|Servico avulso|internal_note|unresolved_count/);
+    input.reviewItems = [{ price_list_id: 7, override_qty: 0, internal_note: null }];
+    assert.throws(emitir, errorWithCode("INCOMPLETE_REVIEW"));
+  });
+
   it("produz snapshot profundamente imutavel", () => {
     const input = calculationInput();
     const snapshot = buildInvoiceSnapshot(input, {

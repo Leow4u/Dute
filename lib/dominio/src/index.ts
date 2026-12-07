@@ -11,6 +11,7 @@
 export * from "./areas-de-passagem";
 export * from "./avisos";
 export * from "./aviso-de-envio";
+export * from "./billing-pallet-detail";
 export * from "./contratos-datas";
 export * from "./dinheiro";
 export * from "./eventos";
@@ -121,3 +122,5 @@ export function estagioDoCadastro(value: unknown): EstagioCadastro {
 }
 
 export { API_PERMISSIONS, API_SCOPES, scopesNeedCustomers, type ApiScope, type WritePolicy } from "./api-permissions.js";
+
+export { BRAZIL_STATES, ORDER_PURPOSES, explicitDestination, isOrderPurpose, type OrderPurpose } from "./order-destination.js";

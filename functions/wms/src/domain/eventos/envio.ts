@@ -1,3 +1,4 @@
+import { conferirEstoqueDeEventos } from "./estoque.js";
 import type { Firestore, Transaction } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/https";
 
@@ -117,10 +118,11 @@ export function criarSolicitacaoDaEdicao(
  * repetição com a mesma chave) fica com a transação da parte 2, que devolve o
  * recibo da exclusão ou recusa "Edição não encontrada.".
  */
-async function edicaoParaCancelar(db: Firestore, input: NoCliente<CancelarEdicao>): Promise<EdicaoView | null> {
+async function edicaoParaCancelar(db: Firestore, input: NoCliente<CancelarEdicao>, actor: AtorDoCliente): Promise<EdicaoView | null> {
   try {
     return await db.runTransaction(
       async (transaction) => {
+        await conferirEstoqueDeEventos(transaction, db, actor, input.customer_code);
         const { ref, data } = await lerEdicaoDoCliente(transaction, db, input.id, input.customer_code);
         return viewDaEdicao(ref.id, data);
       },
@@ -185,7 +187,7 @@ export async function cancelarEdicaoComSolicitacao(
   input: NoCliente<CancelarEdicao>,
   actor: AtorDoCliente,
 ): Promise<ResultadoDoCancelamento> {
-  const edicao = await edicaoParaCancelar(db, input);
+  const edicao = await edicaoParaCancelar(db, input, actor);
   if (!edicao) return cancelEventEditionTransaction(db, input, actor);
   const cancelada: ResultadoDoCancelamento = { id: input.id, resultado: "cancelada" };
   if (edicao.status === "cancelado" && edicao.pedido?.cancelado_em) return cancelada;

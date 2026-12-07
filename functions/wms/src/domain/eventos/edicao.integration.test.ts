@@ -122,6 +122,7 @@ beforeEach(async () => {
   const host = process.env.FIRESTORE_EMULATOR_HOST;
   if (!host) throw new Error("FIRESTORE_EMULATOR_HOST não definido.");
   await fetch(`http://${host}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, { method: "DELETE" });
+  for (const pessoa of [cristiane, outraCliente]) await db.collection("users").doc(pessoa.uid).set(pessoa);
 });
 
 after(async () => {
@@ -129,6 +130,24 @@ after(async () => {
 });
 
 describe("a edição do evento no servidor", () => {
+  it("só quem tem STORE cria, muda e repete operações de Eventos; itens exclusivos de outro estoque ficam de fora", async () => {
+    const libere = (uids: string[]) => db.collection("client_access").doc(BTG).collection("stocks").doc("store").set({ stock_id: "store", allowed_user_ids: uids });
+    const input = { idempotency_key: "evt-acesso-estoque-1", name: "Necton" };
+    const criada = await criar(input);
+    await libere([]);
+    const negado = (err: unknown) => (err as { code: string }).code === "permission-denied";
+    await assert.rejects(criar(input), negado);
+    await assert.rejects(mudar(criada.id, 1, { label: "Outro" }), negado);
+    await libere([cristiane.uid]);
+    const campos = { customer_code: BTG, sku_code: sku(1), size: "M", category: "Institucional" };
+    await db.collection("client_inventory").doc("de-outro-estoque").set({ ...campos, stock_id: "institucional" });
+    const patch = { itens: [{ sku_code: sku(1), product_name: "Polo", quantity: 1 }] };
+    await assert.rejects(mudar(criada.id, 1, patch), { code: "failed-precondition" });
+    await db.collection("client_inventory").doc("original").set({ ...campos, category: "STORE" });
+    const mudada = await mudar(criada.id, 1, patch);
+    assert.equal(mudada.edition.itens[0].category, "STORE");
+  });
+
   it("1. nasce com o nome só: rascunho, edicao 1, a capa com editions_count 1, o preço vazio e o evento de auditoria", async () => {
     const r = await criar({ idempotency_key: "necton-2027-0001", name: "B2B Conference Necton", description: "Conferência anual de clientes" });
     assert.equal(r.created, true);
@@ -435,18 +454,17 @@ describe("a edição do evento no servidor", () => {
         momento("desmontagem", "2027-01-29", "20:00"),
       ],
     });
-    // Na ordem dos tipos: a desmontagem nova entra antes do outro momento.
     const segundo = (await gravada(r.id)).cronograma as Array<Record<string, any>>;
-    assert.deepEqual(segundo.map((m) => m.tipo), ["entrega_no_local", "montagem", "evento", "desmontagem", "outro"]);
-    assert.deepEqual([segundo[0]!.id, segundo[1]!.id, segundo[2]!.id, segundo[4]!.id], [entrega, montagem, evento, ensaio]);
+    assert.deepEqual(segundo.map((m) => m.tipo), ["entrega_no_local", "montagem", "evento", "outro", "desmontagem"]);
+    assert.deepEqual(segundo.slice(0, 4).map((m) => m.id), [entrega, montagem, evento, ensaio]);
     assert.deepEqual(segundo[1]!.feito, feito);
     assert.deepEqual(segundo[1]!.previsto, { data: "2027-01-27", hora: "11:00", ate: "19:00", local: null, observacao: null });
     assert.equal(segundo[0]!.previsto.hora, "07:30");
     assert.equal(segundo[2]!.previsto.hora, "09:00");
-    assert.equal(segundo[4]!.rotulo, "Ensaio geral");
-    assert.match(segundo[3]!.id, /^mo_[0-9a-f]{8}$/);
-    assert.ok(!primeiro.some((m) => m.id === segundo[3]!.id));
-    assert.equal(segundo[3]!.feito, null);
+    assert.equal(segundo[3]!.rotulo, "Ensaio geral");
+    assert.match(segundo[4]!.id, /^mo_[0-9a-f]{8}$/);
+    assert.ok(!primeiro.some((m) => m.id === segundo[4]!.id));
+    assert.equal(segundo[4]!.feito, null);
 
     const semMontagem = segundo.filter((m) => m.id !== montagem).map((m) => ({ id: m.id, tipo: m.tipo, ...(m.rotulo ? { rotulo: m.rotulo } : {}), data: m.previsto.data, hora: m.previsto.hora }));
     await recusa(mudar(r.id, 3, { cronograma: semMontagem }), "failed-precondition", "Montagem já tem registro e não sai do cronograma");
@@ -509,7 +527,7 @@ describe("a edição do evento no servidor", () => {
     assert.equal((await gravada(rascunho.id)).edicao, 2);
   });
 
-  it("16. o cronograma grava na ordem dos tipos, com os outros por último, como o formulário mostra", async () => {
+  it("16. o cronograma guarda a ordem escolhida, inclusive dos momentos personalizados", async () => {
     const r = await criar({ idempotency_key: "necton-2027-0032", name: "B2B Conference Necton" });
     await mudar(r.id, 1, {
       cronograma: [
@@ -525,7 +543,7 @@ describe("a edição do evento no servidor", () => {
     const cronograma = (await gravada(r.id)).cronograma as Array<Record<string, any>>;
     assert.deepEqual(
       cronograma.map((m) => m.rotulo ?? m.tipo),
-      ["entrega_no_local", "evento", "retorno_ao_estoque", "Vistoria do salão", "Café da equipe"],
+      ["Vistoria do salão", "retorno_ao_estoque", "evento", "entrega_no_local", "Café da equipe"],
     );
     assert.equal((await enviar(r.id, 2, "enviar-0016")).status, "enviado");
   });

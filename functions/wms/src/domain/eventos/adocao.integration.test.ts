@@ -61,6 +61,7 @@ beforeEach(async () => {
   const host = process.env.FIRESTORE_EMULATOR_HOST;
   if (!host) throw new Error("FIRESTORE_EMULATOR_HOST não definido.");
   await fetch(`http://${host}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, { method: "DELETE" });
+  await db.collection("users").doc(cliente.uid).set(cliente);
   const position = (code: string, shelf: number) =>
     db
       .collection("warehouse_positions")
@@ -283,6 +284,20 @@ async function eventosDaEdicao(id: string) {
 const bucket: BucketDosEventos = { conferir: async () => ({ contentType: "image/jpeg", size: 1200, generation: "1" }), apagar: async () => {} };
 
 describe("a adoção do pedido existente", () => {
+  it("uma edição não adota solicitação ou pedido de outro estoque do mesmo cliente", async () => {
+    const edicao = await edicaoEnviada();
+    const solicitacao = await solicitar();
+    const ref = db.collection("customer_requests").doc(solicitacao);
+    await ref.update({ stock_id: "institucional" });
+    await assert.rejects(adotar(edicao, solicitacao), /solicitação é de outro estoque/);
+
+    await ref.update({ stock_id: "store" });
+    const { orderId } = await aprovar(solicitacao);
+    await db.collection("orders").doc(orderId).update({ stock_id: "institucional" });
+    await assert.rejects(adotar(edicao, solicitacao), /pedido é de outro estoque/);
+    assert.equal((await ref.get()).get("event_edition_id"), undefined);
+  });
+
   it("1. liga os quatro documentos e copia a separação sem mudar o estoque nem o status do pedido", async () => {
     const id = await edicaoEnviada();
     const { orderId, requestId } = await pedidoDoWms(false);

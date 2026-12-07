@@ -43,6 +43,7 @@ import { useActiveCustomer } from "@/lib/active-customer-context";
 import { useAppUser } from "@/lib/auth";
 import { canOperateWarehouse } from "@/lib/permissions";
 import { ROTULO_DO_MOVER, movimentoDoMover } from "@/lib/warehouse-ops/mover-caixa";
+import { motivoDoMovimento, quemFezOMovimento } from "@/lib/reports";
 import { cn } from "@/lib/utils";
 import {
   StockFilterChip,
@@ -119,12 +120,14 @@ export function payloadDaMovimentacao(
   values: MovementFormValues,
   customerCode: string,
   idempotencyKey: string,
-): MovementInput & { customer_code: string } {
+  stockId?: string,
+): MovementInput & { customer_code: string; stock_id?: string } {
   return {
     ...values,
     sinal: POSITIVE_MOVEMENTS.has(values.tipo_mov) ? 1 : -1,
     data: new Date(values.data).toISOString(),
     customer_code: customerCode,
+    ...(stockId ? { stock_id: stockId } : {}),
     idempotency_key: idempotencyKey,
   };
 }
@@ -134,7 +137,8 @@ export function payloadDaMovimentacao(
  * sem cabeçalho próprio, a ação "Registrar movimentação" fica no cabeçalho
  * da página. Em /movements (rota antiga) ganha cabeçalho e ação próprios.
  */
-export default function Movements({ embedded = false }: { embedded?: boolean } = {}) {
+export default function Movements({ embedded = false, stockId }: { embedded?: boolean; stockId?: string } = {}) {
+  const {code: customerCode} = useActiveCustomer();
   const { user } = useAppUser();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
@@ -164,6 +168,7 @@ export default function Movements({ embedded = false }: { embedded?: boolean } =
   // `search` faz busca por prefixo de cod_sku no servidor (readPaged).
   // O offset segue junto do cursor apenas como base da estimativa de total.
   const listParams = {
+    ...(stockId ? {customer_code: customerCode, stock_id: stockId} : {}),
     search: debouncedSearch || undefined,
     tipo_mov: typeFilter === "todos" ? undefined : typeFilter,
     limit,
@@ -205,12 +210,14 @@ export default function Movements({ embedded = false }: { embedded?: boolean } =
     Boolean((data as { has_more?: boolean } | undefined)?.has_more) ||
     (page + 1) * limit < total;
 
-  // Colunas sem dado em nenhuma linha da página não aparecem.
+  // Colunas sem dado em nenhuma linha da página não aparecem. O motivo e quem fez, pela regra das Movimentações.
   const showRoute = movements.some((mov) => mov.origem || mov.destino);
   const showBalance = movements.some((mov) => mov.estoque_resultante != null);
   const showDoc = movements.some((mov) => mov.doc_nf);
-  const showOperator = movements.some((mov) => mov.responsavel);
-  const columnCount = 5 + Number(showRoute) + Number(showBalance) + Number(showDoc) + Number(showOperator);
+  const showReason = movements.some((mov) => motivoDoMovimento(mov));
+  const showOperator = movements.some((mov) => quemFezOMovimento(mov));
+  const columnCount =
+    5 + Number(showRoute) + Number(showBalance) + Number(showDoc) + Number(showReason) + Number(showOperator);
 
   const content = (
     <>
@@ -276,6 +283,7 @@ export default function Movements({ embedded = false }: { embedded?: boolean } =
                   {showRoute ? <th className="px-3 py-2.5 font-semibold">Trajeto</th> : null}
                   {showBalance ? <th className="px-3 py-2.5 text-right font-semibold">Saldo</th> : null}
                   {showDoc ? <th className="px-3 py-2.5 font-semibold">Doc/NF</th> : null}
+                  {showReason ? <th className="px-3 py-2.5 font-semibold">Motivo</th> : null}
                   {showOperator ? <th className="px-3 py-2.5 font-semibold">Operador</th> : null}
                 </tr>
               </thead>
@@ -291,6 +299,7 @@ export default function Movements({ embedded = false }: { embedded?: boolean } =
                     const isPositive = mov.sinal > 0;
                     const Arrow = isPositive ? ArrowDownRight : ArrowUpRight;
                     const produto = produtoDoMovimento(mov);
+                    const motivo = motivoDoMovimento(mov);
                     return (
                       <tr key={mov.id} className="border-b border-border/40 last:border-0 hover:bg-muted/60">
                         <td className="whitespace-nowrap px-5 py-3 text-muted-foreground">
@@ -330,8 +339,13 @@ export default function Movements({ embedded = false }: { embedded?: boolean } =
                         {showDoc ? (
                           <td className="whitespace-nowrap px-3 py-3 text-xs text-muted-foreground">{mov.doc_nf || "-"}</td>
                         ) : null}
+                        {showReason ? (
+                          <td className="max-w-[280px] truncate px-3 py-3 text-xs text-muted-foreground" title={motivo || undefined}>
+                            {motivo || "-"}
+                          </td>
+                        ) : null}
                         {showOperator ? (
-                          <td className="whitespace-nowrap px-3 py-3 text-xs text-foreground">{mov.responsavel || "-"}</td>
+                          <td className="whitespace-nowrap px-3 py-3 text-xs text-foreground">{quemFezOMovimento(mov) || "-"}</td>
                         ) : null}
                       </tr>
                     );
@@ -376,7 +390,7 @@ export default function Movements({ embedded = false }: { embedded?: boolean } =
   );
 }
 
-/** Abaixo de 768px a tabela vira esta lista: produto, quantidade, código, tipo, data e trajeto. */
+/** Abaixo de 768px a tabela vira esta lista: produto, quantidade, código, tipo, data, trajeto, motivo e quem fez. */
 function MovementCard({ movement: mov }: { movement: Movement }) {
   const isPositive = mov.sinal > 0;
   const Arrow = isPositive ? ArrowDownRight : ArrowUpRight;
@@ -386,7 +400,8 @@ function MovementCard({ movement: mov }: { movement: Movement }) {
     mov.origem || mov.destino ? `${mov.origem || "-"} → ${mov.destino || "-"}` : null,
     mov.estoque_resultante != null ? `saldo ${mov.estoque_resultante.toLocaleString("pt-BR")}` : null,
     mov.doc_nf || null,
-    mov.responsavel || null,
+    motivoDoMovimento(mov) || null,
+    quemFezOMovimento(mov) || null,
   ].filter(Boolean);
   return (
     <li className="flex items-start gap-3 px-4 py-3">
@@ -427,7 +442,7 @@ function MovementCard({ movement: mov }: { movement: Movement }) {
   );
 }
 
-export function MovementModal({ defaultSku, trigger }: { defaultSku?: string; trigger?: ReactNode } = {}) {
+export function MovementModal({ defaultSku, trigger, stockId }: { defaultSku?: string; trigger?: ReactNode; stockId?: string } = {}) {
   const [open, setOpen] = useState(false);
   // A nova tentativa do mesmo ajuste (a resposta se perdeu) repete a chave, e
   // o servidor devolve o movimento gravado em vez de lançar o saldo de novo.
@@ -468,10 +483,10 @@ export function MovementModal({ defaultSku, trigger }: { defaultSku?: string; tr
   const isPositiveMovement = POSITIVE_MOVEMENTS.has(tipo_mov);
 
   const onSubmit = (data: MovementFormValues) => {
-    const conteudo = JSON.stringify(payloadDaMovimentacao(data, customerCode, ""));
+    const conteudo = JSON.stringify(payloadDaMovimentacao(data, customerCode, "", stockId));
     if (tentativa.current?.conteudo !== conteudo) tentativa.current = { chave: crypto.randomUUID(), conteudo };
     createMovement.mutate(
-      { data: payloadDaMovimentacao(data, customerCode, tentativa.current.chave) },
+      { data: payloadDaMovimentacao(data, customerCode, tentativa.current.chave, stockId) },
       {
         onSuccess: () => {
           tentativa.current = null;

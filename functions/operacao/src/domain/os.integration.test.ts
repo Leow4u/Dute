@@ -5,6 +5,7 @@ import { deleteApp, initializeApp } from "firebase-admin/app";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/https";
 
+import { readResource } from "../api/resources.js";
 import { EVENTS_COLLECTION } from "./events.js";
 import { saveServiceOrderFor } from "./os-gravacao.js";
 import { SERVICE_ORDERS_COLLECTION, SERVICE_ORDER_COUNTERS_COLLECTION } from "./os.js";
@@ -315,6 +316,52 @@ describe("cancelar e mudar os itens", () => {
     assert.equal(demais.message, "3.05 Cadeira: o saldo é 0 e a OS pede 1.");
     const [evento] = await eventos("os.items_changed");
     assert.deepEqual(evento.payload, { id: "10045-01", demanda: NUMERO, linhas: 1, edicao_antes: 1, edicao_depois: 2 });
+  });
+});
+
+describe("rascunho com data", () => {
+  const integracao = {
+    id: "a".repeat(32),
+    delegated_by: "owner",
+    scopes: ["operacao:ler" as const],
+    customers: ["ITAU"],
+    write_policy: "approval_required" as const,
+  };
+  const janela = { data: "2099-01-27", inicio: "09:00", fim: "12:00" };
+
+  async function agenda() {
+    const lista = await readResource(db, integracao, "/api/v1/operacao/agenda", { customer_code: "ITAU", from: janela.data, to: janela.data });
+    return (lista.data as Array<{ id: string; status: string }>).map((os) => ({ id: os.id, status: os.status }));
+  }
+
+  it("nasce aberta com a data, fora da agenda, e o schedule a põe agendada na agenda", async () => {
+    const plano = await saveServiceOrderFor(db, interno, {
+      action: "plan",
+      idempotency_key: "rascunho-com-data",
+      demanda: NUMERO,
+      agendar: false,
+      ordens: [{ itens: [{ id: "ln_1", planejado: "10" }], janela }],
+    });
+    assert.deepEqual(plano.numeros, ["10045-01"]);
+    const aberta = await lerOs("10045-01");
+    assert.equal(aberta.status, "aberta");
+    assert.deepEqual(aberta.janela, janela);
+    assert.deepEqual(await agenda(), []);
+
+    const marcada = await saveServiceOrderFor(db, interno, {
+      action: "schedule",
+      idempotency_key: "agenda-a-data",
+      numero: "10045-01",
+      expected_edicao: 1,
+      janela,
+      equipe: [],
+      veiculos: [],
+    });
+    assert.equal(marcada.edicao, 2);
+    const agendada = await lerOs("10045-01");
+    assert.equal(agendada.status, "agendada");
+    assert.deepEqual(agendada.janela, janela);
+    assert.deepEqual(await agenda(), [{ id: "10045-01", status: "agendada" }]);
   });
 });
 

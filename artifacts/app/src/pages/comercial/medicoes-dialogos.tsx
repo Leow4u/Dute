@@ -210,7 +210,7 @@ export function LinhaDialog({
 
   return (
     <Dialog open={aberto} ocupado={ocupado} onOpenChange={(open) => (!open ? onCancelar() : undefined)}>
-      <DialogContent className="v3 max-h-[90vh] max-w-3xl overflow-y-auto">
+      <DialogContent className="v3 max-h-[90dvh] max-w-3xl overflow-y-auto">
         <form
           className="grid gap-4"
           onSubmit={(event) => {

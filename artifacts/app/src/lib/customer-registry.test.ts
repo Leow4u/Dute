@@ -13,6 +13,7 @@ import {
   buildCustomerRows,
   toggleContractedModule,
   customerFormFrom,
+  customerFormIssue,
   customerFormProblem,
   customerPayload,
   emptyCustomerForm,
@@ -35,6 +36,7 @@ import {
   portalStatusFor,
   zoneCustomers,
   zoneLabel,
+  type CustomerForm,
 } from "./customer-registry";
 
 const btg = { id: "BTG_Pactual", code: "BTG Pactual", name: "BTG Pactual", status: "active", notes: "interno" };
@@ -134,6 +136,20 @@ describe("formulário do cliente", () => {
     expect(portalStatusFor("insumos", "active")).toBe("inactive");
     expect(portalStatusFor("uniformes", "active")).toBe("active");
     expect(portalStatusFor("mobiliario", "inactive")).toBe("inactive");
+  });
+
+  it.each<{ field: keyof CustomerForm; patch: Partial<CustomerForm>; message: string }>([
+    { field: "name", patch: { name: " " }, message: "Informe o nome do cliente." },
+    { field: "code", patch: { code: "" }, message: "Informe o código operacional do cliente." },
+    { field: "sku_prefix", patch: { sku_prefix: "" }, message: "Informe a sigla do SKU: 2 a 6 letras ou números." },
+    { field: "sku_prefix", patch: { sku_prefix: "I" }, message: "Use 2 a 6 letras ou números, começando por letra." },
+    { field: "operation_template", patch: { operation_template: "desconhecido" as CustomerForm["operation_template"] }, message: "Escolha o modelo de operação." },
+    { field: "modules", patch: { modules: [] }, message: "Marque ao menos um módulo contratado." },
+    { field: "primary_contact_email", patch: { primary_contact_email: "contato@" }, message: "E-mail do contato inválido." },
+  ])("associa a mensagem ao campo $field", ({ field, patch, message }) => {
+    const form = { ...emptyCustomerForm(), name: "Itaú Unibanco", code: "Itaú", sku_prefix: "ITAU", ...patch };
+    expect(customerFormIssue(form, "create")).toEqual({ field, message });
+    expect(customerFormProblem(form, "create")).toBe(message);
   });
 
   it("aponta o primeiro problema antes de salvar", () => {

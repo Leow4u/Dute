@@ -15,7 +15,11 @@ import { violacoesDeAcessibilidade } from "@/test/acessibilidade";
  * que ver. Agora a falha fica dita, com "Tentar de novo". Dados sintéticos.
  */
 
-const estado = vi.hoisted(() => ({ leituras: 0, falha: true }));
+const estado = vi.hoisted(() => ({ leituras: 0, falha: true, managed: false, stock: "store" as string | null }));
+vi.mock("@/lib/portal/stock-context", async (original) => ({
+  ...(await original<typeof import("@/lib/portal/stock-context")>()),
+  usePortalStock: () => ({ managed: estado.managed, stock: estado.stock ? { id: estado.stock, name: estado.stock } : null, accessKey: "perfil-sintetico", loading: false, error: null }),
+}));
 
 vi.mock("@/lib/auth", () => ({
   useAppUser: () => ({ user: { uid: "c1", fullName: "Cliente Teste", publicMetadata: { role: "cliente", customer_code: "ACME" } } }),
@@ -40,6 +44,8 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   estado.leituras = 0;
   estado.falha = true;
+  estado.managed = false;
+  estado.stock = "store";
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => {
@@ -73,6 +79,26 @@ async function ate(condicao: () => unknown, limiteMs = 3_000) {
 }
 
 describe("as rotinas do Agent Dute no Início do portal", () => {
+  it("troca o histórico com o estoque e não faz leitura sem liberação", async () => {
+    estado.managed = true;
+    estado.falha = false;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const mostrar = async () => act(async () => raiz!.render(
+      <QueryClientProvider client={client}><Router ssrPath="/portal"><ClienteInicio /></Router></QueryClientProvider>,
+    ));
+    await mostrar();
+    await ate(() => estado.leituras === 1);
+    estado.stock = "institucional";
+    await mostrar();
+    await ate(() => estado.leituras === 2);
+    const chamadas = vi.mocked(fetch).mock.calls.map(([url, init]) => [url, JSON.parse(String(init?.body)).stock_id]);
+    expect(chamadas).toEqual([["/api/agent-dute/stock-history","store"],["/api/agent-dute/stock-history","institucional"]]);
+    estado.stock = null;
+    await mostrar();
+    await espera(20);
+    expect(estado.leituras).toBe(2);
+  });
+
   it("a falha fica dita, com 'Tentar de novo', e some quando a nova tentativa dá certo", async () => {
     await act(async () =>
       raiz!.render(

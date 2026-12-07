@@ -920,7 +920,7 @@ export function ClienteEstoque() {
                   setCartOpen(true);
                   setSelectedProductKey(null);
                 }}
-                className="fixed inset-x-4 bottom-4 z-40 flex items-center justify-between rounded-2xl bg-foreground px-4 py-3 text-sm font-semibold text-background shadow-lg md:hidden"
+                className="fixed inset-x-4 z-40 flex min-h-11 touch-manipulation items-center justify-between rounded-2xl bg-foreground px-4 py-3 text-sm font-semibold text-background shadow-lg active:brightness-90 md:hidden bottom-[calc(var(--altura-da-barra-de-baixo)+env(safe-area-inset-bottom)+0.5rem)]"
               >
                 <span>
                   Pedido · {formatNumber(cartLines.length)} {cartLines.length === 1 ? "item" : "itens"} · {formatNumber(cartQuantity)}{" "}
@@ -2534,7 +2534,7 @@ function QuantityStepper({
         type="button"
         className={cn(
           "flex cursor-pointer items-center justify-center text-muted-foreground transition hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-40",
-          compact ? "h-8 w-8 rounded-md" : "h-9 w-9 rounded-md",
+          compact ? "h-8 w-8 rounded-md max-md:h-11 max-md:w-11" : "h-9 w-9 rounded-md max-md:h-11 max-md:w-11",
         )}
         disabled={normalizedValue <= 0}
         onClick={() =>
@@ -2563,14 +2563,14 @@ function QuantityStepper({
         aria-label={`Quantidade de ${label}`}
         className={cn(
           "border-0 bg-transparent px-1 text-center shadow-none focus-visible:ring-0",
-          compact ? "h-8 w-11 text-xs" : "h-9 w-20",
+          compact ? "h-8 w-11 text-xs max-md:h-11" : "h-9 w-20 max-md:h-11",
         )}
       />
       <button
         type="button"
         className={cn(
           "flex cursor-pointer items-center justify-center text-muted-foreground transition hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-40",
-          compact ? "h-8 w-8 rounded-md" : "h-9 w-9 rounded-md",
+          compact ? "h-8 w-8 rounded-md max-md:h-11 max-md:w-11" : "h-9 w-9 rounded-md max-md:h-11 max-md:w-11",
         )}
         disabled={normalizedValue >= normalizedMax}
         onClick={() =>

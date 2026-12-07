@@ -1,8 +1,7 @@
-import { createHash } from "node:crypto";
-
 import { HttpsError } from "firebase-functions/https";
 import { z } from "zod";
 
+import { ESTOQUE_ORIGINAL, hashPorEstoque } from "./estoque-identidade.js";
 import { idadeDoItem, instanteValido, type RegraDeParado, type RelogioDoItem } from "./parados.js";
 
 /**
@@ -27,6 +26,7 @@ export const ITENS_POR_ALERTA = 200;
 
 /** O item que a rotina dos dias parado grava em `ai_stock_age`, como o alerta lê. */
 export type ItemDaMemoria = {
+  stock_id?: string;
   sku_code: string;
   client_item_code: string | null;
   product_name: string | null;
@@ -35,6 +35,7 @@ export type ItemDaMemoria = {
 };
 
 export type ItemDoAlerta = {
+  stock_id?: string;
   sku_code: string;
   client_item_code: string | null;
   product_name: string | null;
@@ -48,12 +49,8 @@ function texto(valor: unknown): string {
   return typeof valor === "string" ? valor.trim() : "";
 }
 
-function hash(valor: unknown): string {
-  return createHash("sha256").update(JSON.stringify(valor)).digest("hex");
-}
-
-export function idDoAlerta(customerCode: string, dia: string): string {
-  return `alerta_${hash([customerCode, dia]).slice(0, 24)}`;
+export function idDoAlerta(customerCode: string, dia: string, stockId = ESTOQUE_ORIGINAL): string {
+  return `alerta_${hashPorEstoque(customerCode, stockId, dia)}`;
 }
 
 /** A chave do item decidido: o SKU e o último movimento. O item que se mexe volta a valer. */
@@ -68,6 +65,7 @@ export function itemDaMemoria(dados: Record<string, unknown>): ItemDaMemoria | n
   const relogio = dados.relogio && typeof dados.relogio === "object" ? (dados.relogio as Record<string, unknown>) : {};
   const saldo = Number(dados.saldo);
   return {
+    ...(texto(dados.stock_id) && { stock_id: texto(dados.stock_id) }),
     sku_code: skuCode,
     client_item_code: texto(dados.client_item_code) || null,
     product_name: texto(dados.product_name) || null,
@@ -91,6 +89,7 @@ export function itensParaAlertar(itens: readonly ItemDaMemoria[], regra: RegraDe
       const ultima = [item.relogio.ultima_entrada, item.relogio.ultima_saida].filter((instante): instante is string => instante !== null).sort().at(-1);
       if (!idade.etiquetas.includes("parado") || idade.dias_parado === null || !ultima) return [];
       const alertado: ItemDoAlerta = {
+        ...(item.stock_id && { stock_id: item.stock_id }),
         sku_code: item.sku_code,
         client_item_code: item.client_item_code,
         product_name: item.product_name,

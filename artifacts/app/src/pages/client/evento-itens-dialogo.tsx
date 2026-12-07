@@ -12,6 +12,7 @@ import { LIMITES } from "@workspace/dominio";
 import { Check, Package, Plus, Search, X } from "lucide-react";
 
 import { AvisoDaReserva } from "@/features/eventos/aviso-da-reserva";
+import { DisponibilidadeNoPeriodo, SaldoNoPeriodo } from "@/features/eventos/disponibilidade-no-periodo";
 import { consultaDoRascunho, RESERVA_POR_PERIODO } from "@/lib/eventos/reserva";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
@@ -102,9 +103,12 @@ function LinhaDaFamilia({
         {familia.tamanhos.map(({ item, tamanho }) => {
           const nome = tamanho && tamanho !== "Único" ? `${familia.nome} ${tamanho}` : familia.nome;
           return (
-            <span key={item.sku_code} className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-muted pl-2 pr-1 text-xs font-semibold text-muted-foreground">
+            <span key={item.sku_code}>
+              <span className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-muted pl-2 pr-1 text-xs font-semibold text-muted-foreground">
               {tamanho ?? "Único"}
               <Quantidade rotulo={nome} valor={item.quantity} invalido={comFalta.has(item.sku_code)} onConfirmar={(quantidade) => onQuantidade(item.sku_code, quantidade)} />
+              </span>
+              <SaldoNoPeriodo sku={item.sku_code} />
             </span>
           );
         })}
@@ -146,6 +150,7 @@ export function ItensDoEventoDialogo({
   const faltas = produtos && !RESERVA_POR_PERIODO ? faltasDeSaldo(itens, produtos) : [];
   const comFalta = new Set(faltas.map((falta) => falta.item.sku_code));
   const textoDaFalta = textoDasFaltas(faltas);
+  const consulta = consultaDoRascunho(edicao.cronograma.map((m) => ({ tipo: m.tipo, ...m.previsto })), itens, edicao.customer_code);
   const filtrar = (nova: string | null) => {
     setCategoria(nova);
     setAVista(ITENS_A_VISTA);
@@ -153,11 +158,11 @@ export function ItensDoEventoDialogo({
 
   return (
     <Dialog open onOpenChange={(aberto) => (aberto ? undefined : onFechar())}>
-      <DialogContent rotuloDoFechar="Fechar a lista de itens" className="flex max-h-[90vh] max-w-4xl flex-col gap-0 overflow-hidden p-0">
+      <DialogContent rotuloDoFechar="Fechar a lista de itens" className="flex max-h-[90dvh] max-w-4xl flex-col gap-0 overflow-hidden p-0">
         <DialogHeader className="border-b border-border px-5 pb-3.5 pt-4 pr-14">
           <DialogTitle>Itens do evento · {edicao.event_name}</DialogTitle>
           <DialogDescription>{resumoComValor(itens, doEstoque)}</DialogDescription>
-          <AvisoDaReserva consulta={consultaDoRascunho(edicao.cronograma.map((m) => ({ tipo: m.tipo, ...m.previsto })), itens, edicao.customer_code)} />
+          <AvisoDaReserva consulta={consulta} />
           {textoDaFalta ? <p className="text-sm font-semibold text-warning-soft-foreground">{textoDaFalta}</p> : null}
         </DialogHeader>
 
@@ -196,6 +201,7 @@ export function ItensDoEventoDialogo({
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto">
+          <DisponibilidadeNoPeriodo consulta={consulta}>
           <ul>
             {janela.familias.map((familia) => (
               <LinhaDaFamilia
@@ -208,6 +214,7 @@ export function ItensDoEventoDialogo({
               />
             ))}
           </ul>
+          </DisponibilidadeNoPeriodo>
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 px-5 py-3 text-sm">
             <span className="text-muted-foreground">{textoDoMostrando(janela.mostrando, total)}</span>
             {janela.proximos > 0 ? (

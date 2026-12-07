@@ -203,6 +203,12 @@ describe("Demanda", () => {
     expect(html).not.toContain("R$");
   });
 
+  it("a OS aberta com data na janela mostra a data, e sem janela diz Sem data", () => {
+    const aberta: OsDaFila = { ...ABERTA, status: "aberta" };
+    expect(textosDaTela(ficha({ ordens: [aberta] }))).toContain("23/10/2026 15:00–19:00 · Lucas Ferreira · Sem veículo");
+    expect(textosDaTela(ficha({ ordens: [{ ...aberta, agenda: null }] }))).toContain("Sem data · Lucas Ferreira · Sem veículo");
+  });
+
   it("a demanda do Comercial diz Orçado; fora de Para planejar, sem abrir OS", () => {
     const textos = textosDaTela(ficha({ demanda: { ...DIRETA, entrada: "comercial", pedidoPor: null, recebidaEm: null, canal: null }, etapa: "execucao_a_orcar", prazo: null }));
     expect(textos).toContain("Orçado");

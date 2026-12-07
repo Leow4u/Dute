@@ -1,3 +1,5 @@
+import { conferirEstoqueDeEventos } from "./estoque.js";
+import type { StockActor } from "../customer-stocks.js";
 import type { Firestore } from "firebase-admin/firestore";
 import { z } from "genkit";
 
@@ -30,10 +32,13 @@ const draftInput = z.object({
 
 export const PreviewEventReservationSchema = z.union([editionInput, draftInput]);
 
-export async function previewEditionReservation(db: Firestore, customerCode: string, input: z.output<typeof PreviewEventReservationSchema>) {
+export async function previewEditionReservation(db: Firestore, customerCode: string, input: z.output<typeof PreviewEventReservationSchema>, actor?: StockActor) {
   let criteria;
   if ("edition_id" in input) {
-    const { ref, data } = await db.runTransaction((tx) => lerEdicaoDoCliente(tx, db, input.edition_id, customerCode));
+    const { ref, data } = await db.runTransaction(async tx => {
+      if (actor) await conferirEstoqueDeEventos(tx, db, actor, customerCode);
+      return lerEdicaoDoCliente(tx, db, input.edition_id, customerCode);
+    });
     const edition = viewDaEdicao(ref.id, data);
     if (edition.itens.length === 0 || ["cancelado", "retornado", "fechado"].includes(edition.status)) {
       return { conflicts: [], items: [], message: "" };
@@ -47,6 +52,6 @@ export async function previewEditionReservation(db: Firestore, customerCode: str
   } else {
     criteria = input;
   }
-  const { items, conflicts, messages } = await previewEventReservation(db, customerCode, criteria);
+  const { items, conflicts, messages } = await previewEventReservation(db, customerCode, criteria, actor);
   return { items, conflicts, message: messages.join(" ") };
 }

@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   MAXIMO_DE_ITENS_DA_TABELA,
+  avisoDeItemNaoOrcavel,
   formDaTabela,
   itemDaTabelaVazio,
   problemasDaTabela,
@@ -60,6 +61,7 @@ export function CamposDaTabela({ form, ocupado, onForm, onAdicionar }: {
         <h3 className="text-sm font-extrabold uppercase tracking-wider">Itens</h3>
         {form.itens.map((item, index) => {
           const prefixo = `tabela-item-${item.chave}`;
+          const aviso = avisoDeItemNaoOrcavel(item);
           return (
             <fieldset key={item.chave} className="grid gap-3 rounded-lg border border-border p-4">
               <legend className="px-1 text-xs font-extrabold uppercase tracking-wider">Item {index + 1}</legend>
@@ -70,6 +72,15 @@ export function CamposDaTabela({ form, ocupado, onForm, onAdicionar }: {
                 <Campo id={`${prefixo}-descricao`} rotulo="Descrição">
                   <Input id={`${prefixo}-descricao`} value={item.descricao} onChange={(event) => mudarItem(item.chave, "descricao", event.target.value)} maxLength={500} disabled={ocupado} />
                 </Campo>
+                <Campo id={`${prefixo}-categoria`} rotulo="Categoria (opcional)">
+                  <Input id={`${prefixo}-categoria`} value={item.categoria} onChange={(event) => mudarItem(item.chave, "categoria", event.target.value)} maxLength={80} disabled={ocupado} />
+                </Campo>
+                <Campo id={`${prefixo}-item`} rotulo="Item (opcional)">
+                  <Input id={`${prefixo}-item`} value={item.item} onChange={(event) => mudarItem(item.chave, "item", event.target.value)} maxLength={200} disabled={ocupado} />
+                </Campo>
+                <Campo id={`${prefixo}-servico`} rotulo="Serviço (opcional)">
+                  <Input id={`${prefixo}-servico`} value={item.servico} onChange={(event) => mudarItem(item.chave, "servico", event.target.value)} maxLength={160} disabled={ocupado} />
+                </Campo>
                 <Campo id={`${prefixo}-unidade`} rotulo="Unidade">
                   <Input id={`${prefixo}-unidade`} value={item.unidade} onChange={(event) => mudarItem(item.chave, "unidade", event.target.value)} maxLength={20} disabled={ocupado} />
                 </Campo>
@@ -77,6 +88,7 @@ export function CamposDaTabela({ form, ocupado, onForm, onAdicionar }: {
                   <Input id={`${prefixo}-preco`} value={item.preco} onChange={(event) => mudarItem(item.chave, "preco", event.target.value)} inputMode="decimal" disabled={ocupado} />
                 </Campo>
               </div>
+              {aviso ? <p className="text-sm font-semibold text-muted-foreground">{aviso}</p> : null}
               <Button
                 type="button" variant="ghost" size="sm" className="justify-self-end" disabled={ocupado}
                 onClick={() => onForm((atual) => ({ ...atual, itens: atual.itens.filter((linha) => linha.chave !== item.chave) }))}
@@ -122,7 +134,7 @@ export function TabelaDoContratoDialog({ aberto, contratoNome, inicioDoContrato,
 
   return (
     <Dialog open={aberto} ocupado={ocupado} onOpenChange={(open) => { if (!open) onCancelar(); }}>
-      <DialogContent className="v3 max-h-screen max-w-4xl overflow-y-auto">
+      <DialogContent className="v3 max-h-dvh max-w-4xl overflow-y-auto">
         <form className="grid gap-4" onSubmit={(event) => {
           event.preventDefault();
           if (ocupado) return;

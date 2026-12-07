@@ -183,7 +183,7 @@ export function RegistrarAditivoDialog({
 
   return (
     <Dialog open={aberto} ocupado={ocupado} onOpenChange={(open) => (!open ? onCancelar() : undefined)}>
-      <DialogContent className="v3 max-h-[90vh] max-w-lg overflow-y-auto">
+      <DialogContent className="v3 max-h-[90dvh] max-w-lg overflow-y-auto">
         <form
           className="grid gap-4"
           onSubmit={(event) => {
@@ -326,7 +326,7 @@ export function ContratoDialog({
 
   return (
     <Dialog open={aberto} ocupado={ocupado} onOpenChange={(open) => (!open ? onCancelar() : undefined)}>
-      <DialogContent className="v3 max-h-[90vh] max-w-2xl overflow-y-auto">
+      <DialogContent className="v3 max-h-[90dvh] max-w-2xl overflow-y-auto">
         <form
           className="grid gap-4"
           onSubmit={(event) => {

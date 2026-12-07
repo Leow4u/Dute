@@ -156,7 +156,8 @@ async function preencher(id: string, value: string) {
 
 async function buscar(value: string) {
   await act(async () => {
-    const input = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+    const input = container.querySelector<HTMLInputElement>('input[type="search"][aria-label="Buscar cliente"]')!;
+    expect(input, "busca da galeria").toBeTruthy();
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
@@ -164,11 +165,14 @@ async function buscar(value: string) {
 
 /** O filtro da galeria pelo rótulo (o botão traz a contagem junto). */
 async function filtrar(rotulo: string) {
-  const button = [...container.querySelectorAll<HTMLButtonElement>('[aria-label="Filtrar clientes"] button')].find((item) =>
+  const botoes = [...container.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Filtrar clientes"] button')];
+  const button = botoes.find((item) =>
     item.textContent?.startsWith(rotulo),
   );
   expect(button, `filtro ${rotulo}`).toBeTruthy();
   await act(async () => button!.click());
+  expect(botoes.filter((item) => item.getAttribute("aria-pressed") === "true")).toEqual([button]);
+  expect(botoes.filter((item) => item.getAttribute("aria-pressed") === "false")).toHaveLength(3);
 }
 
 function cartoes() {
@@ -189,6 +193,14 @@ function dialogo() {
   const elemento = document.querySelector<HTMLElement>('[role="dialog"]');
   expect(elemento, "o diálogo").not.toBeNull();
   return elemento!;
+}
+
+function detalhesDoCadastro(titulo: string) {
+  const summary = [...dialogo().querySelectorAll("details > summary")].find(
+    (elemento) => elemento.textContent?.trim().startsWith(titulo),
+  );
+  expect(summary, titulo).toBeTruthy();
+  return { summary: summary! as HTMLElement, details: summary!.parentElement as HTMLDetailsElement };
 }
 
 /** O dado do diálogo pelo rótulo: o <dd> do <dt>. */
@@ -310,21 +322,23 @@ const TEXTOS_DA_GALERIA = [
   "BT", "BTG", "BTG Pactual", "Portal ativo", "Uniformes e materiais", "btg", "prateleiras · Ruas A e B", "no portal",
   "sigla do SKU", "Armazenagem", "Financeiro", "4 prateleiras · 2 no portal",
   // Itaú, sem sigla nem zona
-  "IU", "Itaú Unibanco", "ITAU", "Mobiliário", "Em construção", "—", "zona a definir", "A definir", "Operação",
-  "Zona a definir · 0 no portal · sigla a definir",
+  "IU", "Itaú Unibanco", "ITAU", "Mobiliário", "—", "zona a definir", "A definir", "Operação",
 ];
 
 const UNIFORMES = operationTemplate("uniformes")!;
+const MOBILIARIO = operationTemplate("mobiliario")!;
 const INSUMOS = operationTemplate("insumos")!;
 const TEXTOS_DO_NOVO_CLIENTE = [
-  "Novo cliente", "Nome exibido", "Código operacional", "Sigla do SKU", "SKU gerado: SIGLA-000001", "SKU gerado: BTG-000001",
-  "Modelo de operação", "Uniformes e materiais", "Mobiliário (em construção)", "Insumos internos (em construção)",
+  "Novo cliente", "Identificação", "Operação e acesso", "Nome exibido", "Código operacional", "Sigla do SKU", "SKU gerado: BTG-000001",
+  "Detalhes do modelo", "Dados fiscais, contato e observações", "Opcional",
+  "Modelo de operação", "Uniformes e materiais", "Mobiliário", "Insumos internos (em construção)",
   "Portal do cliente", "Ativo", "Sem portal", "Módulos contratados", "Armazenagem", "Operação", "Financeiro",
   "Pacote de código do cliente", "Nenhum", "lib/operations/packs/btg.ts",
   "Razão social", "CNPJ", "Contato principal", "E-mail do contato", "Observações internas",
-  `O que o modelo ${UNIFORMES.label} define`, `O que o modelo ${INSUMOS.label} define`, "Pronto", "Em construção",
+  ...[UNIFORMES, MOBILIARIO, INSUMOS].map((modelo) => `O que o modelo ${modelo.label} define`),
+  "Pronto", "Disponível para piloto", "Em construção",
   // A ficha do modelo (rótulo e valor) é dado: vem do código do modelo, em lib/operations/templates.
-  ...[UNIFORMES, INSUMOS].flatMap((modelo) => modelo.defines.flatMap(({ label, value }) => [label, value])),
+  ...[UNIFORMES, MOBILIARIO, INSUMOS].flatMap((modelo) => modelo.defines.flatMap(({ label, value }) => [label, value])),
   "Cancelar", "Criar cliente", "Criando…", "Conferir", "Fechar",
 ];
 
@@ -342,11 +356,17 @@ describe("Configurações › Clientes, a galeria", () => {
     }
     expect(btg!.querySelectorAll("dd")[0]!.textContent).toBe("4");
     expect(btg!.querySelectorAll("dd")[1]!.textContent).toBe("2");
-    for (const texto of ["ITAU", "Sem portal", "Mobiliário", "Em construção", "zona a definir", "A definir", "Operação"]) {
+    for (const texto of ["ITAU", "Sem portal", "Mobiliário", "zona a definir", "A definir", "Operação"]) {
       expect(itau!.textContent).toContain(texto);
     }
-    const filtros = [...container.querySelectorAll('[aria-label="Filtrar clientes"] button')].map((button) => button.textContent);
-    expect(filtros).toEqual(["Todos2", "Com portal1", "Sem portal1", "Arquivados1"]);
+    expect(btg!.textContent).toContain("4 prateleiras · 2 no portal");
+    const itauSemIndicadores = itau!.cloneNode(true) as HTMLElement;
+    itauSemIndicadores.querySelector("dl")!.remove();
+    expect(itauSemIndicadores.textContent).not.toMatch(/zona a definir|sigla a definir|0 no portal|0 prateleiras/i);
+    const filtros = [...container.querySelectorAll('[role="group"][aria-label="Filtrar clientes"] button')];
+    expect(filtros.map((button) => [button.textContent, button.getAttribute("aria-pressed")])).toEqual([
+      ["Todos2", "true"], ["Com portal1", "false"], ["Sem portal1", "false"], ["Arquivados1", "false"],
+    ]);
     expect(textosForaDaLista(container.innerHTML, TEXTOS_DA_GALERIA)).toEqual([]);
     expect(await violacoesDeAcessibilidade(document.body.innerHTML)).toEqual([]);
   });
@@ -371,6 +391,30 @@ describe("Configurações › Clientes, a galeria", () => {
     await buscar("");
     await filtrar("Sem portal");
     expect(cartoes().map((cartao) => cartao.textContent?.includes("Itaú Unibanco"))).toEqual([true]);
+  });
+
+  it("combina Arquivados e busca pelo fim de nomes e códigos longos e abre o cadastro pelo código completo", async () => {
+    const nomeBase = "AdministradoraDePatrimonioEmEmpreendimentosComerciais";
+    const codigoBase = "AdministrativoPatrimonialRegiaoMetropolitana";
+    const arquivado = { ...SAFRA, id: "antigo-norte", name: nomeBase + "SetorNorte", code: codigoBase + "-DivisãoNorte" };
+    const outroArquivado = { ...SAFRA, id: "antigo-sul", name: nomeBase + "SetorSul", code: codigoBase + "-DivisãoSul" };
+    const ativo = { ...ITAU, id: "atual-norte", name: nomeBase + "SetorNorteAtual", code: codigoBase + "-DivisãoNorteAtual" };
+    clientes = [arquivado, ativo, outroArquivado];
+    await abrirGaleria();
+    await buscar("setornorte");
+    expect(cartoes().map((cartao) => cartao.querySelector("h2")?.textContent)).toEqual([ativo.name]);
+    await filtrar("Arquivados");
+    expect(cartoes().map((cartao) => cartao.querySelector("h2")?.textContent)).toEqual([arquivado.name]);
+    await buscar("divisaosul");
+    expect(cartoes()).toHaveLength(1);
+    const cartao = cartoes()[0]!;
+    expect(cartao.querySelector("h2")?.textContent).toBe(outroArquivado.name);
+    expect(cartao.textContent).toContain(outroArquivado.code);
+    expect(cartao.textContent).toContain("Arquivado");
+    expect(cartao.getAttribute("href")).toBe(`/configuracoes/clientes?cliente=${encodeURIComponent(outroArquivado.code)}`);
+    await act(async () => cartao.click());
+    await esperar(() => expect(container.querySelector("h1#cliente-titulo")?.textContent).toContain(outroArquivado.name));
+    expect(new URLSearchParams(window.location.search).get("cliente")).toBe(outroArquivado.code);
   });
 
   it("a leitura que falhou mostra o aviso com 'Tentar de novo', nunca o vazio; tentar de novo lê outra vez", async () => {
@@ -402,6 +446,7 @@ describe("Configurações › Clientes, a galeria", () => {
     expect(cartoes()[0]!.querySelectorAll("dd")[0]!.textContent).toBe("—");
     expect(container.textContent).not.toContain("zona a definir");
     expect(container.textContent).not.toContain("Ruas A e B");
+    expect(cartoes()[0]!.textContent).toContain("2 no portal");
   });
 
   it("o cartão abre a página do cliente, e o caminho volta à galeria", async () => {
@@ -414,12 +459,115 @@ describe("Configurações › Clientes, a galeria", () => {
     expect(window.location.search).toBe("");
   });
 
-  it("'Novo cliente': as observações internas sem texto de exemplo", async () => {
+  it("'Novo cliente' abre com identificação e operação visíveis, detalhes fechados e dados em branco", async () => {
     await abrirGaleria();
     await tocar("Novo cliente");
-    const observacoes = document.getElementById("c-notes");
-    expect(observacoes, "campo c-notes").not.toBeNull();
-    expect(observacoes!.getAttribute("placeholder")).toBeNull();
+    const form = dialogo().querySelector<HTMLFormElement>("#customer-form")!;
+    expect(form.noValidate).toBe(true);
+    for (const nome of ["Identificação", "Operação e acesso"]) {
+      expect([...form.querySelectorAll("h3")].some((titulo) => titulo.textContent?.trim() === nome)).toBe(true);
+    }
+    for (const id of ["c-name", "c-code", "c-prefix", "c-template", "c-portal"]) {
+      expect(form.querySelector(`#${id}`), id).toBeTruthy();
+      expect(form.querySelector(`#${id}`)?.closest("details"), id).toBeNull();
+    }
+    expect(detalhesDoCadastro("Detalhes do modelo").details.open).toBe(false);
+    const fiscal = detalhesDoCadastro("Dados fiscais, contato e observações");
+    expect(fiscal.details.open).toBe(false);
+    expect(fiscal.summary.textContent).toContain("Opcional");
+    expect(form.textContent).not.toContain("SKU gerado:");
+    expect([...form.querySelectorAll("[placeholder]")].map((elemento) => elemento.getAttribute("placeholder")).join(" ")).not.toMatch(/Ita[uú]|BTG|Dutelog/i);
+    const observacoes = fiscal.details.querySelector<HTMLTextAreaElement>("#c-notes")!;
+    expect(observacoes.getAttribute("placeholder")).toBeNull();
+    expect(observacoes.value).toBe("");
+  });
+
+  it("'Novo cliente' indica o primeiro campo inválido, leva o foco ao erro e evita a gravação", async () => {
+    await abrirGaleria();
+    await tocar("Novo cliente");
+
+    async function conferirErro(id: string, mensagem: string) {
+      await tocar("Criar cliente", dialogo());
+      await esperar(() => {
+        const campo = dialogo().querySelector(`#${id}`)!;
+        expect(campo.getAttribute("aria-invalid")).toBe("true");
+        expect(document.activeElement).toBe(campo);
+        const alerta = dialogo().querySelector('[role="alert"]')!;
+        expect(alerta.textContent).toBe(mensagem);
+        expect(campo.getAttribute("aria-describedby")?.split(" ")).toContain(alerta.id);
+      });
+      expect(chamadas.filter((chamada) => chamada.method === "POST")).toHaveLength(0);
+    }
+    await conferirErro("c-name", "Informe o nome do cliente.");
+    await preencher("c-name", "Empresa Exemplo");
+    await conferirErro("c-code", "Informe o código operacional do cliente.");
+    await preencher("c-code", "EMP");
+    await preencher("c-prefix", "E");
+    expect(dialogo().textContent).not.toContain("SKU gerado:");
+    await conferirErro("c-prefix", "Use 2 a 6 letras ou números, começando por letra.");
+    expect(await violacoesDeAcessibilidade(dialogo().outerHTML)).toEqual([]);
+  });
+
+  it("'Novo cliente' reabre o detalhe do e-mail inválido e conserva os dados até a correção", async () => {
+    await abrirGaleria();
+    await tocar("Novo cliente");
+    await preencher("c-name", "Empresa Exemplo");
+    await preencher("c-code", "EXEMPLO");
+    const fiscal = detalhesDoCadastro("Dados fiscais, contato e observações");
+    await act(async () => fiscal.summary.click());
+    await preencher("c-email", "contato-invalido");
+    await preencher("c-notes", "Receber em dias úteis.");
+    await act(async () => fiscal.summary.click());
+    expect(fiscal.details.open).toBe(false);
+    await tocar("Criar cliente", dialogo());
+    const email = fiscal.details.querySelector<HTMLInputElement>("#c-email")!;
+    await esperar(() => {
+      expect(fiscal.details.open).toBe(true);
+      expect(document.activeElement).toBe(email);
+      expect(email.getAttribute("aria-invalid")).toBe("true");
+      expect(dialogo().querySelector('[role="alert"]')?.textContent).toContain("E-mail do contato inválido.");
+    });
+    expect(chamadas.filter((chamada) => chamada.method === "POST")).toHaveLength(0);
+    expect(await violacoesDeAcessibilidade(dialogo().outerHTML)).toEqual([]);
+    expect(email.value).toBe("contato-invalido");
+    expect(fiscal.details.querySelector<HTMLTextAreaElement>("#c-notes")?.value).toBe("Receber em dias úteis.");
+    await preencher("c-email", "contato@example.org");
+    await tocar("Criar cliente", dialogo());
+    await esperar(() => expect(container.querySelector("h1#cliente-titulo")?.textContent).toContain("Empresa Exemplo"));
+    const posts = chamadas.filter((chamada) => chamada.method === "POST");
+    expect(posts).toHaveLength(1);
+    expect(posts[0]!.body).toMatchObject({ name: "Empresa Exemplo", code: "EXEMPLO", primary_contact_email: "contato@example.org", notes: "Receber em dias úteis." });
+  });
+
+  it("'Novo cliente' exige um módulo e grava a seleção corrigida sem perder o modelo", async () => {
+    await abrirGaleria();
+    await tocar("Novo cliente");
+    await preencher("c-name", "Empresa Exemplo");
+    await preencher("c-code", "EXEMPLO");
+    await escolherModelo("mobiliario");
+    const grupo = [...dialogo().querySelectorAll("fieldset")].find(
+      (campo) => campo.querySelector("legend")?.textContent?.trim() === "Módulos contratados",
+    )!;
+    expect(grupo).toBeTruthy();
+    const modulos = [...grupo.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+    expect(modulos.map((campo) => campo.closest("label")?.textContent)).toEqual(["Armazenagem", "Operação", "Financeiro"]);
+    for (const marcadoInicialmente of modulos.filter((campo) => campo.checked)) {
+      await act(async () => marcadoInicialmente.click());
+    }
+    await tocar("Criar cliente", dialogo());
+    await esperar(() => expect(dialogo().querySelector('[role="alert"]')?.textContent).toContain("Marque ao menos um módulo contratado."));
+    expect(grupo.contains(document.activeElement)).toBe(true);
+    expect(grupo.matches('[aria-invalid="true"]') || grupo.querySelector('[aria-invalid="true"]') !== null).toBe(true);
+    expect(chamadas.filter((chamada) => chamada.method === "POST")).toHaveLength(0);
+    const armazenagem = modulos.find((campo) => campo.closest("label")?.textContent === "Armazenagem");
+    expect(armazenagem).toBeTruthy();
+    await act(async () => armazenagem!.click());
+    expect(armazenagem!.checked).toBe(true);
+    expect(dialogo().querySelector('[role="alert"]')).toBeNull();
+    await tocar("Criar cliente", dialogo());
+    await esperar(() => expect(chamadas.find((chamada) => chamada.method === "POST")?.body).toMatchObject({
+      code: "EXEMPLO", operation_template: "mobiliario", modules: ["wms"],
+    }));
   });
 
   it("'Novo cliente' cadastra, e o cliente criado abre na página dele", async () => {
@@ -469,19 +617,40 @@ describe("Configurações › Clientes, a galeria", () => {
     await abrirGaleria();
     await tocar("Novo cliente");
     expect(textosForaDaLista(dialogo().innerHTML, TEXTOS_DO_NOVO_CLIENTE)).toEqual([]);
-    expect(dadoDoDialogo("Pacote de código do cliente").textContent).toBe("Nenhum");
     expect(await violacoesDeAcessibilidade(dialogo().outerHTML)).toEqual([]);
+    const modelo = detalhesDoCadastro("Detalhes do modelo");
+    await act(async () => modelo.summary.click());
+    expect(modelo.details.open).toBe(true);
+    const pacote = dadoDoDialogo("Pacote de código do cliente");
+    expect(pacote.closest("details")).toBe(modelo.details);
+    expect(pacote.textContent).toBe("Nenhum");
+    function conferirFicha(template: typeof UNIFORMES) {
+      expect(modelo.details.querySelector("h4")?.textContent).toBe(`O que o modelo ${template.label} define`);
+      for (const { label, value } of template.defines) {
+        const dado = dadoDoDialogo(label);
+        expect(dado.closest("details")).toBe(modelo.details);
+        expect(dado.textContent).toBe(value);
+      }
+    }
+    conferirFicha(UNIFORMES);
 
     // O código do pacote da BTG, no modelo dele: o pacote é o arquivo, em fonte fixa.
     await preencher("c-name", "BTG Pactual");
     await preencher("c-code", "BTG Pactual");
+    expect(dialogo().textContent).toContain("SKU gerado: BTG-000001");
     expect(textosForaDaLista(dialogo().innerHTML, TEXTOS_DO_NOVO_CLIENTE)).toEqual([]);
     expect(dadoDoDialogo("Pacote de código do cliente").querySelector(".font-mono")?.textContent).toBe("lib/operations/packs/btg.ts");
     expect(await violacoesDeAcessibilidade(dialogo().outerHTML)).toEqual([]);
 
-    // Noutro modelo o pacote não se aplica; o modelo sem portal deixa o portal em "Sem portal".
+    await escolherModelo("mobiliario");
+    conferirFicha(MOBILIARIO);
+    expect(dadoDoDialogo("Pacote de código do cliente").textContent).toBe("Nenhum");
+    expect((document.getElementById("c-portal") as HTMLButtonElement).disabled).toBe(false);
+    expect(textosForaDaLista(dialogo().innerHTML, TEXTOS_DO_NOVO_CLIENTE)).toEqual([]);
+
+    // O modelo sem portal deixa o portal em "Sem portal".
     await escolherModelo("insumos");
-    expect(dialogo().textContent).toContain(`O que o modelo ${INSUMOS.label} define`);
+    conferirFicha(INSUMOS);
     expect(textosForaDaLista(dialogo().innerHTML, TEXTOS_DO_NOVO_CLIENTE)).toEqual([]);
     expect(dadoDoDialogo("Pacote de código do cliente").textContent).toBe("Nenhum");
     expect(document.getElementById("c-portal")?.textContent).toBe("Sem portal");
@@ -547,7 +716,7 @@ describe("Configurações › Clientes, a página do cliente", () => {
       "Operação", "Modelo de operação", "Uniformes e materiais", "Sigla do SKU", "Módulos contratados", "Armazenagem", "Operação",
       "Financeiro", "Cancelar", "Salvar", "Salvando…", "Conferir",
       // As opções do seletor do modelo (o <select> que o Radix guarda para o formulário).
-      "Mobiliário (em construção)", "Insumos internos (em construção)",
+      "Mobiliário", "Insumos internos (em construção)",
     ])).toEqual([]);
     expect(await violacoesDeAcessibilidade(document.body.innerHTML)).toEqual([]);
     await preencher("operacao-sigla", "btgp");
@@ -746,6 +915,7 @@ describe("Configurações › Clientes enquanto lê", () => {
     expect(noPortal.querySelector('[data-esqueleto][data-forma="contagem"]')).not.toBeNull();
     expect(noPortal.querySelector("dd")!.textContent).toBe("");
     expect(btg.textContent).not.toMatch(/\d+ no portal/);
+    await esperar(() => expect(btg.textContent).toContain("4 prateleiras"));
   });
 
   it("a página do cliente: o bloco no lugar do número de pessoas, Pessoas · ▪ e a espera aos 300 ms", async () => {

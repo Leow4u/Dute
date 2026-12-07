@@ -15,6 +15,9 @@ function pageLike(base: AppModule, id: string, label: string, href: string, icon
 
 export function installDemoMenu() {
   if (APP_MODULES.some((module) => module.id === "client-kits")) return;
+  // A apresentação offline tem um estoque fixo. A gestão de permissões exige o sistema conectado.
+  const inventory = APP_MODULES.find((module) => module.id === "inventory");
+  if (inventory) inventory.routes = inventory.routes.filter((route) => route.id !== "inventory-manage");
   const base = APP_MODULES.find((module) => module.id === "client-inventory");
   if (!base) return;
   // Fica Estoque, Kits, Eventos, Destinatários.

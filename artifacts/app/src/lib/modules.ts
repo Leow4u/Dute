@@ -5,6 +5,9 @@ import { rotaDisponivelNaArmazenagem } from "./somente-armazenagem";
 import {
   AlarmClock,
   Banknote,
+  ArrowLeftRight,
+  ScanBarcode,
+  Warehouse,
   BarChart3,
   Boxes,
   BrainCircuit,
@@ -199,6 +202,8 @@ export type ModuleRoute = {
 export type AppModule = {
   id: string;
   label: string;
+  /** Nome curto só da barra do celular. O menu segue `label`. */
+  rotuloCurto?: string;
   audience: ModuleAudience;
   href?: string;
   icon: LucideIcon;
@@ -211,6 +216,8 @@ export type AppModule = {
    * tem Eventos, o de Insumos não existe.
    */
   portal?: PortalModuleKey;
+  /** Exibido quando o estoque selecionado tem um depósito no cliente. */
+  localDepot?: boolean;
   /**
    * Liberação por ambiente do módulo (lib/liberacao.ts). Eventos no portal
    * e a agenda da Armazenagem seguem a mesma liberação.
@@ -286,6 +293,7 @@ export const APP_MODULES: AppModule[] = [
   appModule({
     id: "agent",
     label: "Agent Dute",
+    rotuloCurto: "Agente",
     audience: "internal",
     icon: Sparkles,
     roles: INTERNAL_ROLES,
@@ -340,10 +348,24 @@ export const APP_MODULES: AppModule[] = [
         roles: WMS_ROLES,
       }),
       navRoute({
+        id: "inventory-manage",
+        label: "Gerenciar estoques",
+        href: "/estoque/gerenciar",
+        icon: Boxes,
+        roles: ACCESS_ADMIN_ROLES,
+      }),
+      navRoute({
         id: "inventory-receive",
         label: "Receber",
         href: "/wms/receber",
         icon: PackagePlus,
+        roles: WMS_ROLES,
+      }),
+      navRoute({
+        id: "inventory-replenishments",
+        label: "Reposições",
+        href: "/estoque/reposicoes",
+        icon: ArrowLeftRight,
         roles: WMS_ROLES,
       }),
       // A Contagem só grava (e a sessão de abertura só se lê com a mesma
@@ -794,6 +816,21 @@ export const APP_MODULES: AppModule[] = [
       }),
     ],
   }),
+  ...([
+    { id: "client-projects", portal: "projects", label: "Obras", href: "/portal/obras" },
+    { id: "client-asset-services", portal: "assetServices", label: "Serviços do estoque", href: "/portal/servicos-estoque" },
+  ] as const).map(({id, portal, label, href}) => appModule({
+    id, portal, label, audience: "client", icon: ClipboardList, roles: CLIENT_ROLES,
+    routes: [navRoute({id: id + "-list", label, href, icon: ClipboardList, roles: CLIENT_ROLES})],
+  })),
+  ...[
+    { id: "client-local-receipts", label: "Recebimentos locais", href: "/portal/recebimentos-locais", icon: ScanBarcode },
+    { id: "client-local-replenishments", label: "Reposição", href: "/portal/reposicoes", icon: ArrowLeftRight },
+    { id: "client-local-balances", label: "Saldos por local", href: "/portal/estoque/saldos", icon: Warehouse },
+  ].map(({ id, label, href, icon }) => appModule({
+    id, label, icon, portal: "inventory", audience: "client", roles: CLIENT_ROLES, localDepot: true,
+    routes: [navRoute({ id, label, href, icon, roles: CLIENT_ROLES })],
+  })),
   // O cliente planeja, envia e acompanha cada edição do evento.
   appModule({
     id: "client-events",
@@ -954,6 +991,7 @@ const MERGED_SCREEN_PATHS: Array<{ path: string; roles: ProfileRole[] }> = [
   { path: "/skus", roles: WMS_ROLES },
   // Etiquetas de caixa e de posição para imprimir, abertas pela Contagem e por Posições.
   { path: "/estoque/etiquetas", roles: WMS_ROLES },
+  { path: "/estoque/mobiliario", roles: WMS_ROLES },
   // A folha de contagem por rua e o relatório "Caixas × saldo", só leitura, abertos pela Contagem.
   { path: "/estoque/contagem/folha", roles: WMS_ROLES },
   { path: "/estoque/contagem/caixas", roles: WMS_ROLES },
@@ -987,6 +1025,7 @@ const MERGED_SCREEN_PATHS: Array<{ path: string; roles: ProfileRole[] }> = [
   // A ficha da edição, aberta pela agenda e por Pedidos (Eventos, parte 8); o suporte só lê.
   { path: "/eventos/edicao", roles: WMS_ROLES },
   // O formulário da edição do evento (Eventos, parte 4): o novo e o rascunho pelo id.
+  { path: "/portal/estoque/loja", roles: CLIENT_ROLES },
   { path: "/portal/eventos/novo", roles: CLIENT_ROLES },
   { path: "/portal/eventos/edicao", roles: CLIENT_ROLES },
   { path: "/portal/eventos/romaneio", roles: CLIENT_ROLES },
@@ -1130,7 +1169,7 @@ export function getNavigationForAppRole(
 ): AppModule[] {
   const appRole = role ?? "interno";
   return APP_MODULES.filter(
-    (module) => (module.ambiente ?? "wms") === "wms" && module.appRoles.includes(appRole),
+    (module) => !module.localDepot && (module.ambiente ?? "wms") === "wms" && module.appRoles.includes(appRole),
   );
 }
 
@@ -1151,13 +1190,16 @@ function navigationForAmbiente(
   rh: boolean = RH_LIBERADO,
   omie: boolean = OMIE_LIBERADA,
   eventos: boolean = EVENTOS_LIBERADO,
+  localDepot = false,
 ): AppModule[] {
   const appRole = appRoleForProfile(role) ?? "interno";
   const portalModules = appRole === "cliente" ? portalModulesFor(operation) : null;
 
   return APP_MODULES.filter(
     (module) =>
+      (!module.localDepot || localDepot) &&
       (module.ambiente ?? "wms") === ambiente &&
+      ((module.portal !== "projects" && module.portal !== "assetServices") || operation?.furnitureEnabled === true) &&
       module.appRoles.includes(appRole) &&
       canAccessModule(role, module.roles) &&
       (module.liberacao !== "comercial" || abreComercial(role, comercial)) &&
@@ -1194,8 +1236,9 @@ export function getNavigationForProfileRole(
   comercial: boolean = COMERCIAL_LIBERADO,
   financeiro: boolean = FINANCEIRO_LIBERADO,
   eventos: boolean = EVENTOS_LIBERADO,
+  localDepot = false,
 ): AppModule[] {
-  const menu = navigationForAmbiente("wms", role, operation, comercial, OPERACAO_LIBERADO, FINANCEIRO_LIBERADO, AGENTE_LIBERADO, RH_LIBERADO, OMIE_LIBERADA, eventos);
+  const menu = navigationForAmbiente("wms", role, operation, comercial, OPERACAO_LIBERADO, FINANCEIRO_LIBERADO, AGENTE_LIBERADO, RH_LIBERADO, OMIE_LIBERADA, eventos, localDepot);
   // O financeiro tem um módulo só e por isso não tem seletor: no menu do WMS,
   // logo antes do Faturamento da armazenagem, um item leva de volta ao
   // Financeiro.
@@ -1371,7 +1414,7 @@ const MOBILE_BAR_PRIORITY = [
  * menos destinos fixos continua completando com o próximo módulo do menu (a
  * do `wms` segue com Documentos, e não com Eventos).
  */
-const FORA_DA_BARRA_DO_CELULAR: readonly string[] = ["eventos"];
+const FORA_DA_BARRA_DO_CELULAR: readonly string[] = ["eventos", "client-local-receipts", "client-local-replenishments", "client-local-balances"];
 
 export const MOBILE_BAR_SLOTS = 4;
 
@@ -1453,6 +1496,7 @@ const ACTIVE_ALIASES: Record<string, string> = {
   "/catalogo/mapa": "/estoque",
   "/movements": "/estoque",
   "/estoque/alertas": "/estoque",
+  "/portal/estoque/loja": "/portal/estoque/saldos",
 };
 
 /** Módulo do portal a que uma rota pertence (/portal/eventos → events). */

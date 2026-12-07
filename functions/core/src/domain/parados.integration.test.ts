@@ -104,6 +104,7 @@ describe("a rotina dos dias parado", () => {
     assert.deepEqual(gravados[ITAU_1], {
       tipo: "item",
       customer_code: "ITAU",
+      stock_id: "store",
       sku_code: "SKU-1",
       client_item_code: "SKU-1-CLI",
       product_name: "Produto SKU-1",
@@ -130,6 +131,21 @@ describe("a rotina dos dias parado", () => {
     const cursor = (await db.collection(AI_CURSORS_COLLECTION).doc(CURSOR_DOS_PARADOS).get()).data();
     assert.equal(cursor?.evento_id, "mov_06");
     assert.equal(cursor?.versao, VERSAO_DOS_PARADOS);
+  });
+
+  it("refaz saldos e relógios antigos pelo estoque de cada movimento e posição", async () => {
+    const data = "2026-06-10T15:00:00.000Z";
+    const novo = { ...movimento("ITAU", "SKU-1", "wms_receiving", "ENTRADA", data, "2026-10-20T09:10:00.000Z"), stock_id: "institucional" };
+    await db.doc(`${MOVEMENTS_COLLECTION}/institucional`).set(novo);
+    await db.doc(`${STOCK_BALANCES_COLLECTION}/institucional`).set({ ...novo, qty_on_hand: 71 });
+    // Um registro anterior ao recálculo contém o saldo e a última saída agregados.
+    await db.doc(`${AI_STOCK_AGE_COLLECTION}/${ITAU_1}`).set({ saldo: 101, relogio: { ultima_saida: "2026-10-19T15:00:00.000Z" } });
+    await runStockAgeFor(db, { agora: agora(AGORA) });
+    const gravados = await itens();
+    const store = gravados[ITAU_1];
+    const institucional = gravados[idDoItemParado("ITAU", "SKU-1", "institucional")];
+    assert.deepEqual([store?.stock_id, store?.saldo, store?.relogio.ultima_saida], ["store", 30, "2026-07-12T15:00:00.000Z"]);
+    assert.deepEqual([institucional?.stock_id, institucional?.saldo, institucional?.relogio.ultima_entrada, institucional?.relogio.ultima_saida], ["institucional", 71, data, null]);
   });
 
   it("depois do cursor, só o movimento novo; o do último minuto entra na vez seguinte", async () => {

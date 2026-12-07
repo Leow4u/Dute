@@ -1,3 +1,5 @@
+import type { getStorage } from "firebase-admin/storage";
+import { FILE_SIGNATURES } from "./client-shipments.js";
 import { HttpsError } from "firebase-functions/https";
 import { z } from "genkit";
 
@@ -27,6 +29,36 @@ export const ProductPhotoInput = z
     message: "Escolha o manequim antes de gerar a foto.",
     path: ["mannequin"],
   });
+
+/** O caminho já está vinculado à linha da conferência antes de abrir o objeto. */
+export async function readConferencePhoto(
+  bucket: ReturnType<ReturnType<typeof getStorage>["bucket"]>, storagePath: string,
+): Promise<string> {
+  const file = bucket.file(storagePath);
+  try {
+    const [metadata] = await file.getMetadata();
+    const contentType = metadata.contentType ?? "";
+    const size = Number(metadata.size);
+    if (!["image/jpeg", "image/png", "image/webp"].includes(contentType) ||
+        !Number.isFinite(size) || size <= 0 || size > 10 * 1024 * 1024) {
+      throw new HttpsError("invalid-argument", "Envie uma foto JPEG, PNG ou WebP de até 10 MB.");
+    }
+    const [header] = await file.download({ start: 0, end: 11, validation: false });
+    if (!FILE_SIGNATURES[contentType](header)) {
+      throw new HttpsError("invalid-argument", "O conteúdo do arquivo não corresponde ao formato da foto.");
+    }
+    const token = String(metadata.metadata?.firebaseStorageDownloadTokens ?? "").split(",")[0];
+    if (!token) throw new HttpsError("failed-precondition", "Reenvie a foto pelo sistema antes de salvar a conferência.");
+    const endpoint = process.env.STORAGE_EMULATOR_HOST || "https://firebasestorage.googleapis.com";
+    return endpoint + "/v0/b/" + encodeURIComponent(bucket.name) + "/o/" + encodeURIComponent(storagePath) +
+      "?alt=media&token=" + encodeURIComponent(token);
+  } catch (error) {
+    if (Number((error as {code?: unknown})?.code) === 404) {
+      throw new HttpsError("failed-precondition", "Foto não encontrada. Anexe o arquivo e salve a conferência novamente.");
+    }
+    throw error;
+  }
+}
 
 /** Resolve only our bucket; never fetch an arbitrary URL supplied by the browser. */
 export function productPhotoPath(

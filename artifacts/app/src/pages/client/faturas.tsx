@@ -19,6 +19,7 @@ import {
   shiftCompetencia,
   type ClosedInvoice,
 } from "@/lib/billing-insights";
+import { storagePalletLabel } from "@/lib/invoice-view";
 import { useAgoraDoPortal } from "@/lib/portal/use-agora";
 import { useAppUser } from "@/lib/auth";
 import { hojeIso } from "@/lib/operacao/fila";
@@ -172,7 +173,29 @@ export function ClienteFaturas() {
                   </section>
 
                   <Card title="Faturas">
-                    <div className="overflow-x-auto">
+                    <ul className="flex flex-col gap-3 md:hidden">
+                      {invoices.map((invoice) => (
+                        <li key={invoice.competencia} className="flex flex-col gap-2 rounded-lg border border-border px-4 py-3">
+                          <div className="flex items-start justify-between gap-3">
+                            <span className="font-semibold">{monthLabel(invoice.competencia, true)}</span>
+                            <span className="tabular-nums">{formatMoney(invoice.total)}</span>
+                          </div>
+                          <span className="text-sm text-muted-foreground">Emitida {shortDate(invoice.issuedAt) || "—"}</span>
+                          <span className={cn(
+                            "w-fit rounded-full px-2.5 py-0.5 text-xs font-semibold",
+                            invoice.status === "paga" && "bg-success-soft text-success-soft-foreground",
+                            invoice.status === "vencida" && "bg-destructive-soft text-destructive-soft-foreground",
+                            invoice.status === "a_pagar" && "bg-warning-soft text-warning-soft-foreground",
+                          )}>
+                            {PORTAL_INVOICE_LABEL[invoice.status]}{invoice.status === "paga" && invoice.paidAt ? ` em ${shortDate(invoice.paidAt)}` : ""}
+                          </span>
+                          <Link href={`/portal/faturas/fatura?competencia=${invoice.competencia}`} className="inline-flex min-h-11 items-center text-sm font-medium text-primary-texto hover:underline">
+                            Ver fatura
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="hidden overflow-x-auto md:block">
                       <table className="w-full min-w-[560px] text-sm">
                         <thead>
                           <tr className="border-b border-border/60 text-left text-xs uppercase tracking-wider text-muted-foreground">
@@ -254,8 +277,14 @@ function ServiceBars({ invoice }: { invoice: ClosedInvoice }) {
           </span>
           <span className="text-right tabular-nums">{moneyShort(service.total)}</span>
           <span className="text-right text-xs tabular-nums text-muted-foreground">{Math.round((service.total / total) * 100)}%</span>
+          {invoice.pallets?.group === service.key && (
+            <span className="col-span-full text-xs text-muted-foreground">{storagePalletLabel(invoice.pallets)}</span>
+          )}
         </li>
       ))}
+      {invoice.pallets && !services.some((service) => service.key === invoice.pallets?.group) && (
+        <li className="text-xs text-muted-foreground">Armazenagem · {storagePalletLabel(invoice.pallets)}</li>
+      )}
     </ul>
   );
 }

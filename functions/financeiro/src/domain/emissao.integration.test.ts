@@ -115,6 +115,16 @@ async function eventos() {
 }
 
 describe("pedir a NFS-e à Omie", () => {
+  it("confere a revisão do frete antes da reserva para a Omie", async () => {
+    const demand = db.doc("demands/10045");
+    const customer = (await demand.get()).get("customer_code");
+    await demand.update({ pedido_wms: { order_id: "pedido-sintetico" } });
+    await db.doc("orders/pedido-sintetico").set({ customer_code: customer, entrega: { demanda: "10045" } });
+    await recusa(emitir({ demandas: ["10045"], armazenagem: [] }), "failed-precondition", /frete separado aprovado/);
+    assert.equal(await reserva(demand.path), undefined);
+    assert.equal((await db.collection(EMISSOES_COLLECTION).get()).size, 0);
+  });
+
   it("põe na fila com os valores do servidor, reserva as demandas e a competência, e o evento não leva valor; repetir não duplica", async () => {
     const resultado = await emitir();
     assert.deepEqual(resultado, { id: ID, etapa: "na_fila" });

@@ -32,6 +32,7 @@ const estado = vi.hoisted(() => ({
   pendentes: [] as Array<{ caminho: string; corpo: Record<string, unknown>; responder: (resposta?: Response) => void }>,
 }));
 
+vi.mock("@/lib/wms/customer-stocks", () => ({ useCustomerStocks: () => ({ data: { stocks: [{ stock_id: "store", name: "STORE" }] } }) }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: () => undefined }) }));
 vi.mock("@/lib/active-customer-context", () => ({ useActiveCustomer: () => ({ code: "BTG", active: { code: "BTG", name: "BTG Pactual" } }) }));
 
@@ -64,7 +65,7 @@ async function servir(entrada: RequestInfo | URL, init?: RequestInit) {
   if (url.pathname === "/api/skus" || url.pathname === "/api/products") {
     await espera(estado.atrasoDoCatalogoMs);
     if (estado.catalogoFalha) return json({ error: "Falha no servidor" }, 500);
-    return json({ items: url.pathname === "/api/skus" ? SKUS : [] });
+    return json({ has_more: false, items: url.pathname === "/api/skus" ? SKUS : [] });
   }
   await espera(20);
   if (url.pathname === "/api/return-items") {
@@ -72,9 +73,9 @@ async function servir(entrada: RequestInfo | URL, init?: RequestInit) {
       estado.pendentesFalhamVezes -= 1;
       return json({ error: "Falha" }, 500);
     }
-    return estado.pendentesFalham ? json({ error: "Falha" }, 500) : json({ items: PENDENTES });
+    return estado.pendentesFalham ? json({ error: "Falha" }, 500) : json({ has_more: false, items: PENDENTES });
   }
-  if (url.pathname === "/api/returns") return json({ items: [{ id: "ret1", source: "Loja Faria Lima", customer_code: "BTG" }] });
+  if (url.pathname === "/api/returns") return json({ has_more: false, items: [{ id: "ret1", source: "Loja Faria Lima", customer_code: "BTG" }] });
   throw new Error(`API inesperada: ${metodo} ${url.pathname}`);
 }
 
@@ -298,7 +299,7 @@ describe("Devoluções, as pendentes e a disposição", () => {
     expect(botao.querySelector(".botao-acao-camada[data-atual]")?.textContent).toBe("Registrar disposição");
     expect(naTela()).toContain("Este item de devolução já possui disposição registrada.");
     expect(textosForaDaLista(naDemora, [
-      "Devoluções", "produto existente obrigatório", "A.01.0806.004.GG · 2 un.", "A.01.0806.004.G · 1 un.", "·", "0:10",
+      "Estoque da devolução", "STORE", "Devoluções", "produto existente obrigatório", "A.01.0806.004.GG · 2 un.", "A.01.0806.004.G · 1 un.", "·", "0:10",
       "Origem", "Referência", "Itens devolvidos", "Adicionar linha", "Linha 1", "Observações",
       "Criar devolução não altera saldo. O estoque só muda quando a disposição for “volta para disponível”.",
       "Registrar devolução", "Registrando…", "Conferir", "Disposição física", "Polo Masculino Piquet Preto · GG",

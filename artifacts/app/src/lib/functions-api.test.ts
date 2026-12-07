@@ -3,6 +3,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CABECALHO_DO_CLIENTE } from "./active-customer";
 import { functionRoute } from "./functions-api";
 
+describe("saldo na fila de aprovação", () => {
+  it("apenas a janela de Pedidos é atendida pela callable", async () => {
+    const path = "/api/customer-requests";
+    const route = functionRoute(path, "GET", new URLSearchParams({ view: "orders" }));
+    expect(route?.name).toBe("getOrderApprovalQueue");
+    expect(await route?.payload(path)).toEqual({});
+    expect(functionRoute(path, "GET", new URLSearchParams({ limit: "200" }))).toBeNull();
+    expect(functionRoute(path, "POST", new URLSearchParams({ view: "orders" }))).toBeNull();
+  });
+});
+
 describe("reenvio de convite", () => {
   it("agenda pelo acesso administrado com recibo e sem campos de acesso alteráveis", async () => {
     const path = "/api/invites/token-do-convite/resend";
@@ -44,28 +55,45 @@ describe("rotas de faturamento", () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
+  it("envia a revisão que o administrador conferiu ao emitir no cliente ativo", async () => {
+    const path = "/api/billing/periods/2026-11/emit";
+    const route = functionRoute(path, "POST");
+    expect(await route?.payload(path, daTela("Empresa da tela", {
+      expected_review_version: "rev-conferida", customer_code: "Outra empresa", competencia: "2026-10",
+    }))).toEqual({
+      competencia: "2026-11", customer_code: "Empresa da tela", expected_review_version: "rev-conferida",
+    });
+  });
+
   it("prévia da competência vem do servidor, com o cálculo da emissão", async () => {
     const route = functionRoute("/api/billing/periods/2026-09", "GET");
     expect(route?.name).toBe("getBillingPreview");
-    expect(await route?.payload("/api/billing/periods/2026-09", daTela("BTG Pactual"))).toEqual({
+    expect(await route?.payload("/api/billing/periods/2026-09", daTela("Cliente Alfa"))).toEqual({
       competencia: "2026-09",
-      customer_code: "BTG Pactual",
+      customer_code: "Cliente Alfa",
     });
   });
 
   it("lê e grava no cliente que a tela disse, não no que outra aba guardou no aparelho", async () => {
-    // Outra aba trocou o cliente ativo guardado; esta aba continua no Itaú.
-    vi.stubGlobal("localStorage", { getItem: () => "BTG Pactual", setItem: () => undefined });
+    // Outra aba trocou o cliente ativo guardado; esta aba continua no Cliente Beta.
+    vi.stubGlobal("localStorage", { getItem: () => "Cliente Alfa", setItem: () => undefined });
     const chamadas: Array<[string, string, unknown?]> = [
       ["/api/billing/periods/2026-09", "GET"],
       ["/api/billing/periods/2026-09/emit", "POST"],
       ["/api/billing/periods/2026-09/pay", "POST"],
-      ["/api/billing/periods/2026-09/manual", "PUT", { items: [], customer_code: "BTG Pactual" }],
+      ["/api/billing/periods/2026-09/manual", "PUT", { items: [], customer_code: "Cliente Alfa" }],
     ];
     for (const [pathname, method, body] of chamadas) {
-      const payload = await functionRoute(pathname, method)?.payload(pathname, daTela("Itaú", body));
-      expect(payload, `${method} ${pathname}`).toMatchObject({ competencia: "2026-09", customer_code: "Itaú" });
+      const payload = await functionRoute(pathname, method)?.payload(pathname, daTela("Cliente Beta", body));
+      expect(payload, `${method} ${pathname}`).toMatchObject({ competencia: "2026-09", customer_code: "Cliente Beta" });
     }
+  });
+
+  it("a tarifa de viagem segue a área de faturamento do cliente escolhido na tela", async () => {
+    const path = "/api/billing/price-list";
+    const body = { item: "Viagem", auto_source: "mobiliario_viagem", lpu_item_id: "transporte", customer_code: "Outra conta" };
+    const payload = await functionRoute(path, "POST")?.payload(path, daTela("Itaú", body));
+    expect(payload).toMatchObject({ resource: "billing_price_list", action: "create", data: { ...body, customer_code: "Itaú" } });
   });
 
   it("sem o cliente da tela, nada sai", async () => {

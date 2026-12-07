@@ -143,6 +143,11 @@ export function entradaPorCaixa(input: {
       { code: "BOX_RECEIPT_WITHOUT_BOXES" },
     );
   }
+  const manifestSize = input.caixas.find((box) => box.arrival_expected_boxes)?.arrival_expected_boxes;
+  if (manifestSize && (input.caixas.length !== manifestSize || input.caixas.some((box) =>
+    box.arrival_expected_boxes !== manifestSize || !box.supplier_box_code))) {
+    throw new HttpsError("failed-precondition", "Registre todas as caixas do romaneio antes de concluir a entrada.");
+  }
   const linhasPorId = new Map(input.linhas.map((linha) => [linha.id, linha]));
   const somaPorLinha = new Map<string, number>();
   const caixasPorLinha = new Map<string, Set<string>>();

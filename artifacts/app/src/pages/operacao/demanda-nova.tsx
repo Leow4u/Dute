@@ -8,7 +8,7 @@ import {
   formularioVazio,
   itemDoCatalogo,
   pedidoDaDemanda,
-  problemasDoFormulario,
+  problemasPorCampo,
   type FormularioDaDemanda,
 } from "@/lib/operacao/demanda-direta";
 import { clienteDaLeitura } from "@/lib/operacao/fila";
@@ -83,7 +83,7 @@ export default function PaginaDemandaNova() {
         .sort((a, b) => a.rotulo.localeCompare(b.rotulo, "pt-BR")),
     [clientes.itens],
   );
-  const problemas = problemasDoFormulario(form, agora);
+  const problemas = problemasPorCampo(form, agora);
 
   function mudar(novo: FormularioDaDemanda) {
     setForm(novo);
@@ -94,7 +94,11 @@ export default function PaginaDemandaNova() {
   async function abrir() {
     setTentou(true);
     setErro(null);
-    if (problemas.length) return;
+    if (problemas.length) {
+      const campo = problemas.map(({ campo }) => document.getElementById(campo)).find((el) => el && !el.matches(":disabled"));
+      campo?.focus();
+      return;
+    }
     setOcupado(true);
     chave.current ??= novaChave();
     // A solicitação de que o formulário saiu vai junto mesmo depois de

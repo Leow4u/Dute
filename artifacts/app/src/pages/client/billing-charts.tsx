@@ -3,9 +3,15 @@ import { useState } from "react";
 import { cn } from "@/lib/utils";
 
 /** "R$ 23,9 mil" para rótulos de gráfico; o valor exato fica no tooltip e na tabela. */
+function milEmTexto(value: number): string {
+  const mil = value / 1000;
+  const digitos = Math.abs(mil) < 10 ? 2 : 1;
+  return mil.toLocaleString("pt-BR", { maximumFractionDigits: digitos, minimumFractionDigits: Math.abs(mil) < 1 ? 2 : 0 });
+}
+
 export function moneyShort(value: number) {
   if (Math.abs(value) >= 1000) {
-    return `R$ ${(value / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil`;
+    return `R$ ${milEmTexto(value)} mil`;
   }
   return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 }
@@ -14,7 +20,7 @@ const exact = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL
 
 /** "10,8" para o rótulo estreito do celular; a unidade (R$ mil) fica no apoio do cartão. */
 function thousands(value: number) {
-  return (value / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+  return milEmTexto(value);
 }
 
 /**

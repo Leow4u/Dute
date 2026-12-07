@@ -5,11 +5,12 @@ import {
   Router as WouterRouter,
   Redirect,
 } from "wouter";
-import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
+import { QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ChunkErrorBoundary } from "@/components/chunk-error-boundary";
+import { PortalStoreEventBoundary } from "@/lib/portal/stock-context";
 import { CarregandoTela } from "@/components/ui/carregando-tela";
 import PortalDesligadoPage from "@/pages/portal-desligado";
 import SignInPage from "@/pages/entrar";
@@ -88,6 +89,8 @@ const Pedidos = telaSobDemanda("pages/pedidos", () => import("./pages/pedidos"))
 const PedidosLista = telaSobDemanda("pages/pedidos-lista", () => import("./pages/pedidos-lista"));
 const PedidosRomaneio = telaSobDemanda("pages/pedidos-romaneio", () => import("./pages/pedidos-romaneio"));
 const PedidosSeparar = telaSobDemanda("pages/pedidos-separar", () => import("./pages/pedidos-separar"));
+const ReposicoesDeEstoque = telaSobDemanda("pages/reposicoes-de-estoque", () => import("./pages/reposicoes-de-estoque"));
+const GerenciarEstoques = telaSobDemanda("pages/gerenciar-estoques", () => import("./pages/gerenciar-estoques"));
 const Estoque = telaSobDemanda("pages/estoque", () => import("./pages/estoque"));
 const WmsReturnsPage = telaSobDemanda("pages/wms-returns", () => import("./pages/wms-returns"));
 const ClienteAssistente = telaSobDemanda("pages/client/assistente", () =>
@@ -95,6 +98,22 @@ const ClienteAssistente = telaSobDemanda("pages/client/assistente", () =>
 );
 const ClienteDocumentos = telaSobDemanda("pages/client/documentos", () =>
   import("./pages/client/documentos").then((m) => ({ default: m.ClienteDocumentos })),
+);
+const ClienteMobiliario = telaSobDemanda("pages/client/furniture", () => import("./pages/client/furniture").then(m => ({ default: m.ClienteMobiliario })));
+const FurnitureOperations = telaSobDemanda("pages/furniture-operations", () => import("./pages/furniture-operations"));
+const ObrasDoCliente = () => <ClienteMobiliario section="obras" />;
+const ServicosDoEstoque = () => <ClienteMobiliario section="servicos" />;
+const ClienteSaldosPorLocal = telaSobDemanda("pages/client/deposito-local", () =>
+  import("./pages/client/deposito-local").then((m) => ({ default: m.ClienteSaldosPorLocal })),
+);
+const ClienteReposicoes = telaSobDemanda("pages/client/deposito-local", () =>
+  import("./pages/client/deposito-local").then((m) => ({ default: m.ClienteReposicoes })),
+);
+const ClienteRecebimentosLocais = telaSobDemanda("pages/client/deposito-local", () =>
+  import("./pages/client/deposito-local").then((m) => ({ default: m.ClienteRecebimentosLocais })),
+);
+const ClienteSaldoDaLoja = telaSobDemanda("pages/client/deposito-local", () =>
+  import("./pages/client/deposito-local").then((m) => ({ default: m.ClienteSaldoDaLoja })),
 );
 const ClienteEstoque = telaSobDemanda("pages/client/estoque", () =>
   import("./pages/client/estoque").then((m) => ({ default: m.ClienteEstoque })),
@@ -178,7 +197,7 @@ const OperacaoColaboradores = telaSobDemanda("pages/operacao/colaboradores", () 
 const OperacaoVeiculos = telaSobDemanda("pages/operacao/veiculos", () => import("./pages/operacao/veiculos"));
 import { useRole } from "./hooks/use-role";
 import { AuthProvider, useAppUser } from "./lib/auth";
-import { ActiveCustomerProvider } from "./lib/active-customer-context";
+import { ActiveCustomerProvider, useActiveCustomer } from "./lib/active-customer-context";
 import { useOperationProfile } from "./lib/operation-profile";
 import { EVENTOS_LIBERADO, MEMORIA_LIBERADA, PLATAFORMA_LIBERADA } from "./lib/liberacao";
 import { SOMENTE_ARMAZENAGEM, rotaDisponivelNaArmazenagem } from "./lib/somente-armazenagem";
@@ -205,6 +224,8 @@ import { layoutDaRota, type LayoutDaRota } from "./lib/ambientes";
 import { LEGACY_SETTINGS_REDIRECTS } from "./lib/settings-nav";
 import { nomeDaTela } from "./lib/document-title";
 import { abreATela, agendarGuardaDasTelas, telasDoPapel } from "./lib/telas-no-aparelho";
+import { canDecideRequests } from "./lib/permissions";
+import { orderApprovalRequestsQuery } from "./lib/warehouse-ops/order-approval-requests";
 
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -274,7 +295,14 @@ function HomeRedirect() {
   return PLATAFORMA_LIBERADA ? <EntradaPorModulo /> : <RoleHome />;
 }
 
-function RoleGate({
+// A rota já autorizada inicia a mesma consulta que a tela usa enquanto baixa seu JavaScript.
+// O observador acompanha o ciclo da rota, inclusive se a pessoa sair antes de a tela montar.
+function LeituraDaFilaDeAprovacao() {
+  useQuery({ ...orderApprovalRequestsQuery, notifyOnChangeProps: [] });
+  return null;
+}
+
+export function RoleGate({
   appRoles,
   profileRoles,
   path,
@@ -304,13 +332,22 @@ function RoleGate({
     // Uma tela que o modelo de operação do cliente não tem (Eventos no
     // Mobiliário) volta ao começo do portal, mesmo por link direto: o Início,
     // ou Minhas OS para o contrato sem a armazenagem.
+    if (operation.profile?.furnitureEnabled && operation.profile.modules.includes("wms") && path?.startsWith("/portal")) {
+      if (path === "/portal/faturas" && operation.profile.modules.includes("financeiro")) return <>{children}</>;
+      if (!["/portal/estoque", "/portal/obras", "/portal/servicos-estoque"].includes(path)) return <Redirect to="/portal/estoque" />;
+    }
     const allowed = portalModulesFor(operation.profile);
     const portalModule = path ? portalModuleForPath(path) : null;
     if (allowed && portalModule && !allowed.includes(portalModule)) {
       return <Redirect to={inicioDoPortal(operation.profile)} />;
     }
   }
-  return <>{children}</>;
+  return (
+    <>
+      {path === "/pedidos" && canDecideRequests(user?.publicMetadata.role) ? <LeituraDaFilaDeAprovacao /> : null}
+      {children}
+    </>
+  );
 }
 
 type ProtectedRouteConfig = {
@@ -345,6 +382,30 @@ function protectedRoute(
     layout: LAYOUT_DA_ROTA[layoutDaRota(path)],
   };
 }
+
+function TelaDeEstoqueDoPortal() {
+  const { profile } = useOperationProfile();
+  return profile?.furnitureEnabled ? <ClienteMobiliario section="estoque" /> : <ClienteEstoque />;
+}
+
+function TelaDeFaturasDoPortal() {
+  const { profile } = useOperationProfile();
+  return profile?.furnitureEnabled ? <ClienteMobiliario section="faturas" /> : <ClienteFaturas />;
+}
+
+type FurnitureTab = "inventory" | "receiving" | "shipments" | "services" | "administration";
+function warehouseScreen(Legacy: React.ComponentType, tab: FurnitureTab) {
+  return function WarehouseScreenForCustomer() {
+    const { active, isLoading } = useActiveCustomer();
+    if (isLoading) return <CarregandoTela />;
+    return active.profile.furnitureEnabled ? <FurnitureOperations initialTab={tab} /> : <Legacy />;
+  };
+}
+const EstoqueDoClienteAtivo = warehouseScreen(Estoque, "inventory");
+const RecebimentoDoClienteAtivo = warehouseScreen(Receber, "receiving");
+const PedidosDoClienteAtivo = warehouseScreen(Pedidos, "shipments");
+const DevolucoesDoClienteAtivo = warehouseScreen(WmsReturnsPage, "services");
+const EstoquesEAcessos = () => <FurnitureOperations initialTab="administration" />;
 
 function WmsModuleScreen({ module }: { module: WarehouseOpsModuleKey }) {
   // Remonta quando o módulo muda: o estado da bancada não vaza entre filas.
@@ -386,9 +447,9 @@ const PROTECTED_ROUTES: ProtectedRouteConfig[] = [
   protectedRoute("/dashboard", Home),
   protectedRoute("/reports", Reports),
   protectedRoute("/solicitacoes", CustomerRequests),
-  protectedRoute("/wms/receber", Receber),
+  protectedRoute("/wms/receber", RecebimentoDoClienteAtivo),
   protectedRoute("/wms/pedidos", WmsOrdersRedirect),
-  protectedRoute("/pedidos", Pedidos),
+  protectedRoute("/pedidos", PedidosDoClienteAtivo),
   // A lista de separação do pedido para imprimir (separação com caixas, parte 1b).
   protectedRoute("/pedidos/lista", PedidosLista),
   // A bancada do pedido: separar com o progresso salvo (separação com caixas, parte 2).
@@ -410,7 +471,7 @@ const PROTECTED_ROUTES: ProtectedRouteConfig[] = [
   protectedRoute("/wms/picking", WmsOrdersRedirect),
   protectedRoute("/wms/packing", WmsOrdersRedirect),
   protectedRoute("/wms/expedicao", WmsOrdersRedirect),
-  protectedRoute("/wms/devolucoes", WmsReturnsPage),
+  protectedRoute("/wms/devolucoes", DevolucoesDoClienteAtivo),
   protectedRoute("/wms/excecoes", WmsOrdersRedirect),
   protectedRoute("/wms", WmsStockRedirect),
   protectedRoute("/estoque/posicoes", WarehousePositionsPage),
@@ -420,7 +481,10 @@ const PROTECTED_ROUTES: ProtectedRouteConfig[] = [
   ...(MEMORIA_LIBERADA ? [protectedRoute("/estoque/alertas", EstoqueAlertas)] : []),
   protectedRoute("/estoque/mapa/mover", EstoqueMapaMover),
   protectedRoute("/estoque/mapa", WarehouseMapPage),
-  protectedRoute("/estoque", Estoque),
+  protectedRoute("/estoque/gerenciar", GerenciarEstoques),
+  protectedRoute("/estoque/reposicoes", ReposicoesDeEstoque),
+  protectedRoute("/estoque", EstoqueDoClienteAtivo),
+  protectedRoute("/estoque/mobiliario", EstoquesEAcessos),
   protectedRoute("/catalogo", Catalog),
   protectedRoute("/catalogo/saldos", Catalog),
   protectedRoute("/catalogo/mapa", WarehouseMapRedirect),
@@ -450,7 +514,13 @@ const PROTECTED_ROUTES: ProtectedRouteConfig[] = [
   protectedRoute("/configuracoes/cliente", legacySettingsRedirect("/configuracoes/cliente")),
   protectedRoute("/configuracoes/sistema", SettingsSystem),
   protectedRoute("/portal", ClienteInicio),
-  protectedRoute("/portal/estoque", ClienteEstoque),
+  protectedRoute("/portal/estoque/saldos", ClienteSaldosPorLocal),
+  protectedRoute("/portal/estoque/loja", ClienteSaldoDaLoja),
+  protectedRoute("/portal/reposicoes", ClienteReposicoes),
+  protectedRoute("/portal/recebimentos-locais", ClienteRecebimentosLocais),
+  protectedRoute("/portal/estoque", TelaDeEstoqueDoPortal),
+  protectedRoute("/portal/obras", ObrasDoCliente),
+  protectedRoute("/portal/servicos-estoque", ServicosDoEstoque),
   ...(EVENTOS_LIBERADO ? [
     protectedRoute("/portal/eventos", ClienteEventos),
     protectedRoute("/portal/eventos/novo", ClienteEventoNovo),
@@ -466,7 +536,7 @@ const PROTECTED_ROUTES: ProtectedRouteConfig[] = [
   protectedRoute("/portal/servicos", ClienteServicos),
   // O comprovante da OS concluída (parte 4.3d).
   protectedRoute("/portal/servicos/comprovante", ClienteComprovante),
-  protectedRoute("/portal/faturas", ClienteFaturas),
+  protectedRoute("/portal/faturas", TelaDeFaturasDoPortal),
   protectedRoute("/portal/documentos", ClienteDocumentos),
   protectedRoute("/portal/agente/operacional", ClientAgentRedirect),
   protectedRoute("/portal/agente", ClienteAssistente),
@@ -557,7 +627,9 @@ function ProtectedRoute({
               <Layout>
                 <ChunkErrorBoundary titulo={titulo}>
                   <Suspense fallback={<CarregandoTela titulo={titulo} />}>
-                    <Component params={params} />
+                    {rest.path === "/portal/eventos" || rest.path.startsWith("/portal/eventos/") ? (
+                      <PortalStoreEventBoundary><Component params={params} /></PortalStoreEventBoundary>
+                    ) : <Component params={params} />}
                   </Suspense>
                 </ChunkErrorBoundary>
               </Layout>

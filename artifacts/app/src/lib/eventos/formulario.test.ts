@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { edicaoDaNecton, produtosDaNecton } from "@/test/eventos-necton";
 
+import { novaLinhaDoCronograma } from "./cronograma";
 import {
   campoDaMensagem,
   criacaoDoFormulario,
@@ -155,28 +156,47 @@ describe("o que falta antes do envio", () => {
 });
 
 describe("o resumo da edição", () => {
-  it("resumoDaEdicao da Necton: a entrega 28/01 08:30, o retorno 30/01 09:00 e, sem a hora do retorno, 30/01", () => {
+  it("resume o evento e mostra os momentos agendados na ordem da edição", () => {
     const form = formDaNecton();
-    expect(resumoDaEdicao(form, PRODUTOS, "2026-11-27")).toEqual({
+    const resumo = resumoDaEdicao(form, PRODUTOS, "2026-11-27");
+    expect(resumo).toMatchObject({
       nome: "B2B Conference Necton",
       dias: "28 e 29/01/2027",
       local: "Hotel Unique",
       estoque: "100 itens · 2.000 peças",
       coleta: "2.190 produtos",
-      entrega: "28/01 08:30",
-      retorno: "30/01 09:00",
       pedido: "Pedido PED com os 100 itens",
     });
-    const semHora = { ...form, cronograma: form.cronograma.map((linha) => (linha.tipo === "retorno_ao_estoque" ? { ...linha, hora: "" } : linha)) };
-    expect(resumoDaEdicao(semHora, PRODUTOS, "2026-11-27").retorno).toBe("30/01");
+    expect(resumo.cronograma.map(({ nome, quando }) => [nome, quando])).toEqual([
+      ["Coleta no cliente", "28/01 05:00"],
+      ["Entrega no local", "28/01 08:30"],
+      ["Montagem", "28/01 10:00 às 19:00"],
+      ["Evento", "29/01 08:00 às 20:00"],
+      ["Desmontagem e coleta", "29/01 20:00"],
+      ["Retorno ao estoque Dutelog", "30/01 09:00"],
+      ["Entrega de volta no cliente", "02/02 10:00"],
+    ]);
+  });
+
+  it("acompanha etapas personalizadas, inclusive com o mesmo nome, assim que a data está completa", () => {
+    const primeiro = { ...novaLinhaDoCronograma("outro"), rotulo: "Ensaio", data: "2027-01-27" };
+    const segundo = { ...novaLinhaDoCronograma("outro"), rotulo: "Ensaio", data: "2027-01-28", ate: "16:00" };
+    const semDia = { ...novaLinhaDoCronograma("evento"), data: "29/01" };
+    const form = { ...formularioVazio(), cronograma: [segundo, semDia, primeiro] };
+    expect(resumoDaEdicao(form, [], "2026-11-27").cronograma).toEqual([
+      { chave: segundo.chave, nome: "Ensaio", quando: "28/01 até 16:00" },
+      { chave: primeiro.chave, nome: "Ensaio", quando: "27/01" },
+    ]);
+  });
+
+  it("começa com o cronograma vazio", () => {
     expect(resumoDaEdicao(formularioVazio(), [], "2026-11-27")).toEqual({
       nome: "",
       dias: null,
       local: null,
       estoque: "0 itens · 0 peças",
       coleta: null,
-      entrega: null,
-      retorno: null,
+      cronograma: [],
       pedido: null,
     });
   });

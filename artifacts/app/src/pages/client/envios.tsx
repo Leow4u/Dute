@@ -2,6 +2,7 @@ import { diaIsoValido, erroQuantidadeDeEnvio, hojeNoPortal, quantidadeDeEnvioVal
 import { problemaDaData } from "@/lib/portal/data-do-campo";
 import { CampoData } from "@/components/portal/campo-data";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { useLocation, useSearch } from "wouter";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ClipboardPaste, FileText, Paperclip, Plus, RotateCw, Sparkles, X } from "lucide-react";
@@ -30,9 +31,10 @@ import {
   type InvoiceReading,
   type ShipmentView,
 } from "@/lib/shipments";
-import { takeDraft, type ShipmentDraft } from "@/lib/agent-draft";
+import { draftScope, takeDraft, type ShipmentDraft } from "@/lib/agent-draft";
 import { envioDoPedido, type EnvioDoPedido } from "@/lib/client-cart";
 import { ATTACHMENT_LIMIT_HINT, isAcceptedAttachment, prepareAttachment, uploadAttachment } from "@/lib/shipment-files";
+import { usePortalStock, type PortalStock } from "@/lib/portal/stock-context";
 import { cn } from "@/lib/utils";
 
 import { ConfirmacaoNaLinha } from "./confirmacao-na-linha";
@@ -62,21 +64,32 @@ import {
 const integer = new Intl.NumberFormat("pt-BR");
 
 export function ClienteEnvios() {
+  const { stock, loading, error } = usePortalStock();
+  if (!stock) return (
+    <Page title="Envios para a Dutelog" subtitle={loading ? "Consultando os estoques liberados…" : error?.message || "Nenhum estoque liberado. Fale com o responsável pelo seu acesso."} action={null}>
+      {null}
+    </Page>
+  );
+  return <EnviosDoEstoque key={stock.id} stock={stock} />;
+}
+
+function EnviosDoEstoque({ stock }: { stock: PortalStock }) {
+  const { accessKey } = usePortalStock();
   const [, navigate] = useLocation();
   const wantsDraft = new URLSearchParams(useSearch()).get("rascunho") === "1";
   // Rascunho do Agent Dute: abre o aviso já preenchido; quem envia é a pessoa.
-  const [initial] = useState(() => (wantsDraft ? takeDraft("envio") : null));
+  const [initial] = useState(() => (wantsDraft ? takeDraft("envio", undefined, draftScope(accessKey, stock.id)) : null));
   const [creating, setCreating] = useState(Boolean(initial));
   useEffect(() => {
     if (wantsDraft) navigate("/portal/recebimentos", { replace: true });
   }, [wantsDraft, navigate]);
   return (
-    <ClientDataBoundary titulo={creating ? "Avisar um envio" : "Envios para a Dutelog"}>
+    <ClientDataBoundary stockId={stock.id} titulo={creating ? "Avisar um envio" : "Envios para a Dutelog"}>
       {(overview) =>
         creating ? (
-          <ShipmentForm overview={overview} initial={initial} onClose={() => setCreating(false)} />
+          <ShipmentForm stock={stock} overview={overview} initial={initial} onClose={() => setCreating(false)} />
         ) : (
-          <ShipmentList overview={overview} onCreate={() => setCreating(true)} />
+          <ShipmentList stock={stock} overview={overview} onCreate={() => setCreating(true)} />
         )
       }
     </ClientDataBoundary>
@@ -96,12 +109,12 @@ function Page({ title, subtitle, action, children }: { title: string; subtitle: 
 
 // ------------------------------------------------------------------ lista
 
-function ShipmentList({ overview, onCreate }: { overview: ClientOverview; onCreate: () => void }) {
+function ShipmentList({ stock, overview, onCreate }: { stock: PortalStock; overview: ClientOverview; onCreate: () => void }) {
   const { onTheWay, history } = splitShipments(getRequests(overview) as Record<string, unknown>[]);
   return (
     <Page
       title="Envios para a Dutelog"
-      subtitle="Mercadoria que o seu fornecedor vai entregar no armazém da Dutelog. Avise para a equipe se programar."
+      subtitle={`Estoque de destino: ${stock.name}`}
       action={
         <Button type="button" className="rounded-xl" onClick={onCreate}>
           <Plus className="h-4 w-4" />
@@ -294,7 +307,7 @@ function catalogIndex(items: InventoryItem[]) {
   return byCode;
 }
 
-function ShipmentForm({ overview, initial, onClose }: { overview: ClientOverview; initial?: ShipmentDraft | null; onClose: () => void }) {
+function ShipmentForm({ stock, overview, initial, onClose }: { stock: PortalStock; overview: ClientOverview; initial?: ShipmentDraft | null; onClose: () => void }) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [supplier, setSupplier] = useState(initial?.fornecedor ?? "");
@@ -363,7 +376,7 @@ function ShipmentForm({ overview, initial, onClose }: { overview: ClientOverview
       const attachments: ClientRequestAttachment[] = [...anexosDoCartao];
       for (const [index, file] of files.entries()) {
         setProgress(`Enviando anexo ${index + 1} de ${files.length}…`);
-        const attachment = uploaded.current.get(file) ?? (await uploadAttachment(file, draftId));
+        const attachment = uploaded.current.get(file) ?? (await uploadAttachment(file, draftId, stock.id));
         uploaded.current.set(file, attachment);
         attachments.push(attachment);
       }
@@ -372,6 +385,7 @@ function ShipmentForm({ overview, initial, onClose }: { overview: ClientOverview
         // O aviso que saiu de um cartão do Agent Dute vai ligado a ele: uma vez só por mensagem.
         ...(initial?.mensagem ? { agent_message_id: initial.mensagem } : {}),
         type: "recebimento",
+        stock_id: stock.id,
         priority: "normal",
         title: `Envio de ${supplier.trim()}`,
         description: notes.trim() || "Envio de fornecedor avisado pelo cliente.",
@@ -413,15 +427,19 @@ function ShipmentForm({ overview, initial, onClose }: { overview: ClientOverview
     },
   });
 
+  const [indo, setIndo] = useState(false);
   function submit() {
     // A nota em leitura ainda vai preencher o aviso, e o arquivo dela ainda sobe: o aviso espera (parte 13f).
-    if (send.isPending || reading || preparing) return;
+    if (send.isPending || indo || reading || preparing) return;
     setTentouEnviar(true);
     if (!supplier.trim() || problemaDaData(arrival, hojeNoPortal()) || !filled.length || filled.some(linhaInvalida) || duplicates.size) {
-      requestAnimationFrame(() => document.querySelector<HTMLInputElement>('#aviso-fornecedor[aria-invalid="true"], #aviso-chegada[aria-invalid="true"], [data-linha-do-aviso] input[aria-invalid="true"]')?.focus());
+      const campo = document.querySelector<HTMLElement>('#aviso-fornecedor[aria-invalid="true"], #aviso-chegada[aria-invalid="true"], [data-linha-do-aviso] input[aria-invalid="true"]');
+      campo?.focus();
+      campo?.scrollIntoView?.({ block: "center" });
       return;
     }
-    send.mutate();
+    flushSync(() => setIndo(true));
+    send.mutate(undefined, { onSettled: () => setIndo(false) });
   }
 
   async function addFiles(list: FileList | null) {
@@ -488,12 +506,12 @@ function ShipmentForm({ overview, initial, onClose }: { overview: ClientOverview
     if (!customerCode) return;
     setReading(true);
     try {
-      const attachment = uploaded.current.get(file) ?? (await uploadAttachment(file, draftId));
+      const attachment = uploaded.current.get(file) ?? (await uploadAttachment(file, draftId, stock.id));
       uploaded.current.set(file, attachment);
       const response = await fetch("/api/client/shipments/read-invoice", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ storage_path: attachment.storage_path, content_type: file.type }),
+        body: JSON.stringify({ storage_path: attachment.storage_path, content_type: file.type, stock_id: stock.id }),
       });
       const payload = (await response.json().catch(() => null)) as (InvoiceReading & { message?: string }) | null;
       if (!response.ok || !payload) throw new Error(payload?.message || "Não consegui ler a nota agora.");
@@ -534,7 +552,7 @@ function ShipmentForm({ overview, initial, onClose }: { overview: ClientOverview
   return (
     <Page
       title="Avisar um envio"
-      subtitle="Preencha o que souber e envie. A Dutelog confirma e se programa para a chegada."
+      subtitle={`Estoque de destino: ${stock.name}`}
       action={
         // Com o aviso indo para a Dutelog, o Cancelar fica travado no código, nunca disabled (parte 13f).
         <DialogCancelar variant="outline" className="rounded-xl" ocupado={busy} onClick={onClose}>
@@ -616,7 +634,7 @@ function ShipmentForm({ overview, initial, onClose }: { overview: ClientOverview
           <section className="rounded-lg border border-border bg-card p-5">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-semibold">Itens</h2>
-              <div className="flex gap-2">
+              <div className="flex min-w-0 flex-wrap gap-2">
                 <Button type="button" variant="outline" size="sm" className="rounded-lg" onClick={() => setPasting(true)}>
                   <ClipboardPaste className="h-4 w-4" />
                   Colar da planilha
@@ -730,18 +748,20 @@ function ShipmentForm({ overview, initial, onClose }: { overview: ClientOverview
             {newProducts ? <SummaryRow label="Produtos novos" value={integer.format(newProducts)} /> : null}
             {pendingCodes ? <SummaryRow label="Código a definir" value={integer.format(pendingCodes)} /> : null}
           </dl>
-          {/* O gerúndio de cada passo aos 300 ms, sem desabilitar; travado enquanto a nota é lida (parte 13f). */}
-          {send.isError ? (
-            <p role="alert" className="mt-3 rounded-lg bg-destructive-soft px-3 py-2 text-sm text-destructive-soft-foreground">
-              {send.error.message || "Não foi possível enviar o aviso. Tente de novo."}
-            </p>
-          ) : null}
+          <div className="mt-3 min-h-5">
+            {send.isError ? (
+              <p role="alert" className="rounded-lg bg-destructive-soft px-3 py-2 text-sm text-destructive-soft-foreground">
+                {send.error.message || "Não foi possível enviar o aviso. Tente de novo."}
+              </p>
+            ) : null}
+          </div>
           <BotaoDeAcao
             className="mt-4 w-full rounded-xl"
-            estado={busy ? "andamento" : "repouso"}
+            naHora
+            estado={indo || busy ? "andamento" : "repouso"}
             rotulo="Enviar aviso"
-            andamento={progress ?? "Enviando o aviso…"}
-            bloqueado={!busy && (vazio || reading || preparing)}
+            andamento={progress ?? "Enviando…"}
+            bloqueado={!indo && !busy && (reading || preparing)}
             onClick={submit}
           />
           <p className="mt-3 text-xs leading-5 text-muted-foreground">
@@ -1000,7 +1020,7 @@ function InvoiceReview({
   const title = [reading.supplier, reading.invoice_number && `NF ${reading.invoice_number}`].filter(Boolean).join(" · ");
   return (
     <Dialog open onOpenChange={(open) => (open ? null : onCancel())}>
-      <DialogContent className="max-h-[90vh] overflow-hidden sm:max-w-[860px]">
+      <DialogContent className="max-h-[90dvh] overflow-hidden sm:max-w-[860px]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Sparkles className="h-5 w-5 text-agent-accent" />
@@ -1011,7 +1031,7 @@ function InvoiceReview({
             {draft.length} {draft.length === 1 ? "item" : "itens"}. Confira a quantidade e, se souber, o código do item. Sem código, a Dutelog define na conferência pela etiqueta. A leitura automática pode errar.
           </DialogDescription>
         </DialogHeader>
-        <div className="max-h-[52vh] overflow-y-auto rounded-xl border border-border">
+        <div className="max-h-[52dvh] overflow-y-auto rounded-xl border border-border">
           <table className="w-full text-sm">
             <thead className="sticky top-0 bg-muted/60 text-xs text-muted-foreground">
               <tr>
