@@ -133,15 +133,15 @@ export default function SignInPage() {
           bloqueado={Boolean(firebaseConfigError)}
         />
       </form>
-      <div className="mt-5 flex items-center justify-between border-t border-[var(--auth-line)] pt-4 text-sm">
+      <div className="mt-5 flex flex-nowrap items-center justify-between gap-3 border-t border-[var(--auth-line)] pt-4 text-sm">
         <button
           type="button"
-          className="inline-flex min-h-11 items-center font-medium text-[var(--auth-accent)] transition-opacity hover:opacity-80"
+          className="inline-flex min-h-11 shrink-0 items-center whitespace-nowrap font-medium text-[var(--auth-accent)] transition-opacity hover:opacity-80"
           onClick={resetPassword}
         >
           Esqueci minha senha
         </button>
-        <span className="text-[var(--auth-muted)]" title="Contas criadas apenas com link de convite">
+        <span className="shrink-0 whitespace-nowrap text-[var(--auth-muted)]" title="Contas criadas apenas com link de convite">
           Acesso por convite
         </span>
       </div>

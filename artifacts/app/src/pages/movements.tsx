@@ -301,7 +301,7 @@ export default function Movements({ embedded = false, stockId }: { embedded?: bo
                     const produto = produtoDoMovimento(mov);
                     const motivo = motivoDoMovimento(mov);
                     return (
-                      <tr key={mov.id} className="border-b border-border/40 last:border-0 hover:bg-muted/60">
+                      <tr key={mov.id} className="border-b border-border/40 last:border-0">
                         <td className="whitespace-nowrap px-5 py-3 text-muted-foreground">
                           {formatarDataInterna(mov.data, "data-hora") ?? "—"}
                         </td>

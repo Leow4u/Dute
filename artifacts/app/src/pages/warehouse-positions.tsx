@@ -281,6 +281,7 @@ export default function WarehousePositionsPage() {
   const [zoneFilter, setZoneFilter] = useState(ALL);
   const [statusFilter, setStatusFilter] = useState(ALL);
   const [search, setSearch] = useState("");
+  const [filtrosAbertos, setFiltrosAbertos] = useState(false);
 
   const [editing, setEditing] = useState<WarehousePosition | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
@@ -499,63 +500,75 @@ export default function WarehousePositionsPage() {
       {!loading && !falhou && !empty ? (
         <div className="grid grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1fr)_320px]">
           <section className="overflow-hidden rounded-lg border border-border bg-card">
-            <div className="flex flex-col gap-3 border-b border-border/60 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-end">
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <Label htmlFor="positions-search">Buscar</Label>
-                <Input
-                  id="positions-search"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Código, ex.: B-05"
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="positions-aisle">Rua</Label>
-                <Select value={aisleFilter} onValueChange={setAisleFilter}>
-                  <SelectTrigger id="positions-aisle" className="w-full sm:w-32">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={ALL}>Todas</SelectItem>
-                    {aisles.map((aisle) => (
-                      <SelectItem key={aisle} value={aisle}>
-                        Rua {aisle}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="positions-zone">Zona</Label>
-                <Select value={zoneFilter} onValueChange={setZoneFilter}>
-                  <SelectTrigger id="positions-zone" className="w-full sm:w-44">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={ALL}>Todas</SelectItem>
-                    {zones.map((zone) => (
-                      <SelectItem key={zone.customer_code ?? NO_CUSTOMER} value={zone.customer_code ?? NO_CUSTOMER}>
-                        {zone.customer_code ?? "Sem cliente (livres)"}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="positions-status">Situação</Label>
-                <Select value={statusFilter} onValueChange={setStatusFilter}>
-                  <SelectTrigger id="positions-status" className="w-full sm:w-40">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={ALL}>Todas</SelectItem>
-                    {(Object.keys(POSITION_STATUS_LABELS) as PositionStatus[]).map((status) => (
-                      <SelectItem key={status} value={status}>
-                        {POSITION_STATUS_LABELS[status]}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+            <div className="border-b border-border/60 px-4 py-3">
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11 w-full justify-start md:hidden"
+                aria-expanded={filtrosAbertos}
+                aria-controls="filtros-posicoes"
+                onClick={() => setFiltrosAbertos((aberto) => !aberto)}
+              >
+                Filtros
+              </Button>
+              <div id="filtros-posicoes" className={cn("flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end", filtrosAbertos ? "mt-3 md:mt-0" : "max-md:hidden")}>
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <Label htmlFor="positions-search">Buscar</Label>
+                  <Input
+                    id="positions-search"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    placeholder="Código, ex.: B-05"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="positions-aisle">Rua</Label>
+                  <Select value={aisleFilter} onValueChange={setAisleFilter}>
+                    <SelectTrigger id="positions-aisle" className="w-full sm:w-32">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ALL}>Todas</SelectItem>
+                      {aisles.map((aisle) => (
+                        <SelectItem key={aisle} value={aisle}>
+                          Rua {aisle}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="positions-zone">Zona</Label>
+                  <Select value={zoneFilter} onValueChange={setZoneFilter}>
+                    <SelectTrigger id="positions-zone" className="w-full sm:w-44">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ALL}>Todas</SelectItem>
+                      {zones.map((zone) => (
+                        <SelectItem key={zone.customer_code ?? NO_CUSTOMER} value={zone.customer_code ?? NO_CUSTOMER}>
+                          {zone.customer_code ?? "Sem cliente (livres)"}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="positions-status">Situação</Label>
+                  <Select value={statusFilter} onValueChange={setStatusFilter}>
+                    <SelectTrigger id="positions-status" className="w-full sm:w-40">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ALL}>Todas</SelectItem>
+                      {(Object.keys(POSITION_STATUS_LABELS) as PositionStatus[]).map((status) => (
+                        <SelectItem key={status} value={status}>
+                          {POSITION_STATUS_LABELS[status]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
             </div>
             <div className="@container/posicoes">

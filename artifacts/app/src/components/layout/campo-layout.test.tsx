@@ -127,6 +127,7 @@ describe("o aviso da fila do campo", () => {
     expect(faixa()).toBeNull();
     await act(async () => vi.advanceTimersByTime(40));
     expect(faixa()).toBe("Enviando · 1 registro guardado");
+    expect(document.querySelector("[data-aviso-da-fila]")?.className).toContain("fixed");
     expect(gira()).toBe(true);
     expect(fala()).toBe("Enviando os registros guardados");
     await act(async () => vi.advanceTimersByTime(2_000));

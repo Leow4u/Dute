@@ -467,7 +467,7 @@ function EstoqueDoCliente({ initialStockId }: { initialStockId: string }) {
 
           {!desktop ? (
             <Sheet open={Boolean(selected)} onOpenChange={(open) => !open && recolher()}>
-              <SheetContent side="bottom" className="max-h-[88dvh] overflow-y-auto rounded-t-lg p-0">
+              <SheetContent side="bottom" className="max-h-[88dvh] overflow-x-hidden overflow-y-auto rounded-t-lg p-0">
                 <SheetHeader className="sr-only">
                   <SheetTitle>{selected?.name ?? "Item"}</SheetTitle>
                   <SheetDescription>Ficha do item</SheetDescription>
@@ -679,7 +679,7 @@ export function ItemList({
               type="button"
               onClick={() => onSelect(item)}
               className={cn(
-                "grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/40 md:grid-cols-[minmax(0,1fr)_200px_64px_84px]",
+                "grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/40 active:bg-muted/70 md:grid-cols-[minmax(0,1fr)_200px_64px_84px]",
                 selectedKey === item.key && "bg-info-soft/60",
               )}
             >
@@ -810,8 +810,8 @@ export function BotaoRecolherFicha({ travado, onRecolher }: { travado: boolean; 
       aria-label="Recolher ficha"
       aria-disabled={travado || undefined}
       title="Recolher (Esc)"
-      className={cn(
-        "absolute right-3 top-3 z-10 grid h-8 w-8 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+        className={cn(
+        "absolute right-3 top-3 z-10 grid size-11 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
         travado && "opacity-45 hover:bg-transparent hover:text-muted-foreground",
       )}
     >
@@ -984,8 +984,8 @@ export function ItemCard({
   const rows = movements.data?.items ?? [];
 
   return (
-    <div className="flex flex-col">
-      <div className="flex gap-4 border-b border-border/60 p-5">
+    <div className="flex min-w-0 max-w-full flex-col">
+      <div className="flex min-w-0 flex-col gap-4 border-b border-border/60 p-5 sm:flex-row">
         <div className="flex flex-col gap-1.5">
           {photo ? (
             <img src={photo} alt={item.name} className="size-24 rounded-2xl bg-muted object-cover" />
@@ -993,14 +993,15 @@ export function ItemCard({
             <Thumb item={item} size="lg" fotosLidas={fotosLidas} />
           )}
           {item.photos.length > 1 ? (
-            <div className="flex max-w-24 flex-wrap gap-1">
+            <div className="flex max-w-full flex-wrap gap-1">
               {item.photos.map((url, index) => (
                 <button
                   key={url}
                   type="button"
                   onClick={() => setPhotoIndex(index)}
+                  aria-label={`Foto ${index + 1}`}
                   className={cn(
-                    "size-7 overflow-hidden rounded-md border",
+                    "size-11 overflow-hidden rounded-md border",
                     index === photoIndex ? "border-primary" : "border-transparent opacity-70",
                   )}
                 >

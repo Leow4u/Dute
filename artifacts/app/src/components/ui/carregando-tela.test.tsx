@@ -166,7 +166,7 @@ describe("CarregandoTela", () => {
     expect(tela().textContent).toBe("Abrindo Estoque…Demorando mais que o normalTentar de novo");
     expect(anuncio()).toBe("Demorando mais que o normal");
     const botao = tela().querySelector("button")!;
-    expect(botao.className).toContain("min-h-11");
+    expect(botao.className).toContain("min-h-14");
     act(() => botao.click());
     expect(tentar).toHaveBeenCalledTimes(1);
   });
@@ -181,7 +181,7 @@ describe("CarregandoTela", () => {
     expect(alerta.textContent).toBe("Sem resposta do servidor.Tentar de novo");
     expect(indicador()).toBeNull();
     // O alvo de 44 px no "Tentar de novo".
-    expect(tela().className).toContain("[&_button]:min-h-11");
+    expect(tela().className).toContain("[&_button]:min-h-14");
     act(() => alerta.querySelector("button")!.click());
     expect(tentar).toHaveBeenCalledTimes(1);
   });

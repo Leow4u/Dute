@@ -416,6 +416,7 @@ export default function Receber() {
         estado={<LinhaDeEstado id={idDaLinha} leitura={leiturasDaLista} objeto="chegadas" pedidaPelaPessoa={atualizarLista.voltando || trocandoDeCliente} resumo={resumo} />}
         actions={
           <>
+            <div className="max-w-full overflow-x-auto px-1">
             <Segmented<"open" | "done" | "cancelled">
               value={view}
               onChange={(next) => {
@@ -424,13 +425,14 @@ export default function Receber() {
                 setSelectedNoticeId(null);
               }}
               aria-label="Situação das chegadas"
-              cheioNoCelular
+              className="w-max"
               options={[
                 { value: "open", label: "Em aberto", count: lendo ? null : semAListaNaTela || clienteFalhou ? "falhou" : openCount },
                 { value: "done", label: "Recebidos" },
                 { value: "cancelled", label: "Cancelados" },
               ]}
             />
+            </div>
             {operador ? (
               <Button
                 type="button"

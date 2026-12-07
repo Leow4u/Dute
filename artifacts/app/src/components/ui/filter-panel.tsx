@@ -105,19 +105,24 @@ function FilterSheetPanel({
 }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="bottom" className="max-h-[85dvh] overflow-y-auto rounded-t-xl bg-card">
-        <SheetHeader className="text-left">
-          <SheetTitle>Filtros</SheetTitle>
-          <SheetDescription className="sr-only">Escolha o que mostrar na lista.</SheetDescription>
-        </SheetHeader>
-        <div className="mt-4 flex flex-col gap-5">{children}</div>
-        <div className="mt-6 flex gap-2">
+      <SheetContent side="bottom" className="flex max-h-[85dvh] flex-col overflow-hidden rounded-t-xl bg-card p-0">
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-6">
+          <SheetHeader className="text-left">
+            <SheetTitle>Filtros</SheetTitle>
+            <SheetDescription className="sr-only">Escolha o que mostrar na lista.</SheetDescription>
+          </SheetHeader>
+          <div className="mt-4 flex flex-col gap-5 pb-4">{children}</div>
+        </div>
+        <div
+          className="flex gap-2 border-t border-border bg-card px-6 pt-3"
+          style={{ paddingBottom: "calc(0.75rem + env(safe-area-inset-bottom))" }}
+        >
           {onClear ? (
-            <Button type="button" variant="outline" onClick={onClear}>
+            <Button type="button" variant="outline" className="min-h-11" onClick={onClear}>
               Limpar
             </Button>
           ) : null}
-          <Button type="button" className="flex-1" onClick={() => onOpenChange(false)}>
+          <Button type="button" className="min-h-11 flex-1" onClick={() => onOpenChange(false)}>
             Ver resultados
           </Button>
         </div>

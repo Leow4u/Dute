@@ -526,11 +526,11 @@ function Volumes({
               return (
                 <li key={volume.id} className="flex items-center gap-3 border-t border-border/60 px-4 py-2.5 first:border-t-0">
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-bold text-foreground">{nomeDoVolume(volume.numero)}</p>
-                    <p className="text-xs text-muted-foreground">{textoDoVolume(volume)}</p>
+                    <p className="break-words text-sm font-bold text-foreground">{nomeDoVolume(volume.numero)}</p>
+                    <p className="break-words text-xs text-muted-foreground">{textoDoVolume(volume)}</p>
                   </div>
                   {href ? (
-                    <Button asChild variant="outline" size="sm">
+                    <Button asChild variant="outline" size="sm" className="min-h-11 shrink-0">
                       <Link href={href} aria-label={`Etiqueta do volume ${volume.numero}`}>
                         Etiqueta
                       </Link>
