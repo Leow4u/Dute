@@ -74,9 +74,12 @@ async function inspect(tx, db, actor, digest) {
   const linked = settings.destination_stock_id === target.id && incoming.get("stock_id") === sourceID;
   assert.ok(linked || (settings.destination_stock_id === null && !incoming.exists),
     "Existe um vínculo divergente. Confira o depósito antes de continuar.");
-  const [store, local] = await Promise.all([
+  const historyCollections = ["local_replenishments", "local_issues", "local_balances", "local_receipts", "local_policies"];
+  const [store, local, own, history] = await Promise.all([
     accessAt(tx, db, actor, sourceID, registry),
     accessAt(tx, db, actor, target.id, registry),
+    depot.localDepotSettings(tx, db, customer, target.id),
+    Promise.all(historyCollections.map(name => tx.get(target.ref.collection(name).limit(1)))),
   ]);
   if (linked) {
     assert.equal(store.telas_do_deposito, false, "O depósito ainda aparece no STORE.");
@@ -88,7 +91,18 @@ async function inspect(tx, db, actor, digest) {
     destinationID: target.id,
     linked,
     grantsHash: hash(JSON.stringify([grants, settings.operator_ids, settings.connection_manager_ids])),
-    report: { vinculado: linked, destino: target.id, STORE: store, LOCAL: local },
+    report: {
+      vinculado: linked, destino: target.id, STORE: store, LOCAL: local,
+      cadastro_do_local: {
+        deposito_habilitado: own.enabled,
+        abastece_outro_estoque: Boolean(own.destination_stock_id),
+        operadores_cadastrados: own.operator_ids.length,
+        operadores_exclusivos_do_local: own.operator_ids.filter(uid => !settings.operator_ids.includes(uid)).length,
+        uf_local: own.destination_state,
+        uf_store: settings.destination_state,
+        historico: historyCollections.filter((_, index) => !history[index].empty),
+      },
+    },
   };
 }
 
