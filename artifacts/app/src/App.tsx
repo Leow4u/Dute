@@ -5,7 +5,7 @@ import {
   Router as WouterRouter,
   Redirect,
 } from "wouter";
-import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
+import { QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -220,6 +220,8 @@ import { layoutDaRota, type LayoutDaRota } from "./lib/ambientes";
 import { LEGACY_SETTINGS_REDIRECTS } from "./lib/settings-nav";
 import { nomeDaTela } from "./lib/document-title";
 import { abreATela, agendarGuardaDasTelas, telasDoPapel } from "./lib/telas-no-aparelho";
+import { canDecideRequests } from "./lib/permissions";
+import { orderApprovalRequestsQuery } from "./lib/warehouse-ops/order-approval-requests";
 
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -289,7 +291,14 @@ function HomeRedirect() {
   return PLATAFORMA_LIBERADA ? <EntradaPorModulo /> : <RoleHome />;
 }
 
-function RoleGate({
+// A rota já autorizada inicia a mesma consulta que a tela usa enquanto baixa seu JavaScript.
+// O observador acompanha o ciclo da rota, inclusive se a pessoa sair antes de a tela montar.
+function LeituraDaFilaDeAprovacao() {
+  useQuery({ ...orderApprovalRequestsQuery, notifyOnChangeProps: [] });
+  return null;
+}
+
+export function RoleGate({
   appRoles,
   profileRoles,
   path,
@@ -325,7 +334,12 @@ function RoleGate({
       return <Redirect to={inicioDoPortal(operation.profile)} />;
     }
   }
-  return <>{children}</>;
+  return (
+    <>
+      {path === "/pedidos" && canDecideRequests(user?.publicMetadata.role) ? <LeituraDaFilaDeAprovacao /> : null}
+      {children}
+    </>
+  );
 }
 
 type ProtectedRouteConfig = {

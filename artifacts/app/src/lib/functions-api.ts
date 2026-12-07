@@ -60,7 +60,10 @@ function mutationPayload(
   };
 }
 
-export function functionRoute(pathname: string, method: string): FunctionRoute | null {
+export function functionRoute(pathname: string, method: string, search?: URLSearchParams): FunctionRoute | null {
+  if (method === "GET" && pathname === "/api/customer-requests" && search?.get("view") === "orders") {
+    return { name: "getOrderApprovalQueue", payload: async () => ({}) };
+  }
   if (method === "GET" && (pathname === "/api/client/local-depot" || pathname === "/api/client/local-shop-balances")) {
     return {
       name: pathname.endsWith("/local-depot") ? "getLocalDepot" : "getLocalShopBalances",
@@ -1058,9 +1061,10 @@ export async function callFunctionsApi(
   pathname: string,
   method: string,
   init?: RequestInit,
+  search?: URLSearchParams,
 ) {
   if (!firebaseApp) return null;
-  const route = functionRoute(pathname, method);
+  const route = functionRoute(pathname, method, search);
   if (!route) return null;
   // Sem rede, a ação é recusada na hora, sem chegar a sair
   // (docs/plataforma/diagnostico-carregamento.md, decisão 1 do celular).

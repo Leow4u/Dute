@@ -3,6 +3,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CABECALHO_DO_CLIENTE } from "./active-customer";
 import { functionRoute } from "./functions-api";
 
+describe("saldo na fila de aprovação", () => {
+  it("apenas a janela de Pedidos é atendida pela callable", async () => {
+    const path = "/api/customer-requests";
+    const route = functionRoute(path, "GET", new URLSearchParams({ view: "orders" }));
+    expect(route?.name).toBe("getOrderApprovalQueue");
+    expect(await route?.payload(path)).toEqual({});
+    expect(functionRoute(path, "GET", new URLSearchParams({ limit: "200" }))).toBeNull();
+    expect(functionRoute(path, "POST", new URLSearchParams({ view: "orders" }))).toBeNull();
+  });
+});
+
 describe("reenvio de convite", () => {
   it("agenda pelo acesso administrado com recibo e sem campos de acesso alteráveis", async () => {
     const path = "/api/invites/token-do-convite/resend";

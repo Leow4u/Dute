@@ -3152,7 +3152,7 @@ async function route(
           params,
           hardCap: routeConfig.hardCap,
           requireIndexedRead: stockItems || routeConfig.requireIndexedRead,
-          skipTotalCount: stockItems,
+          skipTotalCount: stockItems || (routeConfig.name === collectionNames.customerRequests && searchParams.get("view") === "orders"),
         });
 
       // O prospect do Comercial mora em `customers` mas não é cliente do WMS:
@@ -3449,6 +3449,7 @@ export function installCloudApi() {
         url.pathname,
         method,
         init,
+        url.searchParams,
       );
       if (functionsResponse) return functionsResponse;
 
