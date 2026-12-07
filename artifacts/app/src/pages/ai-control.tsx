@@ -1,3 +1,4 @@
+import { formatarDataInterna } from "@/lib/data-interna";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -246,10 +247,6 @@ const moneyFormatter = new Intl.NumberFormat("pt-BR", {
 });
 
 const numberFormatter = new Intl.NumberFormat("pt-BR");
-const dateFormatter = new Intl.DateTimeFormat("pt-BR", {
-  dateStyle: "short",
-  timeStyle: "short",
-});
 const completedWmsStatuses = new Set([
   "completed",
   "delivered",
@@ -277,10 +274,7 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 function formatDate(value?: string | null) {
-  if (!value) return "Sem data";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "Sem data";
-  return dateFormatter.format(date);
+  return formatarDataInterna(value, "data-hora") ?? "Sem data";
 }
 
 function notificationStatusLabel(status?: string | null) {
@@ -1838,10 +1832,7 @@ export default function AiControl() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">Painel do Agent Dute</h1>
-          <p className="mt-1 text-sm text-muted-foreground">O que o agente observou e sugere; nada aqui executa sozinho.</p>
-        </div>
+        <h1 className="min-w-0 text-2xl font-semibold tracking-tight text-foreground">Painel do Agent Dute</h1>
         <div className="flex flex-wrap items-center gap-2">
           <Badge
             variant="outline"

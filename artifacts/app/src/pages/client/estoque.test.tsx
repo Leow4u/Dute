@@ -11,6 +11,7 @@ import { textosDaTela, textosForaDaLista } from "@/test/textos";
 import {
   ActiveFilterChips,
   CartPanel,
+  EmptyStockState,
   FamilyCard,
   MarketplaceToolbar,
   ProductDetailPanel,
@@ -46,6 +47,12 @@ function renderCart(outboundBlocked: boolean, cartKey = "") {
 }
 
 describe("pedido do portal durante a abertura", () => {
+  it("o estoque novo vazio mostra que aguarda material para receber", () => {
+    const html = renderToStaticMarkup(<EmptyStockState opening={false} stockName="INSTITUCIONAL" onNotifyDelivery={() => undefined} />);
+    expect(html).toContain("O estoque INSTITUCIONAL ainda está vazio");
+    expect(html).not.toContain("Inventário inicial em andamento");
+  });
+
   it("mostra a faixa uma vez, sem repetir o aviso embaixo do botão", () => {
     const html = renderCart(true);
     expect(html.match(/Inventário inicial em andamento/g)).toHaveLength(1);
@@ -391,12 +398,12 @@ describe("em recebimento no estoque do portal (parte 7d)", () => {
 
   it("o detalhe do produto só chegando: o em recebimento com o valor, nada para pedir e o aviso sem reposição; textos e axe", async () => {
     const html = detalhe(polo);
-    expect([fato(html, "Disponível para pedido"), fato(html, "Em recebimento"), fato(html, "Total físico")]).toEqual(["0", "24", "24"]);
+    expect([fato(html, "Disponível em estoque"), fato(html, "Em recebimento"), fato(html, "Total físico")]).toEqual(["0", "24", "24"]);
     expect(html).toContain("Há peças deste produto em recebimento na Dutelog: entram no disponível para pedido depois da guarda.");
     expect(html).not.toContain(DICA_DE_REPOSICAO);
     expect(textosDaTela(html)).toEqual([
       "Detalhe do produto", "PO", "Polo", "A.01.0806.005.GG", "Camisa polo manga longa · GG", "Em recebimento",
-      "Disponível para pedido", "0", "No pedido", "24", "Total físico",
+      "Disponível em estoque", "0", "No carrinho", "24", "Total físico",
       "Há peças deste produto em recebimento na Dutelog: entram no disponível para pedido depois da guarda.",
       "Avisar reposição", "Avisando…", "Avisado", "Conferir", "Arquivar", "Arquivando…", "Arquivado",
     ]);
@@ -405,7 +412,7 @@ describe("em recebimento no estoque do portal (parte 7d)", () => {
 
   it("o detalhe com prateleira e peça chegando: o disponível só da prateleira, o em recebimento à parte e, com saldo, sem aviso", () => {
     const html = detalhe(misto);
-    expect([fato(html, "Disponível para pedido"), fato(html, "Em recebimento"), fato(html, "Reservado"), fato(html, "Total físico")]).toEqual(["64", "6", "12", "82"]);
+    expect([fato(html, "Disponível em estoque"), fato(html, "Em recebimento"), fato(html, "Reservado"), fato(html, "Total físico")]).toEqual(["64", "6", "12", "82"]);
     expect(html).not.toContain(">Em recebimento</span>");
     expect(html).not.toContain("Saldo disponível. Escolha a quantidade");
     // Sem nada chegando e sem saldo, o aviso de reposição volta.
@@ -492,14 +499,16 @@ describe("o detalhe do produto que rola (docs/mockups/PortalDetalhe*.dc.html, 04
     const quadro = montar(detalhe({ product: groupInventoryProducts([camisa])[0]! })).querySelector('[data-testid="detalhe-foto"]');
     expect(classes(quadro)).toContain("h-[132px]");
     expect(quadro?.textContent).toBe("POPolo");
+    expect(quadro?.getAttribute("role")).toBe("img");
+    expect(quadro?.getAttribute("aria-label")).toContain("sem foto disponível");
   });
 
   it("com o contador em 1, como o cliente vê: disponível e no pedido, sem sobra nem quantidade selecionada, e sem aviso com saldo; textos e axe", async () => {
     const html = detalhe({ cart: { [toalha.key]: 10 } });
-    expect([valor(html, "Disponível para pedido"), valor(html, "No pedido")]).toEqual(["662", "10"]);
+    expect([valor(html, "Disponível em estoque"), valor(html, "No carrinho")]).toEqual(["672", "10"]);
     expect(textosDaTela(html)).toEqual([
       "Detalhe do produto", "C.0659.001.U", "Toalha de academia", "Toalha",
-      "Disponível para pedido", "662", "No pedido", "10", "Total físico", "672",
+      "Disponível em estoque", "672", "No carrinho", "10",
       "Adicionar ao pedido",
     ]);
     expect(await violacoesDeAcessibilidade(html)).toEqual([]);
@@ -509,7 +518,7 @@ describe("o detalhe do produto que rola (docs/mockups/PortalDetalhe*.dc.html, 04
     const casos: Array<[string, string, string, string]> = [
       [detalhe({ product: groupInventoryProducts([{ ...camisa, qty_on_hand: 24, qty_receiving: 24 }])[0]! }), "bg-info-soft", "lucide-package-open", "Há peças deste produto em recebimento na Dutelog"],
       [detalhe({ product: groupInventoryProducts([camisa])[0]! }), "bg-destructive-soft", "lucide-triangle-alert", "Produto sem saldo disponível."],
-      [detalhe({ cart: { [toalha.key]: 672 } }), "bg-success-soft", "lucide-shopping-cart", "Todo o saldo disponível já está no seu pedido."],
+      [detalhe({ cart: { [toalha.key]: 672 } }), "bg-success-soft", "lucide-shopping-cart", "Todo o saldo disponível já está no carrinho."],
       [detalhe({ product: groupInventoryProducts([{ ...estoque[2]!, estoque_minimo: 700 } as InventoryItem])[0]! }), "bg-warning-soft", "lucide-trending-down", "Estoque baixo."],
     ];
     for (const [html, tom, icone, texto] of casos) {
@@ -565,7 +574,7 @@ describe("o detalhe do produto que rola (docs/mockups/PortalDetalhe*.dc.html, 04
     expect(textosDaTela(html)).toEqual([
       "Detalhe do produto", "A.01.0805.002.M", "Polo masculino piquet azul marinho", "Polo", "MASC", "Masculino",
       "Tamanho", "PP", "12 disp.", "M", "267 disp.",
-      "Disponível para pedido", "267", "No pedido", "0",
+      "Disponível em estoque", "267", "No carrinho", "0",
       "Adicionar ao pedido",
     ]);
     expect(await violacoesDeAcessibilidade(html)).toEqual([]);
@@ -585,7 +594,7 @@ describe("o detalhe do produto que rola (docs/mockups/PortalDetalhe*.dc.html, 04
     expect(montar(detalhe()).querySelector('[data-testid="detalhe-rodape"] [role="status"]')).toBeNull();
     expect(textosForaDaLista(html, [
       "Detalhe do produto", "C.0659.001.U", "Toalha de academia", "Toalha",
-      "Disponível para pedido", "662", "No pedido", "10", "Total físico", "672",
+      "Disponível em estoque", "672", "No carrinho", "10",
       "10 peças adicionadas ao pedido", "Ver pedido", "Adicionar ao pedido",
     ])).toEqual([]);
     expect(await violacoesDeAcessibilidade(html)).toEqual([]);

@@ -286,7 +286,7 @@ export function ListaDeEventos() {
   const filtro = escolhido ?? (contagens.proximos ? "proximos" : "todos");
 
   return (
-    <ClientDataBoundary titulo={TITULO}>
+    <ClientDataBoundary titulo={TITULO} stockId="store">
       {() => (
         <>
           <ListaDeEventosView

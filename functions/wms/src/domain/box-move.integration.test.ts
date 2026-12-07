@@ -186,6 +186,34 @@ async function movimentosDoMover() {
 }
 
 describe("Mover caixa: a caixa, os saldos, o razão e as linhas da abertura numa transação", () => {
+  it("move uma caixa do INSTITUCIONAL durante a abertura do STORE e preserva a origem no razão e no destino", async () => {
+    const id = "institucional";
+    const sku = "BTG-000200";
+    const boxCode = "CX-000140";
+    const ref = db.collection("warehouse_boxes").doc(boxCode);
+    const original = (await ref.get()).data()!;
+    await Promise.all([
+      ref.update({ stock_id: id, stock_name: "INSTITUCIONAL", sku_codes: [sku], lines: [{ ...original.lines[0], sku_code: sku }] }),
+      db.collection("stock_balances").doc("saldo-inst").set({
+        customer_code: BTG, stock_id: id, sku_code: sku, client_item_code: NOMES[POLO_G]!.cod_cliente,
+        location_id: "A-02", qty_on_hand: 6, qty_available: 6, qty_reserved: 0,
+      }),
+      db.collection("opening_inventory_sessions").doc(SESSAO).update({ status: "open" }),
+    ]);
+    const previa = await previewBoxMoveTransaction(db, { customer_code: BTG, box_code: boxCode });
+    assert.equal(previa.bloqueio, null);
+    await mover({ box_code: boxCode, from_location_id: "A-02", to_location_id: "B-10" });
+    assert.equal((await saldo(sku, "A-02"))[0]!.qty_on_hand, 0);
+    const [destino] = await saldo(sku, "B-10");
+    assert.equal(destino!.stock_id, id);
+    assert.equal(destino!.stock_name, "INSTITUCIONAL");
+    assert.equal(destino!.qty_on_hand, 6);
+    assert.equal((await saldo(POLO_G, "A-02"))[0]!.qty_on_hand, 16);
+    const movimentos = await movimentosDoMover();
+    assert.equal(movimentos.length, 2);
+    assert.ok(movimentos.every((row) => row.stock_id === id));
+  });
+
   it("pela sugestão: a caixa, os saldos, o razão, as linhas da abertura, o evento e o recibo", async () => {
     const entrada = { to_location_id: "B-09", suggestion: { position: "B-09", alternatives: ["C-02", "B-10"] }, idempotency_key: "mover-pela-sugestao" };
     const resultado = await mover(entrada);
@@ -326,10 +354,10 @@ describe("Mover caixa: a caixa, os saldos, o razão e as linhas da abertura numa
 
   it("a separação acha a caixa no destino", async () => {
     await mover({ to_location_id: "B-09" });
-    const noDestino = await db.runTransaction((transaction) => lerCaixasDaPrateleira(transaction, db, { customerCode: BTG, locationId: "B-09", skuCode: POLO_M }));
+    const noDestino = await db.runTransaction((transaction) => lerCaixasDaPrateleira(transaction, db, { customerCode: BTG, stockId: "store", locationId: "B-09", skuCode: POLO_M }));
     assert.deepEqual([...noDestino.porCodigo.keys()].sort(), ["CX-000121", "CX-000130"]);
     assert.equal(noDestino.entradaDoItem.get("CX-000121"), 12);
-    const naOrigem = await db.runTransaction((transaction) => lerCaixasDaPrateleira(transaction, db, { customerCode: BTG, locationId: "A-01", skuCode: POLO_M }));
+    const naOrigem = await db.runTransaction((transaction) => lerCaixasDaPrateleira(transaction, db, { customerCode: BTG, stockId: "store", locationId: "A-01", skuCode: POLO_M }));
     assert.equal(naOrigem.porCodigo.has("CX-000121"), false);
   });
 

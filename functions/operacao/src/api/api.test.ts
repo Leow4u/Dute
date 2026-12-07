@@ -1,10 +1,36 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { createApiGateway } from "./gateway.js";
 
 // Dynamic URL lets the first run report a missing API as a test failure.
 const api = () => import(new URL("./contract.js", import.meta.url).href);
 
 describe("API pública v1", () => {
+  it("o probe da homologação atende sem inicializar o Admin ou carregar as rotas de negócio", async () => {
+    const gateway = createApiGateway("dute-homolog");
+    const request = { method: "GET", path: "/api/health/warm", headers: {}, query: {} };
+    for (const method of ["GET", "HEAD"]) {
+      assert.deepEqual(await gateway({ ...request, method }), { status: 200, body: { ok: true } });
+    }
+  });
+
+  it("o probe exige o projeto e a rota exatos e preserva as outras rotas públicas", async () => {
+    const { initializeApp, deleteApp } = await import("firebase-admin/app");
+    const app = initializeApp({ projectId: "demo-gateway" });
+    const request = { method: "GET", path: "/api/health/warm", headers: {}, query: {} };
+    try {
+      const hom = createApiGateway("dute-homolog");
+      assert.equal((await hom({ ...request, method: "POST" })).status, 404);
+      assert.equal((await hom({ ...request, path: "/api/health/warm/extra" })).status, 404);
+      const docs = await hom({ ...request, path: "/api/v1/openapi.json" });
+      assert.equal(docs.status, 200);
+      assert.ok(docs.body.openapi);
+      assert.equal((await createApiGateway("dute-homolog-copia")(request)).status, 412);
+    } finally {
+      await deleteApp(app);
+    }
+  });
+
   it("CORS separa os endereços de produção, homologação e desenvolvimento", async () => {
     const { apiBrowserOrigins } = await import(new URL("./browser.js", import.meta.url).href);
     assert.deepEqual(apiBrowserOrigins("dute-prod"), ["https://app.dutelog.com.br"]);
@@ -48,6 +74,13 @@ describe("API pública v1", () => {
       approvalDigest(...base, { demanda: "10046", itens: [1, 2] }),
     );
     assert.notEqual(operationKey("a", "key"), operationKey("b", "key"));
+  });
+  it("a agenda ignora a OS aberta com data e lista a mesma depois de agendada", async () => {
+    const { osEntraNaAgenda } = await import(new URL("./resources.js", import.meta.url).href);
+    const dia = "2099-01-27";
+    assert.equal(osEntraNaAgenda("aberta", dia), false);
+    assert.equal(osEntraNaAgenda("agendada", dia), true);
+    assert.equal(osEntraNaAgenda("agendada", undefined), false);
   });
   it("projeções de leitura descartam campos extras sensíveis, inclusive dentro de objetos", async () => {
     const { projectDocument } = await api();

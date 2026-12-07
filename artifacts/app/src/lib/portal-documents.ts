@@ -1,3 +1,4 @@
+import { PORTAL_INVOICE_LABEL } from "@workspace/dominio";
 /**
  * Documentos do portal: o que a Dutelog publicou para a BTG
  * (client_documents), as notas fiscais que a BTG anexou nos avisos de envio
@@ -166,7 +167,7 @@ function invoiceDocument(invoice: ClosedInvoice): PortalDocument {
     title,
     typeLabel: "Fatura",
     reference: "",
-    detail: [money.format(invoice.total), invoice.status === "paga" ? `paga${paid ? ` em ${dayMonth.format(paid)}` : ""}` : "a pagar"].join(" · "),
+    detail: [money.format(invoice.total), invoice.status === "paga" ? `paga${paid ? ` em ${dayMonth.format(paid)}` : ""}` : PORTAL_INVOICE_LABEL[invoice.status].toLowerCase()].join(" · "),
     format: "PDF",
     date: issued,
     href: "",

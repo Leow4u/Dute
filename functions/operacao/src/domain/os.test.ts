@@ -21,6 +21,7 @@ import {
   itensSemPreco,
   localDaOs,
   novaOs,
+  novaVistoria,
   numeroDaOs,
   osLida,
   problemaDaData,
@@ -348,6 +349,32 @@ describe("pedido de planejamento", () => {
     assert.match(muitas.message, /até 10 OS/);
   });
 
+  it("o rascunho declara agendar false com a janela no schema estrito", () => {
+    const acao = interpretarOs({
+      action: "plan",
+      idempotency_key: "p-rascunho",
+      demanda: "10045",
+      agendar: false,
+      ordens: [{ ...ORDEM, janela: { data: "2026-12-08", inicio: "09:00" } }],
+    });
+    assert.equal(acao.action, "plan");
+    if (acao.action !== "plan") return;
+    assert.equal(acao.agendar, false);
+    assert.equal(acao.ordens[0].janela?.data, "2026-12-08");
+    const vistoria = interpretarOs({
+      action: "survey",
+      idempotency_key: "v-rascunho",
+      demanda: "10045",
+      agendar: false,
+      janela: { data: "2026-12-08", inicio: "09:00" },
+    });
+    assert.equal(vistoria.action, "survey");
+    if (vistoria.action === "survey") {
+      assert.equal(vistoria.agendar, false);
+      assert.equal(vistoria.janela?.data, "2026-12-08");
+    }
+  });
+
   it("agendar exige a janela; equipe e veículos podem ir vazios (são alertas, não bloqueio)", () => {
     const base = { action: "schedule", idempotency_key: "a", numero: "10045-01", expected_edicao: 1, equipe: [], veiculos: [] };
     assert.match(rejeita(() => interpretarOs(base)).message, /Informe janela/);
@@ -468,6 +495,31 @@ describe("documento da OS", () => {
     assert.deepEqual(os().servicos, ["transporte", "montagem"]);
     const comJanela = novaOs({ ...os(), janela: { data: "2026-10-27", inicio: null, fim: null } });
     assert.equal(comJanela.status, "agendada");
+  });
+
+  it("com janela e agendar false, a OS e a vistoria nascem abertas e guardam a data", () => {
+    const janela = { data: "2026-12-08", inicio: "09:00", fim: null };
+    const rascunho = novaOs({ ...os(), janela, agendar: false });
+    assert.equal(rascunho.status, "aberta");
+    assert.deepEqual(rascunho.janela, janela);
+    assert.equal(novaOs({ ...os(), janela, agendar: true }).status, "agendada");
+    const base = {
+      numero: "10045-01",
+      demanda: "10045",
+      seq: 1,
+      customer_code: "DEMO",
+      cliente_nome: "Cliente DEMO",
+      locais: { origem: null, destino: null },
+      equipe: [],
+      equipe_uids: [],
+      veiculos: [],
+      instrucoes: null,
+    };
+    const vistoria = novaVistoria({ ...base, janela, agendar: false });
+    assert.equal(vistoria.tipo, "vistoria");
+    assert.equal(vistoria.status, "aberta");
+    assert.deepEqual(vistoria.janela, janela);
+    assert.equal(novaVistoria({ ...base, janela, agendar: true }).status, "agendada");
   });
 
   it("não tem nenhum campo de valor, em nenhum nível", () => {

@@ -2,7 +2,6 @@ import { getListBillingUsersQueryKey, useListBillingUsers } from "@workspace/api
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useSearch } from "wouter";
-import { MODULOS_CONTRATAVEIS, MODULO_ROTULO } from "@workspace/dominio";
 
 import {
   AlertDialog,
@@ -14,20 +13,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { NovoCliente } from "@/components/clientes/novo-cliente";
 import { GaleriaDeClientes } from "@/components/clientes/galeria-de-clientes";
 import { ClienteNaoEncontrado, PaginaDoCliente } from "@/components/clientes/pagina-do-cliente";
-import { Codigo } from "@/components/clientes/partes";
 import { usePessoasDoCliente } from "@/components/pessoas/do-cliente";
-import { BotaoDeAcao } from "@/components/ui/botao-de-acao";
-import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogCancelar, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { BlocoSemConexao, ErroNaLeitura, useTentandoNoRelogio } from "@/components/ui/erro-na-leitura";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { CarregandoNaRegiao } from "@/components/ui/carregando-na-regiao";
-import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import {
   buildCustomerRows,
@@ -37,31 +28,18 @@ import {
   customerFormWith,
   customerHref,
   customerPayload,
-  emptyCustomerForm,
-  portalStatusFor,
-  toggleContractedModule,
   zoneOccupancy,
   type CustomerFilter,
   type CustomerForm,
   type CustomerRow,
   type PersonRecord,
 } from "@/lib/customer-registry";
-import {
-  OPERATION_TEMPLATES,
-  canonicalSkuPrefix,
-  operationTemplate,
-  packForCustomer,
-  skuExample,
-  suggestSkuPrefix,
-  templateStatusLabel,
-  type OperationTemplateKey,
-} from "@/lib/operations";
 import { CUSTOMERS_QUERY_KEY, useCustomerRecords } from "@/lib/customer-records";
 import { relerDoZero } from "@/lib/carregando/reler-do-zero";
 import { ehFaltaDeConexao } from "@/lib/conexao";
 import { useLeituraComFalha } from "@/lib/carregando/use-leitura-com-falha";
 import { comercialLiberado, PLATAFORMA_LIBERADA } from "@/lib/liberacao";
-import { CLIENT_PROFILES_QUERY_KEY } from "@/lib/active-customer-context";
+import { CLIENT_PROFILES_QUERY_KEY, useActiveCustomer } from "@/lib/active-customer-context";
 import { humanApiError } from "@/lib/permissions";
 import { warehouseBoxFromRecord } from "@/lib/warehouse-boxes";
 import { buildShelves } from "@/lib/warehouse-map";
@@ -98,36 +76,15 @@ async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   return payload as T;
 }
 
-function FormField({
-  id,
-  label,
-  hint,
-  children,
-}: {
-  id: string;
-  label: string;
-  hint?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="min-w-0 space-y-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      {children}
-      {hint ? <p className="text-xs leading-5 text-muted-foreground">{hint}</p> : null}
-    </div>
-  );
-}
-
 export default function SettingsCustomers() {
   const queryClient = useQueryClient();
+  const { setCode } = useActiveCustomer();
   const { toast } = useToast();
   const [, navigate] = useLocation();
   const openCode = customerCodeFromSearch(useSearch());
   const [filtro, setFiltro] = useState<CustomerFilter>("todos");
   const [busca, setBusca] = useState("");
   const [creating, setCreating] = useState(false);
-  const [form, setForm] = useState<CustomerForm>(emptyCustomerForm());
-  const [prefixTouched, setPrefixTouched] = useState(false);
   const [archiving, setArchiving] = useState<CustomerRow | null>(null);
   // O cadastro de contatos continua disponível quando só as telas do
   // Comercial estão pausadas; fora dos projetos liberados, a callable não atende.
@@ -188,32 +145,6 @@ export default function SettingsCustomers() {
     topo.current?.scrollIntoView?.({ block: "start" });
   }, [openCode]);
 
-  const template = operationTemplate(form.operation_template) ?? OPERATION_TEMPLATES[0];
-  // O pacote só vale no modelo dele, como na página do cliente (resolveOperationProfile).
-  const pack = packForCustomer(form.code);
-  const appliedPack = pack && pack.template === form.operation_template ? pack : null;
-  const templateWithoutPortal = template.portal === null;
-
-  const openCreate = () => {
-    setForm(emptyCustomerForm());
-    setPrefixTouched(false);
-    setCreating(true);
-  };
-
-  const update = (patch: Partial<CustomerForm>) => setForm((state) => ({ ...state, ...patch }));
-
-  const onNameChange = (name: string) => {
-    // No cadastro novo a sigla acompanha o nome até a pessoa mexer nela.
-    update(prefixTouched ? { name } : { name, sku_prefix: suggestSkuPrefix(name) });
-  };
-
-  const onTemplateChange = (operation_template: OperationTemplateKey) => {
-    update({
-      operation_template,
-      portal_status: portalStatusFor(operation_template, form.portal_status),
-    });
-  };
-
   // O seletor de cliente ativo lê client_profiles, que o cadastro publica.
   const invalidate = () =>
     Promise.all([
@@ -222,9 +153,7 @@ export default function SettingsCustomers() {
     ]);
 
   const create = useMutation({
-    mutationFn: async () => {
-      const problem = customerFormProblem(form, "create");
-      if (problem) throw new Error(problem);
+    mutationFn: async (form: CustomerForm) => {
       await apiJson("/api/customers", {
         method: "POST",
         body: JSON.stringify(customerPayload(form, "create", { modules: PLATAFORMA_LIBERADA })),
@@ -238,12 +167,6 @@ export default function SettingsCustomers() {
       // O cliente novo já abre na página dele.
       navigate(customerHref(code));
     },
-    onError: (error) =>
-      toast({
-        title: "Cliente não salvo",
-        description: humanApiError(error, "Tente novamente em instantes."),
-        variant: "destructive",
-      }),
   });
 
   /** Uma seção da página grava: o cadastro de agora com o que ela mudou. */
@@ -308,7 +231,7 @@ export default function SettingsCustomers() {
           zonas={zonas}
           pessoas={pessoasLidas}
           comModulos={PLATAFORMA_LIBERADA}
-          onNovo={openCreate}
+          onNovo={() => { create.reset(); setCreating(true); }}
           tentarLeituras={{
             tentando: positions.isFetching || users.isFetching,
             onTentar: () => relerDoZero(queryClient, [POSITIONS_KEY, getListBillingUsersQueryKey()]),
@@ -350,6 +273,7 @@ export default function SettingsCustomers() {
             contatosAtivos !== undefined ? <SettingsCustomerNotifications customer={{ code: row.code, name: row.name }} contatos={contatos} /> : null
           }
           onSalvar={(patch) => saveSection(row, patch)}
+          onAbrirMobiliario={() => { setCode(row.code); navigate("/estoque/mobiliario"); }}
           onArquivar={() => setArchiving(row)}
           pessoas={pessoasDoCliente}
         />
@@ -359,172 +283,14 @@ export default function SettingsCustomers() {
 
       {pessoasDoCliente.dialogos}
 
-      <Dialog open={creating} ocupado={create.isPending} onOpenChange={(open) => !open && setCreating(false)}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[780px]">
-          <DialogHeader>
-            <DialogTitle>Novo cliente</DialogTitle>
-          </DialogHeader>
-          <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_240px]">
-            <form
-              id="customer-form"
-              className="space-y-4"
-              onSubmit={(event) => {
-                event.preventDefault();
-                create.mutate();
-              }}
-            >
-              <div className="grid gap-3 sm:grid-cols-2">
-                <FormField id="c-name" label="Nome exibido">
-                  <Input
-                    id="c-name"
-                    required
-                    value={form.name}
-                    onChange={(event) => onNameChange(event.target.value)}
-                    placeholder="Itaú Unibanco"
-                  />
-                </FormField>
-                <FormField id="c-code" label="Código operacional">
-                  <Input
-                    id="c-code"
-                    required
-                    value={form.code}
-                    onChange={(event) => update({ code: event.target.value })}
-                    placeholder="Itaú"
-                  />
-                </FormField>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-3">
-                <FormField id="c-prefix" label="Sigla do SKU" hint={`SKU gerado: ${skuExample(form.sku_prefix)}`}>
-                  <Input
-                    id="c-prefix"
-                    required
-                    value={form.sku_prefix}
-                    maxLength={6}
-                    className="font-mono uppercase"
-                    onChange={(event) => {
-                      setPrefixTouched(true);
-                      update({ sku_prefix: canonicalSkuPrefix(event.target.value) });
-                    }}
-                    placeholder="ITAU"
-                  />
-                </FormField>
-                <FormField id="c-template" label="Modelo de operação">
-                  <Select
-                    value={form.operation_template}
-                    onValueChange={(value) => onTemplateChange(value as OperationTemplateKey)}
-                  >
-                    <SelectTrigger id="c-template">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {OPERATION_TEMPLATES.map((item) => (
-                        <SelectItem key={item.key} value={item.key}>
-                          {item.label}
-                          {item.status === "building" ? " (em construção)" : ""}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </FormField>
-                <FormField id="c-portal" label="Portal do cliente">
-                  <Select
-                    value={form.portal_status}
-                    disabled={templateWithoutPortal}
-                    onValueChange={(value) => update({ portal_status: value === "inactive" ? "inactive" : "active" })}
-                  >
-                    <SelectTrigger id="c-portal">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="active">Ativo</SelectItem>
-                      <SelectItem value="inactive">Sem portal</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </FormField>
-              </div>
-
-              {PLATAFORMA_LIBERADA ? (
-                <fieldset className="min-w-0 space-y-1.5">
-                  <legend className="text-sm font-medium leading-none">Módulos contratados</legend>
-                  <div className="flex flex-wrap gap-x-5 gap-y-2 pt-1">
-                    {MODULOS_CONTRATAVEIS.map((key) => (
-                      <label key={key} className="flex items-center gap-2 text-sm">
-                        <Checkbox
-                          checked={form.modules.includes(key)}
-                          onCheckedChange={(checked) =>
-                            update({ modules: toggleContractedModule(form.modules, key, checked === true) })
-                          }
-                        />
-                        {MODULO_ROTULO[key]}
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
-              ) : null}
-
-              <dl className="min-w-0 space-y-1.5">
-                <dt className="text-sm font-medium leading-none">Pacote de código do cliente</dt>
-                <dd className="text-sm">{appliedPack ? <Codigo>{appliedPack.file}</Codigo> : "Nenhum"}</dd>
-              </dl>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <FormField id="c-legal" label="Razão social">
-                  <Input id="c-legal" value={form.legal_name} onChange={(event) => update({ legal_name: event.target.value })} />
-                </FormField>
-                <FormField id="c-doc" label="CNPJ">
-                  <Input id="c-doc" value={form.document} onChange={(event) => update({ document: event.target.value })} />
-                </FormField>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <FormField id="c-contact" label="Contato principal">
-                  <Input
-                    id="c-contact"
-                    value={form.primary_contact_name}
-                    onChange={(event) => update({ primary_contact_name: event.target.value })}
-                    placeholder="Nome"
-                  />
-                </FormField>
-                <FormField id="c-email" label="E-mail do contato">
-                  <Input
-                    id="c-email"
-                    type="email"
-                    value={form.primary_contact_email}
-                    onChange={(event) => update({ primary_contact_email: event.target.value })}
-                    placeholder="nome@empresa.com.br"
-                  />
-                </FormField>
-              </div>
-              <FormField id="c-notes" label="Observações internas">
-                <Textarea
-                  id="c-notes"
-                  value={form.notes}
-                  onChange={(event) => update({ notes: event.target.value })}
-                />
-              </FormField>
-            </form>
-
-            <aside className="h-fit space-y-3 rounded-lg border border-border bg-muted/40 px-4 py-4 text-sm">
-              <div>
-                <div className="font-semibold">O que o modelo {template.label} define</div>
-                <div className="mt-0.5 text-xs text-muted-foreground">{templateStatusLabel(template)}</div>
-              </div>
-              <dl className="space-y-2">
-                {template.defines.map((item) => (
-                  <div key={item.label} className="grid grid-cols-[88px_minmax(0,1fr)] gap-2 text-xs leading-5">
-                    <dt className="text-muted-foreground">{item.label}</dt>
-                    <dd className="min-w-0">{item.value}</dd>
-                  </div>
-                ))}
-              </dl>
-            </aside>
-          </div>
-          <DialogFooter className="gap-2">
-            <DialogCancelar onClick={() => setCreating(false)} />
-            <BotaoDeAcao type="submit" form="customer-form" estado={create.isPending ? "andamento" : "repouso"} rotulo="Criar cliente" andamento="Criando…" />
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <NovoCliente
+        aberto={creating}
+        gravando={create.isPending}
+        erro={create.isError ? humanApiError(create.error, "Não foi possível cadastrar o cliente.") : null}
+        comModulos={PLATAFORMA_LIBERADA}
+        fechar={() => setCreating(false)}
+        salvar={form => create.mutate(form)}
+      />
 
       <AlertDialog open={archiving !== null} ocupado={archive.isPending} onOpenChange={(open) => !open && setArchiving(null)}>
         <AlertDialogContent>

@@ -66,6 +66,20 @@ describe("a OS no relatório", () => {
     expect(JSON.stringify(OSS)).not.toContain("99999");
   });
 
+  it.each([
+    { status: "aberta", total: 0, veiculos: [] },
+    { status: "agendada", total: 1, veiculos: [["ABC1D23", 1, 1, 0]] },
+  ])("com a OS $status, o período e os dias de uso refletem o agendamento", ({ status, total, veiculos }) => {
+    const ordem = osDoRelatorio("10054-01", {
+      status,
+      janela: { data: "2026-12-08" },
+      veiculos: [{ veiculo_id: "vei_van", placa: "ABC1D23" }],
+    });
+    const ordens = ordem ? [ordem] : [];
+    expect(resumoDasOs(ordens).total).toBe(total);
+    expect(tabelaDosVeiculos(ordens).linhas.map((linha) => linha.celulas)).toEqual(veiculos);
+  });
+
   it("no prazo: até o dia agendado e, com o fim da janela, até ele; null na não concluída", () => {
     expect(noPrazo(OSS[0])).toBe(true);
     expect(noPrazo(OSS[1])).toBe(false);

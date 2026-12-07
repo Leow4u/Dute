@@ -60,6 +60,7 @@ export type AcoesDaTela = {
 };
 
 export type ClientesViewProps = {
+  tarifasDeFrete?: ReactNode;
   estado: "carregando" | "erro" | "pronto";
   cadastros: CadastroComercial[];
   contratos: Carga<ContratoResumo>;
@@ -252,10 +253,10 @@ function LinhaDoCadastro({
     .join(" · ");
   return (
     <button
-            type="button"
-            id={`cadastro-${cadastro.id}`}
-            aria-pressed={ativo}
-            onClick={() => onSelecionar(cadastro.id)}
+      type="button"
+      id={`cadastro-${cadastro.id}`}
+      aria-pressed={ativo}
+      onClick={() => onSelecionar(cadastro.id)}
       className={cn(
         "flex w-full items-center gap-3 border-l-4 border-t border-t-muted py-3 pl-3 pr-4 text-left transition-colors first:border-t-0",
         ativo ? "border-l-foreground bg-background" : "border-l-transparent bg-card hover:bg-surface-hover",
@@ -644,7 +645,12 @@ function Ficha(props: ClientesViewProps & { selecionado: CadastroComercial }) {
       </div>
 
       <div role="tabpanel" id="ficha-painel" aria-labelledby={`ficha-aba-${aba}`}>
-        {aba === "dados" ? <Dados cadastro={cadastro} responsavel={responsavel} /> : null}
+        {aba === "dados" ? (
+          <>
+            <Dados cadastro={cadastro} responsavel={responsavel} />
+            {props.tarifasDeFrete && <div className="px-4 pb-4">{props.tarifasDeFrete}</div>}
+          </>
+        ) : null}
         {aba === "locais" ? <Locais locais={locais} leitura={props.releituras?.locais} ocupado={ocupado} emAndamento={props.emAndamento ?? null} acoes={acoes} /> : null}
         {aba === "contatos" ? (
           <Contatos contatos={contatos} leitura={props.releituras?.contatos} cadastro={cadastro} ocupado={ocupado} emAndamento={props.emAndamento ?? null} acoes={acoes} />

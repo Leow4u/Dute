@@ -33,6 +33,11 @@ async function readJsonBody(
   return JSON.parse(await new Response(init.body).text());
 }
 
+function stockFromHeaders(init?: RequestInit): { stock_id?: string } {
+  const id = new Headers(init?.headers).get("x-stock-id");
+  return id ? { stock_id: id } : {};
+}
+
 function response(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
@@ -55,7 +60,28 @@ function mutationPayload(
   };
 }
 
-export function functionRoute(pathname: string, method: string): FunctionRoute | null {
+export function functionRoute(pathname: string, method: string, search?: URLSearchParams): FunctionRoute | null {
+  if (method === "GET" && pathname === "/api/customer-requests" && search?.get("view") === "orders") {
+    return { name: "getOrderApprovalQueue", payload: async () => ({}) };
+  }
+  if (method === "GET" && (pathname === "/api/client/local-depot" || pathname === "/api/client/local-shop-balances")) {
+    return {
+      name: pathname.endsWith("/local-depot") ? "getLocalDepot" : "getLocalShopBalances",
+      payload: async (_pathname, init) => ({ customer_code: clienteDaChamada(init), ...stockFromHeaders(init) }),
+    };
+  }
+  if (method === "POST" && (pathname === "/api/client/local-replenishments" || pathname === "/api/client/local-issues")) {
+    return {
+      name: pathname.endsWith("/local-replenishments") ? "createLocalReplenishment" : "issueLocalStock",
+      payload: async (_pathname, init) => readJsonBody(init),
+    };
+  }
+  if (method === "POST" && pathname === "/api/client/stock-data") {
+    return { name: "readPortalStockData", payload: async (_path, init) => readJsonBody(init) };
+  }
+  if (method === "GET" && pathname === "/api/client/stocks") {
+    return { name: "listCustomerStocks", payload: async () => ({}) };
+  }
   if (method === "POST" && pathname === "/api/client/requests") {
     return {
       name: "createCustomerRequest",
@@ -142,6 +168,7 @@ export function functionRoute(pathname: string, method: string): FunctionRoute |
         return {
           inventory_id: decodeURIComponent(clientArchiveMatch[1]),
           archived: body.archived === true,
+          ...(body.stock_id ? { stock_id: body.stock_id } : {}),
         };
       },
     };
@@ -153,7 +180,7 @@ export function functionRoute(pathname: string, method: string): FunctionRoute |
   if (method === "GET" && clientDatesMatch) {
     return {
       name: "getStockDates",
-      payload: async () => ({ sku_code: decodeURIComponent(clientDatesMatch[1]!) }),
+      payload: async (_pathname, init) => ({ sku_code: decodeURIComponent(clientDatesMatch[1]!), ...stockFromHeaders(init) }),
     };
   }
 
@@ -248,6 +275,7 @@ export function functionRoute(pathname: string, method: string): FunctionRoute |
           content_type: String(body.content_type ?? ""),
           data_base64: String(body.data_base64 ?? ""),
           entity_id: String(body.entity_id ?? ""),
+          ...(body.stock_id ? { stock_id: body.stock_id } : {}),
         };
       },
     };
@@ -258,7 +286,7 @@ export function functionRoute(pathname: string, method: string): FunctionRoute |
       name: "readShipmentInvoice",
       payload: async (_pathname, init) => {
         const body = await readJsonBody(init);
-        return { storage_path: String(body.storage_path ?? ""), content_type: String(body.content_type ?? "") };
+        return { storage_path: String(body.storage_path ?? ""), content_type: String(body.content_type ?? ""), ...(body.stock_id ? { stock_id: body.stock_id } : {}) };
       },
     };
   }
@@ -459,7 +487,8 @@ export function functionRoute(pathname: string, method: string): FunctionRoute |
   if (method === "GET" && stockDatesMatch) {
     return {
       name: "getStockDates",
-      payload: async () => ({
+      payload: async (_pathname, init) => ({
+        ...stockFromHeaders(init),
         customer_code: decodeURIComponent(stockDatesMatch[1]!),
         sku_code: decodeURIComponent(stockDatesMatch[2]!),
       }),
@@ -609,6 +638,10 @@ export function functionRoute(pathname: string, method: string): FunctionRoute |
     };
   }
 
+  if (method === "POST" && pathname === "/api/agent-dute/stock-history") {
+    return { name: "getPortalStockChatHistory", payload: async (_pathname, init) => readJsonBody(init) };
+  }
+
   if (method === "POST" && pathname === "/api/agent-dute/chat") {
     return {
       name: "chatWithAgentDute",
@@ -619,7 +652,10 @@ export function functionRoute(pathname: string, method: string): FunctionRoute |
 
   // Rotinas do Agent Dute: cada pessoa lista, cria, altera, apaga e roda as suas.
   if (method === "GET" && pathname === "/api/agent-dute/routines") {
-    return { name: "listAgentRoutines", payload: async () => ({}) };
+    return {
+      name: "listAgentRoutines",
+      payload: async (_pathname, init) => stockFromHeaders(init),
+    };
   }
   if (method === "POST" && pathname === "/api/agent-dute/routines") {
     return { name: "saveAgentRoutine", payload: async (_pathname, init) => readJsonBody(init) };
@@ -628,7 +664,10 @@ export function functionRoute(pathname: string, method: string): FunctionRoute |
   if (method === "POST" && routineActionMatch) {
     return {
       name: routineActionMatch[2] === "delete" ? "deleteAgentRoutine" : "runAgentRoutineNow",
-      payload: async () => ({ id: decodeURIComponent(routineActionMatch[1]!) }),
+      payload: async (_pathname, init) => {
+        const body = await readJsonBody(init);
+        return { id: decodeURIComponent(routineActionMatch[1]!), ...(body.stock_id ? { stock_id: body.stock_id } : {}) };
+      },
     };
   }
 
@@ -816,8 +855,11 @@ export function functionRoute(pathname: string, method: string): FunctionRoute |
       return {
         name: "mutateManagedEntity",
         status: action === "create" ? 201 : 200,
-        payload: async (_pathname, init) =>
-          mutationPayload(resource, action, await readJsonBody(init), id),
+        payload: async (_pathname, init) => {
+          const body = await readJsonBody(init);
+          const customer = resource === "billing_price_list" ? clienteDaChamada(init) : null;
+          return mutationPayload(resource, action, customer ? { ...body, customer_code: customer } : body, id);
+        },
       };
     }
   }
@@ -832,7 +874,7 @@ export function functionRoute(pathname: string, method: string): FunctionRoute |
         mutationPayload(
           "billing_config",
           "update",
-          await readJsonBody(init),
+          { ...await readJsonBody(init), ...(clienteDaChamada(init) ? { customer_code: clienteDaChamada(init) } : {}) },
           "default",
         ),
     };
@@ -960,6 +1002,7 @@ export function functionRoute(pathname: string, method: string): FunctionRoute |
       return {
         name: "emitBillingInvoice",
         payload: async (_pathname, init) => ({
+          expected_review_version: (await readJsonBody(init)).expected_review_version,
           competencia,
           customer_code: billingCustomerCode(init),
         }),
@@ -994,6 +1037,11 @@ const FUNCTIONS_ERROR_STATUS: Record<string, number> = {
   "deadline-exceeded": 504,
 };
 
+const CALLABLE_TIMEOUT_MS: Readonly<Record<string, number>> = {
+  generateCatalogPhoto: 180_000,
+  getLocalShopBalances: 160_000,
+};
+
 function functionsErrorStatus(error: unknown) {
   const rawCode =
     typeof (error as { code?: unknown })?.code === "string"
@@ -1013,9 +1061,10 @@ export async function callFunctionsApi(
   pathname: string,
   method: string,
   init?: RequestInit,
+  search?: URLSearchParams,
 ) {
   if (!firebaseApp) return null;
-  const route = functionRoute(pathname, method);
+  const route = functionRoute(pathname, method, search);
   if (!route) return null;
   // Sem rede, a ação é recusada na hora, sem chegar a sair
   // (docs/plataforma/diagnostico-carregamento.md, decisão 1 do celular).
@@ -1025,7 +1074,7 @@ export async function callFunctionsApi(
     const callable = httpsCallable(
       functionsDoApp(firebaseApp),
       route.name,
-      { timeout: route.name === "generateCatalogPhoto" ? 180_000 : 70_000 },
+      { timeout: CALLABLE_TIMEOUT_MS[route.name] ?? 70_000 },
     );
     const result = await callable(await route.payload(pathname, init));
     return response(result.data, route.status ?? 200);
@@ -1090,6 +1139,7 @@ export async function streamAgentDuteChat<T>(
   payload: {
     message: string;
     conversation_id?: string;
+    stock_id?: string;
     attachments?: Array<{ file_name: string; file_url: string; storage_path: string; content_type: string; size_bytes: number }>;
   },
   onChunk: (chunk: AgentDuteStreamChunk) => void,

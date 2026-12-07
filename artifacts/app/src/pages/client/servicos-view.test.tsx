@@ -187,6 +187,12 @@ describe("Minhas OS", () => {
     expect(textosForaDaLista(render(), permitidos)).toEqual([]);
   });
 
+  it("a OS aberta mostra a previsão e o marco A caminho ao lado dos dados usuais do motorista", () => {
+    const aberta = osDoPortal(ficha("11111-01", { status: "em_execucao", etapas: [{ etapa: "saida_patio", instante: "2026-10-24T12:35:00Z" }] }), HOJE, { previsao: "2026-10-24T13:00:00Z" });
+    const html = render({ aberta });
+    expect(textosDaTela(html)).toEqual(expect.arrayContaining(["A caminho", "Previsão de chegada", "24/10/2026 10:00", "João Pereira · DEF-4G56"]));
+  });
+
   it("nada interno da OS chega à tela: ocorrências, revisão, equipe além do motorista", () => {
     const html = render();
     expect(html).not.toMatch(/atrasou|Conferido|ocorr/i);
@@ -256,8 +262,8 @@ describe("Solicitar OS (parte 4.4b)", () => {
     expect(principais(html).map(camadaNaTela)).toEqual(["Enviar solicitação"]);
     // O painel da OS aberta dá lugar ao formulário.
     expect(html).not.toContain('aria-label="OS 10045-01"');
-    expect(html).toContain('min="2026-10-23"');
-    expect(html).toContain('value="2026-10-24"');
+    expect(html).toContain('placeholder="dd/mm/aaaa"');
+    expect(html).toContain('value="24/10/2026"');
   });
 
   it("o que falta aparece no campo, os anexos se tiram, o erro da callable e o enviando dizem o que é", () => {

@@ -1,3 +1,5 @@
+import { hojeNoPortal } from "@workspace/dominio";
+import { CampoData } from "@/components/portal/campo-data";
 import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, ClipboardCheck, Minus, Plus, X } from "lucide-react";
@@ -7,6 +9,7 @@ import { BotaoDeAcao } from "@/components/ui/botao-de-acao";
 import {
   draftFromOrderForm,
   draftHref,
+  draftScope,
   orderFormFromDraft,
   orderFormProblem,
   orderPayloadFromForm,
@@ -17,9 +20,12 @@ import {
   type OrderDraft,
   type OrderForm,
 } from "@/lib/agent-draft";
+import { chaveNoAlvo } from "@/lib/agente/cliente";
+import { useClienteDoAgente } from "@/lib/agente/contexto";
+import { usePortalStock, type PortalStock } from "@/lib/portal/stock-context";
 import { cn } from "@/lib/utils";
+import { invalidarLeiturasDoPedido } from "@/pages/client/cache-do-pedido";
 import {
-  clientOverviewQueryKey,
   createClientRequest,
   getInventoryItems,
   inventoryItemAvailable,
@@ -35,7 +41,6 @@ import {
  */
 
 const integer = new Intl.NumberFormat("pt-BR");
-const todayFormat = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" });
 const sentFormat = new Intl.DateTimeFormat("pt-BR", {
   day: "2-digit",
   month: "2-digit",
@@ -47,8 +52,8 @@ const sentFormat = new Intl.DateTimeFormat("pt-BR", {
 export const field =
   "w-full min-w-0 rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm focus:outline-hidden focus:border-primary focus:ring-2 focus:ring-primary/15";
 
-function useAvailableBySku() {
-  const overview = useClientOverview();
+function useAvailableBySku(stockId: string) {
+  const overview = useClientOverview(stockId);
   return useMemo(() => {
     if (!overview.data) return null;
     const map = new Map<string, number>();
@@ -58,11 +63,6 @@ function useAvailableBySku() {
     }
     return map;
   }, [overview.data]);
-}
-
-/** Dia de hoje em São Paulo, AAAA-MM-DD. */
-export function todaySaoPaulo() {
-  return todayFormat.format(new Date());
 }
 
 /** Cartão depois de enviado: número, quando e o link para acompanhar. */
@@ -97,22 +97,34 @@ export function SentNotice({
   );
 }
 
-export function OrderDraftCard({ draft, messageId, sent: sentValue }: { draft: OrderDraft; messageId?: string; sent?: unknown }) {
+type OrderDraftProps = { draft: OrderDraft; messageId?: string; sent?: unknown };
+
+export function OrderDraftCard(props: OrderDraftProps) {
+  const { stock } = usePortalStock();
+  if (!stock) return null;
+  return <StockOrderDraftCard key={stock.id} {...props} stock={stock} />;
+}
+
+function StockOrderDraftCard({ stock, draft, messageId, sent: sentValue }: OrderDraftProps & { stock: PortalStock }) {
   const [form, setForm] = useState<OrderForm>(() => orderFormFromDraft(draft));
   const [sent, setSent] = useState<DraftSent | null>(() => parseDraftSent(sentValue));
   const [, navigate] = useLocation();
+  const agente = useClienteDoAgente();
   const queryClient = useQueryClient();
-  const view = withLiveAvailability(form, useAvailableBySku());
-  const problem = orderFormProblem(view, todaySaoPaulo());
+  const available = useAvailableBySku(stock.id);
+  const { accessKey } = usePortalStock();
+  const view = withLiveAvailability(form, available ?? new Map());
+  const canOpen = Boolean(available && form.linhas.every(line => available.has(line.sku_code)));
+  const problem = orderFormProblem(view, new Date());
   const pieces = view.linhas.reduce((sum, line) => sum + line.quantidade, 0);
 
   const send = useMutation({
-    mutationFn: () => createClientRequest(orderPayloadFromForm(view, messageId ?? "")),
+    mutationFn: () => createClientRequest({ ...orderPayloadFromForm(view, messageId ?? ""), stock_id: stock.id }),
     onSuccess: async (request) => {
       setSent({ request_id: String(request.id ?? ""), request_number: String(request.request_number ?? ""), sent_at: new Date().toISOString() });
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: clientOverviewQueryKey }),
-        queryClient.invalidateQueries({ queryKey: ["agent-dute-chat"] }),
+        invalidarLeiturasDoPedido(queryClient),
+        queryClient.invalidateQueries({ queryKey: chaveNoAlvo(agente, ["agent-dute-chat"]) }),
       ]);
     },
   });
@@ -143,6 +155,7 @@ export function OrderDraftCard({ draft, messageId, sent: sentValue }: { draft: O
         <ClipboardCheck className="mt-0.5 h-4 w-4 shrink-0 text-agent" aria-hidden="true" />
         <div className="min-w-0">
           <p className="text-sm font-semibold">Pedido pronto para enviar</p>
+          <p className="text-xs text-muted-foreground">Estoque de origem: {stock.name}</p>
           <p className="text-xs text-muted-foreground">
             Confira e ajuste antes de enviar · {integer.format(view.linhas.length)} {view.linhas.length === 1 ? "item" : "itens"} ·{" "}
             {integer.format(pieces)} {pieces === 1 ? "peça" : "peças"}
@@ -234,7 +247,7 @@ export function OrderDraftCard({ draft, messageId, sent: sentValue }: { draft: O
         </label>
         <label className="flex flex-col gap-1" htmlFor={id("dia")}>
           <span className="text-xs font-semibold text-muted-foreground">Para quando</span>
-          <input id={id("dia")} type="date" value={form.dia} onChange={(event) => update({ dia: event.target.value })} className={field} />
+          <CampoData id={id("dia")} min={hojeNoPortal()} value={form.dia} onChange={(dia) => update({ dia })} className={field} />
         </label>
         <label className="flex flex-col gap-1" htmlFor={id("hora")}>
           <span className="text-xs font-semibold text-muted-foreground">Até que horas</span>
@@ -279,10 +292,11 @@ export function OrderDraftCard({ draft, messageId, sent: sentValue }: { draft: O
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
         <button
           type="button"
+          disabled={!canOpen || send.isPending}
           onClick={() => {
             // Ligado à mensagem: o pedido enviado pelo Estoque marca este cartão como enviado.
             const next = draftFromOrderForm(view, messageId);
-            saveDraft(next);
+            saveDraft(next, undefined, draftScope(accessKey, stock.id));
             navigate(draftHref(next));
           }}
           className="text-sm font-medium text-primary-texto hover:underline"
@@ -296,7 +310,7 @@ export function OrderDraftCard({ draft, messageId, sent: sentValue }: { draft: O
             estado={send.isPending ? "andamento" : "repouso"}
             rotulo="Enviar pedido"
             andamento="Enviando…"
-            bloqueado={Boolean(problem) || !messageId}
+            bloqueado={!canOpen || Boolean(problem) || !messageId}
             onClick={() => send.mutate()}
           />
         </div>

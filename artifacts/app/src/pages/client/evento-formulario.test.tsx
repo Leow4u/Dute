@@ -4,12 +4,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Router } from "wouter";
 
-import { adicionarOutro } from "@/lib/eventos/cronograma";
-import { formularioDaEdicao } from "@/lib/eventos/formulario";
+import { novaLinhaDoCronograma } from "@/lib/eventos/cronograma";
+import { formularioDaEdicao, formularioVazio } from "@/lib/eventos/formulario";
 import type { EventoView } from "@/lib/eventos/leitura";
-import { CAMPOS_DO_MOMENTO, ROTULO_DO_OUTRO } from "@/lib/eventos/rotulos";
+import { CAMPOS_DO_MOMENTO } from "@/lib/eventos/rotulos";
 import { violacoesDeAcessibilidade } from "@/test/acessibilidade";
-import { OBSERVACOES_DA_NECTON, edicaoDaNecton, produtosDaNecton } from "@/test/eventos-necton";
+import { OBSERVACOES_DA_NECTON, edicaoDaNecton, momento, produtosDaNecton } from "@/test/eventos-necton";
 import { textosForaDaLista } from "@/test/textos";
 
 import type { DocumentoView } from "@/lib/eventos/tipos";
@@ -99,7 +99,11 @@ const TEXTOS = [
   "layout-necton-2027.pdf · 1,2 MB",
   "Anexar layout",
   "Cronograma",
-  "Momento",
+  "Adicionar etapa",
+  "Subir",
+  "Descer",
+  "Remover",
+  /^\d{2}\/\d{2}\/\d{4} · \d{2}:\d{2}( até \d{2}:\d{2})?$/,
   "Data",
   "Hora",
   "Até",
@@ -154,12 +158,15 @@ const TEXTOS = [
   "Hotel Unique",
   "Do estoque Dutelog",
   "100 itens · 2.000 peças",
-  "Coleta no cliente",
+  "Produtos para coleta",
   "2.190 produtos",
-  "Entrega no local",
+  "28/01 05:00",
   "28/01 08:30",
-  "Retorno ao estoque",
+  "28/01 10:00 às 19:00",
+  "29/01 08:00 às 20:00",
+  "29/01 20:00",
   "30/01 09:00",
+  "02/02 10:00",
   "Ao enviar",
   "Pedido PED com os 100 itens",
   "A Dutelog responde com",
@@ -182,34 +189,48 @@ describe("Portal › Eventos, o formulário", () => {
     expect(html).toContain('aria-label="Tirar produtos-b2b-conference.xlsx"');
   });
 
-  it("o cronograma pela largura da seção: as cinco colunas só onde a Observação cabe; antes, ela desce para a linha de baixo, com o nome no campo", () => {
-    const dom = new JSDOM(`<!doctype html><body>${tela()}</body>`);
+  it("um evento novo começa sem etapas nem datas no resumo", () => {
+    const dom = new JSDOM(tela({ form: formularioVazio(), nascida: false, idDaEdicao: null, salvoAs: null }));
     const documento = dom.window.document;
-    const classes = (elemento: Element | null | undefined) => (elemento?.getAttribute("class") ?? "").split(/\s+/);
-    const cinco = "@3xl:grid-cols-[minmax(0,12rem)_9rem_6rem_6rem_minmax(0,1fr)]";
-    const quatro = "@min-[31rem]:grid-cols-[minmax(0,12rem)_9rem_6rem_6rem]";
-    const cabecalho = [...documento.querySelectorAll("[aria-hidden=true]")].find((elemento) => elemento.textContent?.startsWith("MomentoDataHoraAté"));
-    // A largura que conta é a da seção (o menu lateral e o resumo tiram espaço), não a da janela.
-    expect(classes(cabecalho?.parentElement)).toContain("@container");
-    expect(classes(cabecalho)).toEqual(expect.arrayContaining(["@min-[31rem]:grid", quatro, cinco]));
-    expect(classes([...(cabecalho?.children ?? [])].at(-1))).toEqual(expect.arrayContaining(["hidden", "@3xl:block"]));
-    for (const tipo of TIPOS_DE_MOMENTO.filter((item) => item !== "outro")) {
-      const observacao = documento.querySelector(`input[aria-label="${CAMPOS_DO_MOMENTO[tipo].observacao}"]`);
-      expect(classes(observacao?.parentElement), tipo).toEqual(expect.arrayContaining([quatro, cinco, "gap-x-2.5", "gap-y-1.5"]));
-      expect(classes(observacao?.parentElement?.firstElementChild), tipo).toEqual(expect.arrayContaining(["col-span-2", "@min-[31rem]:col-span-1"]));
-      expect(classes(observacao?.parentElement).some((classe) => classe.startsWith("md:grid-cols-")), tipo).toBe(false);
-      expect(observacao?.getAttribute("placeholder"), tipo).toBe("Observação");
-      expect(classes(observacao), tipo).toEqual(expect.arrayContaining(["@min-[31rem]:col-start-2", "@min-[31rem]:col-span-3", "@3xl:col-start-auto", "@3xl:col-span-1", "@3xl:placeholder:text-transparent"]));
-    }
-    // Nada dentro do cronograma muda de grade, coluna ou visibilidade pela largura da janela.
-    const noCronograma = [cabecalho!.parentElement!, ...cabecalho!.parentElement!.querySelectorAll("[class]")].flatMap((elemento) => classes(elemento));
-    expect(noCronograma.filter((classe) => /^(?:sm|md|lg|xl|2xl):(?:grid|col-|row-|hidden|block)/.test(classe))).toEqual([]);
+    const secao = documento.querySelector('[aria-labelledby="secao-cronograma"]')!;
+    expect(secao.querySelector("details, input")).toBeNull();
+    expect(secao.textContent).toContain("Adicionar etapa");
+    expect(documento.querySelector("aside")!.textContent).not.toMatch(/Entrega no local|Retorno ao estoque|Coleta no cliente/);
     dom.window.close();
-    // O outro momento: o rótulo é um campo e segura as mesmas colunas.
-    const comOutro = new JSDOM(`<!doctype html><body>${tela({ form: { ...props().form, cronograma: adicionarOutro(props().form.cronograma) } })}</body>`);
-    const rotulo = comOutro.window.document.querySelector(`input[aria-label="${ROTULO_DO_OUTRO}"]`);
-    expect(classes(rotulo)).toEqual(expect.arrayContaining(["col-span-2", "@min-[31rem]:col-span-1"]));
-    comOutro.window.close();
+  });
+
+  it("o editor da nova etapa tem campos identificados dentro da seção e passa no axe", async () => {
+    const form = { ...formularioVazio(), etapaEmCriacao: novaLinhaDoCronograma("outro") };
+    const html = tela({ form, nascida: false, idDaEdicao: null, salvoAs: null });
+    const dom = new JSDOM(html);
+    const editor = dom.window.document.querySelector('[aria-labelledby="secao-cronograma"] fieldset[aria-label="Nova etapa"]')!;
+    expect(editor.querySelector('label[for="tipo-da-etapa"]')).not.toBeNull();
+    expect(editor.querySelector('input[aria-label="Data do outro momento"]')).not.toBeNull();
+    expect(html).not.toContain('role="dialog"');
+    expect(await violacoesDeAcessibilidade(html)).toEqual([]);
+    dom.window.close();
+  });
+
+  it("mostra somente as etapas salvas, com o nome livre e a ordem da edição", () => {
+    const edicao = {
+      ...NECTON,
+      cronograma: [
+        momento("outro", { data: "2027-01-26", hora: "16:00" }, { rotulo: "Passagem de som" }),
+        momento("evento", { data: "2027-01-28" }),
+      ],
+    };
+    const dom = new JSDOM(tela({ form: formularioDaEdicao(edicao, CAPA, null) }));
+    const documento = dom.window.document;
+    const etapas = [...documento.querySelectorAll('[aria-labelledby="secao-cronograma"] details > summary')];
+    expect(etapas).toHaveLength(2);
+    expect(etapas[0].textContent).toContain("Passagem de som");
+    expect(etapas[1].textContent).toContain("Evento");
+    expect(documento.querySelector('input[aria-label="Data da montagem"]')).toBeNull();
+    const resumo = documento.querySelector("aside")!;
+    expect(resumo.textContent).toContain("Passagem de som");
+    expect(resumo.textContent).toContain("26/01 16:00");
+    expect(resumo.textContent).not.toContain("Entrega no local");
+    dom.window.close();
   });
 
   it("com o GG da primeira família acima do disponível, a linha 'Falta saldo em 1 item: …' sob a seção, nos textos e sem violação do axe", async () => {

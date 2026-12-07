@@ -188,6 +188,14 @@ describe("itens", () => {
 });
 
 describe("histórico, locais, equipe e veículos", () => {
+  it("a ficha de homologação recupera os ids antigos sem restaurar um vínculo já removido", () => {
+    const id = "vei_0000000000000001";
+    const os = { status: "em_execucao", edicao: 1, demanda: "99000", customer_code: "DEMO", agenda: { veiculo_id: id } };
+    expect(fichaDaLeitura("99000-01", os, true)?.veiculos.map((v) => v.id)).toEqual([id]);
+    expect(fichaDaLeitura("99000-01", { ...os, veiculos: [id] }, true)?.veiculos.map((v) => v.id)).toEqual([id]);
+    expect(fichaDaLeitura("99000-01", { ...os, veiculos: [] }, true)?.veiculos).toEqual([]);
+  });
+
   it("o histórico junta etapas, inclusões e ocorrências, do mais novo para o mais antigo", () => {
     expect(historicoDaOs(FICHA, HOJE).map((entrada) => [entrada.titulo, entrada.detalhe])).toEqual([
       ["Início da montagem", "Carlos Silva · celular · 11:20"],

@@ -21,6 +21,7 @@ import { textosForaDaLista } from "@/test/textos";
 
 const estado = vi.hoisted(() => ({
   eventos: 0,
+  aoIniciarLote: null as (() => void) | null,
   gravados: [] as string[],
   lotes: [] as Array<{ ids: string[]; soltar: () => void; feito: boolean }>,
   toasts: [] as Array<{ title?: string }>,
@@ -58,6 +59,7 @@ vi.mock("firebase/firestore", () => ({
             resolver();
           };
           estado.lotes.push(lote);
+          estado.aoIniciarLote?.();
         }),
     };
   },
@@ -116,6 +118,7 @@ beforeEach(async () => {
     disconnect() {}
   });
   estado.eventos = 0;
+  estado.aoIniciarLote = null;
   estado.gravados = [];
   estado.lotes = [];
   estado.toasts = [];
@@ -153,10 +156,11 @@ async function anexarPdf() {
   await act(async () => {
     entrada.dispatchEvent(new Event("change", { bubbles: true }));
   });
+  const primeiroLote = new Promise<void>((resolve) => { estado.aoIniciarLote = resolve; });
   await act(async () => {
     botao("Anexar ao Agent Dute")!.click();
+    await primeiroLote;
   });
-  for (let i = 0; i < 200 && estado.lotes.length === 0; i += 1) await drenar(1);
   expect(estado.lotes).toHaveLength(1);
 }
 

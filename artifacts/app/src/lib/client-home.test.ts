@@ -1,3 +1,4 @@
+import { closedInvoices } from "./billing-insights";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -15,7 +16,7 @@ import {
 describe("régua do pedido", () => {
   it.each([
     [{ status: "open", operational_status: "reserved_awaiting_review" }, 0],
-    [{ status: "approved", operational_status: "picking_planned" }, 1],
+    [{ status: "approved", operational_status: "picking_planned" }, 2],
     [{ status: "approved", operational_status: "separating" }, 2],
     [{ status: "approved", operational_status: "ready_to_dispatch" }, 2],
     [{ status: "approved", operational_status: "dispatched" }, 3],
@@ -73,6 +74,11 @@ describe("pedidos e avisos no Início", () => {
     expect(homeOrders(requests).map(({ request }) => request.id)).toEqual(["b", "d", "a"]);
   });
 
+  it("o Início conserva o dia civil da chegada antiga e lê a hora de São Paulo nos instantes", () => {
+    expect(noticeView({ due_at: "2026-10-02" }).detail).toBe("chega 02/10");
+    expect(noticeView({ due_at: "2026-10-02T01:00:00Z" }).detail).toBe("chega 01/10");
+  });
+
   it("envio: avisado, confirmado, chegou (com quanto chegou) ou recusado; cancelado some", () => {
     expect(homeNotices(requests)).toEqual([
       { title: "Gráfica Alfa · NF 48213", detail: "aguardando confirmação da Dutelog", label: "Avisado", tone: "waiting" },
@@ -103,8 +109,8 @@ describe("faturas no Início", () => {
     );
     expect(lines.map((line) => [line.competencia, line.state, line.amount])).toEqual([
       ["2026-10", "running", undefined],
-      ["2026-09", "issued", 18420],
-      ["2026-08", "paid", 17000],
+      ["2026-09", "a_pagar", 18420],
+      ["2026-08", "paga", 17000],
     ]);
   });
 });
@@ -118,7 +124,22 @@ describe("faturas no Início", () => {
     );
     expect(lines.map((line) => [line.competencia, line.state])).toEqual([
       ["2026-09", "closing"],
-      ["2026-08", "paid"],
+      ["2026-08", "paga"],
     ]);
   });
+});
+
+
+it("Início e Faturas reconhecem o pagamento legado, o vencimento e as prévias", () => {
+  const now = new Date("2026-10-05T15:00:00Z");
+  const invoices = [
+    { competencia: "2026-08", status: "emitido", payment_status: "paid", due_at: "2026-09-30" },
+    { competencia: "2026-09", status: "emitido", due_at: "2026-10-04" },
+    { competencia: "2026-10", status: "aberto" },
+  ];
+  const home = invoiceLines(invoices, now).filter((line) => line.amount !== undefined);
+  expect(home.map((line) => [line.competencia, line.state])).toEqual(
+    closedInvoices(invoices, now).map((line) => [line.competencia, line.status]),
+  );
+  expect(home.map((line) => line.detail)).toEqual(["Vencida", "Paga"]);
 });

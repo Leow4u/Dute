@@ -4,6 +4,7 @@ import {
   cartFromDraft,
   draftFromOrderForm,
   draftHref,
+  draftScope,
   dueAtFromDraft,
   orderFormFromDraft,
   orderFormProblem,
@@ -67,6 +68,13 @@ describe("rascunho do Agent Dute", () => {
     expect(takeDraft("envio", storage)).toBeNull();
     expect(takeDraft("pedido", storage)?.destino).toBe("Loja Faria Lima");
     expect(takeDraft("pedido", storage)).toBeNull();
+    const anaStore = draftScope("ana", "store");
+    const biaStore = draftScope("bia", "store");
+    const anaInst = draftScope("ana", "institucional");
+    saveDraft(parseDraft(order)!, storage, anaStore);
+    expect(takeDraft("pedido", storage, biaStore)).toBeNull();
+    expect(takeDraft("pedido", storage, anaInst)).toBeNull();
+    expect(takeDraft("pedido", storage, anaStore)?.destino).toBe("Loja Faria Lima");
   });
 
   it("monta o carrinho pelo SKU, sem passar do disponível", () => {
@@ -79,8 +87,8 @@ describe("rascunho do Agent Dute", () => {
     );
     expect(cart).toEqual({ "S1::A.01.P": 10 });
     expect(missing).toEqual(["A.01.GG"]);
-    expect(dueAtFromDraft("2026-10-04")).toBe("2026-10-04T12:00");
-    expect(dueAtFromDraft("sexta")).toBe("");
+    expect(dueAtFromDraft("2026-10-04")).toBe("2026-10-04T18:00");
+    expect(dueAtFromDraft("04/10/20")).toBe("04/10/20T18:00");
     expect(dueAtFromDraft("2026-10-04", "11:00")).toBe("2026-10-04T11:00");
   });
 });
@@ -96,18 +104,18 @@ describe("pedido enviado pelo cartão", () => {
 
   it("usa o saldo de agora quando a tela já tem o estoque", () => {
     const form = withLiveAvailability(orderFormFromDraft(draft), new Map([["S2", 5]]));
-    expect(form.linhas.map((line) => line.disponivel)).toEqual([30, 5]);
+    expect(form.linhas.map((line) => line.disponivel)).toEqual([0, 5]);
     expect(withLiveAvailability(orderFormFromDraft(draft), null).linhas[1]!.disponivel).toBe(8);
   });
 
   it("diz o que falta antes de enviar", () => {
     const form = orderFormFromDraft(draft);
-    const today = "2026-10-02";
+    const today = new Date("2026-10-02T15:00:00Z");
     expect(orderFormProblem(form, today)).toBeNull();
     expect(orderFormProblem({ ...form, destino: " " }, today)).toBe("Diga onde entregar.");
     expect(orderFormProblem({ ...form, linhas: [] }, today)).toBe("Coloque ao menos um item.");
-    expect(orderFormProblem({ ...form, dia: "2026-10-01" }, today)).toBe("A data já passou.");
-    expect(orderFormProblem(withLiveAvailability(form, new Map([["S2", 5]])), today)).toBe("A.01.GG: só 5 disponíveis.");
+    expect(orderFormProblem({ ...form, dia: "2026-10-01" }, today)).toContain("O prazo já passou");
+    expect(orderFormProblem(withLiveAvailability(form, new Map([["S1", 30], ["S2", 5]])), today)).toBe("A.01.GG: só 5 disponíveis.");
   });
 
   it("monta o mesmo pedido do Estoque, ligado à mensagem", () => {

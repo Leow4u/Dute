@@ -1,12 +1,15 @@
+import { dataValida } from "@workspace/dominio";
 import { useId, useState } from "react";
 
 import { BotaoDeAcao, type EstadoDaAcao } from "@/components/ui/botao-de-acao";
+import { CampoData } from "@/components/portal/campo-data";
 import { Dialog, DialogCancelar, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { LinhaDaAgenda } from "@/lib/eventos/agenda";
 import { precoDosCampos, rotuloDoConfirmar, type ValorDoPreco } from "@/lib/eventos/proposta";
 
+import { AvisoDaReserva } from "./aviso-da-reserva";
 import { CamposDoPreco } from "./campos-do-preco";
 
 /**
@@ -25,6 +28,8 @@ export function ConfirmarEdicaoDialogo({
   linha,
   separarAte,
   onSepararAte,
+  folga,
+  onFolga,
   estado,
   erro,
   onConfirmar,
@@ -35,9 +40,11 @@ export function ConfirmarEdicaoDialogo({
   progresso = null,
 }: {
   linha: LinhaDaAgenda;
-  /** AAAA-MM-DD, como o campo de data o dá; "" pede o padrão ao servidor. */
+  /** Data completa em ISO, trecho em digitação ou vazio para pedir o padrão ao servidor. */
   separarAte: string;
   onSepararAte: (valor: string) => void;
+  folga?: string;
+  onFolga?: (valor: string) => void;
   estado: EstadoDaAcao;
   /** A recusa do servidor, com a frase dele. */
   erro: string | null;
@@ -54,6 +61,10 @@ export function ConfirmarEdicaoDialogo({
   const idDoCampo = useId();
   // O preço errado só se diz depois do primeiro toque no confirmar: enquanto a pessoa digita, "9." ainda não é erro.
   const [tentou, setTentou] = useState(false);
+  const separarAteValido = separarAte === "" || dataValida(separarAte);
+  const mostrarErroData = tentou && !separarAteValido;
+  const diasDeFolga = Number(folga);
+  const folgaValida = folga === undefined || (/^\d+$/.test(folga) && diasDeFolga <= 365);
   const doPreco = preco ? precoDosCampos(preco) : null;
   return (
     <Dialog
@@ -70,8 +81,24 @@ export function ConfirmarEdicaoDialogo({
         </DialogHeader>
         <div className="flex flex-col gap-2">
           <Label htmlFor={idDoCampo}>Separar até</Label>
-          <Input id={idDoCampo} type="date" value={separarAte} readOnly={estado === "andamento"} onChange={(evento) => onSepararAte(evento.target.value)} className="sm:w-56" />
+          <CampoData id={idDoCampo} lang="pt-BR" value={separarAte} readOnly={estado === "andamento"}
+            erro={mostrarErroData ? "Informe uma data válida no formato dd/mm/aaaa." : null}
+            onChange={onSepararAte} className="sm:w-56" />
         </div>
+        {folga !== undefined ? (
+          <>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor={`${idDoCampo}-folga`}>Folga após o retorno (dias)</Label>
+              <Input id={`${idDoCampo}-folga`} type="number" min={0} max={365} step={1} value={folga}
+                readOnly={estado === "andamento"} onChange={(evento) => onFolga?.(evento.target.value)} className="sm:w-28" />
+              {tentou && !folgaValida ? <p role="alert" className="text-sm text-destructive">Informe de 0 a 365 dias de folga.</p> : null}
+            </div>
+            {separarAteValido && folgaValida && !erro ? <AvisoDaReserva consulta={{
+              edition_id: linha.id, customer_code: linha.codigoDoCliente,
+              ...(separarAte ? { separar_ate: separarAte } : {}), return_buffer_days: diasDeFolga,
+            }} /> : null}
+          </>
+        ) : null}
         {preco ? (
           <CamposDoPreco
             valor={preco}
@@ -94,7 +121,7 @@ export function ConfirmarEdicaoDialogo({
             andamento="Confirmando…"
             onClick={() => {
               setTentou(true);
-              if (doPreco?.erro) return;
+              if (!separarAteValido || !folgaValida || doPreco?.erro) return;
               onConfirmar();
             }}
           />

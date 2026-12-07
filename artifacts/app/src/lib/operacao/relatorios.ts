@@ -64,11 +64,11 @@ export type OsDoRelatorio = {
   veiculos: Array<{ id: string; placa: string }>;
 };
 
-/** A OS do banco para o relatório, ou null sem o dia agendado. Não lê valor nenhum. */
+/** O relatório conta a OS a partir do agendamento. O rascunho pode ter data. */
 export function osDoRelatorio(id: string, dados: Registro): OsDoRelatorio | null {
   const janela = registro(dados.janela);
   const data = texto(janela.data);
-  if (!DIA.test(data)) return null;
+  if (dados.status === "aberta" || !DIA.test(data)) return null;
   const fim = texto(janela.fim);
   const conclusao = registro(dados.conclusao);
   const concluidaEm = texto(conclusao.instante);

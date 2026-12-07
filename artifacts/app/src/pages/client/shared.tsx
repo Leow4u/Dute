@@ -1,3 +1,5 @@
+import type { OrderPurpose } from "@workspace/dominio";
+import { isPublishedPortalInvoice } from "@workspace/dominio";
 import type { ReactNode } from "react";
 import { useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { SearchX, type LucideIcon } from "lucide-react";
@@ -13,12 +15,13 @@ import {
 import { CarregandoNaRegiao } from "@/components/ui/carregando-na-regiao";
 import { BlocoSemConexao, ErroNaLeitura, useTentandoNoRelogio } from "@/components/ui/erro-na-leitura";
 import { FalhaNaSecao } from "@/components/ui/falha-na-secao";
-import { Skeleton } from "@/components/ui/skeleton";
+import { EsqueletoDoConteudo, Skeleton } from "@/components/ui/skeleton";
 import { useEsperaDaRota } from "@/lib/carregando/espera-da-rota";
 import { relerDoZero } from "@/lib/carregando/reler-do-zero";
 import { useEspera } from "@/lib/carregando/use-espera";
 import { useLeituraComFalha } from "@/lib/carregando/use-leitura-com-falha";
 import { ehFaltaDeConexao } from "@/lib/conexao";
+import { usePortalStock } from "@/lib/portal/stock-context";
 import { cn } from "@/lib/utils";
 
 type Numberish = number | string | null | undefined;
@@ -92,6 +95,7 @@ export type InventoryCategory = {
 };
 
 export type InventoryItem = {
+  stock_id?: string;
   id?: string;
   sku_code?: string;
   sku?: string;
@@ -222,6 +226,15 @@ export type ClientRequestItemObject = {
 export type ClientRequestItem = string | ClientRequestItemObject;
 
 export type ClientRequest = {
+  stock_id?: string;
+  order_purpose?: OrderPurpose;
+  destination_state?: string;
+  destination_postal_code?: string;
+  destination?: string;
+  due_at?: string;
+  cancelamento_pendente?: boolean;
+  /** Ajuste local, descartado quando a projeção do servidor chega. */
+  reserva_no_cache?: "reservar" | "liberar";
   id?: string;
   customer_code?: string;
   supplier?: string;
@@ -371,6 +384,8 @@ export type ShipmentRecord = {
 };
 
 export const clientOverviewQueryKey = ["client-portal-overview"] as const;
+export const clientOrdersQueryKey = ["client-portal-orders"] as const;
+export const clientOrderDocumentsQueryKey = ["client-portal-order-documents"] as const;
 
 const moneyFormatter = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -393,16 +408,15 @@ export async function fetchJson<T>(
   const payload = text ? safeJsonParse(text) : null;
 
   if (!response.ok) {
-    const message =
-      payload && typeof payload === "object" && "message" in payload
-        ? String(payload.message)
-        : payload && typeof payload === "object" && "error" in payload
-          ? String(payload.error)
-          : text;
-
-    throw new Error(message || `HTTP ${response.status}`);
+    throw new Error(mensagemDaResposta(payload) || `HTTP ${response.status}`);
   }
-
+  if (payload && typeof payload === "object" && (
+    ("ok" in payload && payload.ok === false) ||
+    ("success" in payload && payload.success === false) ||
+    ("error" in payload && payload.error)
+  )) {
+    throw new Error(mensagemDaResposta(payload) || "O servidor recusou a solicitação. Tente de novo.");
+  }
   return (payload ?? undefined) as T;
 }
 
@@ -414,10 +428,92 @@ function safeJsonParse(text: string): unknown {
   }
 }
 
-export function useClientOverview() {
+function mensagemDaResposta(payload: unknown): string {
+  if (typeof payload === "string") return payload.trim();
+  if (!payload || typeof payload !== "object") return "";
+  if ("message" in payload && typeof payload.message === "string" && payload.message.trim()) return payload.message.trim();
+  return "error" in payload ? mensagemDaResposta(payload.error) : "";
+}
+
+/** O saldo publicado fica intacto no cache. Ao retirar uma operação recusada, desaparece exatamente o ajuste dela. */
+export function comSaldoDoPedido(overview: ClientOverview): ClientOverview {
+  const alterados = overview.request_history?.filter((pedido) => pedido.reserva_no_cache);
+  if (!alterados?.length) return overview;
+  const itensDoEstoque = getInventoryItems(overview);
+  const chave = (estoque: string | undefined, codigo: string) => JSON.stringify([estoque || "store", codigo]);
+  const skuPorCodigo = new Map(itensDoEstoque.map((item) => [chave(item.stock_id, inventoryItemClientCode(item)), inventoryItemSku(item)]));
+  const ajustes = new Map<string, number>();
+  for (const pedido of alterados) {
+    const sinal = pedido.reserva_no_cache === "reservar" ? 1 : -1;
+    for (const item of pedido.items ?? []) {
+      if (typeof item === "string") continue;
+      const codigo = item.sku_code ?? skuPorCodigo.get(chave(pedido.stock_id, item.client_item_code ?? "")) ?? item.client_item_code;
+      if (!codigo) continue;
+      const quantidade = Number(item.quantity);
+      if (quantidade > 0 && Number.isFinite(quantidade)) {
+        const saldo = chave(pedido.stock_id, codigo);
+        ajustes.set(saldo, (ajustes.get(saldo) ?? 0) + sinal * quantidade);
+      }
+    }
+  }
+  if (!ajustes.size) return overview;
+  let alteracao = 0;
+  const items = itensDoEstoque.map((item) => {
+    const codigo = chave(item.stock_id, inventoryItemSku(item));
+    const ajuste = ajustes.get(codigo) ?? 0;
+    if (!ajuste) return item;
+    const disponivel = inventoryItemAvailable(item);
+    const reservado = inventoryItemReserved(item);
+    const delta = Math.max(-reservado, Math.min(disponivel, ajuste));
+    ajustes.set(codigo, ajuste - delta);
+    alteracao += delta;
+    return { ...item, qty_available: disponivel - delta, qty_reserved: reservado + delta };
+  });
+  const inventory = overview.inventory ?? overview.stock ?? {};
+  return {
+    ...overview,
+    inventory: {
+      ...inventory, items,
+      available_pieces: inventory.available_pieces == null ? undefined : Number(inventory.available_pieces) - alteracao,
+      reserved_pieces: inventory.reserved_pieces == null ? undefined : Number(inventory.reserved_pieces) + alteracao,
+    },
+  };
+}
+
+export function overviewKey(accessKey?: string, stockId?: string) {
+  const base = accessKey ? [...clientOverviewQueryKey, accessKey] : clientOverviewQueryKey;
+  return stockId && accessKey ? [...base, stockId] : base;
+}
+
+export function ordersKey(accessKey: string) {
+  return [...clientOrdersQueryKey, accessKey] as const;
+}
+
+export function useClientOverview(stockId?: string, view?: "orders") {
+  const { accessKey, loading, managed, error, stocks } = usePortalStock();
+  // A prévia de equipe usa as leituras próprias da equipe. O portal do cliente tem ACL por usuário e estoque.
+  const somentePedidos = view === "orders" && !!accessKey;
+  const key = somentePedidos ? ordersKey(accessKey) : overviewKey(accessKey, stockId);
+  const client = useQueryClient();
   return useQuery<ClientOverview, Error>({
-    queryKey: clientOverviewQueryKey,
-    queryFn: () => fetchJson<ClientOverview>("/api/client/overview"),
+    queryKey: key,
+    queryFn: async ({ signal }) => {
+      // Uma releitura em outra aba do portal ou ao voltar à janela não apaga as operações ainda em voo.
+      // Cada uma invalida a consulta ao terminar. A última busca as projeções já gravadas.
+      const atual = client.getQueryData<ClientOverview>(key);
+      if (atual?.request_history?.some((p) => p.status === "enviando" || p.cancelamento_pendente)) return atual;
+      if (somentePedidos) {
+        const dados = await fetchJson<{ customer_code: string; orders: Record<string, unknown>[]; requests: ClientRequest[] }>(
+          "/api/client/stock-data",
+          { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ view: "orders" }), signal },
+        );
+        return { customer: { code: dados.customer_code }, order_tracking: dados.orders, request_history: dados.requests };
+      }
+      return fetchJson<ClientOverview>(stockId && accessKey ? `/api/client/overview?stock_id=${encodeURIComponent(stockId)}` : "/api/client/overview", { signal });
+    },
+    select: somentePedidos ? undefined : comSaldoDoPedido,
+    enabled: !loading && !error && (!somentePedidos || stocks.length > 0),
+    refetchInterval: managed ? 30_000 : false,
     staleTime: 60_000,
   });
 }
@@ -447,6 +543,10 @@ export type ClientRequestAttachment = {
 };
 
 export type CreateClientRequestPayload = {
+  stock_id?: string;
+  order_purpose?: OrderPurpose;
+  destination_state?: string;
+  destination_postal_code?: string;
   type: "retirada" | "recebimento" | "ajuste" | "suporte";
   priority?: string;
   title?: string;
@@ -463,15 +563,22 @@ export type CreateClientRequestPayload = {
   idempotency_key?: string;
 };
 
-export function createClientRequest(payload: CreateClientRequestPayload) {
-  return fetchJson<ClientRequest>("/api/client/requests", {
+export async function createClientRequest(payload: CreateClientRequestPayload) {
+  const result = await fetchJson<ClientRequest>("/api/client/requests", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(payload),
   });
+  if (typeof result?.id !== "string" || !result.id.trim()) {
+    const message = typeof result === "object" && mensagemDaResposta(result);
+    throw new Error(message || "O servidor não confirmou o registro. Tente de novo.");
+  }
+  return result;
 }
 
 type ClientDataBoundaryProps = {
+  stockId?: string;
+  view?: "orders";
   children: (overview: ClientOverview) => ReactNode;
   /** O título da tela, à vista enquanto o portal lê: a tela nasce com o título dela (carregamento v2). */
   titulo?: string;
@@ -494,15 +601,17 @@ type ClientDataBoundaryProps = {
  * falar, com "Tentar de novo". A estrutura em volta da tela é sempre a mesma,
  * para a faixa entrar e sair sem montar a tela de novo.
  */
-export function ClientDataBoundary({ children, titulo, largura }: ClientDataBoundaryProps) {
-  const leitura = useClientOverview();
+export function ClientDataBoundary({ children, titulo, largura, stockId, view }: ClientDataBoundaryProps) {
+  const selection = usePortalStock();
+  const leitura = useClientOverview(stockId, view);
   const overview = useLeituraComFalha(leitura);
   // A nova tentativa no relógio da espera: "Tentando de novo…" só aos 300 ms, e pelo menos 500 ms. Só a da falha
   // na tela: a primeira leitura não conta, senão o aviso nasceria dizendo "Tentando de novo…".
   const tentando = useTentandoNoRelogio(leitura.isFetching && overview.isError && !overview.data);
 
-  if (overview.isLoading) {
-    return <ClientModuleLoading titulo={titulo} largura={largura} />;
+  if (selection.error) return <ClientModuleError semConexao={ehFaltaDeConexao(selection.error)} tentando={selection.loading} onTentar={selection.retry} />;
+  if (selection.loading || overview.isLoading) {
+    return <ClientModuleLoading titulo={titulo} largura={largura} chaves={view === "orders" && selection.accessKey ? [ordersKey(selection.accessKey)] : undefined} />;
   }
 
   if (overview.isError && !overview.data) {
@@ -540,6 +649,7 @@ type ClientModuleShellProps = {
   overview: ClientOverview;
   eyebrow?: string;
   title: string;
+  titleAction?: ReactNode;
   description?: string;
   icon: LucideIcon;
   headerAction?: ReactNode;
@@ -551,12 +661,14 @@ export function ClientModuleShell({
   overview,
   eyebrow,
   title,
+  titleAction,
   description,
   headerAction,
   children,
   className,
 }: ClientModuleShellProps) {
   const headerLabel = firstText(eyebrow, title) ?? "Modulo";
+  const heading = <h1 className="text-2xl font-semibold tracking-tight text-foreground">{title}</h1>;
 
   // No celular a área inteira rola, com o título: preso, ele e a barra da
   // tela deixavam um terço da tela para a lista. No desktop o título fica e só
@@ -576,7 +688,12 @@ export function ClientModuleShell({
           className="shrink-0 flex flex-col gap-4 border-b border-border/60 pb-5 pt-5 md:flex-row md:items-start md:justify-between md:pt-0"
         >
           <div className="min-w-0 space-y-1">
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground">{title}</h1>
+            {titleAction ? (
+              <div className="flex flex-wrap items-center justify-between gap-x-2 md:justify-start">
+                {heading}
+                {titleAction}
+              </div>
+            ) : heading}
             {description ? <p className="max-w-3xl text-sm text-muted-foreground">{description}</p> : null}
           </div>
           {headerAction}
@@ -650,19 +767,12 @@ export function ClientModuleLoading({
           onTentar={() => void relerDoZero(queryClient, chaves)}
           className="shrink-0"
         />
-        <div
+        <EsqueletoDoConteudo
           aria-busy="true"
           aria-describedby={ID_DA_ESPERA_DO_PORTAL}
           data-blocos-do-portal=""
-          className={cn("flex min-h-0 flex-1 flex-col gap-5 overflow-hidden", entrada)}
-        >
-          <div className="grid shrink-0 gap-4 md:grid-cols-4">
-            {[0, 1, 2, 3].map((item) => (
-              <Skeleton key={item} className="h-32 rounded-lg" />
-            ))}
-          </div>
-          <Skeleton className="h-80 shrink-0 rounded-lg" />
-        </div>
+          className={entrada}
+        />
       </div>
     </main>
   );
@@ -682,7 +792,7 @@ type ClientModuleErrorProps = {
  * tem 44 px, e, ocupado, fica `aria-disabled`, nunca `disabled`. A nova
  * tentativa que falha de novo antes de 300 ms não pisca o botão.
  */
-function ClientModuleError({ semConexao, tentando, onTentar }: ClientModuleErrorProps) {
+export function ClientModuleError({ semConexao, tentando, onTentar }: ClientModuleErrorProps) {
   return (
     <main className="flex h-full min-h-0 w-full items-center justify-center overflow-hidden bg-background px-4 py-5 sm:px-6 lg:px-8">
       <div className="mx-auto w-full max-w-3xl">
@@ -1019,7 +1129,7 @@ export function getInvoices(overview: ClientOverview) {
         ...asList(invoicesPayload?.items),
       ];
 
-  return uniqueBy(invoices, (invoice, index) =>
+  return uniqueBy(invoices.filter(isPublishedPortalInvoice), (invoice, index) =>
     firstText(
       invoice.id,
       invoice.competencia,
@@ -1035,7 +1145,7 @@ export function getInvoices(overview: ClientOverview) {
  * endereço olham tudo.
  */
 export function getInvoiceHistory(overview: ClientOverview): Record<string, unknown>[] {
-  return (overview.invoice_history ?? getInvoices(overview)) as Record<string, unknown>[];
+  return (overview.invoice_history ?? getInvoices(overview)).filter(isPublishedPortalInvoice);
 }
 
 /** A fatura da competência, no histórico inteiro. */

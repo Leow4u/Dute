@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Printer, X } from "lucide-react";
-import { Link } from "wouter";
+import { CountStockLink as Link } from "@/components/estoques/count-stock-link";
 
 import { FalhaDoClienteAtivo } from "@/components/layout/falha-do-cliente-ativo";
 import { Badge } from "@/components/ui/badge";

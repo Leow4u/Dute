@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { collection } from "firebase/firestore";
 import { useLocation, useSearch } from "wouter";
 
@@ -27,13 +27,14 @@ import { novaTentativaDe, useLeitura, useNomes } from "@/lib/comercial/leitura";
 import { classificarErro, payloadCriar } from "@/lib/comercial/montar";
 import {
   contarSegmentos,
-  filtrarFila,
   hrefDoOrcamento,
   itemDaFila,
+  itensVisiveisDaFila,
   orcamentoDaFicha,
   segmentoInicial,
   SEGMENTOS_DA_FILA,
   type ItemDaFila,
+  type OrdemDaFila,
   type SegmentoDaFila,
 } from "@/lib/comercial/orcamentos";
 import { ROTA_ORCAMENTOS } from "@/lib/comercial/navegacao";
@@ -72,31 +73,22 @@ function useAgora(intervaloMs = 60_000): Date {
 
 type Dialogo = { chave: string; prospectChave: string; modo: "orcamento" | "execucao" };
 
-/** Abaixo do lg a ficha toma o lugar da fila (FilaView). */
-const TELA_ESTREITA = "(max-width: 1023px)";
-
 export default function ComercialOrcamentosPage() {
   const { toast } = useToast();
   const { user } = useAppUser();
-  const buscaUrl = useSearch();
   const [, navegar] = useLocation();
-  const parametros = new URLSearchParams(buscaUrl.startsWith("?") ? buscaUrl.slice(1) : buscaUrl);
+  const parametros = new URLSearchParams(useSearch());
   const fichaNaUrl = parametros.get("ficha");
-  const etapaNaUrl = parametros.get("etapa");
+  const etapaNaUrl = SEGMENTOS_DA_FILA.find((etapa) => etapa === parametros.get("etapa"));
+  const telaLarga = useTelaLarga();
   const role = user?.publicMetadata.role ?? null;
   const agora = useAgora();
   const [segmento, setSegmento] = useState<SegmentoDaFila | null>(null);
   const [busca, setBusca] = useState("");
-  const [selecionadoNumero, setSelecionadoNumero] = useState<string | null>(null);
+  const [ordem, setOrdem] = useState<OrdemDaFila>("tempo");
   /** O orçamento que está na ficha: não troca sozinho quando a fila muda (orcamentoDaFicha). */
   const [naFicha, setNaFicha] = useState<string | null>(null);
-  const [fichaAberta, setFichaAberta] = useState(Boolean(fichaNaUrl));
-  useEffect(() => {
-    if (!fichaNaUrl) return;
-    setSelecionadoNumero(fichaNaUrl);
-    setFichaAberta(true);
-    if (typeof window !== "undefined") window.scrollTo({ top: 0 });
-  }, [fichaNaUrl]);
+  const retornoDaFila = useRef<{ main: HTMLElement; idDaLinha: string; topo: number } | null>(null);
   const [dialogo, setDialogo] = useState<Dialogo | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -122,23 +114,48 @@ export default function ComercialOrcamentosPage() {
       .filter((item): item is ItemDaFila => item !== null);
   }, [demandas.itens, orcamentos.itens]);
 
-  // A fila abre no segmento da URL ou, sem ele, no do papel, uma vez.
+  // A fila abre no segmento do papel, uma vez, quando os orçamentos chegam.
   useEffect(() => {
-    if (segmento !== null || estado !== "pronto") return;
-    if (etapaNaUrl && (SEGMENTOS_DA_FILA as readonly string[]).includes(etapaNaUrl)) {
-      setSegmento(etapaNaUrl as SegmentoDaFila);
-      return;
-    }
-    setSegmento(segmentoInicial(role, contarSegmentos(itens)));
-  }, [segmento, estado, role, itens, etapaNaUrl]);
-  const segmentoAtual: SegmentoDaFila = segmento ?? "todas";
+    if (segmento === null && estado === "pronto") setSegmento(segmentoInicial(role, contarSegmentos(itens)));
+  }, [segmento, estado, role, itens]);
+  const segmentoAtual: SegmentoDaFila = etapaNaUrl ?? segmento ?? "todas";
 
   const visiveis = useMemo(
-    () => filtrarFila(itens, segmentoAtual, busca).flatMap((grupo) => grupo.itens),
-    [itens, segmentoAtual, busca],
+    () => itensVisiveisDaFila(itens, segmentoAtual, busca, ordem),
+    [itens, segmentoAtual, busca, ordem],
   );
-  const telaLarga = useTelaLarga();
-  const selecionado = orcamentoDaFicha(itens, visiveis, selecionadoNumero, naFicha, telaLarga);
+  const selecionado = fichaNaUrl
+    ? itens.find((item) => item.numero === fichaNaUrl) ?? null
+    : orcamentoDaFicha(itens, visiveis, null, telaLarga ? naFicha : null, telaLarga);
+  const fichaVisivelNoCelular = !telaLarga && Boolean(fichaNaUrl) && estado === "pronto" && selecionado !== null;
+
+  useLayoutEffect(() => {
+    const retorno = retornoDaFila.current;
+    if (!retorno) {
+      if (fichaVisivelNoCelular) {
+        const voltar = document.querySelector<HTMLElement>("[data-voltar-fila]");
+        const main = voltar?.closest("main");
+        if (main) main.scrollTop = 0;
+        voltar?.focus({ preventScroll: true });
+      }
+      return;
+    }
+    if (telaLarga) {
+      retornoDaFila.current = null;
+      return;
+    }
+    const { main, idDaLinha, topo } = retorno;
+    if (fichaVisivelNoCelular) {
+      main.scrollTop = 0;
+      main.querySelector<HTMLElement>("[data-voltar-fila]")?.focus({ preventScroll: true });
+      return;
+    }
+    const linha = document.getElementById(idDaLinha);
+    main.scrollTop = linha ? topo : 0;
+    const alvo = linha ?? main.querySelector<HTMLElement>("[data-busca-fila]");
+    alvo?.focus({ preventScroll: true });
+    retornoDaFila.current = null;
+  }, [fichaVisivelNoCelular, telaLarga]);
   // Guarda o que a ficha mostra, depois que a fila abriu no segmento do papel.
   const numeroNaFicha = segmento === null ? null : (selecionado?.numero ?? null);
   useEffect(() => {
@@ -177,6 +194,27 @@ export default function ComercialOrcamentosPage() {
     setErro(null);
     setDialogo({ chave: novaChave(), prospectChave: novaChave(), modo });
   };
+
+  function navegarNaFila(ficha: string | null, etapa?: SegmentoDaFila, substituir = false) {
+    const proxima = new URLSearchParams(parametros);
+    if (ficha) proxima.set("ficha", ficha);
+    else proxima.delete("ficha");
+    if (etapa) proxima.set("etapa", etapa);
+    const consulta = proxima.toString();
+    navegar(consulta ? `${ROTA_ORCAMENTOS}?${consulta}` : ROTA_ORCAMENTOS, { replace: substituir });
+  }
+
+  function selecionarOrcamento(numero: string) {
+    if (!telaLarga) {
+      // O shell rola o main. Capture a posição antes de a ficha esconder a lista.
+      const linha = document.getElementById(`orcamentos-linha-${encodeURIComponent(numero)}`);
+      if (linha) {
+        const main = linha.closest("main") ?? document.documentElement;
+        retornoDaFila.current = { main, idDaLinha: linha.id, topo: main.scrollTop };
+      }
+    }
+    navegarNaFila(numero);
+  }
 
   async function criar(novo: NovoOrcamento) {
     if (!dialogo) return;
@@ -254,40 +292,25 @@ export default function ComercialOrcamentosPage() {
         estado={estado}
         leitura={novaTentativaDe([demandas, orcamentos])}
         itens={itens}
+        visiveis={visiveis}
+        ordem={ordem}
+        onOrdem={setOrdem}
         agora={agora}
         segmento={segmentoAtual}
         onSegmento={(proximo) => {
-          setSegmento(proximo);
           setNaFicha(null);
-          setFichaAberta(false);
-          const proxima = new URLSearchParams(parametros);
-          proxima.delete("ficha");
-          proxima.set("etapa", proximo);
-          navegar(`${ROTA_ORCAMENTOS}?${proxima.toString()}`);
+          navegarNaFila(null, proximo);
         }}
         busca={busca}
         onBusca={(valor) => {
           setBusca(valor);
           setNaFicha(null);
+          if (fichaNaUrl) navegarNaFila(null, undefined, true);
         }}
         selecionado={selecionado}
-        onSelecionar={(numero) => {
-          setSelecionadoNumero(numero);
-          // No celular, a ficha toma a tela e a URL guarda a escolha.
-          setFichaAberta(true);
-          const proxima = new URLSearchParams(parametros);
-          proxima.set("ficha", numero);
-          navegar(`${ROTA_ORCAMENTOS}?${proxima.toString()}`);
-          if (typeof window !== "undefined") window.scrollTo({ top: 0 });
-        }}
-        fichaAberta={fichaAberta}
-        onVoltar={() => {
-          setFichaAberta(false);
-          const proxima = new URLSearchParams(parametros);
-          proxima.delete("ficha");
-          const consulta = proxima.toString();
-          navegar(consulta ? `${ROTA_ORCAMENTOS}?${consulta}` : ROTA_ORCAMENTOS);
-        }}
+        onSelecionar={selecionarOrcamento}
+        fichaAberta={fichaVisivelNoCelular}
+        onVoltar={() => navegarNaFila(null, undefined, true)}
         contexto={contexto}
         onNovo={() => abrirNovo("orcamento")}
         onOrcarExecucao={() => abrirNovo("execucao")}

@@ -1,3 +1,6 @@
+import { prazoDoPedidoEmIso, problemaDoPrazoDoPedido } from "./portal/data-do-campo";
+import { problemaDaChegadaDoAviso, quantidadeDeEnvioValida, erroQuantidadeDeEnvio } from "@workspace/dominio";
+
 /**
  * Rascunho de ação do Agent Dute: o agente monta um pedido ou aviso de envio
  * (functions/wms/src/domain/agent-drafts.ts) e a resposta traz o rascunho. O
@@ -28,6 +31,7 @@ export type OrderDraft = {
 };
 
 export type ShipmentDraftLine = {
+  quantidadeDigitada?: string;
   sku_code?: string;
   codigo?: string;
   nome?: string;
@@ -142,11 +146,12 @@ export function parseDraft(value: unknown): AgentDraft | null {
           sku_code: optional(line.sku_code),
           codigo: optional(line.codigo),
           nome: optional(line.nome),
-          quantidade: quantity(line.quantidade),
+          quantidade: Number(line.quantidade) || 0,
+          ...(typeof line.quantidadeDigitada === "string" ? { quantidadeDigitada: line.quantidadeDigitada } : {}),
           situacao:
             line.situacao === "no_estoque" || line.situacao === "novo" ? (line.situacao as "no_estoque" | "novo") : ("codigo_a_definir" as const),
         }))
-        .filter((line) => line.quantidade > 0 && (line.codigo || line.nome)),
+        .filter((line) => line.codigo || line.nome || line.quantidadeDigitada !== undefined),
       anexos: list(raw.anexos)
         .map((file) => ({
           file_name: text(file.file_name),
@@ -171,22 +176,32 @@ function tabStorage(): DraftStorage | undefined {
   return typeof window === "undefined" ? undefined : window.sessionStorage;
 }
 
-export function saveDraft(draft: AgentDraft, storage = tabStorage()) {
+/** O rascunho em trânsito acompanha a pessoa, os acessos e o estoque que abriu o cartão. */
+export function draftScope(accessKey: string | undefined, stockId: string) {
+  return accessKey ? JSON.stringify([accessKey, stockId]) : undefined;
+}
+
+function draftKey(scope?: string) {
+  return scope ? `${STORAGE_KEY}.${scope}` : STORAGE_KEY;
+}
+
+export function saveDraft(draft: AgentDraft, storage = tabStorage(), scope?: string) {
   try {
-    storage?.setItem(STORAGE_KEY, JSON.stringify(draft));
+    storage?.setItem(draftKey(scope), JSON.stringify(draft));
   } catch {
     // Sem storage (aba privada): a tela abre vazia, como antes.
   }
 }
 
 /** Lê e apaga o rascunho guardado, se for do tipo esperado. */
-export function takeDraft<T extends AgentDraft["tipo"]>(tipo: T, storage = tabStorage()): Extract<AgentDraft, { tipo: T }> | null {
+export function takeDraft<T extends AgentDraft["tipo"]>(tipo: T, storage = tabStorage(), scope?: string): Extract<AgentDraft, { tipo: T }> | null {
   try {
-    const raw = storage?.getItem(STORAGE_KEY);
+    const key = draftKey(scope);
+    const raw = storage?.getItem(key);
     if (!raw) return null;
     const draft = parseDraft(JSON.parse(raw));
     if (draft?.tipo !== tipo) return null;
-    storage?.removeItem(STORAGE_KEY);
+    storage?.removeItem(key);
     return draft as Extract<AgentDraft, { tipo: T }>;
   } catch {
     return null;
@@ -208,10 +223,9 @@ export function cartFromDraft(products: Array<{ key: string; sku: string; availa
   return { cart, missing };
 }
 
-/** "2026-10-04" (+ "11:00") → valor do campo datetime-local do pedido (sem hora, meio-dia). */
+/** O cartão assume 18h quando só há dia. A tela de Estoque recebe o mesmo prazo. */
 export function dueAtFromDraft(prazo: string | undefined, hora?: string) {
-  if (!prazo || !/^\d{4}-\d{2}-\d{2}$/.test(prazo)) return "";
-  return `${prazo}T${hora && /^\d{2}:\d{2}$/.test(hora) ? hora : "12:00"}`;
+  return prazo ? `${prazo}T${hora || "18:00"}` : "";
 }
 
 // ------------------------------------------------ pedido enviado pelo cartão
@@ -255,20 +269,19 @@ export function withLiveAvailability(form: OrderForm, availableBySku: Map<string
   return {
     ...form,
     linhas: form.linhas.map((line) =>
-      availableBySku.has(line.sku_code) ? { ...line, disponivel: Math.max(0, availableBySku.get(line.sku_code) ?? 0) } : line,
+      ({ ...line, disponivel: Math.max(0, availableBySku.get(line.sku_code) ?? 0) }),
     ),
   };
 }
 
 /** O que impede o envio, em palavras de quem está enviando; null quando está pronto. */
-export function orderFormProblem(form: OrderForm, today: string) {
+export function orderFormProblem(form: OrderForm, agora: Date) {
   if (!form.linhas.length) return "Coloque ao menos um item.";
   const over = form.linhas.find((line) => line.quantidade > line.disponivel);
   if (over) return `${over.codigo || over.nome}: só ${over.disponivel} disponíveis.`;
   if (form.linhas.some((line) => line.quantidade <= 0)) return "Toda linha precisa de quantidade.";
   if (!form.destino.trim()) return "Diga onde entregar.";
-  if (form.dia && form.dia < today) return "A data já passou.";
-  return null;
+  return problemaDoPrazoDoPedido(dueAtFromDraft(form.dia, form.hora), agora);
 }
 
 /**
@@ -277,14 +290,14 @@ export function orderFormProblem(form: OrderForm, today: string) {
  */
 export function orderPayloadFromForm(form: OrderForm, messageId: string) {
   const destino = form.destino.trim();
-  const dueAt = form.dia ? new Date(`${form.dia}T${form.hora || "18:00"}:00-03:00`) : null;
+  const dueAt = prazoDoPedidoEmIso(dueAtFromDraft(form.dia, form.hora));
   return {
     type: "retirada" as const,
     priority: "normal",
     title: form.nome.trim() || undefined,
     description: [`Pedido montado com o Agent Dute para ${destino}`, form.observacoes.trim()].filter(Boolean).join(" | "),
     destination: destino,
-    due_at: dueAt && !Number.isNaN(dueAt.getTime()) ? dueAt.toISOString() : undefined,
+    due_at: dueAt,
     items: form.linhas.map((line) => ({
       sku_code: line.sku_code,
       client_item_code: line.codigo || undefined,
@@ -312,7 +325,7 @@ export function draftFromOrderForm(form: OrderForm, mensagem?: string | null): O
 
 // ------------------------------------------- aviso de envio enviado pelo cartão
 
-export type ShipmentFormLine = { sku_code?: string; codigo: string; nome: string; quantidade: number; situacao: ShipmentDraftLine["situacao"] };
+export type ShipmentFormLine = ShipmentDraftLine & { codigo: string; nome: string };
 
 export type ShipmentForm = {
   fornecedor: string;
@@ -329,7 +342,7 @@ export function shipmentFormFromDraft(draft: ShipmentDraft): ShipmentForm {
     nota_fiscal: draft.nota_fiscal ?? "",
     chegada: draft.chegada ?? "",
     observacoes: draft.observacoes ?? "",
-    linhas: draft.linhas.map((line) => ({ sku_code: line.sku_code, codigo: line.codigo ?? "", nome: line.nome ?? "", quantidade: line.quantidade, situacao: line.situacao })),
+    linhas: draft.linhas.map((line) => ({ ...line, codigo: line.codigo ?? "", nome: line.nome ?? "" })),
     anexos: [...(draft.anexos ?? [])],
   };
 }
@@ -341,10 +354,9 @@ export function shipmentFormProblem(form: ShipmentForm, today: string) {
   for (const [index, line] of form.linhas.entries()) {
     if (!line.codigo.trim() && !line.nome.trim()) return `Item ${index + 1}: informe o código ou o nome.`;
     if (line.situacao === "novo" && !line.nome.trim()) return `Item ${index + 1}: produto novo, informe o nome.`;
-    if (line.quantidade <= 0) return `Item ${index + 1}: informe quantas peças vêm.`;
+    if (!quantidadeDeEnvioValida(line.quantidade)) return `Item ${index + 1}: ${erroQuantidadeDeEnvio}`;
   }
-  if (form.chegada && form.chegada < today) return "A data de chegada já passou.";
-  return null;
+  return problemaDaChegadaDoAviso(form.chegada, today) ?? null;
 }
 
 /**

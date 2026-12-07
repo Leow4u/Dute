@@ -24,13 +24,17 @@ import { textosForaDaLista } from "@/test/textos";
  */
 
 const estado = vi.hoisted(() => ({
+  role: "admin",
+  status: "completed",
   atrasos: {} as Record<string, number>,
   falhas: new Set<string>(),
 }));
 
-vi.mock("@/lib/auth", () => ({ useAppUser: () => ({ user: { uid: "u-1", publicMetadata: { role: "admin" } }, isLoaded: true }) }));
+vi.mock("@/lib/auth", () => ({ useAppUser: () => ({ user: { uid: "u-1", publicMetadata: { role: estado.role } }, isLoaded: true }) }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: () => undefined }) }));
-vi.mock("@/features/warehouse-ops/opening-inventory-status", () => ({ useOpeningInventorySession: () => ({ data: { status: "completed" } }) }));
+vi.mock("@/features/warehouse-ops/opening-inventory-status", () => ({ useOpeningInventorySession: () => ({ data: { status: estado.status } }) }));
+
+vi.mock("@/lib/active-customer-context", () => ({useActiveCustomer: () => ({code: "DEMO", isLoading: false, falhou: false})}));
 
 import Products from "./products";
 import Skus from "./skus";
@@ -72,6 +76,8 @@ beforeEach(() => {
   vi.setSystemTime(AGORA);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("fetch", vi.fn(servir));
+  estado.role = "admin";
+  estado.status = "completed";
   estado.atrasos = {};
   estado.falhas = new Set();
   window.localStorage.clear();
@@ -149,7 +155,7 @@ describe("Produtos, antes de ler", () => {
     expect(container.querySelector('tbody[aria-busy="true"]')?.getAttribute("aria-describedby")).toBe(linha()?.id);
     expect(
       textosForaDaLista(semAnunciador(), [
-        "Estoque", "Produtos", "Carregando produtos…", "Adicionar Produto", "Produtos cadastrados", "Valor carregado", "Sem custo válido",
+        "Produtos", "Carregando produtos…", "Receber produto", "Produtos cadastrados", "Valor carregado", "Sem custo válido",
         "Buscar por cod. cliente, produto, categoria, cor ou tamanho", "Filtros", "Mostrar", "Todas categorias", "Cod. cliente", "Produto",
         "Gênero", "Categoria / Grupo", "Cor / Tamanho", "Preço Unit.", "Saldo físico", "Custo Total", "Ações", "Anterior", "Próximo",
       ]),
@@ -274,5 +280,22 @@ describe("o Catálogo depois da revisão (parte 13d)", () => {
     await passar(1_700);
     expect(texto()).toContain("Polo Masculino Piquet Preto");
     expect(container.querySelector("tbody[data-chegada]")).not.toBeNull();
+  });
+});
+
+describe.each([["Produtos", Products], ["SKUs", Skus]] as const)("entrada pelo catálogo de %s", (_, pagina) => {
+  it("oferece ao operador recebimento e abertura em andamento para o cliente", async () => {
+    estado.role = "wms";
+    estado.status = "open";
+    await montar(pagina);
+    const destinos = Array.from(container.querySelectorAll("a")).map(a => [a.textContent, a.getAttribute("href")]);
+    expect(destinos).toContainEqual(["Receber produto", "/wms/receber?customer_code=DEMO&stock_id=store"]);
+    expect(destinos).toContainEqual(["Contagem de abertura", "/wms/contagem/abertura?customer_code=DEMO&stock_id=store"]);
+    expect(texto()).not.toMatch(/Adicionar Produto|Adicionar SKU/);
+  });
+  it("o perfil de consulta vê o catálogo sem os atalhos operacionais", async () => {
+    estado.role = "suporte";
+    await montar(pagina);
+    expect(texto()).not.toMatch(/Receber produto|Contagem de abertura|Adicionar SKU|Adicionar Produto/);
   });
 });

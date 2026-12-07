@@ -214,7 +214,7 @@ function AmbienteAtual({
         )}
       </div>
       {travada ? null : (
-        <Button type="button" variant="secondary" size="lg" onClick={() => onMudar((r) => comFeito(r, ambiente.id, !ambiente.feito))}>
+        <Button feedbackDeAcao type="button" variant="secondary" size="lg" onClick={() => onMudar((r) => comFeito(r, ambiente.id, !ambiente.feito))}>
           <Check aria-hidden="true" className="size-5" />
           {ambiente.feito ? "Reabrir ambiente" : "Concluir ambiente"}
         </Button>
@@ -368,7 +368,7 @@ export function CampoVistoriaView({ ficha, uid, pendentes, urls, catalogo, rascu
       {ficha.status === "revisada" || ficha.status === "cancelada" || (!faz && !guardada) ? null : (
         <>
           {recebe && !chegada ? (
-            <Button type="button" size="lg" className="w-full" onClick={() => onRegistrar(registroDeEtapa(ficha, "chegada_origem", agora()))}>
+            <Button feedbackDeAcao type="button" size="lg" className="w-full" onClick={() => onRegistrar(registroDeEtapa(ficha, "chegada_origem", agora()))}>
               Registrar chegada
             </Button>
           ) : null}
@@ -425,6 +425,7 @@ export function CampoVistoriaView({ ficha, uid, pendentes, urls, catalogo, rascu
           ) : null}
           {travada ? null : (
             <Button
+              feedbackDeAcao
               type="button"
               size="lg"
               className="w-full"

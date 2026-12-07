@@ -28,6 +28,7 @@ import {
   subirProposta,
   type ValorDoPreco,
 } from "@/lib/eventos/proposta";
+import { RESERVA_POR_PERIODO } from "@/lib/eventos/reserva";
 import type { EdicaoView, Preco } from "@/lib/eventos/tipos";
 import { usePrecosDasEdicoes } from "@/lib/eventos/use-precos";
 import { hojeIso } from "@/lib/operacao/fila";
@@ -76,8 +77,8 @@ function contagemDe(leituras: readonly LeituraDaAgenda[]): ContagemDoFiltro {
  * O pedido da confirmação: o que a pessoa vê no diálogo. O "separar até" vazio vai como null, e o servidor grava o padrão;
  * o preço vai só quando digitado, com a proposta que já subiu.
  */
-function pedidoDa(linha: LinhaDaAgenda, separarAte: string, preco: Preco | null = null) {
-  return { id: linha.id, expected_edicao: linha.expectedEdicao, separar_ate: separarAte.trim() || null, ...(preco ? { preco } : {}) };
+function pedidoDa(linha: LinhaDaAgenda, separarAte: string, preco: Preco | null, folga?: string) {
+  return { id: linha.id, expected_edicao: linha.expectedEdicao, separar_ate: separarAte.trim() || null, ...(preco ? { preco } : {}), ...(folga === undefined ? {} : { return_buffer_days: Number(folga) }) };
 }
 
 /** A recusa da tela, antes do servidor: fica no diálogo, como a dele, e a chave não se guarda. */
@@ -109,6 +110,7 @@ export default function PaginaEventos() {
   const precos = usePrecosDasEdicoes(edicoesComPreco.map((edicao) => edicao.id), escreveValores);
   const [busca, setBusca] = useState("");
   const [aberta, setAberta] = useState<LinhaDaAgenda | null>(null);
+  const [folga, setFolga] = useState("1");
   const [separarAte, setSepararAte] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [preco, setPreco] = useState<ValorDoPreco>(PRECO_VAZIO);
@@ -152,7 +154,7 @@ export default function PaginaEventos() {
   };
 
   const confirmar = useMutation({
-    mutationFn: async ({ linha, separar, valor, cliente }: { linha: LinhaDaAgenda; separar: string; valor: ValorDoPreco | null; cliente: string | null }) => {
+    mutationFn: async ({ linha, separar, valor, cliente, dias }: { linha: LinhaDaAgenda; separar: string; valor: ValorDoPreco | null; cliente: string | null; dias?: string }) => {
       let doPreco: Preco | null = null;
       if (valor) {
         const campos = precoDosCampos(valor);
@@ -167,7 +169,7 @@ export default function PaginaEventos() {
           doPreco = { ...doPreco, proposta };
         }
       }
-      const pedido = pedidoDa(linha, separar, doPreco);
+      const pedido = pedidoDa(linha, separar, doPreco, dias);
       return tentativa.enviar(pedido, () => pedido, (corpo) => confirmarEdicao(corpo));
     },
     onMutate: () => setErro(null),
@@ -188,17 +190,20 @@ export default function PaginaEventos() {
     },
   });
 
+  const folgaDaEdicao = RESERVA_POR_PERIODO && aberta?.pedidoId ? folga : undefined;
   const confirmacao = aberta
     ? {
         linha: aberta,
         separarAte,
+        folga: folgaDaEdicao,
+        onFolga: (valor: string) => { setFolga(valor); setErro(null); },
         onSepararAte: (valor: string) => {
           setSepararAte(valor);
           setErro(null);
         },
         estado: confirmar.isPending ? ("andamento" as const) : ("repouso" as const),
         erro,
-        rotulo: tentativa.repete(pedidoDa(aberta, separarAte, escreveValores ? precoDoPedido(preco) : null)) ? "Tentar de novo" : rotuloDoConfirmar(escreveValores),
+        rotulo: tentativa.repete(pedidoDa(aberta, separarAte, escreveValores ? precoDoPedido(preco) : null, folgaDaEdicao)) ? "Tentar de novo" : rotuloDoConfirmar(escreveValores),
         // Quem não escreve valores não vê os campos do preço (null): o diálogo da parte 7.
         preco: escreveValores ? preco : null,
         onPreco: (valor: ValorDoPreco) => {
@@ -207,7 +212,7 @@ export default function PaginaEventos() {
         },
         progresso,
         onConfirmar: () => {
-          if (!confirmar.isPending) confirmar.mutate({ linha: aberta, separar: separarAte, valor: escreveValores ? preco : null, cliente: clienteDaAberta });
+          if (!confirmar.isPending) confirmar.mutate({ linha: aberta, separar: separarAte, valor: escreveValores ? preco : null, cliente: clienteDaAberta, dias: folgaDaEdicao });
         },
         onFechar: () => {
           setAberta(null);
@@ -235,6 +240,7 @@ export default function PaginaEventos() {
       onConfirmar={(linha) => {
         setAberta(linha);
         setSepararAte(linha.separarAtePadrao ?? "");
+        setFolga("1");
         setPreco(PRECO_VAZIO);
         setErro(null);
         setClienteDaAberta(Object.values(leituras).flatMap((leitura) => leitura.itens ?? []).find((view) => view.id === linha.id)?.customer_code ?? null);

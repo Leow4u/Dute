@@ -16,7 +16,7 @@ const { listeners, invalidateQueries, appUser, perfil } = vi.hoisted(() => ({
     },
   },
   // O contrato do cliente (useOperationProfile); null é o perfil ainda carregando.
-  perfil: { modules: ["wms", "financeiro"] as string[] | null },
+  perfil: { managed: false, modules: ["wms", "financeiro"] as string[] | null },
 }));
 
 // Sem DOM nos testes: os efeitos rodam na hora em que o componente é chamado.
@@ -33,6 +33,7 @@ vi.mock("react", async (importOriginal) => {
 vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({ invalidateQueries }),
 }));
+vi.mock("./portal/stock-context", () => ({ usePortalStockRegistry: () => ({ data: { managed: perfil.managed } }) }));
 vi.mock("./auth", () => ({
   useAppUser: () => ({ user: appUser.current, isLoaded: true }),
 }));
@@ -42,6 +43,8 @@ vi.mock("./operation-profile", () => ({
 }));
 vi.mock("firebase/firestore", () => ({
   collection: vi.fn((_store: unknown, path: string) => ({ path, filters: [] })),
+  and: vi.fn((...clauses: unknown[]) => ({ and: clauses })),
+  or: vi.fn((...clauses: unknown[]) => ({ or: clauses })),
   where: vi.fn((field: string, op: string, value: unknown) => ({ field, op, value })),
   orderBy: vi.fn((field: string, direction: string) => ({ orderBy: field, direction })),
   limit: vi.fn((count: number) => ({ limit: count })),
@@ -69,6 +72,7 @@ beforeEach(() => {
   listeners.length = 0;
   invalidateQueries.mockReset();
   perfil.modules = ["wms", "financeiro"];
+  perfil.managed = false;
 });
 
 afterEach(() => {
@@ -89,6 +93,22 @@ describe("tempo real do portal do cliente", () => {
     expect(portalStatus[0].filters).toEqual([
       { field: "customer_code", op: "==", value: "Itaú" },
     ]);
+  });
+
+  it("a conta com estoques gerenciados usa o sinal de acesso sem assinar dados de estoque ou conversas", () => {
+    appUser.current = { uid: "cliente-btg", publicMetadata: { role: "cliente", customer_code: "BTG Pactual" } };
+    perfil.managed = true;
+    RealtimeSyncBridge();
+    for (const path of ["client_inventory", "client_order_tracking", "client_request_status", "client_documents", "agent_messages", "agent_conversations"]) {
+      expect(listenerOf(path)).toHaveLength(0);
+    }
+    const [status] = listenerOf("client_portal_status");
+    status.next({ docChanges: () => [{ type: "added" }] });
+    status.next({ docChanges: () => [{ type: "modified" }] });
+    vi.runAllTimers();
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["portal-stock-access"] });
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["client-portal-orders"] });
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["client-portal-order-documents"] });
   });
 
   it("a trava de saída que muda atualiza o resumo do portal sem recarregar a página", () => {
@@ -161,6 +181,25 @@ describe("tempo real do portal do cliente", () => {
 });
 
 describe("tempo real da equipe interna", () => {
+  it("uma entrada atualiza só o armazém e a separação atualiza também a fila de Pedidos", () => {
+    appUser.current = { uid: "wms-a", publicMetadata: { role: "wms" } };
+    RealtimeSyncBridge();
+    function alterar(colecao: string) {
+      const [assinatura] = listenerOf(colecao);
+      assinatura.next({ docChanges: () => [{ type: "added" }] });
+      assinatura.next({ docChanges: () => [{ type: "modified" }] });
+      vi.runAllTimers();
+    }
+
+    alterar("inbound_receipts");
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["warehouse-ops"], exact: true });
+    expect(invalidateQueries).not.toHaveBeenCalledWith({ queryKey: ["warehouse-ops", "orders"], exact: true });
+    invalidateQueries.mockClear();
+    alterar("pick_tasks");
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["warehouse-ops"], exact: true });
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["warehouse-ops", "orders"], exact: true });
+  });
+
   it("o financeiro assina os documentos de faturamento, como a regra exige, e não a coleção inteira", () => {
     appUser.current = { uid: "finance-a", publicMetadata: { role: "financeiro" } };
     RealtimeSyncBridge();

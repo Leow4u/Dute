@@ -1,3 +1,4 @@
+import { eventPeriodsEnabled } from "../event-periods.js";
 import { HttpsError } from "firebase-functions/https";
 
 /**
@@ -14,7 +15,7 @@ import { HttpsError } from "firebase-functions/https";
 export const EVENTOS_PROJECTS = ["dute-homolog", "dute-prod"];
 
 export function eventosLiberado(projectId: string | undefined): boolean {
-  return !!projectId && EVENTOS_PROJECTS.includes(projectId);
+  return !!projectId && (EVENTOS_PROJECTS.includes(projectId) || eventPeriodsEnabled(projectId));
 }
 
 /** Fora da liberação, a callable recusa antes de ler ou gravar qualquer coisa. */

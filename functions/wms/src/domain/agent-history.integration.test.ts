@@ -4,7 +4,7 @@ import { after, before, beforeEach, describe, it } from "node:test";
 import { deleteApp, initializeApp } from "firebase-admin/app";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 
-import { searchPastConversations } from "./agent-history.js";
+import { portalStockChatHistory, searchPastConversations } from "./agent-history.js";
 
 const PROJECT_ID = "demo-dute-operations";
 const BTG = "BTG Pactual";
@@ -76,5 +76,24 @@ describe("conversas anteriores", () => {
   it("sem termo útil não consulta nada", async () => {
     const found = await searchPastConversations(db, { customerCode: BTG, userId: "ana", query: "o e" });
     assert.equal(found.encontrados, 0);
+  });
+});
+
+
+describe("histórico do portal por pessoa e estoque", () => {
+  it("só permite listar e abrir as conversas daquele estoque e revalida a revogação", async () => {
+    const actor = { uid: "ana", role: "cliente", customer_code: BTG };
+    await db.doc("users/ana").set(actor);
+    const registry = db.collection("client_access").doc(BTG).collection("stocks");
+    await registry.doc("evento").set({ name: "Eventos", allowed_user_ids: ["ana"] });
+    await db.doc("agent_conversations/c-atual").update({ stock_id: "evento" });
+    await db.doc("agent_messages/c-atual-0").update({ stock_id: "evento" });
+    const list = await portalStockChatHistory(db, actor, undefined, "evento");
+    assert.deepEqual(list.conversations?.map(row => row.id), ["c-atual"]);
+    assert.equal((await portalStockChatHistory(db, actor, "c-atual", "evento")).messages?.length, 1);
+    await assert.rejects(portalStockChatHistory(db, actor, "c-antiga", "evento"), {code: "permission-denied"});
+    assert.equal((await searchPastConversations(db, {customerCode: BTG, userId:"ana", stockId:"evento", query:"canecas"})).encontrados, 0);
+    await registry.doc("evento").update({ allowed_user_ids: [] });
+    await assert.rejects(portalStockChatHistory(db, actor, "c-atual", "evento"), {code: "permission-denied"});
   });
 });

@@ -4,6 +4,8 @@ import { FieldValue, type DocumentReference, type Firestore, type Transaction } 
 import { HttpsError } from "firebase-functions/https";
 import { z } from "genkit";
 
+import { assertLegacyStockWritable } from "../furniture-legacy.js";
+import { eventPeriodsEnabled, isReturnBufferDays } from "../event-periods.js";
 import { decideCustomerRequestTransaction, type OperationalActor, type OperationalEventSummary } from "../operations.js";
 
 import { LIMITES, podeTransitar, separarAteDoCronograma, type StatusDaEdicao } from "./dominio.js";
@@ -52,6 +54,7 @@ export const ConfirmarEdicaoSchema = z
     id: z.string().trim().min(1).max(120),
     expected_edicao: z.number().int().min(1),
     separar_ate: z.string().trim().regex(DATA).nullish(),
+    return_buffer_days: z.number().refine(isReturnBufferDays, "Informe a folga em dias, de 0 a 365.").optional(),
     preco: PrecoSchema.nullish(),
     idempotency_key: z.string().trim().min(8).max(200),
   })
@@ -60,7 +63,7 @@ export const ConfirmarEdicaoSchema = z
 export type ConfirmarEdicao = z.output<typeof ConfirmarEdicaoSchema>;
 
 /** O rótulo do separar até na raiz da entrada; em ROTULO_DO_CAMPO, ele é o do patch. */
-export const ROTULOS_DA_CONFIRMACAO: Record<string, string> = { separar_ate: "o separar até" };
+export const ROTULOS_DA_CONFIRMACAO: Record<string, string> = { separar_ate: "o separar até", return_buffer_days: "a folga de retorno" };
 
 /**
  * A edição que o pedido aponta, lida na transação de quem a muda: a view e o
@@ -227,7 +230,7 @@ export function confirmarEdicaoNaAprovacao(
   db: Firestore,
   edicao: EdicaoDoPedido,
   pedido: { request_id: string; order_id: string; order_number: string },
-  opcoes: { separar_ate?: string | null; expected_edicao?: number } & DepsDaConfirmacao,
+  opcoes: { separar_ate?: string | null; expected_edicao?: number; return_buffer_days?: number } & DepsDaConfirmacao,
   actor: OperationalActor,
   occurredAt: string,
 ): { eventos: OperationalEventSummary[]; separar_ate: string | null } {
@@ -245,6 +248,7 @@ export function confirmarEdicaoNaAprovacao(
     "pedido.order_number": pedido.order_number,
     // Na raiz da edição, nunca em `pedido`: a agenda ordena por ele.
     separar_ate: separarAte,
+    ...(opcoes.return_buffer_days !== undefined ? { return_buffer_days: opcoes.return_buffer_days } : {}),
     edicao: view.edicao + 1,
     updated_by: actorRef(actor),
     updated_at: FieldValue.serverTimestamp(),
@@ -498,6 +502,9 @@ export async function confirmEventEditionTransaction(
   actor: OperationalActor,
   deps: DepsDaConfirmacao = {},
 ): Promise<ResultadoDaConfirmacao> {
+  if (input.return_buffer_days !== undefined && !eventPeriodsEnabled()) {
+    throw new HttpsError("failed-precondition", "A folga do retorno está disponível apenas na homologação.");
+  }
   // O id com barra daria um erro comum do SDK, e a callable devolveria internal.
   if (!idDeDocumento(input.id)) throw edicaoNaoEncontrada();
   const ref = db.collection(EDICOES_COLLECTION).doc(input.id);
@@ -530,6 +537,7 @@ async function confirmarComPedido(
         edition_id: input.id,
         expected_edicao: input.expected_edicao,
         separar_ate: input.separar_ate ?? null,
+        ...(input.return_buffer_days !== undefined ? { return_buffer_days: input.return_buffer_days } : {}),
         // O recibo é o da decisão: sem o conteúdo no hash dela, a mesma chave com outro preço devolveria o primeiro.
         ...(input.preco ? { conteudo: conteudoDaConfirmacao(input) } : {}),
         ...(deps.aoConfirmar ? { aoConfirmar: deps.aoConfirmar } : {}),
@@ -572,6 +580,7 @@ async function confirmarSemPedido(
       }
       return previous.get("result") as ResultadoSemEdicao;
     }
+    await assertLegacyStockWritable(transaction, db, customerCode);
     const { ref, data } = await lerEdicaoDoCliente(transaction, db, input.id, customerCode);
     const view = viewDaEdicao(ref.id, data);
     if (view.status !== "enviado") throw new HttpsError("failed-precondition", "A edição não está enviada.");

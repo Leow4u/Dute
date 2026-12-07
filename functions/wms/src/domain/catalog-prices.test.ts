@@ -26,6 +26,18 @@ describe("preço fora da operação", () => {
     assert.equal(canSeeMerchandiseValue("interno"), false);
   });
 
+  it("o código comercial repetido usa o preço do seu estoque na fatura", () => {
+    const inventory = [
+      { sku_code: "sku-1", client_item_code: "A", qty_on_hand: 2 },
+      { sku_code: "sku-2", client_item_code: "A", qty_on_hand: 3, stock_id: "institucional" },
+    ];
+    const prices = [
+      { item_code: "A", preco_unit: 10 },
+      { item_code: "A", preco_unit: 15, stock_id: "institucional" },
+    ];
+    assert.equal(merchandiseValue(inventory, prices), 65);
+  });
+
   it("o id do preço não carrega espaço nem barra", () => {
     assert.equal(
       catalogPriceId("BTG Pactual", "BTG-000001"),

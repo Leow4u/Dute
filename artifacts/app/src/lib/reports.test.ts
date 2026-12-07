@@ -181,6 +181,13 @@ describe("planilha para o Excel em português", () => {
     expect(csv).toContain('"Caneca ""térmica""; 500 ml";1234,50;-4;30/09/2026 17:57');
   });
 
+  it("preserva o dia civil e converte os instantes em São Paulo", () => {
+    expect(formatCell("2026-07-30", "date")).toBe("30/07/2026");
+    expect(formatCell("2026-07-30", "day")).toBe("30/07/2026");
+    expect(formatCell("05/07/2026", "day")).toBe("05/07/2026");
+    expect(formatCell("2026-07-30T02:59:00Z", "date")).toBe("29/07/2026 23:59");
+  });
+
   it("data vazia ou inválida não quebra a linha", () => {
     expect(formatDateCell("")).toBe("");
     expect(formatDateCell("ontem")).toBe("ontem");

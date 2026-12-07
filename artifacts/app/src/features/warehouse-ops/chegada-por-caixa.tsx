@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
+import { LeitorDaChegada } from "./leitor-da-chegada";
+import { useItemPhotos } from "@/lib/use-item-photos";
+import { recordStockId } from "@/lib/wms/stock-scope";
 import { useToast } from "@/hooks/use-toast";
 import { useAnuncio } from "@/lib/carregando/anunciador";
 import { useActiveCustomer } from "@/lib/active-customer-context";
@@ -85,6 +88,8 @@ function FichaDaChegadaEstado({
   const queryClient = useQueryClient();
   const [, navigate] = useLocation();
   const original = entry.task;
+  const fotoDe = useItemPhotos(Boolean(original.items?.length),customerCode,recordStockId(original));
+  const [leitorEscolhido,setLeitorEscolhido]=useState(false);
   const receiptId =
     original.reference || original.id.replace(/^receiving:/, "");
   const [escolhida, setEscolhida] = useState<string | null>(null);
@@ -190,6 +195,7 @@ function FichaDaChegadaEstado({
           );
         return {
           ...item,
+          photo_url: item.photo_url || fotoDe(item.sku_code,item.sku,item.client_item_code),
           boxed_qty: emTresCasas(
             Number(item.boxed_qty ?? 0) +
               soma(caixas) -
@@ -201,7 +207,7 @@ function FichaDaChegadaEstado({
         };
       }),
     }),
-    [original, caixas, faltas, recebida],
+    [original, caixas, faltas, recebida, fotoDe],
   );
   const selecionada =
     escolhida && caixas.some((caixa) => caixa.code === escolhida)
@@ -410,6 +416,14 @@ function FichaDaChegadaEstado({
   return (
     <FichaDaChegadaPorCaixaConteudo
       task={task}
+      podeEscolherLeitor={podeOperar && !caixas.length && !leitorEscolhido}
+      onEscolherLeitor={()=>setLeitorEscolhido(true)}
+      leitor={podeOperar && (leitorEscolhido || caixas.some(c=>c.arrival_expected_boxes)) ? <LeitorDaChegada
+        scope={daChegada} boxes={caixas} items={task.items || []}
+        updateBox={atualizar} refresh={releitura} onManual={()=>setLeitorEscolhido(false)}
+        onCloseBox={alvo=>{setEscolhida(alvo.code);setRascunho(alvo.length_m!=null?rascunhoDaCaixa(alvo):rascunhoVazio());setEtapa(2);}}
+        onReview={()=>mudarEtapa(4)}
+      />:undefined}
       caixas={caixas}
       selecionada={selecionada}
       etapa={etapa}

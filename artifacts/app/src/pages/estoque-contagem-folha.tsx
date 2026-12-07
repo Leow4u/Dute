@@ -1,3 +1,4 @@
+import { countHrefFromSearch, useCountStockId } from "@/components/estoques/count-stock-link";
 import { useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import { useLocation, useSearch } from "wouter";
@@ -23,7 +24,8 @@ export default function PaginaFolhaDeContagem() {
   const { code, active, isLoading: clienteCarregando, falhou: clienteFalhou } = useActiveCustomer();
   // Sem o cliente ativo confirmado, nada é lido com o cliente padrão: o customer_code é a fronteira.
   const cliente = clienteCarregando || clienteFalhou ? null : code;
-  const leitura = useContagemPorCaixa(cliente);
+  const stockId = useCountStockId(code);
+  const leitura = useContagemPorCaixa(cliente, stockId);
   const ruas = useMemo(() => ruasDaContagem(leitura.prateleiras), [leitura.prateleiras]);
   const pedida = ruaDaBusca(busca);
   const rua = pedida ?? ruas[0] ?? null;
@@ -52,7 +54,7 @@ export default function PaginaFolhaDeContagem() {
       folha={folha}
       ruas={ruas}
       rua={rua}
-      onRua={(escolhida) => navigate(hrefDaFolha(escolhida))}
+      onRua={(escolhida) => navigate(countHrefFromSearch(hrefDaFolha(escolhida), busca))}
       falha={leitura.falha}
       clienteFalhou={clienteFalhou}
       catalogoFalhou={leitura.catalogoFalhou}

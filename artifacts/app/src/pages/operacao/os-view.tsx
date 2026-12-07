@@ -26,6 +26,7 @@ import {
 import type { TipoDaDemanda } from "@/lib/operacao/hoje";
 import { ROTA_HOJE, hrefDaDemanda, hrefDaOs } from "@/lib/operacao/navegacao";
 import { cn } from "@/lib/utils";
+import { useAnunciarAoMudar } from "@/lib/carregando/anunciador";
 import { CarregandoNaRegiao } from "@/components/ui/carregando-na-regiao";
 import { FaixaAoVivo, FalhaAoVivo } from "@/components/ui/erro-na-leitura";
 import { SEM_NOVA_TENTATIVA, type NovaTentativa } from "@/lib/operacao/leitura";
@@ -423,15 +424,23 @@ function Equipe({ ficha }: { ficha: FichaDaOs }) {
   );
 }
 
-function Historico({ ficha, hoje }: { ficha: FichaDaOs; hoje: string }) {
-  const entradas = historicoDaOs(ficha, hoje);
+function Historico({ ficha, hoje, urls, comFotos }: { ficha: FichaDaOs; hoje: string; urls: Readonly<Record<string, string>>; comFotos: boolean }) {
+  const entradas = historicoDaOs(ficha, hoje, comFotos);
+  useAnunciarAoMudar(comFotos ? `${entradas.length} ${entradas.length === 1 ? "registro" : "registros"} na OS` : null);
   return (
-    <Cartao titulo="Histórico">
+    <Cartao titulo={comFotos ? "Linha do tempo" : "Histórico"}>
       {entradas.length ? (
         <ol className="flex flex-col px-5 py-3">
           {entradas.map((entrada) => (
             <li key={entrada.chave} className="flex flex-col gap-0.5 border-l-2 border-border py-2 pl-4">
-              <span className="text-sm font-semibold text-foreground">{entrada.titulo}</span>
+              {entrada.caminhoDaFoto && urls[entrada.caminhoDaFoto] ? (
+                <a href={urls[entrada.caminhoDaFoto]} target="_blank" rel="noreferrer" className="flex min-h-11 items-center gap-3 rounded text-sm font-semibold text-primary-texto underline-offset-4 hover:underline">
+                  <img src={urls[entrada.caminhoDaFoto]} alt="" loading="lazy" className="size-11 shrink-0 rounded-md object-cover" />
+                  {entrada.titulo}
+                </a>
+              ) : (
+                <span className="text-sm font-semibold text-foreground">{entrada.titulo}</span>
+              )}
               <span className="text-xs text-muted-foreground">{entrada.detalhe}</span>
             </li>
           ))}
@@ -451,10 +460,13 @@ export function OsView({
   hoje,
   urls,
   acoes,
+  origemDoPedido,
   painel,
   anexarFotos,
   envioDasFotos,
   acoesDaRecusa,
+  linhaDoTempo = false,
+  rastreamento,
   leitura = SEM_NOVA_TENTATIVA,
 }: {
   estado: EstadoDaFicha;
@@ -466,6 +478,7 @@ export function OsView({
   urls: Readonly<Record<string, string>>;
   /** As ações do cabeçalho (Registrar andamento, parte 3.7e). */
   acoes?: ReactNode;
+  origemDoPedido?: ReactNode;
   /** O painel aberto de Registrar andamento (parte 3.7e). */
   painel?: ReactNode;
   /** Anexar fotos à OS, no cartão das fotos (parte 3.7e). */
@@ -476,6 +489,8 @@ export function OsView({
   acoesDaRecusa?: ReactNode;
   /** A nova tentativa da leitura ao vivo (parte 13g). */
   leitura?: NovaTentativa;
+  linhaDoTempo?: boolean;
+  rastreamento?: ReactNode;
 }) {
   const voltar = (
     <Link href={ROTA_HOJE} className="inline-flex items-center gap-1.5 self-start text-sm font-medium text-muted-foreground hover:text-foreground">
@@ -519,6 +534,7 @@ export function OsView({
               </span>
             ))}
           </p>
+          {origemDoPedido}
         </div>
         {acoes ? <div className="flex shrink-0 flex-wrap gap-2">{acoes}</div> : null}
       </header>
@@ -550,7 +566,8 @@ export function OsView({
         </div>
         <div className="flex min-w-0 flex-col gap-6">
           <Equipe ficha={ficha} />
-          <Historico ficha={ficha} hoje={hoje} />
+          {rastreamento}
+          <Historico ficha={ficha} hoje={hoje} urls={urls} comFotos={linhaDoTempo} />
         </div>
       </div>
     </section>

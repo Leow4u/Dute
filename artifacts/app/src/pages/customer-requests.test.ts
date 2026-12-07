@@ -83,6 +83,31 @@ describe("buildBalanceValidation: pedido ja reservado no envio", () => {
   });
 });
 
+describe("a validação de saldo respeita o estoque do pedido", () => {
+  const item = { sku_code: "SKU-A", quantity: 10 };
+  const balances: StockBalance[] = [
+    { sku_code: item.sku_code, location_id: "A-01", qty_available: 40 },
+    { sku_code: item.sku_code, location_id: "A-01", stock_id: "institucional", customer_code: "BTG Pactual", qty_available: 2 },
+    { sku_code: item.sku_code, location_id: "A-01", stock_id: "institucional", customer_code: "Outro", qty_available: 50 },
+  ];
+
+  it("não completa o saldo do institucional com o STORE nem com o de outro cliente", () => {
+    const request = outboundRequest({ stock_id: "institucional", items: [item] });
+    const result = buildBalanceValidation(request, balances, false, false);
+    expect(result.canApprove).toBe(false);
+    expect(result.lines[0]?.available).toBe(2);
+  });
+
+  it("o pedido do legado e o STORE explícito conferem o saldo antigo", () => {
+    for (const stock_id of [undefined, "store"]) {
+      const request = outboundRequest({ stock_id, items: [item] });
+      const result = buildBalanceValidation(request, balances, false, false);
+      expect(result.canApprove).toBe(true);
+      expect(result.lines[0]?.available).toBe(40);
+    }
+  });
+});
+
 describe("buildBalanceValidation: soma saldo entre localizacoes", () => {
   it("soma o disponivel de todas as localizacoes do mesmo SKU antes de comparar", () => {
     const request = outboundRequest({
@@ -229,6 +254,7 @@ describe("tela de triagem", () => {
     expect(formatRequestAge("2026-09-30T11:55:00.000Z", now)).toBe("há 5 min");
     expect(formatRequestAge("2026-09-30T10:00:00.000Z", now)).toBe("há 2 h");
     expect(formatRequestAge("2026-09-29T11:00:00.000Z", now)).toBe("ontem");
+    expect(formatRequestAge("2026-09-12T02:59:00Z", now)).toBe("11/09/2026");
     expect(formatRequestAge(undefined, now)).toBeUndefined();
   });
 

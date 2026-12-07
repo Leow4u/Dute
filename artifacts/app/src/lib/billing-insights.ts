@@ -4,7 +4,8 @@
  * do mês em andamento fica no painel interno.
  */
 
-import { buildInvoiceView } from "./invoice-view";
+import { portalInvoiceStatus, type PortalInvoiceStatus } from "@workspace/dominio";
+import { buildInvoiceView, type StoragePallets } from "./invoice-view";
 import { competenciaOf } from "./reports";
 
 type AnyRecord = Record<string, unknown>;
@@ -49,28 +50,30 @@ export function monthRange(from: string, to: string) {
 }
 
 export type ClosedInvoice = {
+  pallets?: StoragePallets;
   competencia: string;
   total: number;
-  status: "emitida" | "paga";
+  status: PortalInvoiceStatus;
   issuedAt: string;
   paidAt: string;
   services: Array<{ key: string; label: string; total: number }>;
 };
 
 /** Faturas fechadas (emitidas ou pagas), da mais recente para a mais antiga. */
-export function closedInvoices(invoices: AnyRecord[]): ClosedInvoice[] {
+export function closedInvoices(invoices: AnyRecord[], now = new Date()): ClosedInvoice[] {
   const byMonth = new Map<string, ClosedInvoice>();
   for (const invoice of invoices) {
     const competencia = text(invoice.competencia) || text(invoice.id);
-    const status = text(invoice.status).toLowerCase();
-    if (!isCompetencia(competencia) || !["emitido", "pago"].includes(status)) continue;
+    const status = portalInvoiceStatus(invoice, now);
+    if (!isCompetencia(competencia) || !status) continue;
     const view = buildInvoiceView(invoice);
     byMonth.set(competencia, {
       competencia,
       total: num(invoice.total) || view.total,
-      status: status === "pago" ? "paga" : "emitida",
+      status,
       issuedAt: text(invoice.emitido_em) || text(invoice.issued_at),
       paidAt: text(invoice.pago_em),
+      ...(view.pallets && { pallets: view.pallets }),
       services: view.groups.map((group) => ({ key: group.key, label: group.label, total: group.total })),
     });
   }

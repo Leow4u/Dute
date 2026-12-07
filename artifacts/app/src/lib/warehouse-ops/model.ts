@@ -1,6 +1,7 @@
 /** Pure warehouse-ops domain model (types + helpers, no React UI). */
 
 import { nomeComTamanho } from "@workspace/dominio";
+import { formatarDataInterna } from "../data-interna";
 import { erroDaResposta } from "../erro-da-resposta";
 import type { CaixaDaChegada, FaltaMarcada, LinhaDaCaixa } from "../wms/caixas-do-recebimento";
 import {
@@ -31,6 +32,7 @@ export type TaskPriority = "low" | "normal" | "high" | "critical";
 export type AlertSeverity = "info" | "attention" | "critical";
 
 export type WarehouseTaskItem = {
+  photo_url?: string | null;
   id?: string | null;
   sku?: string | null;
   sku_code?: string | null;
@@ -103,6 +105,8 @@ export type WarehouseTask = {
   sku_code?: string | null;
   customer?: string | null;
   customer_code?: string | null;
+  stock_id?: string | null;
+  stock_name?: string | null;
   supplier?: string | null;
   cancellation_reason?: "duplicate" | "mistake" | "other" | null;
   cancellation_note?: string | null;
@@ -136,6 +140,7 @@ export type WarehouseTask = {
   blocked_reason?: string | null;
   /** Quando a primeira linha do pedido foi separada ("em separação desde 10/11"). */
   separation_started_at?: string | null;
+  stock_reservation_status?: string | null;
   exception_count?: number | null;
   items?: WarehouseTaskItem[];
   timeline?: WarehouseTaskTimelineEvent[];
@@ -149,6 +154,9 @@ export type WarehouseTask = {
   receipt_number?: string | null;
   invoice_number?: string | null;
   box_count?: number | null;
+  confirmed_box_count?: number;
+  /** Sugestão da NF, independente das caixas confirmadas no recebimento. */
+  declared_box_count?: number;
   boxes_stored?: number | null;
   putaway_status?: string | null;
   boxes?: CaixaDaChegada[] | null;
@@ -204,6 +212,12 @@ export type WarehouseOpsResponse = {
   alerts?: OpsAlert[];
   agent_summary?: string | null;
   updated_at?: string | null;
+};
+
+/** A fila de saída e suas bancadas compartilham os dados e as invalidações das ações do armazém. */
+export const orderQueuesQuery = {
+  queryKey: ["warehouse-ops", "orders"] as const,
+  queryFn: () => fetchJson<WarehouseOpsResponse>("/api/warehouse/ops?view=orders"),
 };
 
 export type QueueMeta = {
@@ -561,10 +575,6 @@ export const QUEUE_OPERATOR_COPY: Record<
 };
 
 export const numberFormatter = new Intl.NumberFormat("pt-BR");
-export const dateFormatter = new Intl.DateTimeFormat("pt-BR", {
-  dateStyle: "short",
-  timeStyle: "short",
-});
 
 export async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init);
@@ -626,10 +636,7 @@ export function formatDeltaUnits(value?: number) {
 }
 
 export function formatDate(value?: string | null, fallback = "Sem prazo") {
-  if (!value) return fallback;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return fallback;
-  return dateFormatter.format(date);
+  return formatarDataInterna(value, "data-hora") ?? fallback;
 }
 
 export function formatSla(minutes?: number | null) {

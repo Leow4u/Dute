@@ -31,12 +31,18 @@ describe("seções da Configuração por perfil", () => {
     expect(labels("suporte")).toEqual(["Minha conta", "Aplicativo no celular", "Chaves de API", "Sistema"]);
   });
 
-  it.each<ProfileRole>(["wms", "interno", "financeiro", "cliente"])(
+  it.each<ProfileRole>(["wms", "interno", "financeiro"])(
     "%s vê só a própria conta",
     (role) => {
       expect(labels(role)).toEqual(["Minha conta", "Aplicativo no celular", "Chaves de API"]);
     },
   );
+
+  it("o cliente vê a conta e o aplicativo e não abre Chaves de API por link direto", () => {
+    expect(labels("cliente")).toEqual(["Minha conta", "Aplicativo no celular"]);
+    expect(getRouteProfileRoles("/configuracoes/integracoes")).not.toContain("cliente");
+    expect(getRouteAppRoles("/configuracoes/integracoes")).not.toContain("cliente");
+  });
 
   it("cada seção abre uma rota com os mesmos papéis do menu", () => {
     for (const section of SETTINGS_SECTIONS) {
@@ -117,7 +123,7 @@ describe("Voltar", () => {
   });
 });
 
-it.each<ProfileRole>(['owner', 'admin', 'suporte', 'interno', 'wms', 'financeiro', 'comercial', 'rh', 'campo', 'cliente', 'painel'])('%s encontra Chaves de API em Sua conta', role => {
+it.each<ProfileRole>(['owner', 'admin', 'suporte', 'interno', 'wms', 'financeiro', 'comercial', 'rh', 'campo', 'painel'])('%s encontra Chaves de API em Sua conta', role => {
   const section = getSettingsSections(role).find(section => section.id === 'integracoes');
   expect(section).toMatchObject({ label: 'Chaves de API', group: 'conta', href: '/configuracoes/integracoes' });
   expect(getRouteProfileRoles('/configuracoes/integracoes')).toContain(role);

@@ -254,6 +254,7 @@ export function BotaoFecharDoPainel({ travado, esmaecido = travado, className, r
   const dialogo = useDialogoEmAcao();
   return (
     <DialogPrimitive.Close
+      data-fechar-painel=""
       aria-disabled={travado || undefined}
       onClick={(event) => {
         if (travado || dialogo?.segura()) event.preventDefault();

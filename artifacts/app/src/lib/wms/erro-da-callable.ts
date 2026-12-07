@@ -8,7 +8,7 @@ import { mensagemDoErro } from "../operacao/api";
  * `detalhe` (`details.code`: `BOX_RECOUNT_LIST_CHANGED`, `COUNT_ROUND_NOT_OPEN`
  * e os outros).
  */
-export type ErroDaCallable = Error & { code?: string; detalhe?: string };
+export type ErroDaCallable = Error & { code?: string; detalhe?: string; campo?: (string | number)[] };
 
 /** O motivo da recusa que o servidor mandou em `details.code`; "" sem ele. */
 export function detalheDaRecusa(erro: unknown): string {
@@ -19,8 +19,10 @@ export function erroDaCallable(error: unknown): ErroDaCallable {
   const codigo = String((error as { code?: unknown } | null)?.code ?? "").replace(/^functions\//, "");
   const detalhes = (error as { details?: unknown } | null)?.details;
   const detalhe = detalhes && typeof detalhes === "object" ? String((detalhes as { code?: unknown }).code ?? "") : "";
+  const campo = (detalhes as { campo?: unknown } | null)?.campo;
   return Object.assign(new Error(callableSemResposta(error) ? mensagemDaFalta() : mensagemDoErro(error)), {
     ...(codigo ? { code: codigo } : {}),
     ...(detalhe ? { detalhe } : {}),
+    ...(Array.isArray(campo) && campo.every((parte) => typeof parte === "string" || typeof parte === "number") ? { campo } : {}),
   });
 }

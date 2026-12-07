@@ -18,10 +18,8 @@ const rede = vi.hoisted(() => ({
 }));
 // A foto da fila sobe compactada (parte 11 do carregamento v2): a compactação devolve outra, com o nome dela.
 const COMPACTADA = vi.hoisted(() => new File(["jpeg-de-2000-px"], "compactada.jpg", { type: "image/jpeg" }));
-vi.mock("@/lib/envio-de-fotos", async (original) => ({
-  ...(await original<typeof import("@/lib/envio-de-fotos")>()),
-  compactarFoto: async () => COMPACTADA,
-}));
+const preparar = vi.hoisted(() => vi.fn(async () => COMPACTADA));
+vi.mock("@/lib/foto-interna", () => ({ prepararFotoInterna: preparar }));
 
 vi.mock("@/lib/auth", () => ({ useAppUser: () => ({ user: { uid: "uid-carlos", fullName: "Carlos Silva" }, isLoaded: true }) }));
 // A foto sobe ao Storage antes da callable: aqui, sempre sobe.
@@ -167,6 +165,7 @@ describe("fila do campo no aparelho", () => {
     );
     await esperar(() => fila!.falhas.length === 1);
     expect(fila!.falhas[0]).toMatchObject({ rotulo: "Foto", mensagem: "A OS já tem 200 fotos.", foto: "ft_a000000000000002" });
+    expect(rede.enviados).toEqual([COMPACTADA]);
     // A tela da vistoria pode nem estar aberta: o rascunho guardado já sai sem ela.
     expect(lerRascunho("10230-01")?.ambientes[0].fotos).toEqual(["ft_a000000000000001"]);
   });
@@ -181,6 +180,20 @@ describe("fila do campo no aparelho", () => {
     await esperar(() => rede.chamadas.length === 1 && fila!.pendentes.length === 0);
     expect(rede.enviados.map((dados) => (dados as File).name)).toEqual(["compactada.jpg"]);
     expect(rede.chamadas[0].nome).toBe("attachPhoto");
+  });
+
+  it("retira da fila a foto que passou do limite após a limpeza, sem enviar nem repetir", async () => {
+    preparar.mockResolvedValueOnce(new File([new Uint8Array(8 * 1024 * 1024)], "grande.png", { type: "image/png" }));
+    await abrirApp(armazemNoAparelho(new IDBFactory()));
+    const arquivo = new Blob(["foto de teste"], { type: "image/png" });
+    await act(async () =>
+      fila!.enviar(registroDeFoto({ numero: "OS-TESTE" }, { arquivo, nome: "ft_a000000000000003.png", contentType: arquivo.type, instante: TOQUE.toISOString() })),
+    );
+    await esperar(() => fila!.falhas.length === 1);
+    expect(fila!.falhas[0].mensagem).toBe("A foto passa de 8 MB.");
+    expect(fila!.pendentes).toEqual([]);
+    expect(rede.enviados).toEqual([]);
+    expect(rede.chamadas).toEqual([]);
   });
 
   it("a fila que não carregou não apaga a guardada no aparelho", async () => {

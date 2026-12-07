@@ -29,7 +29,6 @@ export function formatStockMoney(value: unknown) {
 type StockPageShellProps = {
   /** Mantido por compatibilidade; o cabeçalho do sistema não usa ícone. */
   icon?: ReactNode;
-  eyebrow?: string;
   /** Sem título a tela é uma aba de outra (Estoque › Histórico): só as ações. */
   title?: string;
   actions?: ReactNode;
@@ -38,11 +37,11 @@ type StockPageShellProps = {
   children: ReactNode;
 };
 
-export function StockPageShell({ eyebrow, title, actions, estado, children }: StockPageShellProps) {
+export function StockPageShell({ title, actions, estado, children }: StockPageShellProps) {
   return (
     <div className="space-y-6">
       {title ? (
-        <PageHeader title={title} description={eyebrow} actions={actions} estado={estado} />
+        <PageHeader title={title} actions={actions} estado={estado} />
       ) : actions ? (
         <div className="flex flex-wrap items-center justify-end gap-3">{actions}</div>
       ) : null}

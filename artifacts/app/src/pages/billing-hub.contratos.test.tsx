@@ -74,7 +74,7 @@ const semAnunciador = () => {
  * Faturamento vêm de antes do carregamento v2 e ficam como estão.
  */
 const TEXTOS_DA_ESPERA = [
-  "Faturamento", "Fechamento do mês e tabela de preços do cliente ativo", "Fechamento do mês", "Tabela de preços", "Contratos e tabelas",
+  "Faturamento", "Fechamento do mês", "Tabela de preços", "Contratos e tabelas",
   "Abrindo Faturamento…", "Demorando mais que o normal", "Tentar de novo",
 ];
 

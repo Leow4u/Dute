@@ -75,6 +75,21 @@ const LEITURAS: Array<[string, readonly unknown[], () => NovaTentativa]> = [
   ["as baixas da NF", [...CHAVE_DAS_BAIXAS, "fat_1"], () => useBaixasDaNf("financeiro", "fat_1", true, true).releitura],
 ];
 
+it.each([[true, true], [false, false], [undefined, false], ["true", false]])(
+  "lê o modo simulado do campo público da lista de emissões (%s)",
+  async (campo, esperado) => {
+    function Sonda() {
+      const leitura = useEmissoesDoFinanceiro("financeiro", true, true);
+      return leitura.carregando ? null : String(leitura.omieSimulada);
+    }
+    await act(async () => raiz!.render(<QueryClientProvider client={cliente}><Sonda /></QueryClientProvider>));
+    const [chamada] = estado.pendentes;
+    expect(chamada?.nome).toBe("listNfEmissions");
+    await act(async () => chamada!.resolver({ emissoes: [], omieSimulada: campo }));
+    await vi.waitFor(() => expect(container.textContent).toBe(String(esperado)));
+  },
+);
+
 describe("a nova tentativa das consultas da callable do Financeiro (revisão da parte 13l)", () => {
   for (const [nome, chave, ler] of LEITURAS) {
     it(`${nome}: a releitura automática não é a nova tentativa pedida; o toque dela é`, async () => {

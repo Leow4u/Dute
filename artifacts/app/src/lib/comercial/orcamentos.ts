@@ -65,6 +65,7 @@ export type EtapaDaFila = (typeof ETAPAS_DA_FILA)[number];
 
 export const SEGMENTOS_DA_FILA = ["todas", ...ETAPAS_DA_FILA] as const;
 export type SegmentoDaFila = (typeof SEGMENTOS_DA_FILA)[number];
+export type OrdemDaFila = "tempo" | "cliente" | "valor";
 
 /** Rótulo da etapa no selo da linha e da ficha. */
 export const ETAPA_ROTULO: Record<EtapaDemanda, string> = {
@@ -84,7 +85,7 @@ export const ETAPA_ROTULO: Record<EtapaDemanda, string> = {
 
 /** Rótulo do segmento e do grupo (no plural onde o mockup usa). */
 export const SEGMENTO_ROTULO: Record<SegmentoDaFila, string> = {
-  todas: "Todas",
+  todas: "Todos",
   em_montagem: "Em montagem",
   para_aprovar: "Para aprovar",
   para_enviar: "Para enviar",
@@ -401,21 +402,21 @@ function semAcento(value: unknown): string {
 }
 
 /**
- * Busca por número (com ou sem a RV), nº legado, cliente, referência ou
- * título. Várias palavras: todas precisam aparecer.
+ * Busca por número (com ou sem a RV), nº legado, cliente, referência,
+ * título ou etapa. Várias palavras: todas precisam aparecer.
  */
 export function correspondeABusca(item: ItemDaFila, busca: string): boolean {
   const termos = semAcento(busca).split(/\s+/).filter(Boolean);
   if (!termos.length) return true;
-  const alvo = semAcento([item.numero, item.rotulo, item.numeroLegado, item.cliente, item.refCliente, item.titulo].filter(Boolean).join(" "));
+  const alvo = semAcento([item.numero, item.rotulo, item.numeroLegado, item.cliente, item.refCliente, item.titulo, ETAPA_ROTULO[item.etapa]].filter(Boolean).join(" "));
   return termos.every((termo) => alvo.includes(termo));
 }
 
 export type GrupoDaFila = { etapa: EtapaDaFila; rotulo: string; itens: ItemDaFila[] };
 
-function instante(value: string | null): number {
+function instante(value: string | null, semData = 0): number {
   const ms = value ? Date.parse(value) : Number.NaN;
-  return Number.isNaN(ms) ? 0 : ms;
+  return Number.isNaN(ms) ? semData : ms;
 }
 
 /**
@@ -442,12 +443,18 @@ export function orcamentoDaFicha<T extends { numero: string }>(
   return telaLarga ? (visiveis[0] ?? null) : null;
 }
 
+function filtrarItensDaFila(itens: readonly ItemDaFila[], segmento: SegmentoDaFila, busca: string): ItemDaFila[] {
+  return itens.filter((item) =>
+    naFila(item.etapa) && (segmento === "todas" || segmento === item.etapa) && correspondeABusca(item, busca)
+  );
+}
+
 /**
  * Os grupos da fila, na ordem das etapas, só os que têm orçamento. Dentro do
  * grupo, quem espera há mais tempo vem primeiro; nas perdidas, a mais recente.
  */
 export function filtrarFila(itens: readonly ItemDaFila[], segmento: SegmentoDaFila, busca: string): GrupoDaFila[] {
-  const achados = itens.filter((item) => naFila(item.etapa) && correspondeABusca(item, busca));
+  const achados = filtrarItensDaFila(itens, segmento, busca);
   return ETAPAS_DA_FILA.filter((etapa) => segmento === "todas" || segmento === etapa)
     .map((etapa) => {
       const doGrupo = achados.filter((item) => item.etapa === etapa);
@@ -460,13 +467,33 @@ export function filtrarFila(itens: readonly ItemDaFila[], segmento: SegmentoDaFi
     .filter((grupo) => grupo.itens.length > 0);
 }
 
-/**
- * Onde a fila abre: o comercial em Para enviar quando há algo (senão Em
- * montagem); o owner, que aprova, em Para aprovar; os outros em Todas.
- */
+const comparadorFila = new Intl.Collator("pt-BR", { sensitivity: "base", numeric: true });
+
+/** A lista de orçamentos usa os mesmos filtros dos grupos, mas ordena a carteira inteira. */
+export function itensVisiveisDaFila(itens: readonly ItemDaFila[], segmento: SegmentoDaFila, busca: string, ordem: OrdemDaFila = "tempo"): ItemDaFila[] {
+  const visiveis = filtrarItensDaFila(itens, segmento, busca);
+  return visiveis.sort((a, b) => {
+    let diferenca: number;
+    switch (ordem) {
+      case "tempo":
+        diferenca = instante(a.etapaDesde, Infinity) - instante(b.etapaDesde, Infinity);
+        break;
+      case "valor":
+        diferenca = (b.totalCents ?? -Infinity) - (a.totalCents ?? -Infinity);
+        break;
+      case "cliente":
+        diferenca = Number(!a.cliente) - Number(!b.cliente) || comparadorFila.compare(a.cliente, b.cliente);
+        break;
+    }
+    return diferenca || comparadorFila.compare(a.numero, b.numero);
+  });
+}
+
+/** Começa na etapa do papel quando ela tem trabalho e, nos demais casos, mostra a carteira. */
 export function segmentoInicial(role: Papel | string | null | undefined, contagem: ContagemDaFila): SegmentoDaFila {
-  if (role === "comercial") return contagem.para_enviar > 0 ? "para_enviar" : "em_montagem";
-  if (role === "owner") return "para_aprovar";
+  if (role === "comercial" && contagem.para_enviar > 0) return "para_enviar";
+  if (role === "comercial" && contagem.em_montagem > 0) return "em_montagem";
+  if (role === "owner" && contagem.para_aprovar > 0) return "para_aprovar";
   return "todas";
 }
 
@@ -525,6 +552,19 @@ export function tempoNaEtapa(desde: string | null, agora: Date, etapa: EtapaDema
   const dias = diasNaEtapa(desde, agora) ?? 0;
   if (dias === 0) return "hoje";
   return dias === 1 ? "1 dia" : `${dias} dias`;
+}
+
+/** Frase para a lista e a ficha, com o contexto da data e o alerta da autorização. */
+export function tempoNaEtapaDaFila(desde: string | null, agora: Date, etapa: EtapaDemanda): string {
+  const tempo = tempoNaEtapa(desde, agora, etapa);
+  if (!tempo) return "";
+  if (etapa === "perdida" || etapa === "cancelada") return `${ETAPA_ROTULO[etapa]} em ${tempo}`;
+  if (tempo === "agora") return "Entrou nesta etapa agora";
+  if (tempo === "hoje") return "Nesta etapa desde hoje";
+  if (etapa === "aguardando_autorizacao" && (diasNaEtapa(desde, agora) ?? 0) >= PRAZO_DA_AUTORIZACAO_DIAS) {
+    return `Há ${tempo} aguardando autorização · prazo excedido`;
+  }
+  return `Há ${tempo} nesta etapa`;
 }
 
 // --- Ficha resumida -----------------------------------------------------------------------

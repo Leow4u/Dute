@@ -5,7 +5,7 @@ import { API_PERMISSIONS, API_SCOPES, type ApiScope } from "./permissions.js";
 export const PERSONAL_ROLES = ["owner", "admin", "interno", "wms", "campo", "comercial", "financeiro", "rh", "suporte", "painel", "cliente"] as const;
 export type PersonalRole = typeof PERSONAL_ROLES[number];
 export type PersonalPermission = "full" | "read_only" | "custom";
-export type PersonalPrincipal = { uid: string; role: PersonalRole; name?: string; customer_code?: string; modules: string[]; portal_active: boolean };
+export type PersonalPrincipal = { uid: string; role: PersonalRole; name?: string; customer_code?: string; modules: string[]; portal_active: boolean; furniture_enabled?: boolean };
 function denied(message = "Sua conta não permite esta operação da API."): never { throw new HttpsError("permission-denied", message); }
 const customerCode = (code: unknown): code is string => typeof code === "string" && code.length > 0 && code.length <= 80 && !/[\\/*]/.test(code) && code !== "." && code !== ".." && !/^__.*__$/.test(code);
 
@@ -18,6 +18,7 @@ export async function loadPersonalPrincipal(db: Firestore, uid: unknown): Promis
     const code = typeof user.customer_code === "string" ? user.customer_code.trim() : "";
     if (!customerCode(code)) denied("Seu acesso não está ligado a um cliente válido.");
     const access = (await db.collection("client_access").doc(code).get()).data();
+    if (access?.furniture_enabled === true) principal.furniture_enabled = true;
     const known = ["wms", "operacao", "financeiro"].filter(key => Array.isArray(access?.modules) && access.modules.includes(key));
     principal.customer_code = code;
     principal.modules = access?.modules === undefined ? ["wms", "financeiro"] : known;
@@ -29,6 +30,9 @@ export async function loadPersonalPrincipal(db: Firestore, uid: unknown): Promis
 /** Escopos elegíveis; a autorização por rota continua obrigatória nos agregados. */
 export function personalScopes(principal: PersonalPrincipal): ApiScope[] {
   const role = principal.role;
+  if (role === "cliente" && principal.furniture_enabled) {
+    return principal.portal_active && principal.modules.includes("wms") ? ["armazenagem:ler"] : [];
+  }
   if (role === "owner" || role === "admin") return API_SCOPES.filter(s => !["rh:registros:gravar", "rh:vinculos:gravar"].includes(s));
   if (role === "rh") return API_SCOPES.filter(s => s.startsWith("rh:"));
   const allow = new Set<string>();
@@ -79,6 +83,10 @@ export function authorizePersonalRoute(principal: PersonalPrincipal, method: str
   const module = segments[3]; const resource = segments[4];
   if (!["operacao", "armazenagem", "comercial", "financeiro", "rh", "agente"].includes(module) || scope.split(":")[0] !== module) denied();
   if (module === "rh" && method !== "GET" && role !== "rh") denied();
+  if (principal.furniture_enabled) {
+    if (method === "GET" && path === "/api/v1/armazenagem/mobiliario" && scope === "armazenagem:ler") return;
+    denied("Use a consulta de estoques por área deste cliente.");
+  }
   if (module === "armazenagem") {
     if (role === "cliente" && !(method === "GET" && ["estoque", "pedidos"].includes(resource) || method === "POST" && resource === "pedidos")) denied();
     if (role === "financeiro" && !(method === "GET" && ["estoque", "movimentacoes"].includes(resource) || method === "POST" && resource === "pedidos")) denied();

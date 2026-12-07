@@ -16,7 +16,7 @@
       "source": "functions/operacao",
       "codebase": "operacao",
       "runtime": "nodejs22",
-      "predeploy": ["npm --prefix \"$RESOURCE_DIR\" run build"]
+      "predeploy": ["npm --prefix \"$RESOURCE_DIR\" run build", "python3 tools/preparar_infleet.py"]
     },
     {
       "source": "functions/financeiro",

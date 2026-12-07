@@ -27,7 +27,6 @@ import {
   writeRoute,
 } from "./contract.js";
 import { executeWrite, prepareWrite, readResource } from "./resources.js";
-import { openapi } from "./openapi.js";
 import { personalKeyManagement } from "./personal-keys.js";
 import { authorizePersonalRoute } from "./shared/principal.js";
 import { forwardPlatform, platformModule } from "./platform.js";
@@ -66,8 +65,10 @@ export function createApiHandler(
       const module = platformModule(request);
       if (Buffer.byteLength(JSON.stringify(request.body ?? null)) > 65536) invalid("O corpo passa de 64 KiB.");
       if (module) return await forward(project, module, request);
-      if (request.path === `${PREFIX}/openapi.json` && request.method === "GET")
+      if (request.path === `${PREFIX}/openapi.json` && request.method === "GET") {
+        const { openapi } = await import("./openapi.js");
         return { status: 200, body: openapi };
+      }
       if (!request.path.startsWith(`${PREFIX}/`))
         throw new HttpsError("not-found", "Endpoint não encontrado.");
       if (Buffer.byteLength(JSON.stringify(request.body ?? null)) > 65536)

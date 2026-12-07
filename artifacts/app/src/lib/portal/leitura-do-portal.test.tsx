@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -15,11 +16,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const assinaturas = vi.hoisted(() => [] as Array<{ proximo: (instantaneo: unknown) => void; erro: (erro: unknown) => void; ativa: boolean }>);
 const enderecos = vi.hoisted(() => [] as Array<{ caminho: string; resolver: (url: string) => void; rejeitar: (erro: unknown) => void }>);
 
+const acesso = vi.hoisted(() => ({ uid: "uid-operacao", customer: "TESTE", key: "acesso-operacao" }));
+vi.mock("@/lib/auth", () => ({
+  useAppUser: () => ({ user: { uid: acesso.uid, publicMetadata: { role: "cliente", customer_code: acesso.customer } } }),
+}));
+vi.mock("@/lib/portal/stock-context", () => ({
+  usePortalStock: () => ({ accessKey: acesso.key, loading: false, error: null }),
+}));
 vi.mock("@/lib/firebase", async (original) => ({ ...(await original<object>()), firestore: {}, firebaseStorage: {} }));
 vi.mock("firebase/firestore", async (original) => ({
   ...(await original<object>()),
   collection: (...partes: unknown[]) => partes,
-  doc: (...partes: unknown[]) => partes,
+  doc: vi.fn((...partes: unknown[]) => partes),
   // A escuta pede as mudanças de metadados (as opções antes do próximo, desde a parte 13i).
   onSnapshot: (_alvo: unknown, ...resto: unknown[]) => {
     const [proximo, erro] = (typeof resto[0] === "function" ? resto : resto.slice(1)) as [(instantaneo: unknown) => void, (erro: unknown) => void];
@@ -43,6 +51,7 @@ import { collection, doc } from "firebase/firestore";
 
 import { useUrlsDasFotosComEstado, type UrlsDasFotos } from "@/lib/operacao/use-urls-das-fotos";
 
+import { usePrevisaoDaOs } from "./use-servicos";
 import { useDocumentoDoPortal, useLeituraDoPortal, type DocumentoDoPortal, type LeituraDoPortal } from "./leitura-do-portal";
 
 let raiz: Root | null = null;
@@ -128,6 +137,68 @@ describe("o documento ao vivo do portal (useDocumentoDoPortal)", () => {
     await act(async () => leitura!.tentar());
     await act(async () => ultima().proximo(documento("10045-01")));
     expect(leitura!).toMatchObject({ item: "10045-01", erro: false, tentando: false });
+  });
+});
+
+describe("o horário de chegada do portal", () => {
+  it("consulta apenas a OS aberta no escopo do login e encerra a leitura ao fechar", async () => {
+    const cliente = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    const numero = "11111-01";
+    const horario = "2027-01-02T15:30:00Z";
+    const ficha = { numero, customer_code: "TESTE", demanda: "11111", edicao: 1, status: "em_execucao" };
+    const buscar = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", buscar);
+    const resposta = (customer: string, previsao: unknown) => Response.json({
+      services: [{ ...ficha, customer_code: customer }], previsao,
+    });
+    function Tela({ aberta }: { aberta: boolean }) {
+      const leitura = usePrevisaoDaOs(acesso.customer, aberta ? numero : null);
+      return <output>{leitura.item}</output>;
+    }
+    async function montar(aberta: boolean) {
+      await act(async () => raiz!.render(<QueryClientProvider client={cliente}><Tela aberta={aberta} /></QueryClientProvider>));
+    }
+    async function reler(customer: string, previsao: unknown) {
+      buscar.mockResolvedValueOnce(resposta(customer, previsao));
+      await act(async () => cliente.invalidateQueries({ queryKey: ["portal-servicos"] }));
+    }
+
+    await montar(false);
+    expect(buscar).not.toHaveBeenCalled();
+    buscar.mockResolvedValueOnce(resposta("TESTE", horario));
+    await montar(true);
+    expect(buscar).toHaveBeenCalledExactlyOnceWith("/api/client/stock-data", expect.objectContaining({
+      method: "POST", body: JSON.stringify({ view: "service", numero }),
+    }));
+    await vi.waitFor(() => expect(container.textContent).toBe(horario));
+
+    await reler("OUTRO", horario);
+    await vi.waitFor(() => expect(container.textContent).toBe(""));
+    await reler("TESTE", { latitude: 1, longitude: 2 });
+    expect(container.textContent).toBe("");
+    await reler("TESTE", horario);
+    await vi.waitFor(() => expect(container.textContent).toBe(horario));
+
+    buscar.mockResolvedValueOnce(new Response(null, { status: 403 }));
+    acesso.key = "acesso-alterado";
+    await montar(true);
+    await vi.waitFor(() => expect(buscar).toHaveBeenCalledTimes(5));
+    expect(container.textContent).toBe("");
+    const signal = new Promise<AbortSignal>((resolve) => {
+      buscar.mockImplementationOnce((_url, options) => {
+        resolve(options!.signal!);
+        return new Promise<Response>(() => {});
+      });
+    });
+    void cliente.invalidateQueries({ queryKey: ["portal-servicos"] });
+    const pendente = await signal;
+    expect(pendente.aborted).toBe(false);
+    await montar(false);
+    expect(pendente.aborted).toBe(true);
+    expect(container.textContent).toBe("");
+    expect(assinaturas).toHaveLength(0);
+    acesso.key = "acesso-operacao";
+    cliente.clear();
   });
 });
 

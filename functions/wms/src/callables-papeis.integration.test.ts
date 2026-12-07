@@ -28,7 +28,7 @@ type Entrada = Record<string, unknown>;
 type Linha = {
   /** Os papéis que passam; os outros recebem permission-denied com `recusa`. */
   passam: readonly Papel[];
-  recusa?: string;
+  recusa?: string | ((papel: Papel) => string);
   /** Só onde a checagem de papel vem depois da validação da entrada. */
   entrada?: Entrada | ((papel: Papel) => Entrada);
   /** Só a recusa roda: para quem passa, a callable chamaria um serviço de fora. */
@@ -64,6 +64,19 @@ const SO_PLAYBOOKS = "Só a coordenação edita e aprova os playbooks do Agent D
 const SO_ANOTACOES = "Só a coordenação vê e aprova as anotações do Agent Dute.";
 const SO_EVENTOS_DO_CLIENTE = "Perfil sem acesso aos eventos do cliente.";
 const SO_ANEXAR = "Perfil sem permissao para anexar documentos.";
+const CLIENTE_CODE = "BTG Pactual";
+const ESTOQUE_LOCAL = { customer_code: CLIENTE_CODE, stock_id: "store" };
+const RECEBIMENTO_LOCAL = { ...ESTOQUE_LOCAL, request_id: "reposicao-inexistente" };
+const MOVIMENTO_LOCAL = { ...ESTOQUE_LOCAL, idempotency_key: "teste-papeis", items: [{ sku_code: "SKU-TESTE", quantity: 1 }] };
+const LE_ESTOQUE: readonly Papel[] = ["owner", "admin", "interno", "wms", "suporte", "cliente"];
+const SEM_ESTOQUE = "Você não tem acesso a este estoque.";
+const CONEXAO_DO_PORTAL = "As conexões da loja são gerenciadas pelo portal do cliente.";
+// A checagem do estoque vem antes da checagem de administração ou operação do depósito.
+function recusaNoDeposito(mensagem: string) {
+  return (papel: Papel) => papel === "financeiro" ? SEM_ESTOQUE : mensagem;
+}
+const SO_CONFIGURA_DEPOSITO = recusaNoDeposito("Somente a administração pode configurar o depósito local.");
+const SO_OPERA_DEPOSITO = recusaNoDeposito("Você não está liberado para operar este depósito local.");
 
 /** Cadastro em massa (mutateManagedEntity): o papel depende do recurso. */
 function cadastro(resource: string, action: string): (papel: Papel) => Entrada {
@@ -80,6 +93,40 @@ const DOCUMENTO_RECUSADO = { file_name: "programa.exe", content_type: "applicati
 const MATRIZ: Record<string, Linha> = {
   // Só o login: quem aceita o convite ainda não tem perfil, e o e-mail confirmado é a conferência (callables-auth.integration.test.ts).
   acceptInvite: { passam: TODOS },
+  getFurnitureInventory: { passam: LE_ESTOQUE, recusa: SEM_ESTOQUE, entrada: { customer_code: CLIENTE_CODE } },
+  "mutateFurnitureInventory:ativar": {
+    passam: ACESSO, recusa: papel => papel === "financeiro" ? SEM_ESTOQUE : "Você não tem acesso a esta operação de estoque.",
+    entrada: { customer_code: CLIENTE_CODE, action: "activate", idempotency_key: "teste-papeis" },
+  },
+  uploadFurniturePhoto: { passam: ARMAZEM, recusa: SO_ARMAZEM },
+  getFurniturePhoto: { passam: TODOS, entrada: { customer_code: CLIENTE_CODE, path: "caminho-invalido" } },
+  listCustomerStocks: { passam: LE_ESTOQUE, recusa: SEM_ESTOQUE },
+  getLocalDepot: { passam: LE_ESTOQUE, recusa: SEM_ESTOQUE, entrada: ESTOQUE_LOCAL },
+  getStoreConnection: { passam: CLIENTE, recusa: CONEXAO_DO_PORTAL, entrada: ESTOQUE_LOCAL },
+  startStoreConnection: { passam: CLIENTE, recusa: CONEXAO_DO_PORTAL, soRecusa: true },
+  finishStoreConnection: { passam: CLIENTE, recusa: CONEXAO_DO_PORTAL, soRecusa: true },
+  listStoreConnectionDeposits: { passam: CLIENTE, recusa: CONEXAO_DO_PORTAL, soRecusa: true },
+  linkStoreConnectionDeposit: { passam: CLIENTE, recusa: CONEXAO_DO_PORTAL, soRecusa: true },
+  disconnectStoreConnection: { passam: CLIENTE, recusa: CONEXAO_DO_PORTAL, soRecusa: true },
+  getLocalDepotReceipt: { passam: LE_ESTOQUE, recusa: SEM_ESTOQUE, entrada: RECEBIMENTO_LOCAL },
+  getLocalDepotConfig: { passam: ACESSO, recusa: SO_CONFIGURA_DEPOSITO, entrada: ESTOQUE_LOCAL },
+  setLocalDepotConfig: { passam: ACESSO, recusa: SO_CONFIGURA_DEPOSITO, entrada: { ...ESTOQUE_LOCAL, enabled: true, operator_ids: ["papel-cliente"] } },
+  setLocalDepotPolicy: {
+    passam: ACESSO, recusa: SO_CONFIGURA_DEPOSITO,
+    entrada: { ...ESTOQUE_LOCAL, sku_code: "SKU-TESTE", minimum_stock: 1, target_stock: 2, shop_minimum_stock: null, shop_target_stock: null },
+  },
+  createLocalReplenishment: { passam: CLIENTE, recusa: SO_OPERA_DEPOSITO, entrada: { ...MOVIMENTO_LOCAL, source: "manual" } },
+  issueLocalStock: { passam: CLIENTE, recusa: SO_OPERA_DEPOSITO, entrada: MOVIMENTO_LOCAL },
+  updateLocalDepotReceipt: {
+    passam: CLIENTE, recusa: SO_OPERA_DEPOSITO,
+    entrada: { ...RECEBIMENTO_LOCAL, action: "arrive", box_code: "VOLUME-1", idempotency_key: "teste-chegada" },
+  },
+  getLocalShopBalances: { passam: ["owner", "admin", "interno", "wms", "suporte", "cliente"], recusa: "Você não tem acesso a este estoque.", entrada: { customer_code: "BTG Pactual", stock_id: "store" } },
+  getPortalStockChatHistory: { passam: CLIENTE, recusa: "Histórico do portal indisponível." },
+  readPortalStockData: { passam: CLIENTE, recusa: "Esta consulta é exclusiva do portal do cliente." },
+  createCustomerStock: { passam: ACESSO, recusa: SO_ACESSO },
+  getCustomerStockManagement: { passam: ACESSO, recusa: SO_ACESSO },
+  setCustomerStockAccess: { passam: ACESSO, recusa: SO_ACESSO },
   addCatalogPhotos: { passam: ARMAZEM, recusa: SO_ARMAZEM },
   advanceWarehouseTask: { passam: ARMAZEM, recusa: SO_ARMAZEM },
   analyzeEvent: { passam: INTERNOS, recusa: SO_OPERACAO },
@@ -149,11 +196,12 @@ const MATRIZ: Record<string, Linha> = {
     entrada: { id: "playbook-que-nao-existe", action: "approve" },
   },
   decideCustomerRequest: { passam: COORDENACAO, recusa: SO_COORDENACAO },
+  getOrderApprovalQueue: { passam: COORDENACAO, recusa: SO_COORDENACAO },
   adoptOrderIntoEdition: { passam: COORDENACAO, recusa: SO_COORDENACAO },
   decideOperationalNotification: { passam: INTERNOS, recusa: SO_OPERACAO },
   // As rotinas são de cada pessoa: a recusa é por dono, não por papel.
   deleteAgentRoutine: { passam: TODOS, entrada: { id: "rotina-que-nao-existe" } },
-  emitBillingInvoice: { passam: FATURA, recusa: SO_FATURA },
+  emitBillingInvoice: { passam: ACESSO, recusa: "Somente a administração pode validar e publicar o fechamento." },
   // O cliente baixa as próprias faturas; da equipe, quem lê o faturamento
   // (o suporte também, pergunta 43 do plano de implantação).
   exportBillingReport: {
@@ -173,6 +221,14 @@ const MATRIZ: Record<string, Linha> = {
   getOpeningInventorySession: { passam: ARMAZEM, recusa: SO_ARMAZEM },
   getSystemDashboard: { passam: OWNER, recusa: SO_PAINEL },
   // O cliente lê só as do próprio estoque, sem prateleira (parte 5 do FIFO por data).
+  previewEventReservation: {
+    passam: ["owner", "admin", "interno", "wms", "suporte", "cliente"],
+    recusa: "Reservas visíveis somente para a operação ou o cliente.",
+  },
+  listScheduledStockEvents: {
+    passam: [...ARMAZEM, "suporte"],
+    recusa: "Agendamentos do estoque visíveis somente para a equipe de Armazenagem.",
+  },
   getStockDates: {
     passam: ["owner", "admin", "interno", "wms", "suporte", "cliente"],
     recusa: "Datas do estoque visíveis somente para a operação ou o cliente.",
@@ -259,6 +315,7 @@ const MATRIZ: Record<string, Linha> = {
   saveBillingManual: { passam: FATURA, recusa: SO_FATURA },
   saveEventEdition: { passam: [...COORDENACAO, "cliente"], recusa: SO_EVENTOS_DO_CLIENTE },
   saveInboundBoxLine: { passam: ARMAZEM, recusa: SO_ARMAZEM },
+  scanInboundBoxPiece: { passam: ARMAZEM, recusa: SO_ARMAZEM },
   saveOpeningConferenceLine: { passam: ARMAZEM, recusa: SO_ARMAZEM },
   saveSystemInfraSettings: { passam: OWNER, recusa: SO_PAINEL },
   saveWarehousePositions: {
@@ -278,7 +335,15 @@ const MATRIZ: Record<string, Linha> = {
   setEventEditionPrice: { passam: FATURA, recusa: SO_FATURA },
   setInboundBoxState: { passam: ARMAZEM, recusa: SO_ARMAZEM },
   setOpeningConferenceBoxState: { passam: ARMAZEM, recusa: SO_ARMAZEM },
+  listFreightRates: { passam: FATURA, recusa: "A tabela de fretes é de uso comercial e financeiro." },
+  saveFreightRates: { passam: FATURA, recusa: "A tabela de fretes é de uso comercial e financeiro." },
   setOrderDelivery: { passam: ARMAZEM, recusa: SO_ARMAZEM },
+  getOrderFreight: { passam: DOCUMENTOS, recusa: "Seu perfil não pode realizar esta ação de frete." },
+  listOrderFreights: { passam: DOCUMENTOS, recusa: "Seu perfil não pode realizar esta ação de frete." },
+  "saveOrderFreight:operacao": { passam: ARMAZEM, recusa: "Seu perfil não pode realizar esta ação de frete.",
+    entrada: { order_id:"frete-inexistente", expected_version:0,idempotency_key:"papel-operacao",operation:{mode:"dutelog",carrier:null,tracking_code:null} } },
+  "saveOrderFreight:financeiro": { passam: FATURA, recusa: "Seu perfil não pode realizar esta ação de frete.",
+    entrada: { order_id:"frete-inexistente",expected_version:0,idempotency_key:"papel-revisor",review:"approve" } },
   // Separar com o progresso salvo (separação com caixas, parte 2a): quem opera o armazém.
   setPickLineSeparated: { passam: ARMAZEM, recusa: SO_ARMAZEM },
   setReturnDisposition: { passam: ARMAZEM, recusa: SO_ARMAZEM },
@@ -294,9 +359,6 @@ const MATRIZ: Record<string, Linha> = {
   uploadOperationalDocument: { passam: DOCUMENTOS, recusa: SO_ANEXAR },
   uploadShipmentAttachment: { passam: CLIENTE, recusa: "Anexo de aviso disponível no portal do cliente." },
 };
-
-/** O cliente da varredura tem armazenagem e faturas no contrato (sem client_access, vale o padrão). */
-const CLIENTE_CODE = "BTG Pactual";
 
 let callables: Map<string, Callable>;
 
@@ -343,6 +405,10 @@ before(async () => {
   for (const papel of WMS_ROLES) {
     await users.doc(`papel-${papel}`).set({ role: papel, nome: papel, ...(papel === "cliente" ? { customer_code: CLIENTE_CODE } : {}) });
   }
+  await getFirestore().doc(`client_access/${CLIENTE_CODE}/stocks/store/local_settings/depot`).set({
+    enabled: true,
+    operator_ids: ["papel-cliente"],
+  });
 });
 
 describe("quem passa da checagem de papel em cada callable do WMS", () => {
@@ -371,7 +437,8 @@ describe("quem passa da checagem de papel em cada callable do WMS", () => {
         const passa = linha.passam.includes(papel);
         if (passa && linha.soRecusa) continue;
         const got = await chamar(callable, papel, entradaDe(linha, papel));
-        const certo = passa ? got.code !== "permission-denied" : got.code === "permission-denied" && got.message === linha.recusa;
+        const recusa = typeof linha.recusa === "function" ? linha.recusa(papel) : linha.recusa;
+        const certo = passa ? got.code !== "permission-denied" : got.code === "permission-denied" && got.message === recusa;
         if (!certo) erradas.push(`${papel}: ${String(got.code)} ${String(got.message)}`);
       }
       assert.deepEqual(erradas, []);

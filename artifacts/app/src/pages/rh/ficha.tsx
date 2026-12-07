@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useSearch } from "wouter";
 
 import { useAppUser } from "@/lib/auth";
+import { prepararFotoInterna } from "@/lib/foto-interna";
 import { chamarRh, novaChave } from "@/lib/rh/api";
 import type { RegistroDoRh } from "@/lib/rh/ficha";
 import {
@@ -111,14 +112,17 @@ export default function RhFicha() {
         return;
       }
       void gravar(async () => {
-        const envio = await chamarRh<Envio>("requestRhUpload", { registro_id: registro.id, content_type: arquivo.type, tamanho: arquivo.size });
-        const resposta = await fetch(envio.upload_url, { method: "PUT", headers: envio.upload_headers, body: arquivo });
+        const pronto = await prepararFotoInterna(arquivo, { documento: true });
+        const problemaDoEnvio = problemaDoArquivo(pronto);
+        if (problemaDoEnvio) throw new Error(problemaDoEnvio);
+        const envio = await chamarRh<Envio>("requestRhUpload", { registro_id: registro.id, content_type: pronto.type, tamanho: pronto.size });
+        const resposta = await fetch(envio.upload_url, { method: "PUT", headers: envio.upload_headers, body: pronto });
         if (!resposta.ok) throw new Error("O arquivo não subiu. Tente de novo.");
         await chamarRh("attachRhFile", {
           idempotency_key: novaChave(),
           registro_id: registro.id,
           arquivo_id: envio.arquivo_id,
-          content_type: arquivo.type,
+          content_type: pronto.type,
           expected_edicao: registro.edicao,
         });
       }, undefined, `anexar:${registro.id}`);

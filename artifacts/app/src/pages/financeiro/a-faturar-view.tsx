@@ -80,6 +80,7 @@ export type AFaturarViewProps = {
   leitura?: NovaTentativa;
   /** A emissão pela Omie está liberada neste ambiente (OMIE_LIBERADA). */
   omie?: boolean;
+  omieSimulada?: boolean;
   acoes: AcoesDoAFaturar;
 };
 
@@ -459,6 +460,7 @@ export function AFaturarView(props: AFaturarViewProps) {
     <div className="v3 flex flex-col gap-5 text-foreground">
       <header className="flex flex-wrap items-center gap-4">
         <h1 className="mr-2 text-3xl font-extrabold tracking-tight">A faturar</h1>
+        {props.omieSimulada && <Pill>Omie simulada</Pill>}
         <div className="flex w-full flex-wrap items-center gap-2.5 md:ml-auto md:w-auto">
           <label className="relative block min-w-0 flex-1 md:w-72 md:flex-none">
             <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />

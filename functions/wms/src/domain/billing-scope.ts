@@ -1,5 +1,6 @@
 import type {
   DocumentReference,
+  DocumentSnapshot,
   Firestore,
   Transaction,
 } from "firebase-admin/firestore";
@@ -36,20 +37,20 @@ export async function resolveBillingDocument(
   customerCode: string,
   competencia: string,
   transaction?: Transaction,
-): Promise<{ ref: DocumentReference; legacy: boolean }> {
+): Promise<{ ref: DocumentReference; snapshot: DocumentSnapshot; legacy: boolean }> {
   const primary = db.collection(collectionName).doc(
     billingDocumentId(customerCode, competencia),
   );
   const primarySnap = transaction
     ? await transaction.get(primary)
     : await primary.get();
-  if (primarySnap.exists) return { ref: primary, legacy: false };
+  if (primarySnap.exists) return { ref: primary, snapshot: primarySnap, legacy: false };
   const legacyId = legacyBillingDocumentId(customerCode, competencia);
-  if (!legacyId) return { ref: primary, legacy: false };
+  if (!legacyId) return { ref: primary, snapshot: primarySnap, legacy: false };
   const legacy = db.collection(collectionName).doc(legacyId);
   const legacySnap = transaction ? await transaction.get(legacy) : await legacy.get();
-  if (legacySnap.exists) return { ref: legacy, legacy: true };
-  return { ref: primary, legacy: false };
+  if (legacySnap.exists) return { ref: legacy, snapshot: legacySnap, legacy: true };
+  return { ref: primary, snapshot: primarySnap, legacy: false };
 }
 
 /**
@@ -78,8 +79,8 @@ export async function readBillingPeriod(
   customerCode: string,
   competencia: string,
 ): Promise<Record<string, unknown>> {
-  const { ref } = await resolveBillingDocument(db, collectionName, customerCode, competencia);
-  return (await ref.get()).data() ?? {};
+  const { snapshot } = await resolveBillingDocument(db, collectionName, customerCode, competencia);
+  return snapshot.data() ?? {};
 }
 
 /**
@@ -105,6 +106,12 @@ export function billingMovementDirection(
   if (type === "ENTRADA") return "incoming";
   if (type === "SAIDA") return "outgoing";
   return null;
+}
+
+export function isReversedReceiptMovement(movement: Record<string, unknown>): boolean {
+  if (String(movement.source ?? "").trim().toLowerCase() !== "wms_receiving") return false;
+  return Boolean(movement.reversed_at || movement.cancelled_at || movement.canceled_at) ||
+    ["cancelled", "canceled", "cancelado", "cancelada", "reversed", "estornado", "estornada"].includes(String(movement.status ?? "").trim().toLowerCase());
 }
 
 /** Mês fechado sem foto ainda: gravar uma vez. Foto, replace e baseline ficam. */

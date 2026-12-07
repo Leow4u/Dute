@@ -105,6 +105,44 @@ async function montar(props: Partial<ComponentProps<typeof ReceivingTaskDetailCa
 }
 
 describe("a ficha da chegada por linha", () => {
+  it("confirma as caixas da nota uma vez por recebimento", async () => {
+    const item = entrada();
+    item.task = { ...item.task, declared_box_count: 3 };
+    await montar({ entry: item });
+    const label = Array.from(container.querySelectorAll("label")).find(el => el.textContent === "Caixas recebidas")!;
+    const campo = document.getElementById(label.htmlFor) as HTMLInputElement;
+    expect(campo.value).toBe("");
+
+    const usar = botao("Usar 3 caixas da nota")!;
+    await act(async () => usar.click());
+    expect(campo.value).toBe("3");
+    expect(botao("Concluir entrada")!.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => botao("Salvar conferência")!.click());
+    const corpo = JSON.parse(String(vi.mocked(fetch).mock.calls[0]![1]!.body));
+    expect(corpo).toMatchObject({ confirmed_box_count: 3, lines: [{ inbound_item_id: "l1", received_qty: 10 }] });
+    await act(async () => estado.pendentes[0]!.responder());
+  });
+
+  it("permite contar zero caixas e recusa contagem fracionária", async () => {
+    await montar();
+    const label = Array.from(container.querySelectorAll("label")).find(el => el.textContent === "Caixas recebidas")!;
+    const campo = document.getElementById(label.htmlFor) as HTMLInputElement;
+    async function editar(valor: string) {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(campo, valor);
+        campo.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    }
+    await editar("2.5");
+    expect(campo.getAttribute("aria-invalid")).toBe("true");
+    expect(botao("Salvar conferência")!.getAttribute("aria-disabled")).toBe("true");
+    await editar("0");
+    await act(async () => botao("Salvar conferência")!.click());
+    const corpo = JSON.parse(String(vi.mocked(fetch).mock.calls[0]![1]!.body));
+    expect(corpo.confirmed_box_count).toBe(0);
+    await act(async () => estado.pendentes[0]!.responder());
+  });
+
   it("salvando a conferência, o botão mostra a espera com o foco nele, e a entrada espera", async () => {
     const concluir = vi.fn();
     await montar({ onAdvance: concluir });
@@ -114,6 +152,7 @@ describe("a ficha da chegada por linha", () => {
     await pausa(350);
     expect(estado.pendentes).toHaveLength(1);
     expect(estado.pendentes[0]!.caminho).toBe("/api/warehouse/receipts/inb_1/conference");
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0]![1]!.body))).not.toHaveProperty("confirmed_box_count");
     expect(salvar.getAttribute("aria-busy")).toBe("true");
     expect(salvar.querySelector(".botao-acao-camada[data-atual]")?.textContent).toBe("Salvando…");
     expect(salvar.disabled).toBe(false);
@@ -132,7 +171,7 @@ describe("a ficha da chegada por linha", () => {
         "inb_1", "Itens", "1", "Unidades", "10", "Avanço", "Conferência de recebimento",
         "Salve a quantidade física contada antes de concluir a entrada no estoque.", "Salvar conferência", "Salvando…",
         "Esperado", "10 un.", "Contado", "Divergência", "0 un.", "em conferência", "1 linha(s)", "Quantidade", "Qtde aberta",
-        "Prazo", "Sem prazo", "Físico contado", "1 de 1 linha(s)", "Diferença", "sem diverg.", "Divergências", "0", "BTG-000001",
+        "Prazo", "Sem prazo", "Físico contado", "Caixas recebidas", "1 de 1 linha(s)", "Diferença", "sem diverg.", "Divergências", "0", "BTG-000001",
         "OK físico", "BTG-000001 · esperado 10 un.", "Físico", "Local", "Custo", "Próximo passo",
         "Salvar conferência física e concluir entrada para liberar o saldo ao cliente.",
       ]),

@@ -1,6 +1,7 @@
 import { ref } from "firebase/storage";
 
-import { compactarFoto, enviarComProgresso } from "../envio-de-fotos";
+import { enviarComProgresso } from "../envio-de-fotos";
+import { prepararFotoInterna } from "../foto-interna";
 import { firebaseStorage } from "../firebase";
 import { tipoDoArquivo } from "./anexos";
 import { nomeDoArquivo } from "./arquivos";
@@ -67,7 +68,9 @@ export async function subirProposta(
   if (!firebaseStorage) throw new Error("Firebase não configurado.");
   const tipo = tipoDoArquivo(arquivo);
   if (!ehDaProposta(tipo)) throw new Error("A proposta precisa ser PDF ou imagem.");
-  const pronto = await compactarFoto(arquivo, { manterTipo: true });
+  const pronto = await prepararFotoInterna(arquivo, { manterTipo: true });
+  const problema = problemaDaProposta(pronto);
+  if (problema) throw Object.assign(new Error(problema), { code: "invalid-argument" });
   await enviarComProgresso(ref(firebaseStorage, caminhoDeValores(alvo.customer_code, alvo.edition_id, nome)), pronto, { contentType: tipo }, aoProgredir).catch(
     (erro: unknown) => {
       if ((erro as { code?: string } | null)?.code !== "storage/unauthorized") throw erro;

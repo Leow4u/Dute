@@ -196,6 +196,14 @@ it('criar pelo Enter no campo Nome: os campos ficam só para leitura, nunca disa
   await act(async () => resolve({ id: 'a', token: 'SECRET_TEST', expires_at: '2099-01-01' }));
 });
 
+it.each([['interno', false], ['cliente', true]] as const)('legendas das chaves de API para %s', async (role, mostraLegendas) => {
+  mocks.role = role;
+  await render();
+  expect(container.textContent?.includes('Gerencie as chaves pessoais')).toBe(mostraLegendas);
+  expect(container.textContent?.includes('Cada chave acompanha o acesso atual da sua conta.')).toBe(mostraLegendas);
+  expect(container.querySelector('h1')?.textContent).toBe('Chaves de API');
+});
+
 it('o link da documentação em tinta e sublinhado, nunca o vermelho de 4,2:1 sobre o fundo', async () => {
   await render();
   const link = [...container.querySelectorAll('a')].find(a => a.textContent?.includes('Documentação da API'))!;

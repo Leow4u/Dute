@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Plus, Search } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -86,6 +86,7 @@ export function NovoOrcamentoDialog({
   onCriar,
   onCriarProspect,
 }: NovoOrcamentoDialogProps) {
+  const novoProspect = useRef<HTMLButtonElement>(null);
   const [estado, setEstado] = useState(ESTADO_INICIAL);
   useEffect(() => {
     if (aberto) setEstado(ESTADO_INICIAL);
@@ -182,6 +183,7 @@ export function NovoOrcamentoDialog({
                 type="button"
                 variant="outline"
                 size="sm"
+                ref={novoProspect}
                 onClick={() => setEstado((atual) => ({ ...atual, prospect: { nome: atual.busca.trim(), cnpj: "" } }))}
                 disabled={ocupado}
               >
@@ -218,10 +220,13 @@ export function NovoOrcamentoDialog({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  onClick={() => setEstado((atual) => ({ ...atual, prospect: null }))}
+                  onClick={() => {
+                    setEstado((atual) => ({ ...atual, prospect: null }));
+                    requestAnimationFrame(() => novoProspect.current?.focus());
+                  }}
                   disabled={ocupado}
                 >
-                  Cancelar
+                  {execucao ? "Voltar à execução" : "Voltar ao orçamento"}
                 </Button>
                 <Button
                   type="button"

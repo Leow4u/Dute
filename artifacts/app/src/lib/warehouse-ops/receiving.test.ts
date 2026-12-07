@@ -319,6 +319,14 @@ describe("aviso na ficha da chegada avulsa", () => {
     expect(noticeLinkChoice(task({ id: "inb_req-7", reference: "inb_creq_7" }), open)).toBeNull();
   });
 
+  it("oferece apenas avisos do estoque da chegada avulsa", () => {
+    const institutional = { ...open[0]!, id: "req-inst", stock_id: "institucional" };
+    const notices = [...open, institutional];
+    expect(noticeLinkChoice(task({ id: "inb_avulso_1", stock_id: "institucional" }), notices)?.options.map(option => option.id))
+      .toEqual(["", "req-inst"]);
+    expect(noticeLinkChoice(task({ id: "inb_avulso_1" }), notices)?.options).toEqual([none, ...openOptions]);
+  });
+
   it("aviso vinculado recusado ou cancelado aparece selecionado pelo número e a chegada ainda troca", () => {
     const arrival = task({ id: "receiving:inb_avulso_1", reference: "inb_avulso_1", status: "checking", customer_request_id: "req-9" });
     // Enquanto o aviso vinculado carrega, a ficha não oferece troca.

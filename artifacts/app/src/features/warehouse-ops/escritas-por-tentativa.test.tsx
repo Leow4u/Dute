@@ -89,9 +89,9 @@ async function servir(entrada: RequestInfo | URL, init?: RequestInit) {
     if (resposta === "recusa") return json({ message: "Recusado pelo servidor.", code: "failed-precondition" }, 409);
     return json(estado.resultados[pathname] ?? { ok: true });
   }
-  if (pathname === "/api/skus") return json({ items: SKUS });
-  if (pathname === "/api/products") return json({ items: [] });
-  if (pathname === "/api/return-items" || pathname === "/api/returns") return json({ items: [] });
+  if (pathname === "/api/skus") return json({ items: SKUS, has_more: false });
+  if (pathname === "/api/products") return json({ items: [], has_more: false });
+  if (pathname === "/api/return-items" || pathname === "/api/returns") return json({ items: [], has_more: false });
   if (pathname.startsWith("/api/warehouse/opening-inventory/session/")) return json(SESSAO_ABERTA);
   if (pathname === "/api/warehouse/boxes" || pathname === "/api/warehouse/positions") return json({ items: [], has_more: false });
   throw new Error(`API inesperada: ${metodo} ${pathname}`);
@@ -177,6 +177,7 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.appendChild(container);
   cliente = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, networkMode: "always" }, mutations: { retry: false, networkMode: "always" } } });
+  cliente.setQueryData(["customer-stocks", "BTG Pactual"], { stocks: [{ stock_id: "store", name: "STORE" }] });
 });
 
 afterEach(() => {

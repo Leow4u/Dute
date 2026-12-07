@@ -26,6 +26,7 @@ vi.mock("@/lib/liberacao", async (original) => ({ ...(await original<typeof impo
 
 vi.mock("@/lib/portal/use-servicos", () => ({
   useOsDoCliente: () => ({ os: [], erro: null }),
+  usePrevisaoDaOs: () => ({ item: null }),
   useNfsDoCliente: () => ({ nfs: [], erro: null }),
   useSolicitacoesDoCliente: () => ({ solicitacoes: [], erro: null }),
 }));

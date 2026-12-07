@@ -8,6 +8,7 @@ const Checkbox = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof CheckboxPrimitive.Root>
 >(({ className, ...props }, ref) => (
   <CheckboxPrimitive.Root
+    data-alvo-compacto="checkbox"
     ref={ref}
     className={cn(
       'grid place-content-center peer h-4 w-4 shrink-0 rounded-sm border border-primary shadow focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-foco disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-primary-fundo data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground',

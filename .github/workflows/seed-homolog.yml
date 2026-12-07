@@ -1,0 +1,225 @@
+name: seed-homolog
+
+on:
+  workflow_dispatch:
+    inputs:
+      acao:
+        description: Ação sobre os dados DEMO de homologação
+        type: choice
+        required: true
+        default: simular
+        options:
+          - simular
+          - popular
+          - apagar
+          - usuarios
+          - verificar-previa-demo
+          - verificar-recebimento-homolog
+          - ativar-recebimento-homolog
+          - verificar-abastecimento-homolog
+          - ativar-abastecimento-homolog
+          - simular-tarifas-btg
+          - aplicar-tarifas-btg
+      confirmar_abastecimento:
+        description: Confirmo ativar as origens de abastecimento SP e RJ nas linhas existentes do BTG em homologação
+        type: boolean
+        required: false
+        default: false
+      confirmar_recebimento:
+        description: Confirmo ativar o recebimento por caixa e por peça em homologação
+        type: boolean
+        required: false
+        default: false
+      vinculos_tarifas:
+        description: 'Opcional. JSON posição do cliente (1 ou 2) → regra → ID do serviço existente ou "novo" para resolver nome ambíguo.'
+        type: string
+        required: false
+
+concurrency:
+  group: seed-homolog
+  cancel-in-progress: false
+
+jobs:
+  seed:
+    name: ${{ inputs.acao }} dados DEMO no dute-homolog
+    if: github.ref == 'refs/heads/main' && !endsWith(inputs.acao, '-tarifas-btg') && !endsWith(inputs.acao, '-abastecimento-homolog') && !endsWith(inputs.acao, '-recebimento-homolog')
+    runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      GCLOUD_PROJECT: dute-homolog
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - if: inputs.acao != 'verificar-previa-demo'
+        run: pnpm test:seed-homolog
+
+      - name: Simular carga DEMO
+        if: inputs.acao == 'simular'
+        run: pnpm seed:homolog --confirmo-homolog
+
+      - name: Testar a verificação de leitura da prévia
+        if: inputs.acao == 'verificar-previa-demo'
+        run: node --test tools/faturamento-homolog/smoke-previa-demo.test.cjs
+
+      # Mesma identidade federada usada por banco-rh.yml na homologação.
+      - uses: google-github-actions/auth@v2
+        if: inputs.acao == 'popular' || inputs.acao == 'apagar' || inputs.acao == 'usuarios' || inputs.acao == 'verificar-previa-demo'
+        with:
+          project_id: dute-homolog
+          workload_identity_provider: projects/368642218894/locations/global/workloadIdentityPools/github-pool/providers/github-provider
+          service_account: github-actions-functions@dute-homolog.iam.gserviceaccount.com
+
+      - name: Conferir a prévia do cliente de demonstração em homologação
+        if: inputs.acao == 'verificar-previa-demo'
+        env:
+          GOOGLE_CLOUD_PROJECT: dute-homolog
+        run: node tools/faturamento-homolog/smoke-previa-demo.cjs
+
+      - name: Popular dados DEMO
+        if: inputs.acao == 'popular'
+        run: pnpm seed:homolog --confirmo-homolog --aplicar
+      - name: Apagar dados DEMO
+        if: inputs.acao == 'apagar'
+        run: pnpm clean:homolog --confirmo-homolog --aplicar
+      - name: Registrar pendências antes de provisionar as contas
+        if: inputs.acao == 'usuarios'
+        run: |
+          status=0
+          node tools/homolog-demo/verificar.mjs --projeto dute-homolog || status=$?
+          if [ "$status" -gt 1 ]; then exit "$status"; fi
+      - name: Provisionar contas DEMO sem senha
+        if: inputs.acao == 'usuarios'
+        run: node tools/homolog-demo/usuarios.mjs --confirmo-homolog --aplicar
+      - name: Verificar o complemento da demo
+        if: inputs.acao == 'popular' || inputs.acao == 'usuarios'
+        env:
+          ETAPA: ${{ inputs.acao }}
+        run: node tools/homolog-demo/verificar.mjs --projeto dute-homolog --etapa "$ETAPA"
+      - name: Diagnóstico geral de homologação
+        if: inputs.acao == 'popular' || inputs.acao == 'usuarios'
+        run: |
+          status=0
+          node tools/homolog-demo/verificar.mjs --projeto dute-homolog || status=$?
+          case "$status" in
+            0) ;;
+            1) echo "::warning::O diagnóstico geral apontou pré-requisitos pendentes nas linhas FALTA acima." ;;
+            *) exit "$status" ;;
+          esac
+
+  tarifas_btg:
+    name: tarifas-btg
+    environment: faturamento-homologacao
+    if: github.ref == 'refs/heads/main' && (endsWith(inputs.acao, '-tarifas-btg') || inputs.acao == 'verificar-abastecimento-homolog' || inputs.acao == 'ativar-abastecimento-homolog' || endsWith(inputs.acao, '-recebimento-homolog'))
+    runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    env:
+      GCLOUD_PROJECT: dute-homolog
+    steps:
+      - name: Exigir confirmação explícita da ativação
+        if: inputs.acao == 'ativar-abastecimento-homolog' && !inputs.confirmar_abastecimento
+        run: |
+          echo "::error::Marque a confirmação para ativar o abastecimento em homologação."
+          exit 1
+      - name: Exigir confirmação de recebimento
+        if: inputs.acao == 'ativar-recebimento-homolog' && !inputs.confirmar_recebimento
+        run: exit 1
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @workspace/functions-wms build
+      - run: node --test tools/homolog-demo/tarifas-btg.test.mjs tools/homolog-demo/verificar-abastecimento.test.mjs tools/homolog-demo/ativar-abastecimento.test.mjs tools/homolog-demo/recebimento.test.mjs tools/homolog-demo/entrada-de-tarifas.test.mjs tools/homolog-demo/versao-do-portal.test.mjs
+      - name: Conferir a revisão publicada do portal em homologação
+        if: (inputs.acao == 'ativar-abastecimento-homolog' && inputs.confirmar_abastecimento) || (inputs.acao == 'ativar-recebimento-homolog' && inputs.confirmar_recebimento)
+        run: node tools/homolog-demo/versao-do-portal.mjs
+      - name: Preparar os parâmetros privados do recebimento
+        id: destinatario
+        if: endsWith(inputs.acao, '-recebimento-homolog')
+        env:
+          ACAO: ${{ inputs.acao }}
+          CONFIGURED_RATES: ${{ secrets.DUTE_HOMOLOG_RECEIPT_RATES }}
+        run: node tools/homolog-demo/entrada-de-tarifas.mjs preparar
+      - name: Publicar a chave pública desta execução
+        if: steps.destinatario.outputs.artifact != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.destinatario.outputs.artifact }}
+          path: ${{ runner.temp }}/destinatario-recebimento.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Receber os parâmetros cifrados do operador
+        if: steps.destinatario.outputs.artifact != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/homolog-demo/entrada-de-tarifas.mjs receber
+      - name: Descartar a chave da execução
+        if: always() && steps.destinatario.outputs.artifact != ''
+        run: rm -f -- "$RUNNER_TEMP/recebimento-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.key"
+      - uses: google-github-actions/auth@v2
+        with:
+          project_id: dute-homolog
+          workload_identity_provider: projects/368642218894/locations/global/workloadIdentityPools/github-pool/providers/github-provider
+          service_account: github-actions-functions@dute-homolog.iam.gserviceaccount.com
+      - name: Conferir preços e vínculo do recebimento
+        if: endsWith(inputs.acao, '-recebimento-homolog')
+        run: node tools/homolog-demo/recebimento.mjs verificar
+      - name: Ativar cobrança por caixa e peça
+        if: inputs.acao == 'ativar-recebimento-homolog' && inputs.confirmar_recebimento
+        env:
+          CONFIRMAR_RECEBIMENTO: "true"
+        run: node tools/homolog-demo/recebimento.mjs ativar
+      - name: Reler ativação e preços do recebimento
+        if: inputs.acao == 'ativar-recebimento-homolog' && inputs.confirmar_recebimento
+        env:
+          REQUER_ATIVO: "true"
+        run: node tools/homolog-demo/recebimento.mjs verificar
+      - name: Ativar as origens de abastecimento existentes
+        if: inputs.acao == 'ativar-abastecimento-homolog' && inputs.confirmar_abastecimento
+        env:
+          CONFIRMAR_ABASTECIMENTO: ${{ inputs.confirmar_abastecimento && 'true' || 'false' }}
+        run: node tools/homolog-demo/ativar-abastecimento.mjs
+      - name: Conferir a medição após a ativação
+        if: inputs.acao == 'ativar-abastecimento-homolog' && inputs.confirmar_abastecimento
+        run: node tools/homolog-demo/verificar-abastecimento.mjs
+      - name: Verificar abastecimento por pedido em transação de leitura
+        if: inputs.acao == 'verificar-abastecimento-homolog'
+        env:
+          DUTE_HOMOLOG_BILLING_PILOT: ${{ secrets.DUTE_HOMOLOG_BILLING_PILOT }}
+        run: node tools/homolog-demo/verificar-abastecimento.mjs
+      - name: Conferir cadastros e tarifas da homologação
+        if: endsWith(inputs.acao, '-tarifas-btg')
+        env:
+          ACAO: ${{ inputs.acao }}
+          DUTE_HOMOLOG_BILLING_PILOT: ${{ secrets.DUTE_HOMOLOG_BILLING_PILOT }}
+          TARIFAS_VINCULOS: ${{ inputs.vinculos_tarifas }}
+        run: node tools/homolog-demo/tarifas-btg.mjs "$ACAO"
+      - name: Conferir a prévia publicada com um perfil temporário de consulta
+        if: inputs.acao == 'aplicar-tarifas-btg'
+        env:
+          GOOGLE_CLOUD_PROJECT: dute-homolog
+          DUTE_HOMOLOG_BILLING_PILOT: ${{ secrets.DUTE_HOMOLOG_BILLING_PILOT }}
+        run: node tools/faturamento-homolog/verificar-previa.cjs

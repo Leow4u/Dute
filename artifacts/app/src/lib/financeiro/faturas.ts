@@ -1,4 +1,4 @@
-import { centavosDaLinha, dataValida, diasEntre, formatarReais } from "@workspace/dominio";
+import { centavosDaLinha, dataValida, diasEntre, formatarReais, situacaoDaNfNoPortal } from "@workspace/dominio";
 import { AlarmClock, Send } from "lucide-react";
 
 import { valorDaTela } from "../comercial/autorizacoes";
@@ -159,9 +159,7 @@ export function rotuloDaNf(fatura: Pick<FaturaDoFinanceiro, "nf">): string {
 export type SituacaoDaCobranca = "a_vencer" | "vencida" | "paga" | "cancelada";
 
 export function situacaoDaCobranca(fatura: FaturaDoFinanceiro, hoje: string): SituacaoDaCobranca {
-  if (fatura.status === "cancelada") return "cancelada";
-  if (fatura.status === "paga" || fatura.saldoCents === 0) return "paga";
-  return dataValida(fatura.vencimento) && fatura.vencimento < hoje ? "vencida" : "a_vencer";
+  return situacaoDaNfNoPortal(fatura.status, fatura.saldoCents, fatura.vencimento, hoje);
 }
 
 /** "Vence hoje", "Vence em 5 dias", "Vencida há 3 dias", "Paga em 22/10/2026", "Cancelada". */

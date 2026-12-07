@@ -15,6 +15,48 @@ texto legível de longe. Sem vidro, brilho ou sombra espalhada.
   escuro e com valor fora da escala (`rounded-[…]`, `backdrop-blur`,
   `bg-card/NN`, `shadow-[…]`, `text-[…px]`).
 
+## Decisões de interação
+
+Em cada mudança, escolha os princípios que ajudam a pessoa a concluir a tarefa.
+Em uma fila de conferência, por exemplo, vale observar no celular se a pessoa
+consegue ler várias peças seguidas e perceber qual leitura exige atenção.
+
+- **Lei de Jakob e frequência de uso.** Mantenha o caminho, os nomes e os controles
+  que a equipe já conhece. Se Receber e Pedidos já estão no menu, abra as telas
+  por ali. Deixe a ação repetida ao alcance do operador e as ocasionais no menu
+  de ações existente. Preserve as abas nos fluxos que já as utilizam.
+- **Lei de Fitts.** Amplie a área clicável até o limite do controle e dê espaço
+  entre ações vizinhas. No celular, use o botão de 44 px para uma ação frequente
+  como confirmar a leitura, inclusive quando o ícone for menor.
+- **Leis de Hick e de Miller.** Mostre as escolhas da etapa atual. Agrupe peças
+  por caixa e mantenha visíveis o SKU, o tamanho e a quantidade que a pessoa
+  precisa comparar.
+- **Limiar de Doherty.** Acuse o toque de imediato e apresente a espera conforme
+  o relógio de Carregamento. Confirme a gravação quando chegar a resposta.
+- **Lei de Postel.** Aceite variações de entrada inequívocas, como espaços ao
+  copiar um código. Se houver ambiguidade, peça correção antes de registrar a
+  operação. Mantenha as validações de estoque e de acesso.
+
+### Movimento e atenção
+
+- **Staging, solid drawing e appeal.** Dê foco ao item que mudou. A posição, a
+  hierarquia e a aparência dos controles devem continuar reconhecíveis durante
+  a atualização e no quadro parado.
+- **Anticipation, pose to pose e timing.** Torne perceptível o início da ação
+  e defina os estados de origem e destino. Ao abrir uma ficha, por exemplo, a
+  pessoa deve reconhecer de qual item ela veio e quando já pode interagir.
+- **Squash and stretch, slow in e slow out e movimento em arcos.** Uma pequena
+  compressão pode confirmar o toque. Suavize a entrada e a saída de um painel.
+  Use um arco só quando a trajetória ajudar a localizar o destino do objeto.
+- **Follow through, secondary action e feedback exagerado.** Um detalhe pode
+  terminar de se acomodar após a mudança principal. Reserve o realce mais forte
+  para algo que exija decisão, como uma caixa divergente. A próxima leitura
+  pode começar assim que o campo estiver pronto.
+
+Com `prefers-reduced-motion`, dispense deslocamentos, escalas e trajetórias.
+Preserve o foco e comunique o resultado com texto junto ao objeto afetado.
+Os tempos e os indicadores de espera seguem a seção [Carregamento](#carregamento).
+
 ## Escala
 
 | O quê | Valor | Classe |

@@ -85,7 +85,7 @@ export default function CampoLayout({ children }: { children: ReactNode }) {
 
   return (
     <FilaDoCampoProvider>
-      <div className="flex min-h-dvh flex-col bg-background">
+      <div data-interface-interna="campo" className="flex min-h-dvh flex-col bg-background">
         <header className="sticky top-0 z-20 border-b border-border bg-card">
           <div className="mx-auto flex h-14 w-full max-w-xl items-center justify-between gap-3 px-4">
             <Link href={ROTA_CAMPO} className="flex items-center gap-2 rounded focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-foco">

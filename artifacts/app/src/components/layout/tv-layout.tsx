@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
  */
 export default function TvLayout({ children }: { children: ReactNode }) {
   return (
-    <div className="v3">
+    <div data-interface-interna="equipe" className="v3">
       <div className="dark bg-background text-foreground">{children}</div>
     </div>
   );

@@ -1,3 +1,4 @@
+import { formatarDataInterna } from "./data-interna";
 import type { StockItem } from "./stock-items";
 import { ROTULO_DO_MOVER, movimentoDoMover } from "./warehouse-ops/mover-caixa";
 
@@ -376,18 +377,13 @@ const moneyCell = new Intl.NumberFormat("pt-BR", {
 
 /** Data/hora de Brasília, como o Excel em português reconhece. */
 export function formatDateCell(iso: string) {
-  if (!iso) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  const local = new Date(date.getTime() - 3 * 3_600_000);
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${pad(local.getUTCDate())}/${pad(local.getUTCMonth() + 1)}/${local.getUTCFullYear()} ${pad(local.getUTCHours())}:${pad(local.getUTCMinutes())}`;
+  return formatarDataInterna(iso, "data-hora")?.replace(",", "") ?? iso;
 }
 
 export function formatCell(value: ReportCell, kind?: ReportColumn["kind"]) {
   if (value === null || value === undefined || value === "") return "";
   if (kind === "date") return formatDateCell(String(value));
-  if (kind === "day") return formatDateCell(String(value)).slice(0, 10);
+  if (kind === "day") return formatarDataInterna(String(value)) ?? String(value);
   if (typeof value === "number") return kind === "money" ? moneyCell.format(value) : decimal.format(value);
   return String(value);
 }

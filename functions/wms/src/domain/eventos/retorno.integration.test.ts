@@ -4,14 +4,20 @@ import { after, before, beforeEach, describe, it } from "node:test";
 import { deleteApp, initializeApp } from "firebase-admin/app";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 
-import { billingMovementDirection } from "../billing-scope.js";
-import { advanceWarehouseTaskTransaction, clientScopedInventoryId, createReturnReceiptTransaction, decideCustomerRequestTransaction } from "../operations.js";
-import { ConfirmarEdicaoSchema, ROTULOS_DA_CONFIRMACAO, confirmEventEditionTransaction } from "./confirmacao.js";
-import { entradaDe, entradaDoSalvar } from "./edicao.js";
-import { EDICOES_COLLECTION, saveEventEditionTransaction, sendEventEditionTransaction } from "./edicao-gravacao.js";
-import { criarSolicitacaoDaEdicao } from "./envio.js";
-import { ROTULOS_DO_REGISTRO, RegistrarMomentoSchema, registerEventMomentTransaction } from "./momentos.js";
-import { ROTULOS_DO_RETORNO, ReceberRetornoSchema, receiveEventReturnTransaction } from "./retorno.js";
+const PROJECT_ID = "demo-dute-homolog";
+const emulator = process.env.FIRESTORE_EMULATOR_HOST;
+assert.ok(emulator && /^(127\.0\.0\.1|localhost|\[::1\]):\d+$/.test(emulator), "Execute no emulador Firestore local.");
+process.env.GCLOUD_PROJECT = PROJECT_ID;
+
+const { eventReservationRef } = await import("../event-calendar.js");
+const { billingMovementDirection } = await import("../billing-scope.js");
+const { advanceWarehouseTaskTransaction, clientScopedInventoryId, createReturnReceiptTransaction, decideCustomerRequestTransaction, setReturnDispositionTransaction } = await import("../operations.js");
+const { ConfirmarEdicaoSchema, ROTULOS_DA_CONFIRMACAO, confirmEventEditionTransaction } = await import("./confirmacao.js");
+const { entradaDe, entradaDoSalvar } = await import("./edicao.js");
+const { EDICOES_COLLECTION, saveEventEditionTransaction, sendEventEditionTransaction } = await import("./edicao-gravacao.js");
+const { criarSolicitacaoDaEdicao } = await import("./envio.js");
+const { ROTULOS_DO_REGISTRO, RegistrarMomentoSchema, registerEventMomentTransaction } = await import("./momentos.js");
+const { ROTULOS_DO_RETORNO, ReceberRetornoSchema, receiveEventReturnTransaction } = await import("./retorno.js");
 
 /**
  * O retorno da edição do evento ao estoque (eventos, parte 9), no emulador:
@@ -25,7 +31,6 @@ import { ROTULOS_DO_RETORNO, ReceberRetornoSchema, receiveEventReturnTransaction
  * mexer no estoque.
  */
 
-const PROJECT_ID = "demo-dute-operations";
 const BTG = "BTG Pactual";
 const POLO = "BTG-000101";
 const SACOLA = "BTG-000102";
@@ -58,6 +63,7 @@ beforeEach(async () => {
   const host = process.env.FIRESTORE_EMULATOR_HOST;
   if (!host) throw new Error("FIRESTORE_EMULATOR_HOST não definido.");
   await fetch(`http://${host}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, { method: "DELETE" });
+  await db.collection("users").doc(cliente.uid).set(cliente);
   const position = (code: string, shelf: number) =>
     db.collection("warehouse_positions").doc(code).set({ code, aisle: "A", shelf, sequence: shelf, length_m: 1.8, depth_m: 0.75, height_m: 0.5, customer_code: BTG, status: "active" });
   const escritas: Promise<unknown>[] = [
@@ -207,7 +213,7 @@ async function edicaoNoEvento({ entregue = true }: { entregue?: boolean } = {}) 
   const pedido = edicao.pedido as Record<string, unknown>;
   assert.equal(edicao.status, entregue ? "no_evento" : "separado");
   assert.deepEqual((edicao.itens as Array<Record<string, unknown>>).map((item) => item.foi), [1000, 700, 300]);
-  return { id: criada.id, orderId, orderNumber: String(pedido.order_number), shipmentId };
+  return { id: criada.id, requestId: String(enviada.request_id), orderId, orderNumber: String(pedido.order_number), shipmentId };
 }
 
 /** A entrada certa da Necton: 996 + 2, 699 + 1 (a alça quebrada), 299 + 0 e 1.930 da coleta. */
@@ -259,13 +265,21 @@ async function retrato(id: string) {
 
 describe("o retorno da edição do evento ao estoque", () => {
   it("1. o retorno da Necton: a ENTRADA na EXPEDICAO, a guarda de volta à origem, a edição retornada e o evento", async () => {
-    const { id, orderId, orderNumber } = await edicaoNoEvento();
+    const { id, requestId, orderId, orderNumber } = await edicaoNoEvento();
     const antes = await gravada(id);
+    const compromisso = eventReservationRef(db, requestId, POLO);
+    const fora = await compromisso.get();
+    assert.deepEqual([fora.get("status"), fora.get("outstanding_qty"), fora.get("physical_qty")], ["dispatched", 1000, 0]);
 
     const resultado = await retornar(entradaDaNecton(id, "retorno-0001"));
     assert.equal(resultado.ok, true);
     assert.equal(resultado.edition_id, id);
     assert.equal(resultado.status, "retornado");
+    const conferido = await compromisso.get();
+    assert.deepEqual([
+      conferido.get("outstanding_qty"), conferido.get("pending_putaway_qty"),
+      conferido.get("pending_disposition_qty"), conferido.get("written_off_qty"), conferido.get("returns"),
+    ], [0, 996, 2, 2, [{ date: "2027-01-30", quantity: 996 }]]);
     assert.deepEqual([resultado.itens, resultado.voltaram, resultado.avariadas, resultado.nao_voltaram], [3, 1994, 3, 3]);
     assert.deepEqual(resultado.coleta, { voltou: 1930, distribuidos: 260 });
     assert.deepEqual(
@@ -433,7 +447,7 @@ describe("o retorno da edição do evento ao estoque", () => {
   });
 
   it("7. a guarda de volta é a de sempre, e a prateleira que saiu do cadastro deixa a guarda sem destino", async () => {
-    const { id } = await edicaoNoEvento();
+    const { id, requestId } = await edicaoNoEvento();
     // A A-02 não recebe mais guarda: a sacola, que saiu só dela, volta sem destino.
     await db.collection("warehouse_positions").doc("A-02").update({ status: "blocked" });
     const resultado = await retornar(entradaDaNecton(id, "retorno-0007"));
@@ -452,6 +466,7 @@ describe("o retorno da edição do evento ao estoque", () => {
       quantity: 996,
     });
     assert.equal(guardada.status, "completed");
+    assert.equal((await eventReservationRef(db, requestId, POLO).get()).get("pending_putaway_qty"), 0);
     const porSku = await saldos();
     assert.equal(porSku[POLO]!["A-01"], 996);
     assert.equal(porSku[POLO]!.EXPEDICAO, 0);
@@ -505,6 +520,28 @@ describe("o retorno da edição do evento ao estoque", () => {
     assert.ok(resultado.events.some((evento) => evento.type === "return.received"));
   });
 
+  it("a triagem repõe apenas as recuperadas e mantém a baixa das descartadas", async () => {
+    const { id, requestId } = await edicaoNoEvento();
+    const recebido = await retornar(entradaDaNecton(id, "triagem-periodo"));
+    const linhas = await db.collection("return_items").where("return_id", "==", recebido.return_id).get();
+    for (const linha of linhas.docs) {
+      const recuperar = linha.get("sku_code") === POLO;
+      await setReturnDispositionTransaction(db, {
+        return_item_id: linha.id, disposition: recuperar ? "available" : "discard",
+        ...(recuperar ? { location_id: "A-01" } : { notes: "Descarte conferido." }),
+        idempotency_key: "triagem-periodo",
+      }, armazem);
+    }
+    const recuperada = await eventReservationRef(db, requestId, POLO).get();
+    assert.equal(recuperada.get("pending_disposition_qty"), 0);
+    assert.equal(recuperada.get("written_off_qty"), 2);
+    assert.deepEqual(recuperada.get("returns"), [{ date: "2027-01-30", quantity: 996 }, { date: "2027-01-30", quantity: 2 }]);
+    const descartada = await eventReservationRef(db, requestId, SACOLA).get();
+    assert.equal(descartada.get("written_off_qty"), 1);
+    assert.equal(descartada.get("pending_disposition_qty"), 0);
+    assert.deepEqual(descartada.get("returns"), [{ date: "2027-01-30", quantity: 699 }]);
+  });
+
   it("10. a devolução tem os campos da devolução de sempre (paridade com createReturnReceiptTransaction)", async () => {
     const { id } = await edicaoNoEvento();
     const resultado = await retornar(entradaDaNecton(id, "retorno-0010"));
@@ -523,6 +560,9 @@ describe("o retorno da edição do evento ao estoque", () => {
     );
     const chaves = async (colecao: string, campo: string, valor: unknown) =>
       new Set((await db.collection(colecao).where(campo, "==", valor).get()).docs.flatMap((documento) => Object.keys(documento.data())));
+    const retorno = await db.collection("returns").doc(String(resultado.return_id)).get();
+    assert.equal(retorno.get("stock_id"), "store");
+    assert.equal(retorno.get("stock_name"), "STORE");
     const doEvento = await chaves("returns", "id", resultado.return_id);
     const daAvulsa = await chaves("returns", "id", avulsa.return_id);
     assert.deepEqual([...daAvulsa].filter((chave) => !doEvento.has(chave)), []);

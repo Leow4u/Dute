@@ -24,7 +24,7 @@ function invokerPattern(): RegExp {
   return new RegExp(literals[0]);
 }
 
-const ENTRADA = /^export const \w+ = onCall(?:<[^>]*>)?\(async \(request\) => \{\s*const caller = await requireOperacaoCaller\(db, request, PROJECT_ID(?:, \{ (?:campo|painel|portal|sino|wms): true \})?\);/;
+const ENTRADA = /^export const \w+ = onCall(?:<[^>]*>)?\(async \(request\) => \{\s*const db = await bancoDaOperacao\(\);\s*const caller = await requireOperacaoCaller\(db, request, PROJECT_ID(?:, \{ (?:campo|painel|portal|sino|wms): true \})?\);/;
 /** As callables da execução também atendem o campo escalado (parte 3.8a); o cadastro e o planejamento, não. */
 const DO_CAMPO = ["registerStep", "registerOccurrence", "registerItem", "attachPhoto", "registerPresence", "completeServiceOrder", "sendSurveyToCommercial"];
 /** O painel (parte 3.12) só chama a leitura da TV. */
@@ -64,13 +64,37 @@ describe("callables da Operação", () => {
     }
   });
 
-  it("as functions agendadas são a rotina diária (parte 3.13a), a da retenção (LGPD, decisão 8) e a dos avisos (parte 4.6a), e conferem a liberação antes de tudo", () => {
+  it("as quatro rotinas agendadas conferem a liberação e a homologação usa o rastreio simulado", () => {
     const agendadas = [...index.matchAll(/^export const (\w+) = onSchedule\(/gm)].map((match) => match[1]);
-    assert.deepEqual(agendadas, ["runDailyAlerts", "runOperacaoRetention", "runNotifications"]);
+    assert.deepEqual(agendadas, ["runDailyAlerts", "syncInfleetTracking", "runOperacaoRetention", "runNotifications"]);
     // A retenção apaga o que passou do prazo: confere a liberação própria dela, não a da Operação.
     const liberacao: Record<string, string> = { runDailyAlerts: "operacaoLiberada", runOperacaoRetention: "retencaoLiberada", runNotifications: "operacaoLiberada" };
     for (const nome of agendadas) {
+      if (nome === "syncInfleetTracking") {
+        assert.match(index, /syncInfleetTracking = onSchedule\(\{ schedule: "every 5 minutes", timeZone: "America\/Sao_Paulo", [^}]*maxInstances: 1, concurrency: 1, omit: PROJECT_ID !== "dute-homolog", secrets: segredosDaInfleet\(PROJECT_ID\) \}, async \(\) => \{\s*if \(PROJECT_ID !== "dute-homolog" \|\| !operacaoLiberada\(PROJECT_ID\)\) return;/);
+        assert.match(index, /await sincronizarRastreio\(await bancoDaOperacao\(\), rastreioSimulado\)/);
+        continue;
+      }
       assert.match(index, new RegExp(`export const ${nome} = onSchedule\\(\\{[^}]*timeZone: "America\\/Sao_Paulo"[^}]*\\}, async \\(\\) => \\{\\s*if \\(!${liberacao[nome]}\\(PROJECT_ID\\)\\) return;`), nome);
+    }
+  });
+
+  it("a declaração das Functions carrega os módulos do rastreio somente ao executar o gatilho ou a rotina", () => {
+    assert.doesNotMatch(index, /^import .*["']\.\/domain\/rastreio(?:-gravacao)?\.js["']/m);
+  });
+
+  it("em homologação, o manifesto omite só a limpeza por Eventarc e a agenda dispensa segredos", async () => {
+    const projetoAnterior = process.env.GCLOUD_PROJECT;
+    process.env.GCLOUD_PROJECT = "dute-homolog";
+    try {
+      const funcoes = await import("./index.js");
+      const omitidas = Object.entries(funcoes).filter(([, fn]) => fn.__endpoint.omit);
+      assert.deepEqual(omitidas.map(([nome]) => nome), ["clearStaleServiceTracking"]);
+      assert.ok(funcoes.syncInfleetTracking.__endpoint.scheduleTrigger);
+      assert.deepEqual(funcoes.syncInfleetTracking.__endpoint.secretEnvironmentVariables, []);
+    } finally {
+      if (projetoAnterior === undefined) delete process.env.GCLOUD_PROJECT;
+      else process.env.GCLOUD_PROJECT = projetoAnterior;
     }
   });
 

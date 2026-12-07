@@ -1,6 +1,6 @@
 import { LIMITES, TIPOS_DE_MOMENTO, type TipoDeMomento } from "@workspace/dominio";
 
-import { ROTULO_CURTO_DO_MOMENTO } from "./rotulos";
+import { rotuloCurtoDoMomento } from "./rotulos";
 import type { MomentoPrevisto, MomentoView } from "./tipos";
 
 /**
@@ -16,6 +16,8 @@ import type { MomentoPrevisto, MomentoView } from "./tipos";
  * coluna aqui, que só guarda o previsto que a ficha da Armazenagem edita.
  */
 export type LinhaDoCronograma = {
+  /** Identidade na tela, inclusive antes da primeira gravação. */
+  chave: string;
   id: string | null;
   tipo: TipoDeMomento;
   /** Só no outro. */
@@ -27,21 +29,20 @@ export type LinhaDoCronograma = {
   observacao: string;
 };
 
-const TIPOS_FIXOS = TIPOS_DE_MOMENTO.filter((tipo) => tipo !== "outro");
-
-/** Os dias que contam no período: a entrega no local, a montagem, o evento e a desmontagem. */
-const TIPOS_DO_PERIODO: readonly TipoDeMomento[] = ["entrega_no_local", "montagem", "evento", "desmontagem"];
+const TIPOS_DO_CARTAO: readonly TipoDeMomento[] = ["montagem", "evento", "desmontagem", "outro"];
+const TIPOS_DO_PERIODO: readonly TipoDeMomento[] = ["entrega_no_local", ...TIPOS_DO_CARTAO];
 
 const DIA = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-function linhaVazia(tipo: TipoDeMomento): LinhaDoCronograma {
-  return { id: null, tipo, rotulo: "", data: "", hora: "", ate: "", local: "", observacao: "" };
+export function novaLinhaDoCronograma(tipo: TipoDeMomento): LinhaDoCronograma {
+  return { chave: crypto.randomUUID(), id: null, tipo, rotulo: "", data: "", hora: "", ate: "", local: "", observacao: "" };
 }
 
 type MomentoDoFormulario = Pick<MomentoView, "tipo" | "rotulo" | "previsto"> & { id?: string };
 
 function linhaDoMomento(momento: MomentoDoFormulario): LinhaDoCronograma {
   return {
+    chave: momento.id || crypto.randomUUID(),
     id: momento.id || null,
     tipo: momento.tipo,
     rotulo: momento.rotulo ?? "",
@@ -53,19 +54,16 @@ function linhaDoMomento(momento: MomentoDoFormulario): LinhaDoCronograma {
   };
 }
 
-/** Os sete tipos na ordem, preenchidos pelo gravado, e os outros gravados depois deles. */
+/** Cada edição mantém somente as etapas escolhidas, na ordem em que foram salvas. */
 export function linhasDoFormulario(cronograma: readonly MomentoDoFormulario[]): LinhaDoCronograma[] {
-  const fixas = TIPOS_FIXOS.map((tipo) => {
-    const gravado = cronograma.find((momento) => momento.tipo === tipo);
-    return gravado ? linhaDoMomento(gravado) : linhaVazia(tipo);
-  });
-  return [...fixas, ...cronograma.filter((momento) => momento.tipo === "outro").map(linhaDoMomento)];
+  return cronograma.map(linhaDoMomento);
 }
 
-/** "Outro momento": a linha vazia do tipo outro, até cinco. */
-export function adicionarOutro(linhas: readonly LinhaDoCronograma[]): LinhaDoCronograma[] {
-  if (linhas.filter((linha) => linha.tipo === "outro").length >= LIMITES.outros) return [...linhas];
-  return [...linhas, linhaVazia("outro")];
+export function tiposDisponiveis(linhas: readonly LinhaDoCronograma[]): TipoDeMomento[] {
+  if (linhas.length >= LIMITES.momentos) return [];
+  return TIPOS_DE_MOMENTO.filter((tipo) => tipo === "outro"
+    ? linhas.filter((linha) => linha.tipo === "outro").length < LIMITES.outros
+    : !linhas.some((linha) => linha.tipo === tipo));
 }
 
 /**
@@ -90,29 +88,28 @@ export function cronogramaDasLinhas(linhas: readonly LinhaDoCronograma[]): Momen
     }));
 }
 
-/**
- * As linhas de agora com os ids que o servidor deu aos momentos gravados
- * (o nascimento e cada patch): a linha sem id ganha o do momento do mesmo
- * tipo (os fixos são um por tipo) ou, no outro, o da mesma posição entre os
- * outros enviados com data (a fusão do servidor guarda a ordem deles). A linha
- * de outro mudada no meio da gravação fica sem id até a próxima resposta.
- */
+/** A chave local acompanha a etapa enquanto o servidor atribui o id. Os tipos
+ * operacionais são únicos, e as etapas livres mantêm sua ordem relativa
+ * também nas versões que agrupavam a resposta por tipo. */
 export function comIdsGravados(
   atuais: readonly LinhaDoCronograma[],
   enviadas: readonly LinhaDoCronograma[],
   gravado: readonly MomentoView[],
 ): LinhaDoCronograma[] {
-  const outrosEnviados = enviadas.filter((linha) => linha.tipo === "outro" && linha.data.trim() !== "");
-  const outrosGravados = gravado.filter((momento) => momento.tipo === "outro");
-  const idDoOutro = new Map<LinhaDoCronograma, string>();
-  outrosEnviados.forEach((linha, posicao) => {
-    const momento = outrosGravados[posicao];
-    if (momento?.id) idDoOutro.set(linha, momento.id);
-  });
+  const ids = new Map<string, string | null>();
+  const outros = gravado.filter((momento) => momento.tipo === "outro");
+  let indiceOutro = 0;
+  for (const linha of enviadas) {
+    if (!linha.data.trim()) {
+      ids.set(linha.chave, null);
+      continue;
+    }
+    const momento = linha.tipo === "outro" ? outros[indiceOutro++] : gravado.find((m) => m.tipo === linha.tipo);
+    if (momento?.id) ids.set(linha.chave, momento.id);
+  }
   return atuais.map((linha) => {
-    if (linha.id) return linha;
-    const id = linha.tipo === "outro" ? idDoOutro.get(linha) : gravado.find((momento) => momento.tipo === linha.tipo)?.id;
-    return id ? { ...linha, id } : linha;
+    const id = ids.get(linha.chave);
+    return id !== undefined && id !== linha.id ? { ...linha, id } : linha;
   });
 }
 
@@ -161,8 +158,8 @@ function diaSeguinte(dia: string, outro: string): boolean {
 }
 
 /**
- * Do menor ao maior dia entre a entrega no local, a montagem, o evento e a
- * desmontagem: "03/09/2026", "28 e 29/01/2027", "14 a 16/05/2026",
+ * Do menor ao maior dia das etapas do evento: "03/09/2026",
+ * "28 e 29/01/2027", "14 a 16/05/2026",
  * "30/01 a 02/02/2027"; null sem nenhum deles.
  */
 export function periodoDaEdicao(cronograma: readonly MomentoView[]): string | null {
@@ -187,15 +184,14 @@ export function rotuloDoPeriodo(cronograma: readonly MomentoView[], hoje: string
 }
 
 function trechoDoMomento(momento: MomentoView): string {
-  const rotulo = ROTULO_CURTO_DO_MOMENTO[momento.tipo];
+  const rotulo = rotuloCurtoDoMomento(momento);
   const fim = momento.feito?.fim ? formatarInstante(momento.feito.fim) : "";
-  if (fim) return momento.tipo === "evento" ? `Evento terminou ${fim}` : `${rotulo} feita ${fim}`;
+  if (fim) return momento.tipo === "evento" || momento.tipo === "outro" ? `${rotulo} terminou ${fim}` : `${rotulo} feita ${fim}`;
   const inicio = momento.feito?.inicio ? formatarInstante(momento.feito.inicio) : "";
   if (inicio) return `${rotulo} começou ${inicio}`;
   const dia = formatarDia(momento.previsto.data);
   const hora = momento.previsto.hora;
-  // O fim previsto só conta no evento: a montagem da Necton, até 19:00, mostra só o começo.
-  const ate = momento.tipo === "evento" ? momento.previsto.ate : null;
+  const ate = momento.tipo === "evento" || momento.tipo === "outro" ? momento.previsto.ate : null;
   if (hora && ate) return `${rotulo} ${dia} ${hora} às ${ate}`;
   if (hora) return `${rotulo} ${dia} ${hora}`;
   if (ate) return `${rotulo} ${dia} até ${ate}`;
@@ -203,15 +199,12 @@ function trechoDoMomento(momento: MomentoView): string {
 }
 
 /**
- * A montagem, o evento e a desmontagem numa linha, por " · ": o previsto
- * ("Montagem 28/01 10:00 · Evento 29/01 08:00 às 20:00") ou o feito
- * ("Montagem feita 24/11 09:40", "Evento começou 25/11 08:00"); null sem
- * nenhum dos três.
+ * As etapas no local e as personalizadas, na ordem da edição. Quando há um
+ * registro, ele substitui o previsto no resumo do cartão.
  */
 export function linhaDoCronograma(cronograma: readonly MomentoView[]): string | null {
-  const trechos = (["montagem", "evento", "desmontagem"] as const)
-    .map((tipo) => cronograma.find((momento) => momento.tipo === tipo && DIA.test(momento.previsto.data)))
-    .filter((momento): momento is MomentoView => Boolean(momento))
+  const trechos = cronograma
+    .filter((momento) => TIPOS_DO_CARTAO.includes(momento.tipo) && DIA.test(momento.previsto.data))
     .map(trechoDoMomento);
   return trechos.length ? trechos.join(" · ") : null;
 }

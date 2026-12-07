@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
 
-import type { OrderDraft, ShipmentDraft } from "@/lib/agent-draft";
+import { takeDraft, type OrderDraft, type ShipmentDraft } from "@/lib/agent-draft";
 
 /**
  * O cartão do Agent Dute levado à tela ("Abrir no Estoque", "Abrir na tela
@@ -14,9 +14,14 @@ import type { OrderDraft, ShipmentDraft } from "@/lib/agent-draft";
  * e o cartão continuava oferecendo o próprio envio.
  */
 
+const account = vi.hoisted(() => ({
+  stock: { id: "store", name: "STORE" } as { id: string; name: string } | null,
+  inventory: { items: [{ sku_code: "BTG-000101", qty_available: 12 }] } as { items: Record<string, unknown>[] } | undefined,
+}));
+vi.mock("@/lib/portal/stock-context", () => ({ usePortalStock: () => ({ stock: account.stock }) }));
 vi.mock("@/pages/client/shared", async (original) => ({
   ...(await original<typeof import("@/pages/client/shared")>()),
-  useClientOverview: () => ({ data: undefined, isLoading: false, isError: false }),
+  useClientOverview: () => ({ data: account.inventory ? { inventory: account.inventory } : undefined, isLoading: !account.inventory, isError: false }),
 }));
 
 import { OrderDraftCard } from "./order-draft-card";
@@ -48,6 +53,14 @@ async function mostrar(cartao: React.ReactNode) {
   );
 }
 
+async function digitar(seletor: string, valor: string) {
+  const campo = container!.querySelector<HTMLInputElement>(seletor)!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(campo, valor);
+    campo.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
 async function clicar(texto: string) {
   const botao = [...container!.querySelectorAll("button")].find((item) => item.textContent?.trim() === texto);
   if (!botao) throw new Error(`Sem o botão ${texto}`);
@@ -59,6 +72,8 @@ function rascunhoGuardado() {
 }
 
 beforeEach(() => {
+  account.stock = { id: "store", name: "STORE" };
+  account.inventory = { items: [{ sku_code: "BTG-000101", qty_available: 12 }] };
   window.sessionStorage.clear();
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -73,6 +88,21 @@ afterEach(() => {
 });
 
 describe("o cartão do agente levado à tela", () => {
+  it("mantém ambas as ações bloqueadas sem os SKUs no estoque e oculta o cartão sem acesso", async () => {
+    const actions = () => [...container!.querySelectorAll("button")].filter(button =>
+      button.textContent?.includes("Enviar pedido") || button.textContent?.includes("Abrir no Estoque para adicionar itens")
+    );
+    for (const inventory of [undefined, { items: [] }]) {
+      account.inventory = inventory;
+      await mostrar(<OrderDraftCard draft={PEDIDO} messageId="msg_agent_1" />);
+      expect(actions()).toHaveLength(2);
+      expect(actions().every(button => button.disabled || button.getAttribute("aria-disabled") === "true")).toBe(true);
+    }
+    account.stock = null;
+    await mostrar(<OrderDraftCard draft={PEDIDO} messageId="msg_agent_1" />);
+    expect(container!.textContent).toBe("");
+  });
+
   it('"Abrir no Estoque" leva a mensagem do cartão no rascunho', async () => {
     await mostrar(<OrderDraftCard draft={PEDIDO} messageId="msg_agent_1" />);
     await clicar("Abrir no Estoque para adicionar itens");
@@ -81,7 +111,12 @@ describe("o cartão do agente levado à tela", () => {
 
   it('"Abrir na tela Envios" leva a mensagem do cartão no rascunho', async () => {
     await mostrar(<ShipmentDraftCard draft={AVISO} messageId="msg_agent_2" />);
+    await digitar('input[placeholder="dd/mm/aaaa"]', "02032028");
+    await digitar('input[aria-label="Quantidade do item 1"]', "1.200");
     await clicar("Abrir na tela Envios");
-    expect(rascunhoGuardado()).toMatchObject({ tipo: "envio", mensagem: "msg_agent_2", fornecedor: "Malharia Sul" });
+    expect(takeDraft("envio")).toMatchObject({
+      tipo: "envio", mensagem: "msg_agent_2", fornecedor: "Malharia Sul", chegada: "2028-03-02",
+      linhas: [{ quantidadeDigitada: "1.200", quantidade: 1200 }],
+    });
   });
 });

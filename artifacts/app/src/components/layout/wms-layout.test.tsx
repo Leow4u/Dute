@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
+
+import { queryClient as cliente } from "@/lib/queryClient";
 
 /**
  * A leitura leve no celular (carregamento v2, parte 10; o PR 5 do celular,
@@ -11,7 +13,8 @@ import { Router } from "wouter";
  * o shell da Armazenagem lia o armazém inteiro (`/api/warehouse/ops`, até
  * cerca de 9.900 documentos) ao abrir e a cada 60 s, em qualquer tela, só
  * para os contadores do menu lateral, que a barra do celular não mostra. No
- * celular, ele não lê nem relê; no computador, segue igual.
+ * celular, o menu não precisa dessa leitura. No computador, o tempo real e
+ * a volta à janela atualizam os contadores entre as leituras periódicas.
  */
 
 vi.mock("@/lib/auth", () => ({
@@ -29,7 +32,6 @@ import WmsLayout from "./wms-layout";
 const leituras: string[] = [];
 let raiz: Root | null = null;
 let container: HTMLDivElement;
-let cliente: QueryClient;
 
 /** A largura da tela, para o matchMedia do jsdom (que não existe). */
 function naLargura(largura: number) {
@@ -68,7 +70,6 @@ beforeEach(() => {
   );
   container = document.createElement("div");
   document.body.append(container);
-  cliente = new QueryClient({ defaultOptions: { queries: { retry: false, networkMode: "always", refetchOnWindowFocus: false } } });
 });
 
 afterEach(() => {
@@ -77,6 +78,7 @@ afterEach(() => {
   container.remove();
   cliente.clear();
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -113,12 +115,30 @@ describe("o shell da Armazenagem e a leitura do armazém", () => {
     expect(doArmazem()).toBe(0);
   });
 
-  it("no computador, o menu lateral mostra os contadores: o shell lê o armazém ao abrir e relê a cada 60 s", async () => {
+  it("no computador, lê armazém e solicitações ao abrir e duas vezes nos dez minutos seguintes", async () => {
     naLargura(1440);
     await montar();
-    await passar(1_000);
-    expect(doArmazem()).toBe(1);
-    await passar(60_000);
+    await passar(600_001);
+    expect(doArmazem()).toBe(3);
+    expect(leituras.filter((caminho) => caminho === "/api/customer-requests")).toHaveLength(3);
+  });
+
+  it("relê no foco quando o dado venceu e suspende o intervalo com a aba escondida", async () => {
+    naLargura(1440);
+    const visibilidade = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    await montar();
+    await passar(60_001);
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
     expect(doArmazem()).toBe(2);
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    expect(doArmazem()).toBe(2);
+
+    visibilidade.mockReturnValue("hidden");
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    await passar(600_001);
+    expect(doArmazem()).toBe(2);
+    visibilidade.mockReturnValue("visible");
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(doArmazem()).toBe(3);
   });
 });

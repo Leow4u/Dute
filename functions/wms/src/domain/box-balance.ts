@@ -1,5 +1,6 @@
 import { type Firestore, type Transaction } from "firebase-admin/firestore";
 
+import { DEFAULT_STOCK_ID, stockIdOf } from "./customer-stocks.js";
 import { readRows, type Row } from "./operations.js";
 import { saldoDaCaixa, unidadesAjustadas, unidadesDaCaixa, type AjusteDaCaixa, type CaixaComOItem, type LinhaDaCaixa } from "./saldo-da-caixa.js";
 import { WAREHOUSE_BOXES_COLLECTION } from "./warehouse-boxes.js";
@@ -86,7 +87,7 @@ export type CaixasDaPrateleira = {
 export async function lerCaixasDaPrateleira(
   transaction: Transaction,
   db: Firestore,
-  alvo: { customerCode: string; locationId: string; skuCode: string },
+  alvo: { stockId?: string; customerCode: string; locationId: string; skuCode: string },
 ): Promise<CaixasDaPrateleira> {
   const [boxes, openingLines] = await Promise.all([
     readRows(
@@ -104,12 +105,14 @@ export async function lerCaixasDaPrateleira(
   ]);
   const daAbertura = new Map<string, number>();
   for (const line of openingLines) {
+    if (stockIdOf(line.data) !== (alvo.stockId ?? DEFAULT_STOCK_ID)) continue;
     const code = text(line.data.box_code).toUpperCase();
     if (code) daAbertura.set(code, (daAbertura.get(code) ?? 0) + Math.max(0, quantity(line.data.counted_qty)));
   }
   const porCodigo = new Map<string, Row>();
   const entradaDoItem = new Map<string, number>();
   for (const box of boxes) {
+    if (stockIdOf(box.data) !== (alvo.stockId ?? DEFAULT_STOCK_ID)) continue;
     const code = (text(box.data.code) || box.id).toUpperCase();
     porCodigo.set(code, box);
     // A caixa do recebimento traz o conteúdo nela; a da abertura, nas linhas da sessão.

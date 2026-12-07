@@ -1,3 +1,4 @@
+import { formatarDataInterna } from "@/lib/data-interna";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Clock3, MoreHorizontal, Plus, Search, UploadCloud } from "lucide-react";
@@ -64,6 +65,7 @@ import {
   type KnowledgeState,
 } from "@/lib/document-rows";
 import { fileToBase64 } from "@/lib/file-base64";
+import { prepararFotoInterna } from "@/lib/foto-interna";
 import { useActiveCustomer } from "@/lib/active-customer-context";
 
 /**
@@ -89,6 +91,8 @@ const KNOWLEDGE_APPROVERS: ProfileRole[] = ["owner", "admin", "interno", "financ
 // Quem lê os avisos de chegada (canReadOperations nas Firestore Rules).
 const REQUEST_READERS: ProfileRole[] = ["owner", "admin", "interno", "wms", "suporte"];
 
+const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
+
 const KIND_FILTERS: Array<{ value: DocumentKind | "all"; label: string }> = [
   { value: "all", label: "Todos" },
   { value: "nf", label: "NF" },
@@ -104,7 +108,6 @@ const AUDIENCE_FILTERS: Array<{ value: DocumentAudience | "all"; label: string }
   { value: "archived", label: "Arquivados" },
 ];
 
-const dateFormatter = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit" });
 
 async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
@@ -285,27 +288,31 @@ export default function Documents() {
       const title = form.title.trim() || file.name.replace(/\.[^.]+$/, "");
       const documentType = isFinance ? "fatura" : form.documentType;
       const entityType = isFinance ? "fatura" : "operacional";
-      if (file.size > 20 * 1024 * 1024) throw new Error("Arquivo grande demais. Use até 20 MB.");
+      if (file.size > MAX_DOCUMENT_BYTES) throw new Error("Arquivo grande demais. Use até 20 MB.");
       setFimDoDocumento(null);
       setEtapaDoDocumento(1);
       // O arquivo sobe pelo backend, que grava no Storage. O PUT na URL
       // assinada era recusado pelo Storage de produção.
       const enviado = arquivoEnviado.current;
-      const target =
-        enviado && enviado.file === file && enviado.customerCode === customerCode && enviado.documentType === documentType && enviado.entityType === entityType
-          ? enviado.target
-          : await apiJson<UploadedFile>("/api/documents/upload", {
-              method: "POST",
-              body: JSON.stringify({
-                customer_code: customerCode,
-                file_name: file.name,
-                content_type: file.type || "application/octet-stream",
-                data_base64: await fileToBase64(file),
-                document_type: documentType,
-                entity_type: entityType,
-              }),
-            });
-      arquivoEnviado.current = { file, customerCode, documentType, entityType, target };
+      let target: UploadedFile;
+      if (enviado && enviado.file === file && enviado.customerCode === customerCode && enviado.documentType === documentType && enviado.entityType === entityType) {
+        target = enviado.target;
+      } else {
+        const pronto = await prepararFotoInterna(file, { documento: true });
+        if (pronto.size > MAX_DOCUMENT_BYTES) throw new Error("Arquivo grande demais. Use até 20 MB.");
+        target = await apiJson<UploadedFile>("/api/documents/upload", {
+          method: "POST",
+          body: JSON.stringify({
+            customer_code: customerCode,
+            file_name: pronto.name,
+            content_type: pronto.type || "application/octet-stream",
+            data_base64: await fileToBase64(pronto),
+            document_type: documentType,
+            entity_type: entityType,
+          }),
+        });
+        arquivoEnviado.current = { file, customerCode, documentType, entityType, target };
+      }
       setEtapaDoDocumento(2);
       const shared = canPublish && form.customerVisible;
       return apiJson("/api/documents", {
@@ -526,7 +533,6 @@ export default function Documents() {
     <div className="space-y-4">
       <PageHeader
         title="Documentos"
-        description="NFs, comprovantes e contratos do cliente ativo"
         // A casa do estado da lista, sob o título: "Carregando documentos…" na primeira leitura, com as linhas-fantasma;
         // "Atualizado às" e a releitura que falha, sem apagar a lista (carregamento v2, parte 13d).
         estado={<LinhaDeEstado id={idDaLinha} leitura={leiturasDaLista} objeto="documentos" />}
@@ -709,15 +715,15 @@ export default function Documents() {
             />
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-2">
-                <Label>Tipo</Label>
+                <Label htmlFor="document-type">Tipo</Label>
                 {isFinance ? (
-                  <Input value="Fatura" disabled />
+                  <Input id="document-type" value="Fatura" disabled />
                 ) : (
                   <Select
                     value={form.documentType}
                     onValueChange={(documentType) => setForm((state) => ({ ...state, documentType }))}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger id="document-type">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -751,10 +757,7 @@ export default function Documents() {
             </div>
             {canPublish ? (
               <label className="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-2.5">
-                <span>
-                  <span className="block text-sm font-semibold">O cliente pode ver</span>
-                  <span className="block text-xs text-muted-foreground">Aparece em Documentos no portal do cliente</span>
-                </span>
+                <span className="text-sm font-semibold">Visível em Documentos no portal do cliente</span>
                 <Switch
                   checked={form.customerVisible}
                   onCheckedChange={(customerVisible) => setForm((state) => ({ ...state, customerVisible }))}
@@ -1086,7 +1089,7 @@ function apoioComAcao(acoes: AcaoNaLinha<string>, row: DocumentRow, conferindo: 
 
 function DocumentLine(props: DocumentLineProps) {
   const { row } = props;
-  const date = row.date ? dateFormatter.format(row.date) : "—";
+  const date = formatarDataInterna(row.date) ?? "—";
   const audience = audienceOf(row);
   const idDoApoio = useId();
   const idDoGatilho = useId();
@@ -1123,7 +1126,7 @@ function DocumentLine(props: DocumentLineProps) {
 /** Abaixo de 768px a tabela vira esta lista: nome, origem, selo e data, com as mesmas ações. */
 function DocumentCard(props: DocumentLineProps) {
   const { row } = props;
-  const date = row.date ? dateFormatter.format(row.date) : "—";
+  const date = formatarDataInterna(row.date) ?? "—";
   const audience = audienceOf(row);
   const idDoApoio = useId();
   const idDoGatilho = useId();

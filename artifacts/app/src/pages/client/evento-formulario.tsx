@@ -10,11 +10,15 @@
  * saldo dita antes. Nada aqui movimenta estoque.
  */
 import { useEffect, useReducer, useRef, useState, type ReactNode } from "react";
-import { LIMITES, ROTULO_DO_MOMENTO } from "@workspace/dominio";
+import { dataValida, LIMITES } from "@workspace/dominio";
 import { ChevronLeft, Package, Paperclip, Plus, Send, X } from "lucide-react";
+import { AvisoDaReserva } from "@/features/eventos/aviso-da-reserva";
+import { consultaDoRascunho, RESERVA_POR_PERIODO } from "@/lib/eventos/reserva";
+import { DisponibilidadeNoPeriodo, SaldoNoPeriodo } from "@/features/eventos/disponibilidade-no-periodo";
 import { Link, Redirect, useLocation, useSearch } from "wouter";
 
 import { BotaoDeAcao } from "@/components/ui/botao-de-acao";
+import { AdicionarEtapa, EtapasDoCronograma } from "@/features/eventos/cronograma-do-portal";
 import { Button } from "@/components/ui/button";
 import { CarregandoNaRegiao } from "@/components/ui/carregando-na-regiao";
 import { ErroNaLeitura, FalhaAoVivo, type LeituraAoVivoNaTela } from "@/components/ui/erro-na-leitura";
@@ -23,9 +27,10 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { useAppUser } from "@/lib/auth";
+import { useAnuncio } from "@/lib/carregando/anunciador";
 import { horaDaLeitura } from "@/lib/conexao";
 import { documentosDoCliente, linhaDoDocumento, problemaDoAnexo } from "@/lib/eventos/anexos";
-import { adicionarOutro, comIdsGravados, linhasDoFormulario, type LinhaDoCronograma } from "@/lib/eventos/cronograma";
+import { comIdsGravados, linhasDoFormulario, type LinhaDoCronograma } from "@/lib/eventos/cronograma";
 import { enviarAnexoDoEvento } from "@/lib/eventos/enviar-anexo";
 import {
   ATRASO_DO_AUTOSAVE_MS,
@@ -56,7 +61,7 @@ import {
 import type { EventoView } from "@/lib/eventos/leitura";
 import { ROTA_EVENTOS, eventoDaBusca, hrefDaEdicao, hrefDoEstoqueDoEvento, idDaEdicaoNaBusca, idDeEdicaoValido } from "@/lib/eventos/navegacao";
 import { aPartirDeDaBusca, conteudoDaNovaEdicao } from "@/lib/eventos/nova-edicao";
-import { CAMPOS_DO_MOMENTO, ROTULO_DO_OUTRO } from "@/lib/eventos/rotulos";
+import { CAMPOS_DO_MOMENTO } from "@/lib/eventos/rotulos";
 import type { ConteudoDaEdicao, CriarEdicao, DocumentoView, EdicaoView } from "@/lib/eventos/tipos";
 import { useEdicaoDoEvento, useEventosDoCliente, usePrecoDaEdicaoDoCliente, usePrecosDoCliente } from "@/lib/eventos/use-eventos";
 import { hojeIso } from "@/lib/operacao/fila";
@@ -79,6 +84,7 @@ const DESCRICAO = "O plano da edição. Salvar guarda o rascunho; Enviar para a 
 
 export type FormularioDaEdicaoViewProps = {
   form: FormularioDaEdicao;
+  codigoDoCliente?: string;
   /** Os eventos ativos do cliente, para "Edição de". */
   eventos: EventoView[];
   /** A edição já nasceu: "Edição de" fica no evento dela, e os anexos e o Estoque abrem. */
@@ -207,37 +213,6 @@ function ProblemaDaSecao({ id, texto }: { id: string; texto?: string }) {
 
 const invalido = (problema: string | undefined, id: string) => (problema ? { "aria-invalid": true, "aria-describedby": `${id}-problema` } : {});
 
-function LinhaDoMomento({ linha, onMudar }: { linha: LinhaDoCronograma; onMudar: (linha: LinhaDoCronograma) => void }) {
-  const campos = CAMPOS_DO_MOMENTO[linha.tipo];
-  const mudar = (campo: keyof LinhaDoCronograma) => (evento: { target: { value: string } }) => onMudar({ ...linha, [campo]: evento.target.value });
-  return (
-    <div className="grid grid-cols-2 items-center gap-x-2.5 gap-y-1.5 @min-[31rem]:grid-cols-[minmax(0,12rem)_9rem_6rem_6rem] @3xl:grid-cols-[minmax(0,12rem)_9rem_6rem_6rem_minmax(0,1fr)]">
-      {linha.tipo === "outro" ? (
-        <Input aria-label={ROTULO_DO_OUTRO} value={linha.rotulo} maxLength={LIMITES.rotulo} onChange={mudar("rotulo")} className="col-span-2 @min-[31rem]:col-span-1" />
-      ) : (
-        <span className="col-span-2 text-sm font-semibold @min-[31rem]:col-span-1">{ROTULO_DO_MOMENTO[linha.tipo]}</span>
-      )}
-      <Input type="date" aria-label={campos.data} value={linha.data} onChange={mudar("data")} />
-      <Input type="time" aria-label={campos.hora} value={linha.hora} onChange={mudar("hora")} />
-      {campos.ate ? (
-        <Input type="time" aria-label={campos.ate} value={linha.ate} onChange={mudar("ate")} />
-      ) : (
-        <span aria-hidden="true" className="text-center text-muted-foreground">
-          —
-        </span>
-      )}
-      <Input
-        aria-label={campos.observacao}
-        placeholder="Observação"
-        value={linha.observacao}
-        maxLength={LIMITES.observacaoDoMomento}
-        onChange={mudar("observacao")}
-        className="@min-[31rem]:col-span-3 @min-[31rem]:col-start-2 @3xl:col-span-1 @3xl:col-start-auto @3xl:placeholder:text-transparent"
-      />
-    </div>
-  );
-}
-
 function Familias({ form, produtos, onVerItens }: { form: FormularioDaEdicao; produtos: ProdutoDoEstoque[]; onVerItens: () => void }) {
   const familias = familiasDaEdicao(form.itens);
   const vistas = familias.slice(0, ITENS_A_VISTA_NO_FORMULARIO);
@@ -258,8 +233,11 @@ function Familias({ form, produtos, onVerItens }: { form: FormularioDaEdicao; pr
               </span>
               <span className="col-span-3 flex flex-wrap gap-1.5 md:col-span-1">
                 {familia.tamanhos.map(({ item, tamanho }) => (
-                  <span key={item.sku_code} className="inline-flex h-6 items-center gap-1 rounded-md border border-border bg-muted px-2 text-xs font-semibold text-muted-foreground">
-                    {tamanho ?? "Único"} <b className="font-bold text-foreground">{item.quantity.toLocaleString("pt-BR")}</b>
+                  <span key={item.sku_code}>
+                    <span className="inline-flex h-6 items-center gap-1 rounded-md border border-border bg-muted px-2 text-xs font-semibold text-muted-foreground">
+                      {tamanho ?? "Único"} <b className="font-bold text-foreground">{item.quantity.toLocaleString("pt-BR")}</b>
+                    </span>
+                    <SaldoNoPeriodo sku={item.sku_code} />
                   </span>
                 ))}
               </span>
@@ -281,8 +259,8 @@ function Familias({ form, produtos, onVerItens }: { form: FormularioDaEdicao; pr
 function LinhaDoResumo({ rotulo, valor }: { rotulo: string; valor: string | null }) {
   return (
     <div className="flex justify-between gap-2.5">
-      <dt className="text-muted-foreground">{rotulo}</dt>
-      <dd className="text-right font-bold">{valor ?? "—"}</dd>
+      <dt className="min-w-0 break-words text-muted-foreground">{rotulo}</dt>
+      <dd className="min-w-0 break-words text-right font-bold">{valor ?? "—"}</dd>
     </div>
   );
 }
@@ -290,12 +268,30 @@ function LinhaDoResumo({ rotulo, valor }: { rotulo: string; valor: string | null
 /** O formulário, só a apresentação: o estado e as ações chegam por props (useRascunhoDaEdicao). */
 export function FormularioDaEdicaoView(props: FormularioDaEdicaoViewProps) {
   const { form, eventos, nascida, nascendo = false, produtos, salvoAs, salvando, enviando, erros, acoes, idDaEdicao } = props;
+  const anunciar = useAnuncio();
+  useEffect(() => salvoAs && !salvando ? anunciar("Rascunho salvo") : undefined, [anunciar, salvoAs, salvando]);
   const resumo = resumoDaEdicao(form, produtos, hojeIso());
-  const falta = form.itens.length ? textoDasFaltas(faltasDeSaldo(form.itens, produtos)) : null;
+  const falta = !RESERVA_POR_PERIODO && form.itens.length ? textoDasFaltas(faltasDeSaldo(form.itens, produtos)) : null;
+  const consulta = consultaDoRascunho(form.cronograma, form.itens, props.codigoDoCliente ?? "");
   const onde = <K extends keyof FormularioDaEdicao["onde"]>(campo: K, valor: string) => acoes.mudar("onde", { ...form.onde, [campo]: valor });
   const coleta = <K extends keyof FormularioDaEdicao["coleta"]>(campo: K, valor: string) => acoes.mudar("coleta", { ...form.coleta, [campo]: valor });
-  const mudarLinha = (indice: number) => (linha: LinhaDoCronograma) => acoes.mudar("cronograma", form.cronograma.map((atual, posicao) => (posicao === indice ? linha : atual)));
-  const outros = form.cronograma.filter((linha) => linha.tipo === "outro").length;
+  const nova = form.etapaEmCriacao;
+  const [chaveValidada, setChaveValidada] = useState<string | null>(null);
+  const erroData = nova && !dataValida(nova.data) ? "Informe uma data válida no formato dd/mm/aaaa." : undefined;
+  const erroNome = nova?.tipo === "outro" && !nova.rotulo.trim() ? "Informe o nome da etapa." : undefined;
+
+  function confirmarEtapa() {
+    if (!nova) return true;
+    if (erroNome || erroData) {
+      setChaveValidada(nova.chave);
+      document.getElementById(nova.chave + (erroNome ? "-nome" : "-data"))?.focus();
+      return false;
+    }
+    acoes.mudar("cronograma", [...form.cronograma, nova]);
+    acoes.mudar("etapaEmCriacao", null);
+    return true;
+  }
+
   return (
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 py-5 text-foreground sm:px-6 lg:px-8">
       <header className="flex items-start gap-3.5 border-b border-border/60 pb-5">
@@ -308,7 +304,7 @@ export function FormularioDaEdicaoView(props: FormularioDaEdicaoViewProps) {
           <h1 className="text-2xl font-semibold tracking-tight">{TITULO}</h1>
           <p className="max-w-3xl text-sm text-muted-foreground">{DESCRICAO}</p>
         </div>
-        {salvoAs ? <span className="shrink-0 pt-1 text-sm font-semibold text-muted-foreground">Salvo {salvoAs}</span> : null}
+        {(salvando || salvoAs) ? <span className="shrink-0 pt-1 text-sm font-semibold text-muted-foreground">{salvando ? "Salvando…" : `Salvo ${salvoAs}`}</span> : null}
       </header>
 
       <form
@@ -374,31 +370,13 @@ export function FormularioDaEdicaoView(props: FormularioDaEdicaoViewProps) {
           </Secao>
 
           <Secao titulo="Cronograma">
-            {/* A largura que conta é a da seção, não a da janela: com o menu do portal e o resumo ao lado,
-                a seção tem cerca de 520 px numa janela de 1280. As cinco colunas da prancha só a partir de
-                48rem; de 31rem a 48rem, quatro, com a Observação na linha de baixo, sob Data, Hora e Até, e
-                o nome no próprio campo; abaixo de 31rem, a grade do celular. */}
-            <div className="@container flex flex-col gap-2.5" {...(erros.cronograma ? { "aria-describedby": "evento-cronograma-problema" } : {})}>
-              <div aria-hidden="true" className="hidden border-b border-border/60 pb-1 text-xs font-semibold text-muted-foreground @min-[31rem]:grid @min-[31rem]:grid-cols-[minmax(0,12rem)_9rem_6rem_6rem] @min-[31rem]:gap-2.5 @3xl:grid-cols-[minmax(0,12rem)_9rem_6rem_6rem_minmax(0,1fr)]">
-                <span>Momento</span>
-                <span>Data</span>
-                <span>Hora</span>
-                <span>Até</span>
-                <span className="hidden @3xl:block">Observação</span>
-              </div>
-              {form.cronograma.map((linha, indice) => (
-                <LinhaDoMomento key={linha.id ?? `${linha.tipo}-${indice}`} linha={linha} onMudar={mudarLinha(indice)} />
-              ))}
-            </div>
+            {(form.cronograma.length > 0 || !form.etapaEmCriacao) && (
+              <EtapasDoCronograma linhas={form.cronograma} erros={erros} mudar={(linhas) => acoes.mudar("cronograma", linhas)} />
+            )}
+            <AdicionarEtapa linhas={form.cronograma} nova={nova} confirmar={confirmarEtapa}
+              erroData={chaveValidada === nova?.chave ? erroData : undefined} erroNome={chaveValidada === nova?.chave ? erroNome : undefined}
+              editar={(linha) => acoes.mudar("etapaEmCriacao", linha)} />
             <ProblemaDaSecao id="evento-cronograma-problema" texto={erros.cronograma} />
-            {outros < LIMITES.outros ? (
-              <div>
-                <Button type="button" variant="ghost" onClick={() => acoes.mudar("cronograma", adicionarOutro(form.cronograma))}>
-                  <Plus aria-hidden="true" />
-                  {ROTULO_DO_MOMENTO.outro}
-                </Button>
-              </div>
-            ) : null}
           </Secao>
 
           <Secao
@@ -427,9 +405,14 @@ export function FormularioDaEdicaoView(props: FormularioDaEdicaoViewProps) {
             }
           >
             {form.itens.length ? <p className="-mt-2 text-sm text-muted-foreground">{resumoComValor(form.itens, produtos)}</p> : null}
+            <AvisoDaReserva consulta={consulta} />
             {falta && falta !== erros.itens ? <p className="text-sm font-semibold text-warning-soft-foreground">{falta}</p> : null}
             <ProblemaDaSecao id="evento-itens-problema" texto={erros.itens} />
-            {form.itens.length ? <Familias form={form} produtos={produtos} onVerItens={acoes.verItens} /> : null}
+            {form.itens.length ? (
+              <DisponibilidadeNoPeriodo consulta={consulta}>
+                <Familias form={form} produtos={produtos} onVerItens={acoes.verItens} />
+              </DisponibilidadeNoPeriodo>
+            ) : null}
           </Secao>
 
           <Secao titulo="O que vai · coleta no cliente">
@@ -461,6 +444,7 @@ export function FormularioDaEdicaoView(props: FormularioDaEdicaoViewProps) {
             </Campo>
           </Secao>
 
+          <ProblemaDaSecao id="erro-do-rascunho" texto={erros.rascunho} />
           <div className="flex flex-wrap items-center justify-end gap-2.5 pb-2 pt-1">
             <Button asChild variant="ghost" size="lg">
               <Link href={ROTA_EVENTOS}>Cancelar</Link>
@@ -473,7 +457,7 @@ export function FormularioDaEdicaoView(props: FormularioDaEdicaoViewProps) {
               rotulo="Salvar rascunho"
               andamento="Salvando…"
               sucesso="Salvo"
-              onClick={acoes.salvarAgora}
+              onClick={() => { if (confirmarEtapa()) acoes.salvarAgora(); }}
             />
             <BotaoDeAcao
               type="button"
@@ -483,7 +467,7 @@ export function FormularioDaEdicaoView(props: FormularioDaEdicaoViewProps) {
               rotulo="Enviar para a Dutelog"
               andamento="Enviando…"
               bloqueado={!nascida}
-              onClick={acoes.enviar}
+              onClick={() => { if (confirmarEtapa()) acoes.enviar(); }}
             />
           </div>
         </div>
@@ -497,10 +481,16 @@ export function FormularioDaEdicaoView(props: FormularioDaEdicaoViewProps) {
             <LinhaDoResumo rotulo="Edição" valor={resumo.dias} />
             <LinhaDoResumo rotulo="Local" valor={resumo.local} />
             <LinhaDoResumo rotulo="Do estoque Dutelog" valor={resumo.estoque} />
-            <LinhaDoResumo rotulo="Coleta no cliente" valor={resumo.coleta} />
-            <LinhaDoResumo rotulo="Entrega no local" valor={resumo.entrega} />
-            <LinhaDoResumo rotulo="Retorno ao estoque" valor={resumo.retorno} />
+            {resumo.coleta && <LinhaDoResumo rotulo="Produtos para coleta" valor={resumo.coleta} />}
           </dl>
+          {resumo.cronograma.length > 0 && (
+            <div className="space-y-2.5 border-t border-border/60 pt-3">
+              <h3 className="text-sm font-semibold">Cronograma</h3>
+              <dl className="flex flex-col gap-2.5 text-sm">
+                {resumo.cronograma.map((etapa) => <LinhaDoResumo key={etapa.chave} rotulo={etapa.nome} valor={etapa.quando} />)}
+              </dl>
+            </div>
+          )}
           <dl className="flex flex-col gap-1.5 border-t border-border/60 pt-3 text-sm">
             <LinhaDoResumo rotulo="Ao enviar" valor={resumo.pedido} />
             <LinhaDoResumo rotulo="A Dutelog responde com" valor="Preço fechado" />
@@ -540,7 +530,7 @@ function gravadoDepois(gravado: GravadoDaEdicao, patch: ConteudoDaEdicao): Grava
   };
 }
 
-type ErroComCodigo = Error & { code?: string };
+type ErroComCodigo = Error & { code?: string; campo?: (string | number)[] };
 
 const CAMPO_DO_FORMULARIO: Partial<Record<keyof FormularioDaEdicao, CampoDoFormulario>> = {
   nome: "nome",
@@ -551,6 +541,29 @@ const CAMPO_DO_FORMULARIO: Partial<Record<keyof FormularioDaEdicao, CampoDoFormu
   coleta: "coleta",
   observacoes: "observacoes",
 };
+
+function restaurarEtapasComRegistro(atuais: LinhaDoCronograma[], edicao: EdicaoView): LinhaDoCronograma[] {
+  const ligados = new Set([...edicao.documentos, ...edicao.fotos].map((arquivo) => arquivo.momento_id));
+  const linhas = [...atuais];
+  for (const [indice, momento] of edicao.cronograma.entries()) {
+    if (!momento.feito && !ligados.has(momento.id)) continue;
+    const atual = linhas.findIndex((linha) => linha.id === momento.id || (!linha.id && linha.tipo !== "outro" && linha.tipo === momento.tipo));
+    if (atual >= 0) {
+      const linha = linhas[atual];
+      linhas[atual] = { ...linha, id: momento.id, data: linha.data || momento.previsto.data };
+      continue;
+    }
+    // Recupera a posição entre as vizinhas gravadas, mesmo se foram adicionadas etapas ao fim.
+    const existe = (item: { id: string }) => linhas.some((linha) => linha.id === item.id);
+    const proxima = edicao.cronograma.slice(indice + 1).find(existe);
+    const anterior = edicao.cronograma.slice(0, indice).reverse().find(existe);
+    let posicao = linhas.length;
+    if (proxima) posicao = linhas.findIndex((linha) => linha.id === proxima.id);
+    else if (anterior) posicao = linhas.findIndex((linha) => linha.id === anterior.id) + 1;
+    linhas.splice(posicao, 0, ...linhasDoFormulario([momento]));
+  }
+  return linhas;
+}
 
 type Controle = {
   id: string | null;
@@ -565,6 +578,8 @@ type Controle = {
   sujo: boolean;
   salvoAs: string | null;
   errosDoServidor: Partial<Record<CampoDoFormulario, string>>;
+  errosDasDatas: Map<string, string>;
+  ultimoCampo?: CampoDoFormulario;
   tentouEnviar: boolean;
   salvando: boolean;
   enviando: boolean;
@@ -647,6 +662,7 @@ export function useRascunhoDaEdicao({
       sujo: entrega?.sujo ?? false,
       salvoAs: entrega?.salvoAs ?? null,
       errosDoServidor: {},
+      errosDasDatas: new Map(),
       tentouEnviar: false,
       salvando: false,
       enviando: false,
@@ -668,6 +684,8 @@ export function useRascunhoDaEdicao({
   }, [id]);
   const produtosRef = useRef(produtos);
   produtosRef.current = produtos;
+  const edicaoViva = useRef(viva.edicao);
+  edicaoViva.current = viva.edicao;
   const montado = useRef(true);
 
   function agendar(atraso = ATRASO_DO_AUTOSAVE_MS) {
@@ -678,7 +696,8 @@ export function useRascunhoDaEdicao({
     }, atraso);
   }
 
-  function tratarRecusa(erro: unknown, aoFalhar: string) {
+  function tratarRecusa(erro: unknown, aoFalhar: string, campoEnviado = c.ultimoCampo, formularioEnviado = c.form) {
+    c.salvoAs = null;
     const mensagem = erro instanceof Error ? erro.message : "";
     const codigo = (erro as ErroComCodigo | null)?.code;
     if (codigo === "failed-precondition" && /mudou em outra aba/.test(mensagem)) {
@@ -691,34 +710,43 @@ export function useRascunhoDaEdicao({
     }
     if (codigo === "failed-precondition" && /já tem registro e não sai do cronograma/.test(mensagem)) {
       c.errosDoServidor = { ...c.errosDoServidor, cronograma: mensagem };
-      // A linha que ficou sem data e tem registro volta do documento vivo; as outras ficam como a pessoa deixou.
-      const vivo = viva.edicao ?? c.edicao;
-      const registrados = new Set(
-        [...(vivo?.documentos ?? []), ...(vivo?.fotos ?? [])].map((arquivo) => arquivo.momento_id).filter((momento): momento is string => Boolean(momento)),
-      );
-      c.form = {
-        ...c.form,
-        cronograma: c.form.cronograma.map((linha) => {
-          const gravado = vivo?.cronograma.find((momento) => momento.id === linha.id);
-          if (!gravado || linha.data || !(gravado.feito || registrados.has(gravado.id))) return linha;
-          return { ...linha, data: gravado.previsto.data, hora: gravado.previsto.hora ?? "", ate: gravado.previsto.ate ?? "" };
-        }),
-      };
+      const vivo = edicaoViva.current;
+      const gravado = vivo && (!c.edicao || vivo.edicao >= c.edicao.edicao) ? vivo : c.edicao;
+      if (gravado) c.form = { ...c.form, cronograma: restaurarEtapasComRegistro(c.form.cronograma, gravado) };
       return;
     }
-    const campo = codigo === "invalid-argument" || codigo === "failed-precondition" ? campoDaMensagem(mensagem) : null;
-    if (campo) {
-      c.errosDoServidor = { ...c.errosDoServidor, [campo]: mensagem };
-      return;
+    // A API numera apenas os momentos com data enviados no patch. Na tela há também linhas vazias.
+    const caminho = (erro as ErroComCodigo | null)?.campo;
+    let linhaDaData = -1;
+    if (caminho?.[1] === "cronograma" && typeof caminho[2] === "number" && caminho[3] === "data") {
+      const enviadas = formularioEnviado.cronograma.filter((linha) => linha.data);
+      linhaDaData = formularioEnviado.cronograma.indexOf(enviadas[caminho[2]]!);
+    } else if (/\bdata\b/i.test(mensagem)) {
+      const linhas = formularioEnviado.cronograma.filter((linha) => mensagem.toLowerCase().includes(CAMPOS_DO_MOMENTO[linha.tipo].data.toLowerCase()));
+      if (linhas.length === 1) linhaDaData = formularioEnviado.cronograma.indexOf(linhas[0]);
     }
-    toast({ title: aoFalhar, description: mensagem || undefined, variant: "destructive" });
+    const campo: CampoDoFormulario | undefined | null = linhaDaData >= 0 ? `data.${linhaDaData}`
+      : /\bdata\b/i.test(mensagem) && campoEnviado?.startsWith("data.") ? campoEnviado
+      : campoDaMensagem(mensagem);
+    const destino = campo ?? campoEnviado ?? "rascunho";
+    if (destino.startsWith("data.")) {
+      const enviada = formularioEnviado.cronograma[Number(destino.slice("data.".length))];
+      if (enviada && c.form.cronograma.some((linha) => linha.chave === enviada.chave && linha.data === enviada.data)) {
+        c.errosDasDatas.set(enviada.chave, mensagem || aoFalhar);
+      }
+    } else {
+      c.errosDoServidor[destino] = mensagem || aoFalhar;
+    }
+    if (!campo) toast({ title: aoFalhar, description: mensagem || undefined, variant: "destructive" });
   }
 
   async function nascer() {
     if (c.nascendo || c.navegou) return;
     c.nascendo = true;
+    c.sujo = false;
     redesenhar();
     const formEnviado = c.form;
+    const campoEnviado = c.ultimoCampo;
     // A capa desta tentativa: a de depois da resposta pode ser outra.
     const capa = c.capa;
     // Outro evento depois de uma criação sem resposta é outra criação: a mesma chave devolveria a do evento de antes.
@@ -737,7 +765,7 @@ export function useRascunhoDaEdicao({
         gravado: gravadoDaCriacao(entrada, resposta.edition, resposta.created, capa),
         versao: resposta.edicao,
         edicao: resposta.edition,
-        sujo: c.form !== formEnviado || !resposta.created,
+        sujo: c.sujo || !resposta.created,
         salvoAs: horaDaLeitura(Date.now()),
       };
       // A pessoa saiu da tela durante a criação ("Cancelar", outra rota): o rascunho fica e a tela não a
@@ -755,7 +783,7 @@ export function useRascunhoDaEdicao({
     } catch (erro) {
       c.nascendo = false;
       if (!montado.current) return;
-      tratarRecusa(erro, "Rascunho não salvo");
+      tratarRecusa(erro, "Rascunho não salvo", campoEnviado, formEnviado);
       redesenhar();
     }
   }
@@ -770,10 +798,18 @@ export function useRascunhoDaEdicao({
       c.pendente = true;
       return c.gravacao ?? Promise.resolve();
     }
+    const dataInvalida = c.form.cronograma.find((linha) => linha.data !== "" && !dataValida(linha.data));
+    if (dataInvalida) {
+      c.salvoAs = null;
+      c.errosDasDatas.set(dataInvalida.chave, "Informe uma data válida no formato dd/mm/aaaa.");
+      redesenhar();
+      return Promise.resolve();
+    }
     if (!c.id) return c.form.nome.trim() ? nascer() : Promise.resolve();
     if (!c.sujo || c.versao === null || !c.gravado) return Promise.resolve();
     const id = c.id;
     const formEnviado = c.form;
+    const campoEnviado = c.ultimoCampo;
     const patch = patchDoFormulario(formEnviado, c.gravado);
     c.salvando = true;
     c.sujo = false;
@@ -788,9 +824,10 @@ export function useRascunhoDaEdicao({
         if (patch.cronograma) c.form = { ...c.form, cronograma: comIdsGravados(c.form.cronograma, formEnviado.cronograma, resposta.edition.cronograma) };
         c.salvoAs = horaDaLeitura(Date.now());
         c.errosDoServidor = {};
+        c.errosDasDatas.clear();
       } catch (erro) {
         if (c.adotado) c.sujo = true;
-        tratarRecusa(erro, "Rascunho não salvo");
+        tratarRecusa(erro, "Rascunho não salvo", campoEnviado, formEnviado);
         if (!c.adotado) c.pendente = false;
       } finally {
         c.salvando = false;
@@ -807,6 +844,24 @@ export function useRascunhoDaEdicao({
   }
 
   function mudar<K extends keyof FormularioDaEdicao>(campo: K, valor: FormularioDaEdicao[K]) {
+    if (campo === "etapaEmCriacao") {
+      c.form = { ...c.form, [campo]: valor };
+      redesenhar();
+      return;
+    }
+    c.ultimoCampo = CAMPO_DO_FORMULARIO[campo];
+    if (campo === "cronograma") {
+      const linhas = valor as LinhaDoCronograma[];
+      const datas = new Map(c.form.cronograma.map((linha) => [linha.chave, linha.data]));
+      const indice = linhas.findIndex((linha) => linha.data !== (datas.get(linha.chave) ?? ""));
+      if (indice >= 0) c.ultimoCampo = `data.${indice}`;
+      for (const chave of c.errosDasDatas.keys()) {
+        if (!linhas.some((linha) => linha.chave === chave && linha.data === datas.get(chave))) c.errosDasDatas.delete(chave);
+      }
+    }
+    c.salvoAs = null;
+    if (c.ultimoCampo) delete c.errosDoServidor[c.ultimoCampo];
+    delete c.errosDoServidor.rascunho;
     c.form = { ...c.form, [campo]: valor };
     const doCampo = CAMPO_DO_FORMULARIO[campo];
     if (doCampo && c.errosDoServidor[doCampo]) {
@@ -815,6 +870,7 @@ export function useRascunhoDaEdicao({
     }
     redesenhar();
     if (!c.adotado) return;
+    if (c.nascendo) c.sujo = true;
     if (c.id) {
       c.sujo = true;
       agendar();
@@ -848,6 +904,8 @@ export function useRascunhoDaEdicao({
     c.edicao = edicao;
     c.adotado = true;
     c.sujo = false;
+    c.errosDoServidor = {};
+    c.errosDasDatas.clear();
     c.esperaVersaoMaiorQue = null;
     redesenhar();
   });
@@ -903,6 +961,10 @@ export function useRascunhoDaEdicao({
   }
 
   const erros = { ...(c.tentouEnviar ? problemasDoFormulario(c.form, produtos) : {}), ...c.errosDoServidor };
+  c.form.cronograma.forEach((linha, indice) => {
+    const problema = c.errosDasDatas.get(linha.chave);
+    if (problema) erros[`data.${indice}`] = problema;
+  });
   const doDocumento = { item: viva.edicao, erro: viva.erro, tentando: viva.tentando, tentar: viva.tentar, falta: viva.falta, lidaEm: viva.lidaEm };
   const leitura = novaTentativaDe(c.id ? [doDocumento, eventos, precos] : [eventos]);
   return {
@@ -915,10 +977,19 @@ export function useRascunhoDaEdicao({
     edicao: c.edicao,
     viva: viva.edicao,
     eventos: eventos.itens ?? [],
-    salvoAs: c.salvoAs,
+    salvoAs: c.sujo || c.nascendo || c.salvando || c.errosDasDatas.size || Object.keys(c.errosDoServidor).length ? null : c.salvoAs,
     salvando: c.salvando || c.nascendo,
     erros,
-    salvarAgora: () => void gravar(),
+    salvarAgora: () => {
+      if (!c.id && !c.form.nome.trim()) {
+        c.errosDoServidor.nome = "Informe o nome do evento.";
+        redesenhar();
+      } else if (c.id && c.adotado && !c.sujo && !c.salvando) {
+        toast({ title: "O rascunho está salvo." });
+      } else {
+        void gravar();
+      }
+    },
     enviar: () => void enviar(),
     enviando: c.enviando,
     lendo: !c.adotado && c.esperaVersaoMaiorQue === null,
@@ -997,6 +1068,7 @@ function FormularioComProdutos({ id, eventoId, produtos }: { id: string | null; 
     ) : null}
     <FormularioDaEdicaoView
       form={rascunho.form}
+      codigoDoCliente={codigo ?? undefined}
       eventos={rascunho.eventos}
       nascida={Boolean(id)}
       nascendo={rascunho.nascendo}
@@ -1036,7 +1108,7 @@ function FormularioComProdutos({ id, eventoId, produtos }: { id: string | null; 
 /** O formulário da edição: o novo com `id` null; o rascunho com o id dele. */
 export function ClienteEventoFormulario({ id, eventoId = null }: { id: string | null; eventoId?: string | null }) {
   return (
-    <ClientDataBoundary titulo={TITULO}>
+    <ClientDataBoundary titulo={TITULO} stockId="store">
       {(overview) => (
         <main className="h-full min-h-0 w-full overflow-y-auto">
           <FormularioComProdutos id={id} eventoId={eventoId} produtos={produtosDoPortal(overview)} />

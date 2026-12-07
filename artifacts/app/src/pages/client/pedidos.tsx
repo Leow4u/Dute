@@ -1,20 +1,27 @@
 import { useState, type ReactNode } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { nomeSemTamanho, tamanhoDoProduto } from "@workspace/dominio";
-import { ArrowLeft, Check, ChevronRight, PackageOpen, Truck } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, PackageOpen } from "lucide-react";
 import { Link } from "wouter";
 
 import { Button } from "@/components/ui/button";
+import { FreteDoPedido } from "./frete-do-pedido";
+import { StatusDoPedido } from "@/components/portal/status-do-pedido";
 import { PageHeader } from "@/components/ui/page-header";
+import { CarregandoNaRegiao } from "@/components/ui/carregando-na-regiao";
+import { FalhaNaSecao } from "@/components/ui/falha-na-secao";
 import { useToast } from "@/hooks/use-toast";
 import { ORDER_STEPS, orderStepIndex, splitOrders, type OrderView } from "@/lib/orders";
-import { orderProofs, type PortalDocument } from "@/lib/portal-documents";
+import { useAgoraDoPortal } from "@/lib/portal/use-agora";
+import { usePortalStock } from "@/lib/portal/stock-context";
+import { orderProofs, portalDocuments, type PortalDocument } from "@/lib/portal-documents";
 import { variantLabel } from "@/lib/stock-variants";
 import { cn } from "@/lib/utils";
 
+import { atualizarHistorico, cancelarLeiturasDoPedido, invalidarLeiturasDoPedido } from "./cache-do-pedido";
 import { ConfirmacaoNaLinha } from "./confirmacao-na-linha";
 import { DocumentList } from "./documentos";
-import { ClientDataBoundary, clientOverviewQueryKey, getOrders, getRequests } from "./shared";
+import { ClientDataBoundary, clientOrderDocumentsQueryKey, ordersKey, overviewKey, fetchJson, getOrders, getRequests, type ClientOverview } from "./shared";
 
 /**
  * Pedidos do portal: o que a BTG pediu do estoque e onde está cada entrega.
@@ -28,13 +35,20 @@ import { ClientDataBoundary, clientOverviewQueryKey, getOrders, getRequests } fr
 const integer = new Intl.NumberFormat("pt-BR");
 
 export function ClientePedidos() {
+  const now = useAgoraDoPortal();
+  const { stocks } = usePortalStock();
   const [selected, setSelected] = useState<string | null>(null);
   return (
-    <ClientDataBoundary titulo="Pedidos" largura="max-w-6xl">
+    <ClientDataBoundary titulo="Pedidos" view="orders">
       {(overview) => {
+        const stockNames = new Map(stocks.map(stock => [stock.id, stock.name]));
+        const visible = (rows: Record<string, unknown>[]) => rows
+          .filter(row => stockNames.has(String(row.stock_id || "store")))
+          .map(row => ({ ...row, stock_name: row.stock_name || stockNames.get(String(row.stock_id || "store")) }));
         const { active, history } = splitOrders(
-          (overview.request_history ?? getRequests(overview)) as Record<string, unknown>[],
-          (overview.order_tracking ?? getOrders(overview)) as Record<string, unknown>[],
+          visible((overview.request_history ?? getRequests(overview)).map(pedido => pedido.cancelamento_pendente ? { ...pedido, status: "open" } : pedido)),
+          visible((overview.order_tracking ?? getOrders(overview)) as Record<string, unknown>[]),
+          now,
         );
         const current = [...active, ...history].find((view) => view.id === selected);
         if (current) {
@@ -50,7 +64,7 @@ export function ClientePedidos() {
 function Page({ children }: { children: ReactNode }) {
   return (
     <main className="h-full min-h-0 w-full overflow-y-auto px-4 py-5 sm:px-6 lg:px-8">
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 pb-8">{children}</div>
+      <div className="mx-auto flex w-full flex-col gap-4 pb-8">{children}</div>
     </main>
   );
 }
@@ -67,6 +81,12 @@ function Section({ label, children }: { label: string; children: ReactNode }) {
 // ------------------------------------------------------------------ lista
 
 function OrderList({ active, history, onOpen }: { active: OrderView[]; history: OrderView[]; onOpen: (id: string) => void }) {
+  const { stock, loading, error } = usePortalStock();
+  if (!stock) return (
+    <Page>
+      <PageHeader title="Pedidos" description={loading ? "Consultando os estoques liberados…" : error?.message || "Nenhum estoque liberado. Fale com o responsável pelo seu acesso."} />
+    </Page>
+  );
   return (
     <Page>
       <PageHeader
@@ -105,12 +125,12 @@ function OrderList({ active, history, onOpen }: { active: OrderView[]; history: 
                 >
                   <span className="min-w-0">
                     <span className="font-semibold">{view.number}</span>
-                    <span className="ml-3 text-foreground/80">{[view.title, view.summary].filter(Boolean).join(" · ")}</span>
+                    <span className="ml-3 text-foreground/80">{[view.stockName, view.title, view.summary].filter(Boolean).join(" · ")}</span>
                     <span className={cn("block truncate text-xs", view.stage === "rejected" ? "text-destructive-soft-foreground" : "text-muted-foreground")}>
                       {view.detail}
                     </span>
                   </span>
-                  <HistoryBadge view={view} />
+                  <StatusDoPedido stage={view.stage} overdue={view.overdue} />
                 </button>
               </li>
             ))}
@@ -121,13 +141,8 @@ function OrderList({ active, history, onOpen }: { active: OrderView[]; history: 
   );
 }
 
-function HistoryBadge({ view }: { view: OrderView }) {
-  if (view.stage === "rejected") return <span className="shrink-0 rounded-full bg-destructive-soft px-2.5 py-0.5 text-xs font-semibold text-destructive-soft-foreground">Recusado</span>;
-  if (view.stage === "cancelled") return <span className="shrink-0 rounded-full bg-muted px-2.5 py-0.5 text-xs text-muted-foreground">Cancelado</span>;
-  return <span className="shrink-0 rounded-full bg-success-soft px-2.5 py-0.5 text-xs font-semibold text-success-soft-foreground">Entregue</span>;
-}
-
 function Steps({ view, withDates = false }: { view: OrderView; withDates?: boolean }) {
+  if (view.stage === "sending") return null;
   const step = orderStepIndex(view.stage);
   const delivered = view.stage === "delivered";
   return (
@@ -174,11 +189,11 @@ function Steps({ view, withDates = false }: { view: OrderView; withDates?: boole
 
 function ActiveCard({ view, onOpen }: { view: OrderView; onOpen: () => void }) {
   return (
-    <article className="rounded-lg border border-border bg-card px-5 py-4">
+    <article className={cn("rounded-lg border bg-card px-5 py-4", view.overdue ? "border-destructive-soft-border" : "border-border")}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <button type="button" data-pedido={view.id} className="group text-left" onClick={onOpen}>
           <span className="font-semibold group-hover:underline">{view.number}</span>
-          <span className="ml-2 text-sm text-muted-foreground">{[view.title, view.summary].filter(Boolean).join(" · ")}</span>
+          <span className="ml-2 text-sm text-muted-foreground">{[view.stockName, view.title, view.summary].filter(Boolean).join(" · ")}</span>
         </button>
         <span className="text-sm text-muted-foreground">
           {view.destination ? (
@@ -197,13 +212,9 @@ function ActiveCard({ view, onOpen }: { view: OrderView; onOpen: () => void }) {
         <Steps view={view} />
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        <StatusDoPedido stage={view.stage} overdue={view.overdue} />
         <span>{view.detail}</span>
-        {view.delivery ? (
-          <span className="inline-flex items-center gap-1">
-            <Truck className="h-3.5 w-3.5" />
-            {view.delivery}
-          </span>
-        ) : null}
+
         <span className="ml-auto inline-flex items-center gap-3">
           {view.canCancel ? <CancelOrder view={view} /> : null}
           <button type="button" className="inline-flex items-center font-medium text-primary-texto hover:underline" onClick={onOpen}>
@@ -217,42 +228,55 @@ function ActiveCard({ view, onOpen }: { view: OrderView; onOpen: () => void }) {
 }
 
 function CancelOrder({ view }: { view: OrderView }) {
+  const { accessKey } = usePortalStock();
   const [confirming, setConfirming] = useState(false);
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const chave = ["cancelar-pedido-do-portal", view.id];
+  const cancelando = useIsMutating({ mutationKey: chave }) > 0;
   const cancel = useMutation({
-    mutationFn: async () => {
-      const response = await fetch(`/api/client/orders/${encodeURIComponent(view.id)}/cancel`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: "{}",
-      });
-      if (!response.ok) {
-        const payload = (await response.json().catch(() => null)) as { message?: string } | null;
-        throw new Error(payload?.message || "Não foi possível cancelar o pedido.");
-      }
+    mutationKey: chave,
+    onMutate: async () => {
+      const cliente = queryClient.getQueryData<ClientOverview>(accessKey ? ordersKey(accessKey) : overviewKey())?.customer?.code;
+      await cancelarLeiturasDoPedido(queryClient);
+      atualizarHistorico(queryClient, cliente, (pedidos) => pedidos.map((pedido) =>
+        pedido.id === view.id ? { ...pedido, status: "cancelled", reserva_no_cache: pedido.reserva_no_cache === "reservar" ? undefined : "liberar", cancelamento_pendente: true } : pedido,
+      ), accessKey);
+      return { cliente };
     },
-    onSuccess: () => {
+    mutationFn: () => fetchJson(`/api/client/orders/${encodeURIComponent(view.id)}/cancel`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    }),
+    onSuccess: (_resposta, _variaveis, contexto) => {
+      atualizarHistorico(queryClient, contexto?.cliente, (pedidos) => pedidos.map((pedido) =>
+        pedido.id === view.id ? { ...pedido, status: "cancelled", updated_at: new Date().toISOString(), cancelamento_pendente: false } : pedido,
+      ), accessKey);
       setConfirming(false);
       toast({ title: `${view.number} cancelado`, description: "As peças reservadas voltaram para o seu estoque." });
-      void queryClient.invalidateQueries({ queryKey: clientOverviewQueryKey });
+      void invalidarLeiturasDoPedido(queryClient);
     },
-    onError: (error) => {
+    onError: (error, _variaveis, contexto) => {
+      atualizarHistorico(queryClient, contexto?.cliente, (pedidos) => pedidos.map((pedido) =>
+        pedido.id === view.id && pedido.cancelamento_pendente ? { ...pedido, status: "open", reserva_no_cache: pedido.reserva_no_cache === "liberar" ? undefined : "reservar", cancelamento_pendente: false } : pedido,
+      ), accessKey);
+      void invalidarLeiturasDoPedido(queryClient);
       toast({ title: "Não foi possível cancelar", description: error instanceof Error ? error.message : "", variant: "destructive" });
     },
   });
   // A pergunta na linha, com o foco que nunca cai no body (parte 13f): no fim, o pedido no lugar novo dele.
   return (
     <ConfirmacaoNaLinha
-      aberta={confirming}
-      ocupada={cancel.isPending}
+      aberta={confirming || cancelando}
+      ocupada={cancelando || cancel.isPending}
       gatilho="Cancelar pedido"
       pergunta={`Cancelar ${view.number}?`}
       confirmar="Cancelar pedido"
       andamento="Cancelando…"
       onAbrir={() => setConfirming(true)}
       onManter={() => setConfirming(false)}
-      onConfirmar={() => cancel.mutate()}
+      onConfirmar={() => { if (!queryClient.isMutating({ mutationKey: chave })) cancel.mutate(); }}
       classeDoGatilho="font-medium text-muted-foreground hover:text-destructive-soft-foreground hover:underline"
       lugarDepois={() => abrirDoPedido(view.id)}
     />
@@ -267,7 +291,7 @@ function abrirDoPedido(id: string): HTMLElement | null {
 // ------------------------------------------------------------------ detalhe
 
 function OrderDetail({ view, proofs, onBack }: { view: OrderView; proofs: PortalDocument[]; onBack: () => void }) {
-  const closed = view.stage === "cancelled" || view.stage === "rejected";
+  const closed = view.stage === "cancelled" || view.stage === "rejected" || view.stage === "sending";
   const pieces = view.items.reduce((sum, item) => sum + item.quantity, 0);
   return (
     <Page>
@@ -278,36 +302,35 @@ function OrderDetail({ view, proofs, onBack }: { view: OrderView; proofs: Portal
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">
-            {view.number} <span className="text-lg font-normal text-muted-foreground">· {view.title}</span>
+            {view.number ? <>{view.number} <span className="text-lg font-normal text-muted-foreground">· {view.title}</span></> : view.title}
           </h1>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            {[view.detail, view.destination ? `para ${view.destination}` : "", view.due ? `até ${view.due}` : ""].filter(Boolean).join(" · ")}
+            {[`Estoque de origem: ${view.stockName}`, view.detail, view.destination ? `para ${view.destination}` : ""].filter(Boolean).join(" · ")}
           </p>
         </div>
         <span className="inline-flex items-center gap-3">
           {view.canCancel ? <span className="text-xs"><CancelOrder view={view} /></span> : null}
-          {closed ? <HistoryBadge view={view} /> : null}
+          <StatusDoPedido stage={view.stage} overdue={view.overdue} />
         </span>
       </header>
 
       {!closed ? (
         <section className="rounded-lg border border-border bg-card px-5 py-4">
           <Steps view={view} withDates />
-          {view.delivery ? (
-            <p className="mt-3 inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Truck className="h-3.5 w-3.5" />
-              {view.delivery}
-            </p>
-          ) : null}
+
         </section>
       ) : null}
 
-      {proofs.length ? (
-        <section className="flex flex-col gap-2">
-          <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Comprovante de entrega</h2>
-          <DocumentList rows={proofs} />
-        </section>
+      {view.stage !== "sending" ? <FreteDoPedido id={view.id} /> : null}
+
+      {view.dueDetail || view.notes ? (
+        <dl className="grid gap-3 rounded-lg border border-border bg-card px-5 py-4 text-sm sm:grid-cols-[auto_1fr] sm:gap-x-6">
+          {view.dueDetail ? <div><dt className="font-semibold">Para quando</dt><dd>{view.dueDetail}</dd></div> : null}
+          {view.notes ? <div className="min-w-0"><dt className="font-semibold">Observações</dt><dd className="whitespace-pre-wrap break-words">{view.notes}</dd></div> : null}
+        </dl>
       ) : null}
+
+      {view.stage !== "sending" ? <ComprovantesDoPedido id={view.id} anteriores={proofs} /> : null}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
         <section className="rounded-lg border border-border bg-card px-5 py-4">
@@ -366,4 +389,32 @@ function OrderDetail({ view, proofs, onBack }: { view: OrderView; proofs: Portal
       </div>
     </Page>
   );
+}
+
+function ComprovantesDoPedido({ id, anteriores }: { id: string; anteriores: PortalDocument[] }) {
+  const { accessKey, loading, error, managed } = usePortalStock();
+  const consulta = useQuery({
+    queryKey: [...clientOrderDocumentsQueryKey, accessKey, id],
+    enabled: Boolean(id && accessKey && !loading && !error),
+    staleTime: 60_000,
+    refetchInterval: managed ? 30_000 : false,
+    queryFn: ({ signal }) => fetchJson<{ documents: Record<string, unknown>[] }>("/api/client/stock-data", {
+      method: "POST", headers: { "Content-Type": "application/json" }, signal,
+      body: JSON.stringify({ view: "order_documents", request_id: id }),
+    }),
+  });
+  if (loading || error) return null;
+  if (accessKey && consulta.isError) {
+    return <FalhaNaSecao mensagem="Não foi possível consultar o comprovante de entrega." tentando={consulta.isFetching} onTentar={() => void consulta.refetch()} />;
+  }
+  if (accessKey && consulta.isPending) {
+    return <CarregandoNaRegiao rotulo="Consultando o comprovante de entrega…" onTentar={() => void consulta.refetch()} />;
+  }
+  const rows = accessKey ? portalDocuments(consulta.data?.documents ?? [], [], []) : anteriores;
+  return rows.length ? (
+    <section className="flex flex-col gap-2">
+      <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Comprovante de entrega</h2>
+      <DocumentList rows={rows} />
+    </section>
+  ) : null;
 }

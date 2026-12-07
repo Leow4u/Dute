@@ -28,7 +28,7 @@ export function CreatedKey({ credential, onDone }: { credential: CreatedIntegrat
       </div>
       <div className="flex flex-wrap gap-3">
         <Button type="button" variant="outline" onClick={copy}>{copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}{copied ? "Copiada" : "Copiar chave"}</Button>
-        <Button type="button" onClick={onDone}>Concluir</Button>
+        <Button feedbackDeAcao type="button" onClick={onDone}>Concluir</Button>
       </div>
       <p role="status" className="text-sm text-muted-foreground">{copied ? "Chave copiada." : "Entregue a chave ao desenvolvedor por um canal seguro."}</p>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

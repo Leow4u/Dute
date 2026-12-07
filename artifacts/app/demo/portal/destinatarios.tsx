@@ -27,7 +27,7 @@ export function DemoRecipients() {
   const [kind, setKind] = useState<string>("todos");
   const [editing, setEditing] = useState<(RecipientInput & { id?: string }) | null>(null);
 
-  if (overview.isLoading || recipients.isLoading || !overview.data) return <ClientModuleLoading title="Carregando destinatários" />;
+  if (overview.isLoading || recipients.isLoading || !overview.data) return <ClientModuleLoading titulo="Destinatários" rotulo="Carregando destinatários…" />;
 
   const all = recipients.data ?? [];
   const needle = normalizeSlug(search);

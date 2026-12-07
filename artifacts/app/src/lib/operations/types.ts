@@ -15,6 +15,8 @@ export type PortalModuleKey =
   | "assistant"
   | "home"
   | "inventory"
+  | "projects"
+  | "assetServices"
   | "events"
   | "requests"
   | "orders"
@@ -23,7 +25,7 @@ export type PortalModuleKey =
   | "documents";
 
 /** Como o estoque é contado: por quantidade em cada SKU ou por peça com patrimônio. */
-export type StockControl = "quantity" | "piece";
+export type StockControl = "quantity" | "piece" | "per_product";
 
 /**
  * Como a chegada é conferida (docs/plataforma/recebimento-com-caixas.md): por
@@ -38,7 +40,7 @@ export type InboundConferenceMode = "per_line" | "per_box";
  * aceita o modelo, mas as telas ainda são as do modelo base; o que falta
  * está na ficha do modelo e no doc.
  */
-export type TemplateStatus = "ready" | "building";
+export type TemplateStatus = "ready" | "pilot" | "building";
 
 export type OperationTemplate = {
   key: OperationTemplateKey;

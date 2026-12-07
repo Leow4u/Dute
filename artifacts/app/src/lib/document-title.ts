@@ -24,6 +24,7 @@ const EXTRA_RULES: TitleRule[] = [
   { path: "/convite", label: "Aceitar convite" },
   { path: "/sign-up", label: "Aceitar convite" },
   { path: "/estoque/etiquetas", label: "Etiquetas" },
+  { path: "/portal/estoque/loja", label: "Saldo da loja física" },
   { path: "/estoque/contagem/folha", label: "Folha de contagem" },
   { path: "/estoque/contagem/caixas", label: "Caixas × saldo" },
   { path: "/estoque/contagem/rodada", label: "Contagem por caixa" },

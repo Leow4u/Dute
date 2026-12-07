@@ -87,6 +87,12 @@ describe("a etapa", () => {
     expect(problemasDoAndamento({ ...INICIAL, etapa: "", hora: "" }, FICHA, AGORA)).toEqual(["Escolha a etapa.", "Informe a data e a hora."]);
     expect(problemasDoAndamento({ ...INICIAL, hora: "15:00" }, FICHA, AGORA)).toEqual(["A hora informada ainda não chegou."]);
     expect(problemasDoAndamento({ ...INICIAL, data: "2026-10-21" }, FICHA, AGORA)).toEqual(["A data é de antes do dia da OS."]);
+    const comAmPm = { ...INICIAL, data: "2026-10-22", hora: "09:00 AM" };
+    expect(problemasDoAndamento(comAmPm, FICHA, AGORA)).toEqual([]);
+    expect(pedidosDoAndamento(comAmPm, FICHA, "k-ampm", AGORA)[0].dados.instante).toBe("2026-10-22T09:00-03:00");
+    const futura = { ...FICHA, status: "agendada" as const, janela: { data: "2026-12-08", inicio: "09:00", fim: null }, etapas: [] };
+    const hojeAntes = { ...INICIAL, etapa: "saida_patio" as const, data: "2026-12-04", hora: "09:00" };
+    expect(problemasDoAndamento(hojeAntes, futura, new Date("2026-12-04T15:00:00.000Z"))).toEqual(["A data é de antes do dia da OS."]);
     expect(problemasDoAndamento(INICIAL, { ...FICHA, status: "agendada", equipe: [] }, AGORA)).toEqual(["Escale a equipe antes de iniciar a OS."]);
     expect(problemasDoAndamento(INICIAL, { ...FICHA, status: "em_revisao" }, AGORA)).toEqual(["A OS não recebe andamento."]);
   });

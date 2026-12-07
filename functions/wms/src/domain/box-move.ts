@@ -1,3 +1,4 @@
+import { assertLegacyStockWritable } from "./furniture-legacy.js";
 import { createHash } from "node:crypto";
 
 import { FieldValue, type DocumentReference, type Firestore, type Transaction } from "firebase-admin/firestore";
@@ -9,6 +10,7 @@ import { BOX_STATUS_STORED, ajustesDaCaixa, retiradoDaCaixa } from "./box-balanc
 import { entradaDaCaixa, nomeDe, nomeDoItem, type NomeDoItem } from "./box-recount.js";
 import { publishedMoneyDeletes } from "./catalog-prices.js";
 import { caixaDaRodada, lerRodadaAberta, prateleiraNoAlcance, type CaixaDaRodada, type RodadaLida } from "./count-rounds.js";
+import { DEFAULT_STOCK_ID, stockIdOf } from "./customer-stocks.js";
 import { diaDeSaoPaulo } from "./datas-do-saldo.js";
 import {
   assertInventoryOperationsEnabled,
@@ -279,7 +281,9 @@ async function lerCaixa(transaction: Transaction, db: Firestore, customerCode: s
   if (!snapshot.exists) recusar(RECUSAS_DO_MOVER.caixaNaoExiste(boxCode));
   const data = snapshot.data() ?? {};
   if (text(data.customer_code) !== customerCode) throw new HttpsError("permission-denied", "A caixa pertence a outro cliente.");
-  const linhasDaAbertura = await readRows(transaction, db.collection(OPENING_LINES_COLLECTION).where("customer_code", "==", customerCode).where("box_code", "==", boxCode));
+  const linhasDaAbertura = stockIdOf(data) === DEFAULT_STOCK_ID
+    ? await readRows(transaction, db.collection(OPENING_LINES_COLLECTION).where("customer_code", "==", customerCode).where("box_code", "==", boxCode))
+    : [];
   const entrada = entradaDaCaixa(data, linhasDaAbertura);
   const nomes = new Map<string, NomeDoItem>();
   for (const linha of entrada) if (!nomes.has(linha.sku_code)) nomes.set(linha.sku_code, nomeDe(linha));
@@ -354,11 +358,13 @@ export async function moveWarehouseBoxTransaction(db: Firestore, input: EntradaD
       return previous.get("result") as ResultadoDoMover;
     }
     await assertInventoryOperationsEnabled(transaction, db);
+    await assertLegacyStockWritable(transaction, db, customerCode);
     const movedAt = new Date().toISOString();
 
     // A caixa: do cliente, guardada e onde a tela a viu.
     const caixa = await lerCaixa(transaction, db, customerCode, boxCode);
     const box = caixa.data;
+    const stockId = stockIdOf(box);
     if (text(box.status) !== BOX_STATUS_STORED) recusar(RECUSAS_DO_MOVER.caixaNaoGuardada(boxCode));
     const origem = chave(box.location_id);
     if (origem !== vista) recusar(RECUSAS_DO_MOVER.outraPrateleira(boxCode, origem, vista));
@@ -369,7 +375,7 @@ export async function moveWarehouseBoxTransaction(db: Firestore, input: EntradaD
       transaction.get(destinoRef),
       transaction.get(origemRef),
       transaction.get(db.collection(OPENING_SESSIONS_COLLECTION).doc(openingSessionDocId(customerCode))),
-      lerRodadaAberta(transaction, db, customerCode),
+      lerRodadaAberta(transaction, db, customerCode, stockId),
       readRows(transaction, db.collection(WAREHOUSE_BOXES_COLLECTION).where("support_box_code", "==", boxCode)),
       readRows(transaction, db.collection(WAREHOUSE_BOXES_COLLECTION).where("location_id", "==", destino).where("status", "in", ["stored", "committing"])),
       readRows(transaction, db.collection(WAREHOUSE_BOXES_COLLECTION).where("customer_code", "==", customerCode).where("location_id", "==", origem)),
@@ -383,14 +389,15 @@ export async function moveWarehouseBoxTransaction(db: Firestore, input: EntradaD
     if (situacao !== "active") recusar(RECUSAS_DO_MOVER.prateleiraIndisponivel(destino, situacao));
     if (text(posicao.customer_code) !== customerCode) recusar(RECUSAS_DO_MOVER.outraZona(destino, customerCode));
     // A abertura em andamento tem o "Corrigir caixa".
-    if (sessao.exists && text(sessao.get("status")) === "open" && text(sessao.get("customer_code")) === customerCode) {
+    if (stockId === DEFAULT_STOCK_ID && sessao.exists && text(sessao.get("status")) === "open" && text(sessao.get("customer_code")) === customerCode) {
       recusar(RECUSAS_DO_MOVER.aberturaAberta(customerCode));
     }
     // A caixa de cima sai antes.
     const deCima = emCima.find((row) => ["stored", "committing"].includes(text(row.data.status)));
     if (deCima) recusar(RECUSAS_DO_MOVER.outraEmCima(boxCode, chave(deCima.data.code) || deCima.id));
     // A contagem aberta: a origem como está, o destino como ficaria.
-    const naContagem = prateleirasNaContagem(rodada, [...daOrigem, ...doDestino].map((row) => caixaDaRodada(row.id, row.data)), { box_code: boxCode, origem, destino });
+    const caixasDaRodada = [...daOrigem, ...doDestino].filter((row) => stockIdOf(row.data) === stockId).map((row) => caixaDaRodada(row.id, row.data));
+    const naContagem = prateleirasNaContagem(rodada, caixasDaRodada, { box_code: boxCode, origem, destino });
     if (rodada && naContagem.origem) recusar(RECUSAS_DO_MOVER.naContagem(origem, rodada.title, rodada.id));
     if (rodada && naContagem.destino) recusar(RECUSAS_DO_MOVER.naContagem(destino, rodada.title, rodada.id));
     // O encaixe estrito do motor, com as caixas guardadas e a caminho no destino.
@@ -409,6 +416,9 @@ export async function moveWarehouseBoxTransaction(db: Firestore, input: EntradaD
     const planos: Array<{ item: ItemMovido; origemRow: Row; destinoRow: Row | undefined; antesNaOrigem: number; antesNoDestino: number }> = [];
     for (const item of caixa.itens) {
       const saldos = await readRows(transaction, skuBalancesQuery(db, customerCode, item.sku_code));
+      if (saldos.some((row) => stockIdOf(row.data) !== stockId)) {
+        throw new HttpsError("failed-precondition", "O saldo do SKU pertence a outro estoque.");
+      }
       const naOrigem = saldos.filter((row) => text(row.data.location_id) === origem);
       const noDestinoDoItem = saldos.filter((row) => text(row.data.location_id) === destino);
       if (naOrigem.length > 1) recusar(RECUSAS_DO_MOVER.saldoDuplicado(item.sku_code, origem));
@@ -482,6 +492,8 @@ export async function moveWarehouseBoxTransaction(db: Firestore, input: EntradaD
       const depoisNoDestino = antesNoDestino + item.qty;
       const noDestinoPayload = clean({
         customer_code: customerCode,
+        stock_id: stockId,
+        stock_name: box.stock_name ?? origemRow.data.stock_name,
         sku_code: item.sku_code,
         ...identidade,
         location_id: destino,
@@ -509,6 +521,7 @@ export async function moveWarehouseBoxTransaction(db: Firestore, input: EntradaD
           type: "SAIDA",
           quantity: item.qty,
           customerCode,
+          stockId,
           skuCode: item.sku_code,
           clientItemCode: identidade.client_item_code,
           productName: identidade.product_name,
@@ -529,6 +542,7 @@ export async function moveWarehouseBoxTransaction(db: Firestore, input: EntradaD
           type: "ENTRADA",
           quantity: item.qty,
           customerCode,
+          stockId,
           skuCode: item.sku_code,
           clientItemCode: identidade.client_item_code,
           productName: identidade.product_name,
@@ -571,6 +585,7 @@ export async function moveWarehouseBoxTransaction(db: Firestore, input: EntradaD
           occurred_at: movedAt,
           source: EVENT_SOURCE,
           payload: clean({
+            stock_id: stockId,
             box_move_id: moveId,
             box_code: boxCode,
             from_location_id: origem,
@@ -683,13 +698,14 @@ export async function previewBoxMoveTransaction(db: Firestore, input: EntradaDaP
   return db.runTransaction(async (transaction) => {
     const caixa = await lerCaixa(transaction, db, customerCode, boxCode);
     const box = caixa.data;
+    const stockId = stockIdOf(box);
     const origem = chave(box.location_id);
     const [posicoes, caixas, saldos, sessao, rodada, emCima] = await Promise.all([
       readRows(transaction, db.collection(WAREHOUSE_POSITIONS_COLLECTION).where("customer_code", "==", customerCode)),
       readRows(transaction, db.collection(WAREHOUSE_BOXES_COLLECTION).where("customer_code", "==", customerCode)),
       readRows(transaction, db.collection(STOCK_BALANCES_COLLECTION).where("customer_code", "==", customerCode)),
       transaction.get(db.collection(OPENING_SESSIONS_COLLECTION).doc(openingSessionDocId(customerCode))),
-      lerRodadaAberta(transaction, db, customerCode),
+      lerRodadaAberta(transaction, db, customerCode, stockId),
       readRows(transaction, db.collection(WAREHOUSE_BOXES_COLLECTION).where("support_box_code", "==", boxCode)),
     ]);
     const previa = caixaDaPrevia(boxCode, caixa);
@@ -697,13 +713,13 @@ export async function previewBoxMoveTransaction(db: Firestore, input: EntradaDaP
     const bloqueada = (recusaDoMover: RecusaDoMover): PreviaDoMover => ({ ok: true, box: previa, bloqueio: { code: recusaDoMover.code, message: recusaDoMover.message }, ...semLista });
 
     if (text(box.status) !== BOX_STATUS_STORED) return bloqueada(RECUSAS_DO_MOVER.caixaNaoGuardada(boxCode));
-    if (sessao.exists && text(sessao.get("status")) === "open" && text(sessao.get("customer_code")) === customerCode) return bloqueada(RECUSAS_DO_MOVER.aberturaAberta(customerCode));
+    if (stockId === DEFAULT_STOCK_ID && sessao.exists && text(sessao.get("status")) === "open" && text(sessao.get("customer_code")) === customerCode) return bloqueada(RECUSAS_DO_MOVER.aberturaAberta(customerCode));
     const deCima = emCima.find((row) => ["stored", "committing"].includes(text(row.data.status)));
     if (deCima) return bloqueada(RECUSAS_DO_MOVER.outraEmCima(boxCode, chave(deCima.data.code) || deCima.id));
     // A reserva por item e prateleira: a do cliente, lida uma vez.
     const reservados = new Map<string, Set<string>>();
     for (const row of saldos) {
-      if (number(row.data.qty_reserved) <= 0) continue;
+      if (stockIdOf(row.data) !== stockId || number(row.data.qty_reserved) <= 0) continue;
       const local = text(row.data.location_id);
       reservados.set(local, new Set([...(reservados.get(local) ?? []), chave(row.data.sku_code)]));
     }
@@ -712,7 +728,7 @@ export async function previewBoxMoveTransaction(db: Firestore, input: EntradaDaP
       const pedido = await pedidoDaReserva(transaction, db, customerCode, itemReservadoNaOrigem.sku_code, origem);
       return bloqueada(RECUSAS_DO_MOVER.reservadoNaOrigem(nomeDoItem(itemReservadoNaOrigem, itemReservadoNaOrigem.sku_code), origem, pedido));
     }
-    const caixasDaRodada = caixas.map((row) => caixaDaRodada(row.id, row.data));
+    const caixasDaRodada = caixas.filter((row) => stockIdOf(row.data) === stockId).map((row) => caixaDaRodada(row.id, row.data));
     if (rodada && prateleirasNaContagem(rodada, caixasDaRodada, { box_code: boxCode, origem, destino: origem }).origem) {
       return bloqueada(RECUSAS_DO_MOVER.naContagem(origem, rodada.title, rodada.id));
     }

@@ -259,7 +259,7 @@ export type ResultadoDaRetiradaDaFoto = { id: string; edicao: number; fotos: num
  * Só a coordenação confirma; sem `separar_ate` (ausente ou `null`), o servidor grava o padrão: a véspera da entrega no local ou, sem ela, a do evento.
  * O `preco` só de quem escreve valores (parte 10): o servidor recusa o do interno.
  */
-export type ConfirmarEdicao = { id: string; expected_edicao: number; separar_ate?: string | null; preco?: Preco; idempotency_key: string };
+export type ConfirmarEdicao = { id: string; expected_edicao: number; separar_ate?: string | null; return_buffer_days?: number; preco?: Preco; idempotency_key: string };
 export type AdotarPedido = { edition_id: string; request_id: string; idempotency_key: string };
 type ResumoDeEventoOperacional = { id: string; type: string; severity: string; entity_type?: string; entity_id?: string | number; customer_code?: string };
 export type ResultadoDaAdocao = {

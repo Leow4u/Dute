@@ -90,14 +90,15 @@ service firebase.storage {
     // assinatura e as fotos do final que a conclusão listou
     // (conclusao.arquivos_do_final). As fotos das ocorrências e das outras
     // etapas ficam internas, e a vistoria fica com a equipe e o Comercial.
-    // A fronteira é o customer_code da OS. O módulo da Operação no contrato
-    // não entra aqui porque o Storage lê no máximo dois documentos do
-    // Firestore por avaliação (o perfil e a OS): ele já vale na leitura da
-    // OS pelo firestore.rules, de onde o portal tira o nome dos arquivos.
+    // O SDK do portal busca o comprovante via callable. Só concedemos a leitura
+    // direta legada se uma OS nova aponta expressamente para a Operação comum.
+    // Fretes e OS antigas dependem da autorização da demanda e do pedido.
     function clienteDaOsConcluida(numero) {
       return hasProfile()
         && profileRole() == 'cliente'
+        && firestore.get(userDoc()).data.get('furniture_restricted', false) != true
         && ordemDeServico(numero).data.get('customer_code', '') == firestore.get(userDoc()).data.get('customer_code', '-')
+        && ordemDeServico(numero).data.get('portal_origin', '') == 'operacao'
         && ordemDeServico(numero).data.get('status', '') in ['em_revisao', 'revisada']
         && ordemDeServico(numero).data.get('tipo', 'servico') != 'vistoria';
     }
@@ -158,7 +159,8 @@ service firebase.storage {
     // portal segue ligado.
     function portalDoClienteAtivo(code) {
       return !firestore.exists(/databases/(default)/documents/client_access/$(code))
-        || firestore.get(/databases/(default)/documents/client_access/$(code)).data.get('portal_ativo', true) != false;
+        || (firestore.get(/databases/(default)/documents/client_access/$(code)).data.get('portal_ativo', true) != false
+          && firestore.get(/databases/(default)/documents/client_access/$(code)).data.get('furniture_enabled', false) != true);
     }
 
     function clienteComOperacao(code) {
@@ -172,11 +174,16 @@ service firebase.storage {
     // Os arquivos da edição do evento (docs/superpowers/specs/2026-11-26-eventos-design.md,
     // "Fotos e documentos"): o espelho de clienteComOperacao com a armazenagem.
     function clienteComArmazenagem(code) {
+      let contrato = /databases/(default)/documents/client_access/$(code);
       return hasProfile()
+        && firestore.get(userDoc()).data.get('directory_hidden', false) != true
         && profileRole() == 'cliente'
         && firestore.get(userDoc()).data.get('customer_code', '') == code
         && 'wms' in modulosDoCliente(code)
-        && portalDoClienteAtivo(code);
+        && portalDoClienteAtivo(code)
+        && (!firestore.exists(contrato)
+          || !('event_store_user_ids' in firestore.get(contrato).data)
+          || request.auth.uid in firestore.get(contrato).data.event_store_user_ids);
     }
 
     // Quem lê valores: a mesma lista de canReadPrices do firestore.rules.
@@ -193,6 +200,20 @@ service firebase.storage {
         && arquivo.matches('^an_[a-f0-9]{16}[.](pdf|jpg|png|webp)$')
         && request.resource.size <= 10 * 1024 * 1024
         && request.resource.contentType.matches('application/pdf|image/(jpeg|png|webp)');
+      allow update, delete: if false;
+    }
+
+    // A consulta de foto pelo cliente usa a callable que valida contrato e
+    // permissão para o estoque antes de fornecer a imagem.
+    match /furniture/{customer}/{stock}/photos/{file} {
+      allow read: if hasProfile() && firestore.get(userDoc()).data.get('directory_hidden', false) != true
+        && profileRole() in ['owner', 'admin', 'interno', 'wms', 'suporte'];
+      allow create: if canWritePhotos() && firestore.get(userDoc()).data.get('directory_hidden', false) != true
+        && stock != 'geral' && resource == null
+        && firestore.exists(/databases/(default)/documents/client_access/$(customer)/stocks/$(stock))
+        && file.matches('^[A-Za-z0-9_-]+[.](jpg|jpeg|png|webp)$')
+        && request.resource.size > 0 && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
       allow update, delete: if false;
     }
 

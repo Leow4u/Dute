@@ -83,6 +83,7 @@ function rotuloDa<T extends string>(option: OpcaoDoSegmentado<T>) {
 export function Segmented<T extends string>({ options, value, onChange, cheioNoCelular = false, className, ...rest }: SegmentedProps<T>) {
   return (
     <div
+      data-segmentado=""
       role="group"
       aria-label={rest["aria-label"]}
       className={cn(

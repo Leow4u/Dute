@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 
 import type { FormaDePagamento } from "./fatura.js";
-import type { FalhaDaOmie, ServicoDaOmie } from "./omie.js";
+import { omieSimulada, type FalhaDaOmie, type ServicoDaOmie } from "./omie.js";
 
 /**
  * A emissão da NFS-e pela Omie, pura (parte 7.4a; desenho em
@@ -100,8 +100,8 @@ export const SEGREDOS_DA_OMIE = ["OMIE_APP_KEY", "OMIE_APP_SECRET"] as const;
  * (GCLOUD_PROJECT), e o projeto que declara um segredo que não tem falha ao
  * publicar; fora da liberação, a rotina não chama a Omie e não precisa deles.
  */
-export function segredosDaOmie(projectId: string | null | undefined): string[] {
-  return omieLiberada(projectId) ? [...SEGREDOS_DA_OMIE] : [];
+export function segredosDaOmie(projectId: string | null | undefined, modo?: string): string[] {
+  return omieLiberada(projectId) && !omieSimulada(projectId, modo) ? [...SEGREDOS_DA_OMIE] : [];
 }
 
 /**

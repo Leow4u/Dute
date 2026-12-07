@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import { Boxes, PackageSearch, Printer, Scale } from "lucide-react";
-import { Link, useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
+import { CountStockLink as Link, countHrefFromSearch, useCountStockId } from "@/components/estoques/count-stock-link";
+import { ORIGINAL_STOCK_ID } from "@/lib/wms/stock-scope";
 
 import { CycleCountWorkspace } from "@/features/warehouse-ops/inventory";
 import { useOpeningInventorySession } from "@/features/warehouse-ops/opening-inventory-status";
@@ -22,18 +24,19 @@ const ROTA_DA_CONTAGEM = "/wms/contagem";
  */
 export default function WmsInventoryPage() {
   // A contagem é do cliente ativo no menu: sessão, caixas e produtos são dele.
-  const { active } = useActiveCustomer();
+  const { active, code } = useActiveCustomer();
+  const search = useSearch();
+  const stockId = useCountStockId(code);
   const sessao = useOpeningInventorySession();
   const [, navegar] = useLocation();
-  const concluida = sessao.data?.status === "completed";
+  const concluida = stockId !== ORIGINAL_STOCK_ID || sessao.data?.status === "completed";
   useEffect(() => {
-    if (concluida) navegar(ROTA_DA_CONTAGEM, { replace: true });
-  }, [concluida, navegar]);
+    if (concluida) navegar(countHrefFromSearch(ROTA_DA_CONTAGEM, search), { replace: true });
+  }, [concluida, navegar, search]);
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title={`Contagem · ${active.name}`}
-        description="Abertura do estoque e contagens cíclicas por endereço, do cliente ativo no menu"
         actions={
           <>
             {/* A recontagem caixa a caixa: a rodada por prateleira e a bancada (contagem por caixa, seção 6, item 4). */}

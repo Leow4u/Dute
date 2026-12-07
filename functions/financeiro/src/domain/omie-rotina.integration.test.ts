@@ -5,14 +5,15 @@ import { deleteApp, initializeApp } from "firebase-admin/app";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 
 import { BILLING_PERIODS_COLLECTION } from "./armazenagem.js";
+import { BAIXAS_COLLECTION, idDaBaixa } from "./baixa-omie.js";
 import { advanceFaturaFor } from "./cobranca-gravacao.js";
 import { actOnNfEmissionFor, emitNfOmieFor } from "./emissao-gravacao.js";
 import { EMISSOES_COLLECTION, dataDaOmie } from "./emissao-omie.js";
 import { EVENTS_COLLECTION } from "./events.js";
 import { registerNfFor } from "./fatura-gravacao.js";
 import { FATURAS_COLLECTION, faturaIdDaNf, faturaIdDaNfse } from "./fatura.js";
-import type { TransporteDaOmie } from "./omie.js";
-import { runOmieSyncFor } from "./omie-rotina.js";
+import { conexaoDaOmie, type TransporteDaOmie } from "./omie.js";
+import { runOmieBaixasFor, runOmieSyncFor } from "./omie-rotina.js";
 import type { FinanceiroProfile } from "./profile.js";
 
 /**
@@ -62,6 +63,9 @@ beforeEach(async () => {
   const host = process.env.FIRESTORE_EMULATOR_HOST;
   if (!host) throw new Error("FIRESTORE_EMULATOR_HOST não definido.");
   await fetch(`http://${host}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, { method: "DELETE" });
+});
+
+async function prepararDemandas() {
   const batch = db.batch();
   const set = (path: string, data: Record<string, unknown>) => batch.set(db.doc(path), data);
   set("customers/itau", { customer_code: "ITAU", legal_name: "Itaú Unibanco S.A.", document: "60.701.190/0001-04" });
@@ -73,7 +77,7 @@ beforeEach(async () => {
   set("quotes/10050/revisoes/0", { total_cents: 10_000 });
   set(`${BILLING_PERIODS_COLLECTION}/ITAU__2026-09`, { customer_code: "ITAU", competencia: "2026-09", status: "emitido", invoice_snapshot: { total_cents: 7_508 } });
   await batch.commit();
-});
+}
 
 type Resposta = { status: number; corpo: unknown };
 
@@ -147,7 +151,7 @@ const emitir = (id = ID, extra: Record<string, unknown> = {}) =>
 
 async function rodar(transporte: TransporteDaOmie, depois = 0, projectId = LIBERADO, chaves: typeof CHAVES | null = CHAVES) {
   minutos += depois;
-  return runOmieSyncFor(db, { projectId, chaves, transporte, agora });
+  return runOmieSyncFor(db, { projectId, conexao: chaves && { chaves, transporte }, agora });
 }
 
 async function emissao(id = ID) {
@@ -158,7 +162,37 @@ async function tiposDosEventos() {
   return (await db.collection(EVENTS_COLLECTION).get()).docs.map((doc) => String(doc.get("type"))).sort();
 }
 
+it("a Omie simulada autoriza a emissão e lança a baixa do pagamento", async () => {
+  const periodo = "FICTICIA__2026-09";
+  const batch = db.batch();
+  batch.set(db.doc("customers/ficticia"), { customer_code: "FICTICIA", legal_name: "Empresa Fictícia de Teste", document: "00.000.000/0000-00" });
+  batch.set(db.doc(`${BILLING_PERIODS_COLLECTION}/${periodo}`), { customer_code: "FICTICIA", competencia: "2026-09", status: "emitido", invoice_snapshot: { total_cents: 1_000 } });
+  await batch.commit();
+  await emitNfOmieFor(db, financeiro, { idempotency_key: "emissao-simulada", armazenagem: [periodo], vencimento: "2026-11-20", forma: "pix" }, { projectId: LIBERADO, agora, novoId: () => ID });
+
+  const opcoes = () => ({ projectId: LIBERADO, conexao: conexaoDaOmie(LIBERADO, { OMIE_MODO: "simulado" }), agora });
+  for (let passo = 0; passo < 5; passo += 1) {
+    await runOmieSyncFor(db, opcoes());
+    minutos += 5;
+  }
+  const autorizada = await emissao();
+  assert.equal(autorizada.etapa, "autorizada");
+  const faturaId = autorizada.fatura_id;
+  const pagamento = await advanceFaturaFor(db, financeiro, { acao: "pay", idempotency_key: "pagamento-simulado", fatura_id: faturaId, valor: "10.00", recebido_em: "2026-10-23", forma: "pix" }, agora);
+  assert.ok(pagamento.pagamento_id);
+  const baixa = db.collection(BAIXAS_COLLECTION).doc(idDaBaixa(pagamento.pagamento_id));
+  assert.equal((await baixa.get()).get("etapa"), "na_fila");
+
+  await runOmieBaixasFor(db, opcoes()); // confere o título
+  await runOmieBaixasFor(db, opcoes()); // lança o recebimento
+  const lancada = await baixa.get();
+  assert.deepEqual([lancada.get("etapa"), lancada.get("emissao_id"), lancada.get("fatura_id")], ["lancada", ID, faturaId]);
+  assert.ok(lancada.get("omie.baixa") > 0);
+});
+
 describe("a rotina da Omie", () => {
+  beforeEach(prepararDemandas);
+
   it("do pedido à fatura: acha o cliente, inclui a OS, confere o ambiente, fatura, acompanha e, autorizada, a fatura nasce com a NFS-e", async () => {
     const omie = omieDeMentira();
     await emitir();
@@ -473,7 +507,7 @@ describe("a rotina da Omie", () => {
     const omie = omieDeMentira({ aoChamar: async () => void (minutos += 5) });
     await emitir(ID);
     await emitir(OUTRA, { demandas: ["10050"], armazenagem: [] });
-    const resumo = await runOmieSyncFor(db, { projectId: LIBERADO, chaves: CHAVES, transporte: omie.transporte, agora, prazo: new Date(INICIO + 4 * 60_000) });
+    const resumo = await runOmieSyncFor(db, { projectId: LIBERADO, conexao: { chaves: CHAVES, transporte: omie.transporte }, agora, prazo: new Date(INICIO + 4 * 60_000) });
     assert.deepEqual([resumo.passos, resumo.fora_do_prazo], [1, 1]);
     assert.deepEqual(omie.chamadas, ["ListarClientes"]);
     assert.equal((await emissao(OUTRA)).omie.cliente, null);
