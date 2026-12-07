@@ -189,6 +189,8 @@ test("seleção de módulos aceita apenas valores conhecidos e aplica os sete po
   const { parseSuites } = require("./executar.cjs");
   assert.deepEqual(parseSuites(""), parseSuites(undefined));
   assert.deepEqual(parseSuites("eventos"), ["eventos"]);
+  assert.deepEqual(parseSuites("mobiliario"), ["mobiliario"]);
+  assert.throws(() => parseSuites("mobiliario,armazenagem"));
   assert.deepEqual(parseSuites().slice(-2), ["campo", "fechamento"]);
   assert.equal(parseSuites().length, 7);
   assert.deepEqual(parseSuites("reservas-eventos"), ["reservas-eventos"]);
@@ -205,6 +207,33 @@ test("seleção de módulos aceita apenas valores conhecidos e aplica os sete po
   ])
     assert.throws(() => parseSuites(raw));
 });
+test("mobiliário aceita apenas a homologação, a execução e as identidades descartáveis correspondentes", () => {
+  const { confereEscopo } = require("./mobiliario.cjs");
+  const { spec } = require("../homolog-estoque-local/fixture.cjs");
+  const settings = {
+    GCLOUD_PROJECT: "dute-homolog", GOOGLE_CLOUD_PROJECT: "dute-homolog",
+    GITHUB_REPOSITORY: "Leow4u/Dute", GITHUB_REF: "refs/heads/main", GITHUB_EVENT_NAME: "workflow_dispatch",
+    GITHUB_RUN_ID: "43210", GITHUB_RUN_ATTEMPT: "1", FIRESTORE_EMULATOR_HOST: "", FIREBASE_AUTH_EMULATOR_HOST: "",
+  };
+  const previous = Object.fromEntries(Object.keys(settings).map(key => [key, process.env[key]]));
+  try {
+    Object.assign(process.env, settings);
+    const fixture = spec("43210-1");
+    const scoped = { ...fixture, db: {projectId: "dute-homolog"}, otherCustomerCode: "DEMO-AUD-OUTRO-43210-1",
+      baseURL: "https://dute-app-368642218894.southamerica-east1.run.app",
+      users: {admin: {uid:"DEMO-E2E-43210-1-admin"}, other: {uid:"DEMO-E2E-43210-1-other"}} };
+    assert.doesNotThrow(() => confereEscopo(scoped));
+    assert.throws(() => confereEscopo({ ...scoped, db: {projectId:"outro-projeto"} }));
+    assert.throws(() => confereEscopo({ ...scoped, otherCustomerCode:"CLIENTE-REAL" }));
+    assert.throws(() => confereEscopo({ ...scoped, users:{ ...scoped.users, admin:{uid:"conta-existente"} } }));
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
 test("diagnóstico usa somente etapa conhecida, arquivo fixo e linha do código", () => {
   const { diagnostic } = require("./executar.cjs");
   const e = {

@@ -35,7 +35,7 @@ import { useAtalhoDoAgente } from "@/hooks/use-atalho-do-agente";
 import { isAgentScreen } from "@/lib/agent-chat";
 import { useAppAuth, useAppUser } from "@/lib/auth";
 import { sinoDisponivelNoPortal } from "@/lib/portal/avisos";
-import { PortalStockProvider, usePortalStock } from "@/lib/portal/stock-context";
+import { CONSOLIDATED_STOCK, PortalStockProvider, usePortalStock } from "@/lib/portal/stock-context";
 import { portalModulesFor } from "@/lib/operations";
 import { useOperationProfile } from "@/lib/operation-profile";
 import { useConexao } from "@/lib/carregando/estado-da-conexao";
@@ -286,6 +286,7 @@ function LayoutDoPortal({ children }: { children: ReactNode }) {
       key={JSON.stringify([user?.uid, customer])}
       uid={user?.uid ?? ""}
       customer={customer}
+      allowConsolidated={operation.profile?.furnitureEnabled === true}
       enabled={
         user?.publicMetadata.role === "cliente" &&
         !operation.isLoading &&
@@ -306,7 +307,9 @@ function StockNavigation({
   collapsed?: boolean;
   mobile?: boolean;
 }) {
-  const { stocks, stock, select } = usePortalStock();
+  const { stocks, stock, select, canConsolidate, consolidated } = usePortalStock();
+  const choices = canConsolidate ? [{ id: CONSOLIDATED_STOCK, name: "Todos os meus estoques" }, ...stocks] : stocks;
+  const selected = consolidated ? CONSOLIDATED_STOCK : stock?.id;
   const [, navigate] = useLocation();
   const [open, setOpen] = useState(active);
   useEffect(() => {
@@ -345,7 +348,7 @@ function StockNavigation({
           <PackageSearch className="h-5 w-5 shrink-0" />
           {mobile && (
             <>
-              <span className="truncate">{stock?.name}</span>
+              <span className="truncate">{consolidated ? "Todos os meus estoques" : stock?.name}</span>
               <ChevronDown className="h-4 w-4" />
             </>
           )}
@@ -353,11 +356,11 @@ function StockNavigation({
         <DropdownMenuContent side={mobile ? "bottom" : "right"} align="start">
           <DropdownMenuLabel>Estoques</DropdownMenuLabel>
           <DropdownMenuSeparator />
-          {stocks.map((s) => (
+          {choices.map((s) => (
             <DropdownMenuItem key={s.id} onSelect={() => choose(s.id)}>
               <Warehouse className="mr-2 h-4 w-4" />
               {s.name}
-              {stock?.id === s.id && <Check className="ml-auto h-4 w-4" />}
+              {selected === s.id && <Check className="ml-auto h-4 w-4" />}
             </DropdownMenuItem>
           ))}
         </DropdownMenuContent>
@@ -382,15 +385,15 @@ function StockNavigation({
       </button>
       {open && (
         <div className="ml-5 space-y-1 border-l border-sidebar-border pl-3">
-          {stocks.map((s) => (
+          {choices.map((s) => (
             <button
               key={s.id}
               type="button"
               onClick={() => choose(s.id)}
-              aria-current={active && s.id === stock?.id ? "page" : undefined}
+              aria-current={active && s.id === selected ? "page" : undefined}
               className={cn(
                 "flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold hover:bg-card",
-                active && s.id === stock?.id
+                active && s.id === selected
                   ? "bg-sidebar-accent text-sidebar-accent-foreground"
                   : "text-sidebar-foreground/65",
               )}

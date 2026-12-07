@@ -1,4 +1,5 @@
 import { DEFAULT_STOCK_ID, stockIdOf } from "./customer-stocks.js";
+import { assertLegacyStockWritable } from "./furniture-legacy.js";
 import { createHash } from "node:crypto";
 import { FieldValue, type Firestore, type Transaction, type DocumentReference } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/https";
@@ -59,6 +60,7 @@ function revision(box: Row, expected: number) {
   if (Number(box.conference_revision ?? 0) !== expected) throw new HttpsError("aborted", "A caixa mudou em outra tela. Atualize antes de continuar.", { code: "CONFERENCE_REVISION_CONFLICT" });
 }
 async function readSession(tx: Transaction, db: Firestore, scope: { customer_code: string; session_id: string }, requireOpen = true) {
+  if (requireOpen) await assertLegacyStockWritable(tx, db, scope.customer_code);
   if (scope.session_id !== openingInventorySessionDocumentId(scope.customer_code)) throw new HttpsError("permission-denied", "Sessão de outro cliente.");
   const [session, control] = await Promise.all([
     tx.get(db.collection("opening_inventory_sessions").doc(scope.session_id)),

@@ -8,8 +8,8 @@ import { SEM_CONEXAO, callableSemResposta } from "@/lib/conexao";
 import { mensagemDoErro } from "@/lib/operacao/api";
 
 export type CustomerStock = { stock_id: string; name: string };
-export type ManagedStock = CustomerStock & { allowed_user_ids: string[]; legacy_open: boolean };
-export type StockUser = { uid: string; name: string; email: string };
+export type ManagedStock = CustomerStock & { allowed_user_ids: string[]; furniture_write_user_ids?: string[]; legacy_open: boolean };
+export type StockUser = { uid: string; name: string; email: string; furniture_billing_consolidated?: boolean };
 type Management = { stocks: ManagedStock[]; users: StockUser[] };
 
 async function callStock<T>(name: string, data: Record<string, unknown>) {
@@ -37,8 +37,8 @@ export function useStockManagement(customerCode: string) {
   });
 }
 
-export function saveStock(customerCode: string, name: string, allowed: string[], stockId?: string) {
-  const scope = { customer_code: customerCode, allowed_user_ids: allowed };
+export function saveStock(customerCode: string, name: string, allowed: string[], stockId?: string, writeUsers?: string[]) {
+  const scope = { customer_code: customerCode, allowed_user_ids: allowed, ...(writeUsers && { furniture_write_user_ids: writeUsers }) };
   return stockId
     ? callStock<ManagedStock>("setCustomerStockAccess", { ...scope, stock_id: stockId })
     : callStock<ManagedStock>("createCustomerStock", { ...scope, name });

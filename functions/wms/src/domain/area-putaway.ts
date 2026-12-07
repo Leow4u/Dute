@@ -1,3 +1,4 @@
+import { assertLegacyStockWritable } from "./furniture-legacy.js";
 import { createHash } from "node:crypto";
 
 import { FieldValue, type DocumentReference, type Firestore, type Transaction } from "firebase-admin/firestore";
@@ -240,6 +241,7 @@ export async function openAreaPutaway(db: Firestore, raw: unknown, actor: Operat
       return previous.get("result") as Row;
     }
     await assertInventoryOperationsEnabled(transaction, db);
+    await assertLegacyStockWritable(transaction, db, input.customer_code);
     const { saldos, saldo } = await readAreaBalance(transaction, db, input.customer_code, input.sku_code, input.location_id);
     const guardas = await readPutaways(transaction, db, input.customer_code, input.sku_code);
     const conta = contaDaArea({ locationId: input.location_id, skuCode: input.sku_code, saldos, guardas });

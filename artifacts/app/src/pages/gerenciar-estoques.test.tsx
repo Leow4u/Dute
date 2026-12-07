@@ -5,6 +5,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
+  furniture: false,
+  bill: vi.fn(),
   save: vi.fn(),
   config: vi.fn(),
   saveConfig: vi.fn(),
@@ -28,7 +30,26 @@ const api = vi.hoisted(() => ({
   ],
 }));
 vi.mock("@/lib/active-customer-context", () => ({
-  useActiveCustomer: () => ({ code: "BTG Pactual", active: { name: "BTG" } }),
+  useActiveCustomer: () => ({
+    code: "BTG Pactual",
+    active: {
+      name: "BTG",
+      profile: {
+        template: { key: api.furniture ? "mobiliario" : "uniformes" },
+        furnitureEnabled: api.furniture,
+        modules: ["wms", "financeiro"],
+      },
+    },
+  }),
+}));
+vi.mock("@/lib/furniture", () => ({
+  useFurniture: () => ({
+    data: { balances: [
+      { stock_id: "inst", sku: "mesa", quantity: 2, reserved: 1, blocked: 0 },
+      { stock_id: "inst", sku: "mesa", quantity: 3, reserved: 0, blocked: 1 },
+    ] },
+  }),
+  useFurnitureCommand: () => ({ mutateAsync: api.bill, isPending: false }),
 }));
 vi.mock("@/lib/wms/customer-stocks", () => ({
   useStockManagement: () => ({
@@ -46,6 +67,8 @@ let root: Root;
 let client: QueryClient;
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.furniture = false;
+  api.bill.mockReset().mockResolvedValue({});
   api.config
     .mockReset()
     .mockResolvedValue({ stock_id: "inst", enabled: false, operator_ids: [] });
@@ -87,7 +110,46 @@ function clickText(text: string) {
   });
 }
 
+async function openFurniture() {
+  api.furniture = true;
+  await act(async () => root.render(
+    <QueryClientProvider client={client}><GerenciarEstoques /></QueryClientProvider>,
+  ));
+}
+async function change(select: HTMLSelectElement, value: string) {
+  await act(async () => {
+    select.value = value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
 describe("gerenciar estoques do cliente ativo", () => {
+  it("exibe o saldo físico do mobiliário e salva consulta e solicitação no mesmo estoque cadastrado", async () => {
+    await openFurniture();
+    const open = document.querySelector<HTMLButtonElement>('button[aria-label^="Gerenciar acesso de INSTITUCIONAL"]')!;
+    expect(open.closest("li")?.textContent).toContain("1 item · 5 peças · 3 disponíveis");
+    await act(async () => open.click());
+    const permission = (name: string) => document.querySelector<HTMLSelectElement>(`select[aria-label="Acesso de ${name}"]`)!;
+    expect(permission("Ana").value).toBe("read");
+    expect(permission("Bia").value).toBe("none");
+    await change(permission("Bia"), "write");
+    await clickText("Salvar acessos");
+    expect(api.save).toHaveBeenCalledWith("BTG Pactual", "", ["ana", "bia"], "inst", ["bia"]);
+  });
+
+  it("concede faturamento individualmente e bloqueia quem só consulta parte dos estoques", async () => {
+    await openFurniture();
+    await clickText("Faturas consolidadas");
+    const user = document.querySelector<HTMLSelectElement>('[role="dialog"] select')!;
+    await change(user, "bia");
+    const allow = () => document.querySelector<HTMLInputElement>('[role="dialog"] input[type="checkbox"]')!;
+    expect(allow().disabled).toBe(true);
+    await change(user, "ana");
+    expect(allow().disabled).toBe(false);
+    await act(async () => allow().click());
+    await clickText("Salvar autorização");
+    expect(api.bill).toHaveBeenCalledWith({ action: "billing.grant", data: { uid: "ana", billing_consolidated: true } });
+  });
   it("cria com nome livre, começa sem acesso e envia somente as pessoas escolhidas", async () => {
     await clickText("Novo estoque");
     const input = document.querySelector<HTMLInputElement>("#stock-name")!;

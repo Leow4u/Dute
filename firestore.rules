@@ -214,7 +214,8 @@ service cloud.firestore {
     // campo, o portal segue ligado.
     function portalAtivoDe(customerCode) {
       return !exists(clientAccessDocDe(customerCode))
-        || get(clientAccessDocDe(customerCode)).data.get('portal_ativo', true) != false;
+        || (get(clientAccessDocDe(customerCode)).data.get('portal_ativo', true) != false
+          && get(clientAccessDocDe(customerCode)).data.get('furniture_enabled', false) != true);
     }
 
     function portalAtivo() {
@@ -395,6 +396,7 @@ service cloud.firestore {
           || (isSupport() && isSupportEventType(request.resource.data.type))
           || (
             isOwnCustomerCode(request.resource.data.customer_code)
+            && portalAtivo()
             && request.resource.data.type in ['portal.request_created', 'customer.message_sent']
           )
         );

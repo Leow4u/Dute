@@ -243,3 +243,30 @@ describe("o comprovante do cliente no Storage (parte 4.3c)", () => {
     await assertFails(ler("client-a", foto(DO_FINAL)));
   });
 });
+
+describe("fotos com acesso por estoque", () => {
+  it("a equipe publica a foto em um estoque existente e o cliente precisa da consulta autorizada do portal", async () => {
+    await semente("revisada");
+    const path = "furniture/ITAU/predial/photos/peca-visita-1.jpg";
+    await testEnvironment.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "client_access/ITAU/stocks/predial"), { name: "Predial" });
+    });
+    await assertSucceeds(storage("wms-a").ref(path).put(JPEG, { contentType: "image/jpeg" }).then(snapshot => snapshot));
+    await assertFails(storage("client-a").ref(path).getMetadata());
+    await assertFails(storage("client-a").ref(path).getDownloadURL());
+    await assertFails(storage("wms-a").ref("furniture/ITAU/inexistente/photos/peca.jpg").put(JPEG, { contentType: "image/jpeg" }).then(snapshot => snapshot));
+  });
+
+  it("os anexos antigos de uma OS não ficam disponíveis ao cliente depois do corte", async () => {
+    const nome = "ft_c000000000000001.jpg";
+    await semente("em_execucao");
+    await assertSucceeds(subir("campo-a", nome));
+    await semente("revisada", { conclusao: { arquivos_do_final: [nome] } });
+    const file = storage("client-a").ref(`os/${OS}/fotos/${nome}`);
+    await assertSucceeds(file.getMetadata());
+    await testEnvironment.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "users/client-a"), { furniture_restricted: true }, { merge: true });
+    });
+    await assertFails(file.getMetadata());
+  });
+});

@@ -3,6 +3,7 @@ import { requestFreightFields, requestFreightIssue } from "./request-freight-fie
 import { assertFreightCancellationOpen } from "./order-freight.js";
 import { createLocalShipment, replenishmentRef } from "./local-replenishment-shipping.js";
 import { assertStockAccess, DEFAULT_STOCK_ID, readCustomerStock, stockIdOf } from "./customer-stocks.js";
+import { assertLegacyStockWritable } from "./furniture-legacy.js";
 import { createHash, randomUUID } from "node:crypto";
 import {
   commitRequestNumber,
@@ -1268,6 +1269,7 @@ export async function refreshClientInventorySplitTransaction(
     const customerCode = text(data.customer_code);
     const skuCode = text(data.sku_code);
     if (!customerCode || !skuCode) return "same";
+    await assertLegacyStockWritable(transaction, db, customerCode);
     const rows = await readRows(
       transaction,
       skuBalancesQuery(db, customerCode, skuCode),
@@ -1526,6 +1528,7 @@ export async function createInventoryMovementTransaction(
   const operationRef = db.collection(collections.operations).doc(operationId);
 
   return db.runTransaction(async (transaction) => {
+    await assertLegacyStockWritable(transaction, db, customerCode);
     const operationSnapshot = await transaction.get(operationRef);
     const previous = operationResult<Record<string, unknown>>(
       operationSnapshot,
@@ -1791,6 +1794,7 @@ export async function createOpeningInventorySessionTransaction(
     .doc(sessionId);
 
   return db.runTransaction(async (transaction) => {
+    await assertLegacyStockWritable(transaction, db, customerCode);
     const [operationSnapshot, sessionSnapshot] = await Promise.all([
       transaction.get(operationRef),
       transaction.get(sessionRef),
@@ -1943,6 +1947,7 @@ export async function completeOpeningInventorySessionTransaction(
     .doc(sessionId);
 
   return db.runTransaction(async (transaction) => {
+    await assertLegacyStockWritable(transaction, db, customerCode);
     const [operationSnapshot, sessionSnapshot] = await Promise.all([
       transaction.get(operationRef),
       transaction.get(sessionRef),
@@ -2149,6 +2154,7 @@ export async function recordCycleCountTransaction(
   const operationRef = db.collection(collections.operations).doc(operationId);
 
   return db.runTransaction(async (transaction) => {
+    await assertLegacyStockWritable(transaction, db, customerCode);
     const operationSnapshot = await transaction.get(operationRef);
     const previous = operationResult<Record<string, unknown>>(
       operationSnapshot,
@@ -3269,6 +3275,7 @@ export async function moveOpeningInventoryLineTransaction(
   const targetBoxRef = db.collection("warehouse_boxes").doc(targetBoxCode);
 
   return db.runTransaction(async (transaction) => {
+    await assertLegacyStockWritable(transaction, db, customerCode);
     const [receipt, sessionSnapshot, lineSnapshot, targetBoxSnapshot] = await Promise.all([
       transaction.get(operationRef), transaction.get(sessionRef),
       transaction.get(lineRef), transaction.get(targetBoxRef),
@@ -3478,6 +3485,7 @@ export async function removeOpeningInventoryLineTransaction(
     .doc(openingLineId);
 
   return db.runTransaction(async (transaction) => {
+    await assertLegacyStockWritable(transaction, db, customerCode);
     const [operationSnapshot, sessionSnapshot, lineSnapshot] =
       await Promise.all([
         transaction.get(operationRef),
@@ -3897,6 +3905,7 @@ export async function createReturnReceiptTransaction(
   );
 
   return db.runTransaction(async (transaction) => {
+    await assertLegacyStockWritable(transaction, db, customerCode);
     const stock = await readCustomerStock(transaction, db, customerCode, input.stock_id);
     const stockFields = { stock_id: stock.stock_id, stock_name: stock.name };
     if (normalizedItems.some(item => item.stock_id !== undefined && item.stock_id !== stock.stock_id)) {
@@ -4152,6 +4161,7 @@ export async function setReturnDispositionTransaction(
     );
 
     const customerCode = text(item.customer_code);
+    await assertLegacyStockWritable(transaction, db, customerCode);
     const stockId = stockIdOf(item);
     const skuCode = text(item.sku_code);
     if (stockIdOf(returnSnapshot.data()) !== stockId) throw new HttpsError("failed-precondition", "O item pertence a outro estoque.");
@@ -4773,6 +4783,7 @@ export async function createCustomerRequestInTransaction(
   const description = input.description ?? "";
   const eventId = operationEventId(operationId, "request_created");
 
+  await assertLegacyStockWritable(transaction, db, input.customer_code);
   const stock = actor.role === "cliente"
     ? await assertStockAccess(transaction, db, { ...actor, uid: actor.stockAccessUid ?? actor.uid }, input.customer_code, input.stock_id)
     : await readCustomerStock(transaction, db, input.customer_code, input.stock_id);
@@ -5179,6 +5190,7 @@ export async function createInboundReceiptTransaction(
   const occurredAt = input.received_at || new Date().toISOString();
 
   return db.runTransaction(async (transaction) => {
+    await assertLegacyStockWritable(transaction, db, input.customer_code);
     const operationSnapshot = await transaction.get(operationRef);
     const previous = operationResult<Record<string, unknown>>(
       operationSnapshot,
@@ -5743,6 +5755,7 @@ export async function updateInboundReceiptConferenceTransaction(
       throw new HttpsError("not-found", "Recebimento não encontrado.");
     }
     const receipt = asRecord(receiptSnapshot.data());
+    await assertLegacyStockWritable(transaction, db, receipt.customer_code);
     const currentStatus = text(receipt.status || "created").toLowerCase();
     if (input.expected_status && currentStatus !== input.expected_status) {
       throw new HttpsError(
@@ -6152,6 +6165,7 @@ export async function decideCustomerRequestTransaction(
     if (!requestSnapshot.exists) throw new HttpsError("not-found", "Solicitação não encontrada.");
     const request = asRecord(requestSnapshot.data());
     const customerCode = text(request.customer_code) || LEGACY_CUSTOMER_CODE;
+    await assertLegacyStockWritable(transaction, db, customerCode);
     const stock = actor.role === "cliente"
       ? await assertStockAccess(transaction, db, actor, customerCode, stockIdOf(request))
       : await readCustomerStock(transaction, db, customerCode, stockIdOf(request));
@@ -7214,6 +7228,8 @@ export async function cancelWarehouseOrderTransaction(
       throw new HttpsError("not-found", "Pedido não encontrado.");
     }
     const order = asRecord(orderSnapshot.data());
+    const customerCode = text(order.customer_code) || LEGACY_CUSTOMER_CODE;
+    await assertLegacyStockWritable(transaction, db, customerCode);
     const statusBefore = text(order.status).toUpperCase();
     const orderNumber = text(order.order_number || order.num_pedido) || orderId;
     if (pedidoJaCancelado(statusBefore)) {
@@ -7225,7 +7241,6 @@ export async function cancelWarehouseOrderTransaction(
     if (problem) throw new HttpsError("failed-precondition", problem);
     await assertFreightCancellationOpen(transaction, db, orderId, order);
 
-    const customerCode = text(order.customer_code) || LEGACY_CUSTOMER_CODE;
     if (order.event_edition_id && stockIdOf(order) !== DEFAULT_STOCK_ID) throw new HttpsError("failed-precondition", "O pedido de um evento usa o estoque original.");
     // O pedido de um evento (eventos, parte 7): a edição, lida antes de
     // qualquer escrita; o gancho a cancela mais abaixo.
@@ -7904,6 +7919,7 @@ export async function advanceWarehouseTaskTransaction(
         : text(row.data.location_id || task.location_id || task.receiving_location) ||
           "RECEBIMENTO";
     const customerCode = text(task.customer_code) || LEGACY_CUSTOMER_CODE;
+    await assertLegacyStockWritable(transaction, db, customerCode);
     const stockFields = { stock_id: stockIdOf(task), ...(text(task.stock_name) && { stock_name: text(task.stock_name) }) };
     const orderId = text(task.order_id);
     const requestId = text(task.customer_request_id);
@@ -10449,6 +10465,7 @@ export async function addCatalogPhotosTransaction(
     .doc(clientScopedInventoryId(customerCode, skuCode));
 
   return db.runTransaction(async (transaction) => {
+    await assertLegacyStockWritable(transaction, db, customerCode);
     const previous = operationResult<Record<string, unknown>>(
       await transaction.get(operationRef),
       inputHash,

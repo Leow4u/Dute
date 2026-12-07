@@ -1,3 +1,4 @@
+import { assertLegacyStockWritable } from "./furniture-legacy.js";
 import { createHash } from "node:crypto";
 import {
   FieldValue,
@@ -367,6 +368,7 @@ export async function mutateLocalDepot(
           request_number?: string;
         };
       }
+      await assertLegacyStockWritable(tx, db, scope.customer_code);
       if (kind === "issue") await assertInventoryOperationsEnabled(tx, db);
       const catalog = await Promise.all(
         items.map((line) => findCatalogItem(tx, db, scope, line.sku_code)),

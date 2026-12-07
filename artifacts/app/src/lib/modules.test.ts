@@ -69,6 +69,7 @@ const ROUTE_ACCESS: Array<[string, ProfileRole[]]> = [
   ["/estoque/contagem/prateleira", ["owner", "admin", "interno", "wms", "suporte"]],
   // A tela da abertura e da cíclica (as abas), com os papéis da Contagem: a entrada manda para cá (18/11/2026).
   ["/wms/contagem/abertura", ["owner", "admin", "interno", "wms"]],
+  ["/estoque/mobiliario", ["owner", "admin", "interno", "wms", "suporte"]],
   // O alerta do item parado: só a coordenação decide (parte 5.4e).
   ["/estoque/alertas", ["owner", "admin", "interno"]],
   ["/estoque/mapa", ["owner", "admin", "interno", "wms", "suporte"]],
@@ -118,6 +119,8 @@ const ROUTE_ACCESS: Array<[string, ProfileRole[]]> = [
   ["/portal/recebimentos-locais", ["cliente"]],
   ["/portal/reposicoes", ["cliente"]],
   ["/estoque/reposicoes", ["owner", "admin", "interno", "wms", "suporte"]],
+  ["/portal/obras", ["cliente"]],
+  ["/portal/servicos-estoque", ["cliente"]],
   ["/portal/eventos", ["cliente"]],
   ["/portal/eventos/novo", ["cliente"]],
   ["/portal/eventos/edicao", ["cliente"]],

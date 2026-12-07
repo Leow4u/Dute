@@ -1,5 +1,6 @@
 import { normalizeBarcode, scanCodeCandidates } from "./catalog-codes.js";
 import { stockIdOf } from "./customer-stocks.js";
+import { assertLegacyStockWritable } from "./furniture-legacy.js";
 import { createHash } from "node:crypto";
 
 import { FieldValue, type DocumentReference, type DocumentSnapshot, type Firestore, type Transaction } from "firebase-admin/firestore";
@@ -542,6 +543,7 @@ export async function startInboundBox(db: Firestore, raw: unknown, actor: Operat
     await assertInventoryOperationsEnabled(transaction, db);
     const receipt = await readReceipt(transaction, db, input.receipt_id);
     const owner = assertReceiptTakesBoxes(receipt, input.customer_code);
+    await assertLegacyStockWritable(transaction, db, owner);
     const volumes = await transaction.get(receiptVolumeQuery(db, input.receipt_id));
     const aliases = input.supplier_box_code ? scanCodeCandidates(input.supplier_box_code) : [];
     const scan = aliases.at(-1);
@@ -674,6 +676,7 @@ async function writeInboundBoxLine(db: Firestore, input: z.output<typeof SaveInb
     await assertInventoryOperationsEnabled(transaction, db);
     const receipt = await readReceipt(transaction, db, input.receipt_id);
     const owner = assertReceiptTakesBoxes(receipt, input.customer_code);
+    await assertLegacyStockWritable(transaction, db, owner);
     const { ref: boxRef, box } = await readBox(transaction, db, input.box_code, input.receipt_id, owner);
     requireStatus(box, input.box_code, "counting");
     await assertVolumesArrived(transaction, db, input.receipt_id, box);
@@ -800,6 +803,7 @@ export async function setInboundBoxState(db: Firestore, raw: unknown, actor: Ope
     await assertInventoryOperationsEnabled(transaction, db);
     const receipt = await readReceipt(transaction, db, input.receipt_id);
     const owner = assertReceiptTakesBoxes(receipt, input.customer_code);
+    await assertLegacyStockWritable(transaction, db, owner);
     const { ref: boxRef, box } = await readBox(transaction, db, input.box_code, input.receipt_id, owner);
     const receiptNumber = text(receipt.receipt_number) || input.receipt_id;
     const nextRevision = input.expected_revision + 1;
@@ -982,6 +986,7 @@ export async function refuseInboundBoxPosition(db: Firestore, raw: unknown, acto
     await assertInventoryOperationsEnabled(transaction, db);
     const receipt = await readReceipt(transaction, db, input.receipt_id);
     const owner = assertReceiptTakesBoxes(receipt, input.customer_code, "destination");
+    await assertLegacyStockWritable(transaction, db, owner);
     const { ref: boxRef, box } = await readBox(transaction, db, input.box_code, input.receipt_id, owner);
     requireStatus(box, input.box_code, "reviewed");
     revision(box, input.expected_revision);
@@ -1038,6 +1043,7 @@ export async function confirmInboundBoxDestination(db: Firestore, raw: unknown, 
     await assertInventoryOperationsEnabled(transaction, db);
     const receipt = await readReceipt(transaction, db, input.receipt_id);
     const owner = assertReceiptTakesBoxes(receipt, input.customer_code, "destination");
+    await assertLegacyStockWritable(transaction, db, owner);
     const { ref: boxRef, box } = await readBox(transaction, db, input.box_code, input.receipt_id, owner);
     requireStatus(box, input.box_code, "reviewed");
     revision(box, input.expected_revision);
@@ -1185,6 +1191,7 @@ export async function removeInboundBox(db: Firestore, raw: unknown, actor: Opera
     await assertInventoryOperationsEnabled(transaction, db);
     const receipt = await readReceipt(transaction, db, input.receipt_id);
     const owner = assertReceiptTakesBoxes(receipt, input.customer_code);
+    await assertLegacyStockWritable(transaction, db, owner);
     const { ref: boxRef, box } = await readBox(transaction, db, input.box_code, input.receipt_id, owner);
     const status = text(box.status);
     if (status !== "counting" && status !== "reviewed") requireStatus(box, input.box_code, "counting");
@@ -1244,6 +1251,7 @@ export async function markInboundBoxShortage(db: Firestore, raw: unknown, actor:
     await assertInventoryOperationsEnabled(transaction, db);
     const receipt = await readReceipt(transaction, db, input.receipt_id);
     const owner = assertReceiptTakesBoxes(receipt, input.customer_code);
+    await assertLegacyStockWritable(transaction, db, owner);
     const itemSnapshot = await transaction.get(itemRef);
     if (!itemSnapshot.exists) throw new HttpsError("not-found", "Linha da chegada não encontrada.");
     const item = itemSnapshot.data() ?? {};
@@ -1422,6 +1430,7 @@ export async function storeInboundBox(db: Firestore, raw: unknown, actor: Operat
     await assertInventoryOperationsEnabled(transaction, db);
     const receipt = await readReceipt(transaction, db, input.receipt_id);
     const owner = assertReceiptStoresBoxes(receipt, input.customer_code, input.box_code);
+    await assertLegacyStockWritable(transaction, db, owner);
     const { ref: boxRef, box } = await readBox(transaction, db, input.box_code, input.receipt_id, owner);
     const status = text(box.status);
     if (status === "stored") {
@@ -1770,6 +1779,7 @@ export async function refuseInboundBoxShelf(db: Firestore, raw: unknown, actor: 
     await assertInventoryOperationsEnabled(transaction, db);
     const receipt = await readReceipt(transaction, db, input.receipt_id);
     const owner = assertReceiptTakesBoxes(receipt, input.customer_code, "destination");
+    await assertLegacyStockWritable(transaction, db, owner);
     const { ref: boxRef, box } = await readBox(transaction, db, input.box_code, input.receipt_id, owner);
     const reserved = text(box.destination_location_id || box.location_id).toUpperCase();
     if (text(box.status) !== "committing" || !reserved) {

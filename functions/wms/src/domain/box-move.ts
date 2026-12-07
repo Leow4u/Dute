@@ -1,3 +1,4 @@
+import { assertLegacyStockWritable } from "./furniture-legacy.js";
 import { createHash } from "node:crypto";
 
 import { FieldValue, type DocumentReference, type Firestore, type Transaction } from "firebase-admin/firestore";
@@ -357,6 +358,7 @@ export async function moveWarehouseBoxTransaction(db: Firestore, input: EntradaD
       return previous.get("result") as ResultadoDoMover;
     }
     await assertInventoryOperationsEnabled(transaction, db);
+    await assertLegacyStockWritable(transaction, db, customerCode);
     const movedAt = new Date().toISOString();
 
     // A caixa: do cliente, guardada e onde a tela a viu.

@@ -310,7 +310,7 @@ const TEXTOS_DA_GALERIA = [
   "BT", "BTG", "BTG Pactual", "Portal ativo", "Uniformes e materiais", "btg", "prateleiras · Ruas A e B", "no portal",
   "sigla do SKU", "Armazenagem", "Financeiro", "4 prateleiras · 2 no portal",
   // Itaú, sem sigla nem zona
-  "IU", "Itaú Unibanco", "ITAU", "Mobiliário", "Em construção", "—", "zona a definir", "A definir", "Operação",
+  "IU", "Itaú Unibanco", "ITAU", "Mobiliário", "—", "zona a definir", "A definir", "Operação",
   "Zona a definir · 0 no portal · sigla a definir",
 ];
 
@@ -318,7 +318,7 @@ const UNIFORMES = operationTemplate("uniformes")!;
 const INSUMOS = operationTemplate("insumos")!;
 const TEXTOS_DO_NOVO_CLIENTE = [
   "Novo cliente", "Nome exibido", "Código operacional", "Sigla do SKU", "SKU gerado: SIGLA-000001", "SKU gerado: BTG-000001",
-  "Modelo de operação", "Uniformes e materiais", "Mobiliário (em construção)", "Insumos internos (em construção)",
+  "Modelo de operação", "Uniformes e materiais", "Mobiliário", "Insumos internos (em construção)",
   "Portal do cliente", "Ativo", "Sem portal", "Módulos contratados", "Armazenagem", "Operação", "Financeiro",
   "Pacote de código do cliente", "Nenhum", "lib/operations/packs/btg.ts",
   "Razão social", "CNPJ", "Contato principal", "E-mail do contato", "Observações internas",
@@ -342,7 +342,7 @@ describe("Configurações › Clientes, a galeria", () => {
     }
     expect(btg!.querySelectorAll("dd")[0]!.textContent).toBe("4");
     expect(btg!.querySelectorAll("dd")[1]!.textContent).toBe("2");
-    for (const texto of ["ITAU", "Sem portal", "Mobiliário", "Em construção", "zona a definir", "A definir", "Operação"]) {
+    for (const texto of ["ITAU", "Sem portal", "Mobiliário", "zona a definir", "A definir", "Operação"]) {
       expect(itau!.textContent).toContain(texto);
     }
     const filtros = [...container.querySelectorAll('[aria-label="Filtrar clientes"] button')].map((button) => button.textContent);
@@ -547,7 +547,7 @@ describe("Configurações › Clientes, a página do cliente", () => {
       "Operação", "Modelo de operação", "Uniformes e materiais", "Sigla do SKU", "Módulos contratados", "Armazenagem", "Operação",
       "Financeiro", "Cancelar", "Salvar", "Salvando…", "Conferir",
       // As opções do seletor do modelo (o <select> que o Radix guarda para o formulário).
-      "Mobiliário (em construção)", "Insumos internos (em construção)",
+      "Mobiliário", "Insumos internos (em construção)",
     ])).toEqual([]);
     expect(await violacoesDeAcessibilidade(document.body.innerHTML)).toEqual([]);
     await preencher("operacao-sigla", "btgp");

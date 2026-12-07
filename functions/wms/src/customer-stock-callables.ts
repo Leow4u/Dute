@@ -8,7 +8,7 @@ import {
   type StockActor,
 } from "./domain/customer-stocks.js";
 
-type Input = { customer_code?: string; name?: string; stock_id?: string; allowed_user_ids?: string[] };
+type Input = { customer_code?: string; name?: string; stock_id?: string; allowed_user_ids?: string[]; furniture_write_user_ids?: string[] };
 
 export function customerStockHandlers<P extends StockActor>(
   db: Firestore,

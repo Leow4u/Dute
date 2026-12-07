@@ -10,12 +10,14 @@ import { ConteudoEmTroca, useListaComFiltro, useListaEmTroca } from "@/lib/carre
 import { useContagemLembrada } from "@/lib/carregando/contagem-lembrada";
 import { useEspera } from "@/lib/carregando/use-espera";
 import { cn } from "@/lib/utils";
+import { Link } from "wouter";
+import { useActiveCustomer } from "@/lib/active-customer-context";
 import { Badge } from "@/components/ui/badge";
 import { Boxes, CheckCircle2, ClipboardList, PackageCheck, Truck } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { stockDisplayName } from "@/lib/wms/stock-scope";
+import { stockDisplayName, stockHref } from "@/lib/wms/stock-scope";
 import {
   formatStockNumber,
   StockFilterChip,
@@ -258,6 +260,7 @@ export default function Orders() {
 }
 
 function OrderStatusUpdater({ order }: { order: any }) {
+  const { setCode } = useActiveCustomer();
   const updateOrder = useUpdateOrder();
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -281,6 +284,10 @@ function OrderStatusUpdater({ order }: { order: any }) {
       }
     );
   };
+
+  if (order.source === "furniture_shipment") {
+    return <Link href={stockHref("/pedidos", order.customer_code, order.stock_id ?? order.furniture_stock_id ?? "")} className="text-primary-texto underline" onClick={() => setCode(order.customer_code)}>Abrir retirada</Link>;
+  }
 
   return (
     <Select value={order.status} onValueChange={handleStatusChange}>

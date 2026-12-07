@@ -89,6 +89,13 @@ describe("rotas de faturamento", () => {
     }
   });
 
+  it("a tarifa de viagem segue a área de faturamento do cliente escolhido na tela", async () => {
+    const path = "/api/billing/price-list";
+    const body = { item: "Viagem", auto_source: "mobiliario_viagem", lpu_item_id: "transporte", customer_code: "Outra conta" };
+    const payload = await functionRoute(path, "POST")?.payload(path, daTela("Itaú", body));
+    expect(payload).toMatchObject({ resource: "billing_price_list", action: "create", data: { ...body, customer_code: "Itaú" } });
+  });
+
   it("sem o cliente da tela, nada sai", async () => {
     for (const [pathname, method] of [
       ["/api/billing/periods/2026-09", "GET"],
