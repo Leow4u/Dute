@@ -239,7 +239,7 @@ async function assertAvailableDepotDestination(
     throw new HttpsError("failed-precondition", "O depósito de destino possui histórico ou políticas de reposição próprios.");
   }
   if (supportsLocalShopMirror(customer, destination)) {
-    throw new HttpsError("failed-precondition", "O STORE do BTG administra a conexão da loja e deve permanecer como origem.");
+    throw new HttpsError("failed-precondition", "Este estoque administra a conexão da loja e deve permanecer como origem.");
   }
   const integrations = localStockRef(db, customer, destination).collection("local_integrations");
   const [connected, oauth] = await Promise.all([
