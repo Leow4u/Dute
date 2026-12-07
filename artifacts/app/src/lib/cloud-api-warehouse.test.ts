@@ -850,3 +850,23 @@ describe("as linhas das tarefas da fila chegam inteiras", () => {
   });
 
 });
+
+describe("leitura estreita do Receber", () => {
+  it("na abertura não lê picking, packing, expedição, SKUs nem saldos", async () => {
+    const lidas: string[] = [];
+    readDocs.mockImplementation(async (alvo: { target?: { path?: string }; path?: string }) => {
+      lidas.push(alvo.target?.path ?? alvo.path ?? "");
+      return { docs: [] };
+    });
+
+    const resposta = await window.fetch("/api/warehouse/receber");
+    expect(resposta.status).toBe(200);
+    const corpo = await resposta.json();
+    expect(corpo.queues.receiving).toBeDefined();
+    expect(corpo.queues.putaway).toBeDefined();
+    expect(lidas).toEqual(expect.arrayContaining(["inbound_receipts", "putaway_tasks", "ai_agent_inbox", "quality_exceptions"]));
+    for (const colecao of ["pick_tasks", "pack_tasks", "shipments", "skus", "stock_balances", "pick_lines", "order_items", "stock_reservations"]) {
+      expect(lidas, colecao).not.toContain(colecao);
+    }
+  });
+});

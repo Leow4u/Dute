@@ -223,7 +223,8 @@ import { RealtimeSyncBridge } from "./lib/realtime-sync";
 import { layoutDaRota, type LayoutDaRota } from "./lib/ambientes";
 import { LEGACY_SETTINGS_REDIRECTS } from "./lib/settings-nav";
 import { nomeDaTela } from "./lib/document-title";
-import { abreATela, agendarGuardaDasTelas, telasDoPapel } from "./lib/telas-no-aparelho";
+import { fecharAbertura } from "./lib/abertura";
+import { abreATela, agendarGuardaDasTelas, precarregarTela, telasDoPapel } from "./lib/telas-no-aparelho";
 import { canDecideRequests } from "./lib/permissions";
 import { orderApprovalRequestsQuery } from "./lib/warehouse-ops/order-approval-requests";
 
@@ -323,8 +324,9 @@ export function RoleGate({
     return <Redirect to="/" />;
   }
   if (role === "cliente") {
-    // Espera a primeira leitura do perfil para não abrir a tela e tirar em
-    // seguida.
+    // O esqueleto já está na tela e o arquivo da rota já baixa. Esta espera
+    // só segura o conteúdo: sem o perfil, a tela que o contrato não tem
+    // apareceria e sairia em seguida.
     if (operation.isLoading) return <CarregandoTela titulo={titulo} />;
     // O cliente arquivado ou "Sem portal" (pergunta 69): a pessoa vê só a
     // tela do portal desligado, com Sair.
@@ -606,7 +608,7 @@ const PROTECTED_ROUTES: ProtectedRouteConfig[] = [
   ]),
 ];
 
-function ProtectedRoute({
+export function ProtectedRoute({
   component: Component,
   appRoles,
   profileRoles,
@@ -615,15 +617,24 @@ function ProtectedRoute({
 }: ProtectedRouteConfig) {
   const { user, isLoaded } = useAppUser();
   const titulo = nomeDaTela(rest.path);
+  // A rota já existe: o layout e a tela começam a baixar junto com a sessão
+  // e, no portal, com /api/client/profile. Quem não pode ver a tela não a vê.
+  precarregarTela(Layout);
+  precarregarTela(Component);
+  useEffect(() => {
+    fecharAbertura();
+  }, []);
 
   return (
     <Route {...rest}>
-      {(params) => {
-        if (!isLoaded) return <CarregandoTela titulo={titulo} />;
-        if (!user) return <Redirect to="/sign-in" />;
-        return (
-          <RoleGate appRoles={appRoles} profileRoles={profileRoles} path={rest.path}>
-            <Suspense fallback={<CarregandoTela titulo={titulo} />}>
+      {(params) => (
+        <Suspense fallback={<CarregandoTela titulo={titulo} />}>
+          {!isLoaded ? (
+            <CarregandoTela titulo={titulo} />
+          ) : !user ? (
+            <Redirect to="/sign-in" />
+          ) : (
+            <RoleGate appRoles={appRoles} profileRoles={profileRoles} path={rest.path}>
               <Layout>
                 <ChunkErrorBoundary titulo={titulo}>
                   <Suspense fallback={<CarregandoTela titulo={titulo} />}>
@@ -633,10 +644,10 @@ function ProtectedRoute({
                   </Suspense>
                 </ChunkErrorBoundary>
               </Layout>
-            </Suspense>
-          </RoleGate>
-        );
-      }}
+            </RoleGate>
+          )}
+        </Suspense>
+      )}
     </Route>
   );
 }

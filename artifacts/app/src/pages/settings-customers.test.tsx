@@ -144,6 +144,14 @@ function link(texto: string, scope: ParentNode = container) {
   return [...scope.querySelectorAll<HTMLAnchorElement>("a")].find((item) => item.textContent?.trim() === texto);
 }
 
+async function marcarModulo(rotulo: string) {
+  const label = [...dialogo().querySelectorAll("label")].find((item) => item.textContent?.trim() === rotulo);
+  expect(label, rotulo).toBeTruthy();
+  const caixa = label!.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  expect(caixa, rotulo).toBeTruthy();
+  await act(async () => caixa!.click());
+}
+
 async function preencher(id: string, value: string) {
   await act(async () => {
     const input = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement;
@@ -513,6 +521,7 @@ describe("Configurações › Clientes, a galeria", () => {
     await tocar("Novo cliente");
     await preencher("c-name", "Empresa Exemplo");
     await preencher("c-code", "EXEMPLO");
+    await marcarModulo("Operação");
     const fiscal = detalhesDoCadastro("Dados fiscais, contato e observações");
     await act(async () => fiscal.summary.click());
     await preencher("c-email", "contato-invalido");
@@ -537,6 +546,7 @@ describe("Configurações › Clientes, a galeria", () => {
     const posts = chamadas.filter((chamada) => chamada.method === "POST");
     expect(posts).toHaveLength(1);
     expect(posts[0]!.body).toMatchObject({ name: "Empresa Exemplo", code: "EXEMPLO", primary_contact_email: "contato@example.org", notes: "Receber em dias úteis." });
+    expect(posts[0]!.body).not.toHaveProperty("sku_prefix");
   });
 
   it("'Novo cliente' exige um módulo e grava a seleção corrigida sem perder o modelo", async () => {
@@ -551,9 +561,7 @@ describe("Configurações › Clientes, a galeria", () => {
     expect(grupo).toBeTruthy();
     const modulos = [...grupo.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
     expect(modulos.map((campo) => campo.closest("label")?.textContent)).toEqual(["Armazenagem", "Operação", "Financeiro"]);
-    for (const marcadoInicialmente of modulos.filter((campo) => campo.checked)) {
-      await act(async () => marcadoInicialmente.click());
-    }
+    expect(modulos.filter((campo) => campo.checked)).toHaveLength(0);
     await tocar("Criar cliente", dialogo());
     await esperar(() => expect(dialogo().querySelector('[role="alert"]')?.textContent).toContain("Marque ao menos um módulo contratado."));
     expect(grupo.contains(document.activeElement)).toBe(true);
@@ -576,6 +584,8 @@ describe("Configurações › Clientes, a galeria", () => {
     await preencher("c-name", "Banco Inter");
     await preencher("c-code", "INTER");
     expect((document.getElementById("c-prefix") as HTMLInputElement).value).toBe("BANCO");
+    await marcarModulo("Armazenagem");
+    await marcarModulo("Financeiro");
     await tocar("Criar cliente");
     await esperar(() => expect(container.querySelector("h1#cliente-titulo")?.textContent).toContain("Banco Inter"));
     const criacao = chamadas.find((chamada) => chamada.method === "POST")!;
@@ -589,6 +599,8 @@ describe("Configurações › Clientes, a galeria", () => {
     await tocar("Novo cliente");
     await preencher("c-name", "Banco Inter");
     await preencher("c-code", "INTER");
+    await marcarModulo("Armazenagem");
+    await marcarModulo("Financeiro");
     await tocar("Criar cliente");
     await esperar(() => {
       expect(criacaoPresa).toHaveLength(1);

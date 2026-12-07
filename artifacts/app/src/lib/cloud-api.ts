@@ -1727,22 +1727,26 @@ export function isOpenQualityException(exception: { status?: unknown }): boolean
   return OPEN_QUALITY_EXCEPTION_STATUSES.has(String(exception.status ?? "open"));
 }
 
-async function getWarehouseOps(ordersOnly = false) {
+async function getWarehouseOps(view: "full" | "orders" | "receber" = "full") {
+  const ordersOnly = view === "orders";
+  const receivingOnly = view === "receber";
+  const full = view === "full";
   const [
     skus, movements, orders, savedLocations, savedBalances, inboundReceipts, putawayTasks,
     qualityExceptions, pickTasks, packTasks, shipments, inbox,
   ] = await Promise.all([
-    ordersOnly ? [] : readLimited(collectionNames.skus, CATALOG_READ_CAP),
-    ordersOnly ? [] : readLimited(collectionNames.movements, RECENT_MOVEMENTS_CAP, "data", "desc"),
-    readLimited(collectionNames.orders, OPS_TASK_READ_CAP, "data_solic", "desc"),
-    ordersOnly ? [] : readLimited(collectionNames.locations, CATALOG_READ_CAP),
-    ordersOnly ? [] : readLimited(collectionNames.stockBalances, CATALOG_READ_CAP),
+    full ? readLimited(collectionNames.skus, CATALOG_READ_CAP) : [],
+    full ? readLimited(collectionNames.movements, RECENT_MOVEMENTS_CAP, "data", "desc") : [],
+    receivingOnly ? [] : readLimited(collectionNames.orders, OPS_TASK_READ_CAP, "data_solic", "desc"),
+    full ? readLimited(collectionNames.locations, CATALOG_READ_CAP) : [],
+    full ? readLimited(collectionNames.stockBalances, CATALOG_READ_CAP) : [],
     ordersOnly ? [] : readLimited(collectionNames.inboundReceipts, OPS_TASK_READ_CAP, "created_at", "desc"),
     ordersOnly ? [] : readLimited(collectionNames.putawayTasks, OPS_TASK_READ_CAP, "updated_at", "desc"),
     readLimited(collectionNames.qualityExceptions, OPS_TASK_READ_CAP, "created_at", "desc"),
-    readLimited(collectionNames.pickTasks, OPS_TASK_READ_CAP, "updated_at", "desc"),
-    readLimited(collectionNames.packTasks, OPS_TASK_READ_CAP, "updated_at", "desc"),
-    readLimited(collectionNames.shipments, OPS_TASK_READ_CAP, "updated_at", "desc"),
+    receivingOnly ? [] : readLimited(collectionNames.pickTasks, OPS_TASK_READ_CAP, "updated_at", "desc"),
+    receivingOnly ? [] : readLimited(collectionNames.packTasks, OPS_TASK_READ_CAP, "updated_at", "desc"),
+    receivingOnly ? [] : readLimited(collectionNames.shipments, OPS_TASK_READ_CAP, "updated_at", "desc"),
+    // A ficha da chegada mostra o aviso desta caixa (alerts da resposta).
     readLimited(collectionNames.agentInbox, 100, "created_at", "desc"),
   ]);
 
@@ -1883,9 +1887,9 @@ async function getWarehouseOps(ordersOnly = false) {
   ];
   const [inboundItems, pickLines, orderItems, stockReservations, receiptBoxes] = await Promise.all([
     readWhereIn(collectionNames.inboundItems, "receipt_id", idsOf(queued.receiving)),
-    readWhereIn(collectionNames.pickLines, "pick_task_id", idsOf(queued.picking)),
-    readWhereIn(collectionNames.orderItems, "order_id", orderIdsOf([...queued.picking, ...queued.packing])),
-    readWhereIn(collectionNames.stockReservations, "order_id", orderIdsOf(queued.picking)),
+    receivingOnly ? [] : readWhereIn(collectionNames.pickLines, "pick_task_id", idsOf(queued.picking)),
+    receivingOnly ? [] : readWhereIn(collectionNames.orderItems, "order_id", orderIdsOf([...queued.picking, ...queued.packing])),
+    receivingOnly ? [] : readWhereIn(collectionNames.stockReservations, "order_id", orderIdsOf(queued.picking)),
     readWhereIn(collectionNames.warehouseBoxes, "receipt_id", chegadasComCaixas),
   ]);
   const inboundItemsByReceipt = groupByField(inboundItems, "receipt_id");
@@ -2865,10 +2869,16 @@ async function route(
     );
   }
   if (pathname === "/api/warehouse/ops" && method === "GET") {
-    return json(await getWarehouseOps(searchParams.get("view") === "orders"));
+    return json(await getWarehouseOps(searchParams.get("view") === "orders" ? "orders" : "full"));
   }
   if (pathname === "/api/stock-balances" && method === "GET" && searchParams.get("view") === "approval") {
     return json({ items: await readApprovalBalances(searchParams), has_more: false });
+  }
+  // A primeira pintura do Receber: chegadas, guardas, a divergência e o
+  // aviso da caixa do agente. Os avisos de envio continuam em
+  // /api/customer-requests. Pedidos usa sua própria projeção.
+  if (pathname === "/api/warehouse/receber" && method === "GET") {
+    return json(await getWarehouseOps("receber"));
   }
 
 

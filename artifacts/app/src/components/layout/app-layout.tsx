@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { Check, ChevronDown, ChevronRight, PackageSearch, PanelLeftClose, PanelLeftOpen, Warehouse, WifiOff } from "lucide-react";
 
@@ -30,7 +30,7 @@ import { AccountMenu, SidebarAccountFooter } from "@/components/layout/account-m
 import { MobileTabBar } from "@/components/layout/mobile-tab-bar";
 import { SidebarBrand } from "@/components/layout/sidebar-brand";
 import { SinoDoPortal } from "@/components/portal/sino";
-import WmsLayout from "@/components/layout/wms-layout";
+import { CarregandoTela } from "@/components/ui/carregando-tela";
 import { useAtalhoDoAgente } from "@/hooks/use-atalho-do-agente";
 import { isAgentScreen } from "@/lib/agent-chat";
 import { useAppAuth, useAppUser } from "@/lib/auth";
@@ -40,6 +40,8 @@ import { portalModulesFor } from "@/lib/operations";
 import { useOperationProfile } from "@/lib/operation-profile";
 import { useConexao } from "@/lib/carregando/estado-da-conexao";
 import { rememberReturnPath } from "@/lib/settings-nav";
+
+const WmsLayout = lazy(() => import("@/components/layout/wms-layout"));
 
 function RouteDropdownItem({
   active,
@@ -272,7 +274,13 @@ function ExpandedModuleItem({
 export default function AppLayout({ children }: { children: ReactNode }) {
   const { user } = useAppUser();
   const role = user?.publicMetadata.role;
-  if (role && role !== "cliente") return <WmsLayout>{children}</WmsLayout>;
+  if (role && role !== "cliente") {
+    return (
+      <Suspense fallback={<CarregandoTela />}>
+        <WmsLayout>{children}</WmsLayout>
+      </Suspense>
+    );
+  }
   return <LayoutDoPortal>{children}</LayoutDoPortal>;
 }
 
@@ -342,14 +350,14 @@ function StockNavigation({
           className={cn(
             base,
             collapsed && "h-11 w-11 justify-center px-0",
-            mobile && "max-w-[13rem] rounded-lg border px-2 text-xs",
+            mobile && "w-auto min-w-0 max-w-[13rem] gap-2 rounded-lg border px-2 text-xs",
           )}
         >
           <PackageSearch className="h-5 w-5 shrink-0" />
           {mobile && (
             <>
-              <span className="truncate">{consolidated ? "Todos os meus estoques" : stock?.name}</span>
-              <ChevronDown className="h-4 w-4" />
+              <span className="min-w-0 truncate">{consolidated ? "Todos os meus estoques" : stock?.name}</span>
+              <ChevronDown className="h-4 w-4 shrink-0" />
             </>
           )}
         </DropdownMenuTrigger>
