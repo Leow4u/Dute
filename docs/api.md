@@ -15,18 +15,18 @@ não comprova que os novos endpoints já foram publicados em algum ambiente.
 
 `POST <base>/comercial/contratos/<contrato_id>/tabelas` cadastra uma tabela
 vinculada ao cliente do contrato. Use o **ID** retornado pela consulta de
-contratos; o número comercial (por exemplo, 4900030161) pode ser diferente
+contratos; o número comercial (por exemplo, 9000000042) pode ser diferente
 do ID. Requer `comercial:contratos:gravar`, Bearer e `Idempotency-Key`,
 conforme a política de escrita da chave.
 
 ```json
 {
-  "nome": "LPU Itaú — horário comercial",
-  "codigo": "LPU-4900030161",
+  "nome": "LPU DEMO-Banco Aurora — horário comercial",
+  "codigo": "LPU-9000000042",
   "variante": "Comercial",
   "itens": [
     {
-      "codigo": "DTL-0001-D",
+      "codigo": "DEMO-0001-D",
       "descricao": "Desmontagem de mobiliário",
       "unidade": "UN",
       "preco": "125.5000"

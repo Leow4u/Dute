@@ -13,14 +13,14 @@ import { L2, itemDoDoc, linhaDoDoc, medicaoDoDoc, VUC, AJUDANTE_UTIL, CLASSE_VEI
 import { exportarDiarioDeBordo as exportarNoServidor } from "../../../../../functions/comercial/src/domain/medicao";
 
 /**
- * Diário de Bordo do Safra (parte 16b de docs/plataforma/fase-6-comercial.md):
+ * Diário de Bordo da medição (parte 16b de docs/plataforma/fase-6-comercial.md):
  * o arquivo que o cliente pede, gerado no navegador pela mesma função pura
  * do servidor (domain/medicao.ts, exportarDiarioDeBordo). Os dois rodam as
  * mesmas medições abaixo e precisam devolver as mesmas linhas.
  */
 
 function medicao(sobrescrever: Record<string, unknown> = {}): Medicao {
-  return medicaoDoRegistro("safra_2026-10", medicaoDoDoc(sobrescrever))!;
+  return medicaoDoRegistro("demo-horizonte_2026-10", medicaoDoDoc(sobrescrever))!;
 }
 
 describe("Diário de Bordo: colunas e valores", () => {
@@ -48,7 +48,7 @@ describe("Diário de Bordo: colunas e valores", () => {
     const linhas = exportarDiarioDeBordo(medicao());
     expect(linhas.map((linha) => linha.colunas)).toEqual([
       [
-        "OS 10031-01",
+        "OS 91001-01",
         "29/09/2026",
         "Infraestrutura",
         "01/10/2026",
@@ -59,13 +59,13 @@ describe("Diário de Bordo: colunas e valores", () => {
         "2",
         "560,00",
         "1.180,00",
-        "Sede Paulista",
-        "Agência Augusta",
+        "Sede DEMO Norte",
+        "Agência DEMO Centro",
         "18 caixas de arquivo",
         "",
       ],
       [
-        "OS 10034-01",
+        "OS 91002-01",
         "02/10/2026",
         "Facilities",
         "03/10/2026",
@@ -76,30 +76,30 @@ describe("Diário de Bordo: colunas e valores", () => {
         "3",
         "840,00",
         "1.730,00",
-        "Agência Augusta",
-        "Sede Paulista",
+        "Agência DEMO Centro",
+        "Sede DEMO Norte",
         "14 cadeiras e 2 armários altos",
         "",
       ],
       [
-        "OS 10038-01",
+        "OS 91003-01",
         "08/10/2026",
         "Arquivo",
         "12/10/2026",
-        "Truck até Jundiaí",
+        "Truck até o arquivo DEMO",
         "1",
         "1.350,00",
         "Ajudante de Domingo/feriado das 08:00 às 17:00",
         "4",
         "1.904,00",
         "3.254,00",
-        "Sede Paulista",
-        "Arquivo Jundiaí",
+        "Sede DEMO Norte",
+        "Arquivo DEMO Oeste",
         "120 caixas de arquivo",
         "",
       ],
       [
-        "OS 10043-01",
+        "OS 91004-01",
         "15/10/2026",
         "Facilities",
         "18/10/2026",
@@ -110,8 +110,8 @@ describe("Diário de Bordo: colunas e valores", () => {
         "2",
         "952,00",
         "1.572,00",
-        "Sede Paulista",
-        "Agência Vila Olímpia",
+        "Sede DEMO Norte",
+        "Agência DEMO Sul",
         "40 caixas de material",
         "",
       ],
@@ -195,7 +195,7 @@ describe("arquivo CSV", () => {
     expect(registros).toHaveLength(1 + 4 + 1);
     expect(registros.at(-1)).toBe("");
     expect(registros[1]).toBe(
-      "OS 10031-01;29/09/2026;Infraestrutura;01/10/2026;VUC;1;620,00;Ajudante de Segunda a Sexta das 09:00 às 18:00;2;560,00;1.180,00;Sede Paulista;Agência Augusta;18 caixas de arquivo;",
+      "OS 91001-01;29/09/2026;Infraestrutura;01/10/2026;VUC;1;620,00;Ajudante de Segunda a Sexta das 09:00 às 18:00;2;560,00;1.180,00;Sede DEMO Norte;Agência DEMO Centro;18 caixas de arquivo;",
     );
   });
 
@@ -213,7 +213,7 @@ describe("arquivo CSV", () => {
   });
 
   it("nome do arquivo: cliente, competência", () => {
-    expect(nomeDoArquivoDoDiario("Banco Safra S.A.", "2026-10")).toBe("diario-de-bordo-banco-safra-s-a-2026-10.csv");
+    expect(nomeDoArquivoDoDiario("DEMO-Banco Horizonte S.A.", "2026-10")).toBe("diario-de-bordo-demo-banco-horizonte-s-a-2026-10.csv");
     expect(nomeDoArquivoDoDiario("", "2026-10")).toBe("diario-de-bordo-2026-10.csv");
   });
 });
