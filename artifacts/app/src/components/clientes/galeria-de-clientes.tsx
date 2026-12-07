@@ -22,14 +22,6 @@ import {
 import { templateStatusLabel } from "@/lib/operations";
 import { cn } from "@/lib/utils";
 
-/**
- * Configurações › Clientes, a galeria (docs/mockups/ConfigClientes.dc.html,
- * aprovada em 11/11/2026): um cartão por cliente, com a sigla do nome na cor
- * dele, o modelo, o pacote, o selo do portal, os números e os módulos; o
- * cartão abre a página do cliente. Só a apresentação: os dados e as ações
- * chegam por props (pages/settings-customers.tsx). Sem legenda.
- */
-
 export type GaleriaProps = {
   estado: "carregando" | "erro" | "pronto";
   erro: string | null;
@@ -74,8 +66,8 @@ function Contagem({ children, ativa }: { children: number; ativa: boolean }) {
   return (
     <span
       className={cn(
-        "inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-bold tabular-nums",
-        ativa ? "bg-foreground/10 text-foreground" : "bg-foreground/5 text-muted-foreground",
+        "inline-flex min-w-0 items-center justify-center text-base font-bold leading-tight tabular-nums @lg/clientes:h-5 @lg/clientes:min-w-5 @lg/clientes:rounded-full @lg/clientes:px-1.5 @lg/clientes:text-xs",
+        ativa ? "text-foreground @lg/clientes:bg-foreground/10" : "text-muted-foreground @lg/clientes:bg-foreground/5",
       )}
     >
       {children}
@@ -86,7 +78,7 @@ function Contagem({ children, ativa }: { children: number; ativa: boolean }) {
 function Numero({ valor, rotulo }: { valor: React.ReactNode; rotulo: string }) {
   return (
     <div className="flex min-w-0 flex-col-reverse justify-end gap-1">
-      <dt className="text-xs font-semibold leading-snug text-muted-foreground">{rotulo}</dt>
+      <dt className="wrap-anywhere text-xs font-semibold leading-snug text-muted-foreground">{rotulo}</dt>
       <dd className="text-xl font-extrabold leading-none tracking-tight tabular-nums">{valor}</dd>
     </div>
   );
@@ -127,26 +119,34 @@ function CartaoDoCliente({
   const semPortal = profile.template.portal === null;
   const prateleiras = row.zone && row.zone.positions > 0 ? row.zone.positions : null;
   const zonaLida = zonas === "pronto";
+  const resumo = [
+    zonaLida && prateleiras ? `${prateleiras} ${prateleiras === 1 ? "prateleira" : "prateleiras"}` : null,
+    !semPortal && pessoas === "pronto" && row.people > 0 ? `${row.people} no portal` : null,
+  ].filter(Boolean).join(" · ");
   return (
-    <li>
+    <li className="min-w-0">
       <Link
         href={customerHref(row.code)}
-        className="group flex h-full flex-col gap-4 rounded-lg border border-border bg-card p-4 text-foreground focus-visible:outline-hidden transition-colors hover:border-foreground/30 focus-visible:ring-2 focus-visible:ring-foco sm:p-5"
+        className="group flex h-full w-full min-w-0 flex-col items-stretch gap-2.5 p-3.5 text-left text-foreground transition-colors hover:bg-muted/40 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-foco @2xl/clientes:gap-4 @2xl/clientes:rounded-lg @2xl/clientes:border @2xl/clientes:border-border @2xl/clientes:bg-card @2xl/clientes:p-5 @2xl/clientes:hover:border-foreground/30"
       >
-        <div className="flex items-start gap-3.5">
-          <QuadroDoCliente row={row} />
-          <div className="min-w-0 flex-1">
-            <h2 className="truncate text-lg font-extrabold leading-tight tracking-tight">{row.name}</h2>
-            <p className="mt-0.5 truncate text-sm font-semibold text-muted-foreground">{row.code}</p>
+        <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 @2xl/clientes:grid-cols-[auto_minmax(0,1fr)]">
+          <QuadroDoCliente row={row} tamanho="pequeno" />
+          <div className="min-w-0 self-center">
+            <h2 className="wrap-anywhere text-base font-bold leading-snug @2xl/clientes:text-lg">{row.name}</h2>
+            <p className="mt-0.5 wrap-anywhere font-mono text-xs leading-snug text-muted-foreground">{row.code}</p>
           </div>
-          <SeloDaSituacao row={row} />
+          <ChevronRight className="mt-1 size-4 text-muted-foreground @2xl/clientes:hidden" aria-hidden="true" />
+          <div className="col-span-2 col-start-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 @2xl/clientes:col-span-full">
+            <SeloDaSituacao row={row} />
+            <span className="min-w-0 wrap-anywhere text-sm text-muted-foreground">{profile.template.label}</span>
+            {profile.pack ? <Codigo>{profile.pack.key}</Codigo> : null}
+            {profile.template.status === "building" ? <Selo tom="amber">{templateStatusLabel(profile.template)}</Selo> : null}
+          </div>
+          {resumo && (
+            <p className="col-span-2 col-start-2 text-xs text-muted-foreground @2xl/clientes:hidden">{resumo}</p>
+          )}
         </div>
-        <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
-          {profile.template.label}
-          {profile.pack ? <Codigo>{profile.pack.key}</Codigo> : null}
-          {profile.template.status === "building" ? <Selo tom="amber">{templateStatusLabel(profile.template)}</Selo> : null}
-        </p>
-        <dl className="hidden grid-cols-3 gap-3 border-t border-border/60 pt-4 sm:grid">
+        <dl className="hidden grid-cols-3 gap-3 border-t border-border/60 pt-4 @2xl/clientes:grid">
           <Numero valor={zonaLida ? (prateleiras ?? "—") : <ValorNaoLido estado={zonas} />} rotulo={zonaLida ? zonaCurta(row) : "prateleiras"} />
           <Numero valor={semPortal ? "—" : pessoas === "pronto" ? row.people : <ValorNaoLido estado={pessoas} />} rotulo={semPortal ? "sem portal" : "no portal"} />
           <Numero
@@ -154,27 +154,13 @@ function CartaoDoCliente({
             rotulo="sigla do SKU"
           />
         </dl>
-        <p className="-mt-1 flex items-center gap-2 text-sm font-semibold text-muted-foreground sm:hidden">
-          <span className="min-w-0 flex-1">
-            {[
-              !zonaLida ? null : prateleiras === null ? "Zona a definir" : `${prateleiras} ${prateleiras === 1 ? "prateleira" : "prateleiras"}`,
-              semPortal || pessoas !== "pronto" ? null : `${row.people} no portal`,
-              profile.skuPrefix ? null : "sigla a definir",
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </span>
-          <ChevronRight className="size-4 shrink-0" aria-hidden="true" />
-        </p>
-        <div className="mt-auto hidden items-center gap-1.5 sm:flex">
-          {comModulos ? (
+        <div className="mt-auto hidden min-w-0 items-center gap-1.5 @2xl/clientes:flex">
+          {comModulos && (
             <span className="flex min-w-0 flex-1 flex-wrap gap-1.5">
               {profile.modules.map((modulo) => (
                 <Pilula key={modulo}>{MODULO_ROTULO[modulo]}</Pilula>
               ))}
             </span>
-          ) : (
-            <span className="flex-1" />
           )}
           <ChevronRight className="ml-auto size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
         </div>
@@ -210,47 +196,47 @@ export function GaleriaDeClientes({
     busca,
   );
   return (
-    <div className="flex flex-col gap-6">
-      <header className="flex flex-wrap items-center gap-4">
-        <h1 className="mr-2 text-3xl font-extrabold tracking-tight">Clientes</h1>
-        {estado === "pronto" && rows.length > 0 ? (
-          <div role="group" aria-label="Filtrar clientes" className="inline-flex max-w-full gap-0.5 overflow-x-auto rounded-lg bg-muted p-1">
-            {CUSTOMER_FILTERS.map((item) => (
-              <button
-                key={item}
-                type="button"
-                aria-pressed={filtro === item}
-                onClick={() => onFiltro(item)}
-                className={cn(
-                  "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-sm font-bold transition-colors sm:gap-2 sm:px-3.5",
-                  filtro === item ? "border-border bg-card text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {CUSTOMER_FILTER_LABEL[item]}
-                <Contagem ativa={filtro === item}>{contagem[item]}</Contagem>
-              </button>
-            ))}
-          </div>
-        ) : null}
-        <div className="flex w-full flex-wrap items-center gap-2.5 sm:ml-auto sm:w-auto">
-          {estado === "pronto" && rows.length > 0 ? (
-            <label className="relative block min-w-0 flex-1 sm:flex-none">
-              <Search className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground" aria-hidden="true" />
-              <Input
-                type="search"
-                aria-label="Buscar cliente"
-                placeholder="Nome ou CNPJ"
-                value={busca}
-                onChange={(event) => onBusca(event.target.value)}
-                className="w-full pl-9 sm:w-60"
-              />
-            </label>
-          ) : null}
+    <div className="@container/clientes flex min-w-0 flex-col gap-4">
+      <header className="grid min-w-0 gap-3">
+        <div className="flex min-w-0 items-center justify-between gap-3">
+          <h1 className="text-3xl font-extrabold tracking-tight">Clientes</h1>
           <Button type="button" onClick={onNovo} disabled={estado === "carregando"}>
             <Plus aria-hidden="true" />
             Novo cliente
           </Button>
         </div>
+        {estado === "pronto" && rows.length > 0 && (
+          <div className="grid min-w-0 gap-2 @3xl/clientes:grid-cols-[minmax(0,1fr)_auto] @3xl/clientes:items-center @3xl/clientes:gap-4">
+            <label className="relative block min-w-0 @3xl/clientes:max-w-sm">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <Input
+                type="search"
+                aria-label="Buscar cliente"
+                placeholder="Nome, código ou CNPJ"
+                value={busca}
+                onChange={(event) => onBusca(event.target.value)}
+                className="w-full pl-9"
+              />
+            </label>
+            <div role="group" aria-label="Filtrar clientes" className="grid min-w-0 grid-cols-2 gap-0.5 rounded-lg bg-muted p-1 @min-[21rem]/clientes:grid-cols-4 @3xl/clientes:flex">
+              {CUSTOMER_FILTERS.map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  aria-pressed={filtro === item}
+                  onClick={() => onFiltro(item)}
+                  className={cn(
+                    "flex min-w-0 items-center justify-center gap-1.5 rounded-md border px-1 py-1 text-xs font-semibold transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-foco @min-[21rem]/clientes:flex-col-reverse @min-[21rem]/clientes:gap-0.5 @lg/clientes:flex-row @lg/clientes:gap-1.5 @lg/clientes:px-2.5 @lg/clientes:text-sm",
+                    filtro === item ? "border-border bg-card text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <span className="wrap-anywhere">{CUSTOMER_FILTER_LABEL[item]}</span>
+                  <Contagem ativa={filtro === item}>{contagem[item]}</Contagem>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </header>
 
       {estado === "carregando" ? (
@@ -285,11 +271,14 @@ export function GaleriaDeClientes({
               className="rounded-lg border border-destructive-soft-border bg-destructive-soft px-5 py-3"
             />
           ) : null}
-        <ul aria-label="Clientes" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {visiveis.map((row) => (
-            <CartaoDoCliente key={row.code} row={row} comModulos={comModulos} zonas={zonas} pessoas={pessoas} />
-          ))}
-        </ul>
+          <ul
+            aria-label="Clientes"
+            className="grid min-w-0 grid-cols-1 divide-y divide-border rounded-lg border border-border bg-card @2xl/clientes:grid-cols-2 @2xl/clientes:gap-4 @2xl/clientes:divide-y-0 @2xl/clientes:border-0 @2xl/clientes:bg-transparent @6xl/clientes:grid-cols-3"
+          >
+            {visiveis.map((row) => (
+              <CartaoDoCliente key={row.code} row={row} comModulos={comModulos} zonas={zonas} pessoas={pessoas} />
+            ))}
+          </ul>
         </>
       )}
     </div>
