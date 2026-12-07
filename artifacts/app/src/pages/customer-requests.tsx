@@ -50,32 +50,13 @@ import { RESERVA_POR_PERIODO } from "@/lib/eventos/reserva";
 import { hrefDaFicha } from "@/lib/eventos/ficha";
 import { EVENTOS_LIBERADO } from "@/lib/liberacao";
 
-import { coerceNumber, getItemQuantity, getQuantityTotal, getRequestItems, parseRequestDate, type CreatedEntities, type CustomerRequest, type CustomerRequestItem } from "@/lib/customer-request-data";
+import { coerceNumber, getItemQuantity, getQuantityTotal, getRequestItems, parseRequestDate, type CreatedEntities, type CustomerRequest, type CustomerRequestItem, type StockBalance } from "@/lib/customer-request-data";
 
-export { getQuantityTotal, parseRequestDate, type CustomerRequest, type CustomerRequestItem } from "@/lib/customer-request-data";
+export { getQuantityTotal, parseRequestDate, type CustomerRequest, type CustomerRequestItem, type StockBalance } from "@/lib/customer-request-data";
 
 type ListResponse = {
   items: CustomerRequest[];
   total: number;
-};
-
-export type StockBalance = {
-  id?: string | number | null;
-  _docId?: string | null;
-  customer_code?: string | null;
-  stock_id?: string | null;
-  sku_code?: string | null;
-  cod_sku?: string | null;
-  client_item_code?: string | null;
-  cod_cliente?: string | null;
-  product_name?: string | null;
-  location_id?: string | null;
-  location?: string | null;
-  qty_available?: number | string | null;
-  available_pieces?: number | string | null;
-  qty_on_hand?: number | string | null;
-  qty_reserved?: number | string | null;
-  status?: string | null;
 };
 
 export function fetchApprovalBalances() {

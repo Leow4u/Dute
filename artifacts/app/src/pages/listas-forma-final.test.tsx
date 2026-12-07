@@ -28,7 +28,7 @@ const estado = vi.hoisted(() => ({
   atrasoMs: 2_000,
   atrasoPorCaminho: {} as Record<string, number>,
   /** O caminho que responde 500, com a mensagem. */
-  falhaPorCaminho: {} as Record<string, boolean>,
+  falhaPorCaminho: {} as Record<string, boolean | 503>,
   cliente: "BTG",
   /** A lista dos clientes ainda não chegou: o ativo é o padrão, e o provável é o guardado no aparelho. */
   clienteGuardado: null as string | null,
@@ -132,6 +132,10 @@ function dados(caminho: string): unknown {
 async function servir(entrada: RequestInfo | URL) {
   const url = new URL(String(entrada), "http://localhost");
   await new Promise((pronto) => setTimeout(pronto, estado.atrasoPorCaminho[url.pathname] ?? estado.atrasoMs));
+  if (estado.falhaPorCaminho[url.pathname] === 503) {
+    const erro = { code: "sem_resposta", error: "Sem resposta do servidor." };
+    return { ok: false, status: 503, json: async () => erro, text: async () => JSON.stringify(erro) };
+  }
   if (estado.falhaPorCaminho[url.pathname]) {
     const erro = { error: "Falha no servidor" };
     return { ok: false, status: 500, json: async () => erro, text: async () => JSON.stringify(erro) };
@@ -269,6 +273,56 @@ const TELAS: Tela[] = [
     lembrada: { conferir: 2, guardando: 0, guardar: 1, chegadas: 0, guardas: 0, cancelados: 0 },
   },
 ];
+
+describe("Pedidos com leituras independentes", () => {
+  it("aprovar libera assim que chegam as solicitações, enquanto as filas do armazém continuam ocupadas", async () => {
+    estado.atrasoPorCaminho = { "/api/customer-requests": 100, "/api/warehouse/ops": 3_000 };
+    await montar(Pedidos);
+    await passar(600);
+    const [aprovar, separar] = grupos();
+    expect(aprovar.textContent).toContain("Pedido 1042");
+    expect(numeros()).toEqual(["3", "", ""]);
+    expect(aprovar.closest('[aria-busy="true"]')).toBeNull();
+    expect(separar.closest('[aria-busy="true"]')).not.toBeNull();
+    const acao = aprovar.querySelector<HTMLButtonElement>("[data-foco-da-linha]")!;
+    acao.focus();
+    await passar(3_000);
+    expect(numeros()).toEqual(["3", "2", "1"]);
+    expect(document.activeElement).toBe(acao);
+  });
+
+  it.each([true, 503] as const)("mantém as solicitações quando só a consulta das filas falha (%s)", async (falha) => {
+    estado.atrasoPorCaminho = { "/api/customer-requests": 100, "/api/warehouse/ops": 700 };
+    estado.falhaPorCaminho = { "/api/warehouse/ops": falha };
+    await montar(Pedidos);
+    await passar(1_000);
+    expect(grupos()[0].textContent).toContain("Pedido 1042");
+    expect(naTela()).toMatch(falha === 503 ? /Sem conexão|Reconectando/ : /Não consegui carregar os pedidos/);
+    expect(naTela()).not.toContain("Nenhum pedido para separar");
+    const tentar = [...container.querySelectorAll("button")].find((botao) => botao.textContent === "Tentar de novo")!;
+    tentar.focus();
+    estado.falhaPorCaminho = {};
+    await act(async () => tentar.click());
+    await passar(1_300);
+    expect(numeros()).toEqual(["3", "2", "1"]);
+    expect(document.activeElement).toBe(linha());
+  });
+
+  it("mostra as filas disponíveis quando as solicitações falham e mantém Entregues acessível", async () => {
+    estado.atrasoMs = 100;
+    estado.falhaPorCaminho = { "/api/customer-requests": true };
+    await montar(Pedidos);
+    await passar(500);
+    expect(titulos()).toEqual(["Para separar", "Para entregar"]);
+    expect(numeros()).toEqual(["2", "1"]);
+    expect(naTela()).toContain("Não consegui carregar as solicitações para aprovar.");
+    const entregues = [...container.querySelectorAll("button")].find((botao) => botao.textContent === "Entregues")!;
+    await act(async () => entregues.click());
+    expect(titulos()).toEqual(["Entregues"]);
+    expect(naTela()).toContain("Nenhuma entrega recente");
+    expect(naTela()).not.toContain("Não consegui carregar");
+  });
+});
 
 describe.each(TELAS)("$nome com a forma final na primeira leitura", (tela) => {
   it("antes do dado, desde 0 ms: os títulos reais com o bloco no lugar do número, o segmentado com o bloco, o Atualizar travado e os cartões na altura; nenhum 0 nem Nenhum", async () => {

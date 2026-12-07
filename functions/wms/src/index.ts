@@ -51,6 +51,7 @@ import {
 import { linkInboundNoticeTransaction } from "./domain/inbound-notice.js";
 import { cancelInboundReceiptTransaction } from "./domain/inbound-cancel.js";
 import { getOrderFreightFor, listOrderFreightsFor, saveOrderFreightFor } from "./domain/order-freight.js";
+import { readOrderApprovalQueue } from "./domain/order-approval-queue.js";
 import { listFreightRatesFor, saveFreightRatesFor } from "./domain/freight-rate-book.js";
 import { setOrderDeliveryTransaction } from "./domain/order-delivery.js";
 import { receiveOrderReturnFlow } from "./domain/order-return.js";
@@ -6835,6 +6836,12 @@ export const createCustomerRequest = onCall(async (request) => {
     );
   }
   return createCustomerRequestFlow({ ...input, customer_code }, profile);
+});
+
+export const getOrderApprovalQueue = onCall({ invoker: "public" }, async (request) => {
+  const profile = await getProfile(request);
+  requireOperationsCoordinator(profile);
+  return readOrderApprovalQueue(db);
 });
 
 export const decideCustomerRequest = onCall(async (request) => {

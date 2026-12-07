@@ -69,6 +69,16 @@ describe("histórico do estoque selecionado", () => {
 });
 
 describe("leituras de ocupação do armazém", () => {
+  it("a janela de Pedidos sem callable carrega as solicitações sem esperar a contagem do histórico", async () => {
+    readDocs.mockResolvedValue({ docs: [document("aberta", { status: "open" }), document("decidida", { status: "approved" })] });
+    const fila = await (await window.fetch("/api/customer-requests?view=orders&limit=200")).json();
+    expect(fila.items.map((item: {id: string}) => item.id)).toEqual(["aberta", "decidida"]);
+    expect(readDocs).toHaveBeenCalledTimes(1);
+    expect(countDocs).not.toHaveBeenCalled();
+    await window.fetch("/api/customer-requests?limit=200");
+    expect(countDocs).toHaveBeenCalledTimes(1);
+  });
+
   it("busca só os códigos pendentes e seus aliases, mantém todas as posições do STORE legado e descarta outro dono, estoque ou arquivados", async () => {
     const docs = [
       document("A", { sku_code: "S1", client_item_code: "C1", qty_available: 2, location_id: "A", preco_unit: 90 }),

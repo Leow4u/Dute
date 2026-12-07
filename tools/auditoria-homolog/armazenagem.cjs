@@ -141,6 +141,71 @@ async function approve(ctx, key, stock) {
   });
 }
 
+async function approveStoreOnMobile(ctx, key) {
+  const expected = guard(ctx);
+  const title = expected.marker + "-pedido-store";
+  assert.match(key, /^creq_[0-9a-f]{32}$/);
+  const request = await owned(ctx, "customer_requests", key, STR);
+  assert.equal(request.get("title"), title);
+  assert.equal(request.get("description"), title);
+  assert.equal(request.get("requested_by.uid"), ctx.users.store.uid);
+  assert.equal(request.get("status"), "open");
+  assert.equal((await related(ctx, "orders", "customer_request_id", key)).length, 0);
+
+  const logged = (await ctx.page("admin")).context();
+  const storageState = await logged.storageState({ indexedDB: true });
+  storageState.origins = storageState.origins.filter(entry => entry.origin === HML).map(entry => ({
+    ...entry, indexedDB: (entry.indexedDB ?? []).filter(db => db.name === "firebaseLocalStorageDb"),
+  }));
+  const mobile = await logged.browser().newContext({
+    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: "pt-BR", storageState, serviceWorkers: "block",
+  });
+  try {
+    const page = await mobile.newPage();
+    const start = performance.now();
+    await page.goto(HML + "/pedidos", { waitUntil: "domcontentloaded" });
+    const queue = page.locator("section").filter({ has: page.getByRole("heading", { name: /^Para aprovar/ }) });
+    const row = queue.locator('[data-chave="' + key + '"]').filter({ has: page.getByText(title, { exact: true }) });
+    await row.waitFor(until);
+    assert.equal(await row.count(), 1);
+    const listMs = Math.round(performance.now() - start);
+    const scopedRow = row.filter({ hasText: expected.customerCode }).filter({ hasText: "Origem · " + expected.stockName });
+    const button = scopedRow.getByRole("button", { name: "Aprovar", exact: true })
+      .and(page.locator('button:not(:disabled):not([aria-disabled="true"])'));
+    await button.waitFor(until);
+    assert.equal(await button.count(), 1);
+    assert.equal(page.url().split(/[?#]/)[0], HML + "/pedidos");
+    const readyMs = Math.round(performance.now() - start);
+    const [response] = await Promise.all([
+      page.waitForResponse(r => {
+        if (r.url() !== "https://southamerica-east1-dute-homolog.cloudfunctions.net/decideCustomerRequest" || r.request().method() !== "POST") return false;
+        const data = r.request().postDataJSON()?.data;
+        return data?.request_id === key && data.action === "approve" && data.expected_status === "open";
+      }, { timeout: 65_000 }),
+      button.tap(until),
+    ]);
+    assert.ok(response.ok(), "A aprovação pelo celular falhou.");
+    const body = await response.json();
+    const approval = body.result ?? body.data;
+    assert.equal(approval?.ok, true);
+    assert.equal(approval.id, key);
+    assert.equal(approval.status, "approved");
+    const saved = await request.ref.get();
+    assert.equal(saved.get("status"), "approved");
+    assert.equal(saved.get("decided_by.uid"), ctx.users.admin.uid);
+    assert.equal(saved.get("created_entities.pick_task_id"), id(approval.pick_task_id));
+    const orders = await related(ctx, "orders", "customer_request_id", key);
+    assert.equal(orders.length, 1);
+    assert.equal(orders[0].id, id(approval.order_id));
+    assert.equal(orders[0].get("customer_code"), expected.customerCode);
+    assert.equal(orders[0].get("stock_id"), STR);
+    console.log("DUTE_PEDIDOS_TOQUE " + JSON.stringify({ viewport: 390, lista_ms: listMs, aprovar_ms: readyMs, ordens_criadas: orders.length }));
+    return approval;
+  } finally {
+    await mobile.close();
+  }
+}
+
 async function advance(ctx, task, status, operation) {
   return ctx.call("wms", "advanceWarehouseTask", {
     task_uid: task, expected_status: status, idempotency_key: nonce(ctx, task + "-" + status),
@@ -159,7 +224,7 @@ async function run(ctx) {
   for (const name of ["products", "skus", "movements", "events", "ai_agent_inbox"]) {
     ctx.trackQuery(name, "customer_code", ctx.customerCode);
   }
-  for (const role of ["wms", "staff", STR, INS]) {
+  for (const role of ["wms", "staff", "admin", STR, INS]) {
     ctx.trackQuery("operational_operations", "actor.uid", ctx.users[role].uid);
 
   }
@@ -308,8 +373,8 @@ async function run(ctx) {
       assert.ok(availableBefore && availableBefore.qty_available >= 2);
       const key = await request(ctx, stock, "retirada", "pedido-" + stock, [
         { ...physicalLine(item, 2), stock_id: stock },
-      ], { destination: "Unidade DEMO de auditoria" });
-      const approval = await approve(ctx, key, stock);
+      ], { destination: "Unidade DEMO de auditoria", ...(stock === STR ? { description: nonce(ctx, "pedido-store") } : {}) });
+      const approval = stock === STR ? await approveStoreOnMobile(ctx, key) : await approve(ctx, key, stock);
       const order = await owned(ctx, "orders", approval.order_id, stock);
       assert.equal(order.get("customer_request_id"), key);
       const reservations = await related(ctx, "stock_reservations", "order_id", order.id);

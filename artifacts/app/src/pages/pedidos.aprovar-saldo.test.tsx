@@ -25,6 +25,8 @@ const estado = vi.hoisted(() => ({
   saldosPresos: null as Array<() => void> | null,
   /** O saldo livre de cada SKU. */
   disponivel: 500,
+  saldoNaFila: false,
+  erroDaFila: 0,
 }));
 
 vi.mock("@/lib/auth", () => ({ useAppUser: () => ({ user: { publicMetadata: { role: "admin" } } }) }));
@@ -67,16 +69,21 @@ function resposta(corpo: unknown, status = 200) {
 
 async function servir(entrada: RequestInfo | URL) {
   const url = new URL(String(entrada), "http://localhost");
+  const saldos = () => ["BTG-000001", "BTG-000002", "BTG-000003"].map(sku => ({ sku_code: sku, customer_code: "BTG Pactual", location_id: "A-01", qty_available: estado.disponivel }));
   if (url.pathname === "/api/warehouse/ops") return resposta({ queues: {}, alerts: [] });
   if (url.pathname === "/api/stock-balances") {
     const presos = estado.saldosPresos;
     if (presos) await new Promise<void>((soltar) => presos.push(soltar));
     return resposta({
       has_more: false,
-      items: ["BTG-000001", "BTG-000002", "BTG-000003"].map((sku) => ({ sku_code: sku, customer_code: "BTG Pactual", location_id: "A-01", qty_available: estado.disponivel })),
+      items: saldos(),
     });
   }
-  if (url.pathname === "/api/customer-requests") return resposta({ items: estado.solicitacoes.map((item) => ({ ...item })) });
+  if (url.pathname === "/api/customer-requests" && estado.erroDaFila) return resposta({ message: "Falha na leitura." }, estado.erroDaFila);
+  if (url.pathname === "/api/customer-requests") return resposta({
+    items: estado.solicitacoes.map((item) => ({ ...item })),
+    ...(estado.saldoNaFila && url.searchParams.get("view") === "orders" && { approval_balances: saldos() }),
+  });
   if (url.pathname === "/api/customer-requests/req_1042/approve") return resposta({});
   throw new Error(`API inesperada: ${url.pathname}`);
 }
@@ -142,6 +149,8 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(servir));
   estado.saldosPresos = null;
   estado.disponivel = 500;
+  estado.saldoNaFila = false;
+  estado.erroDaFila = 0;
   estado.solicitacoes = [solicitacao("1042", 12), solicitacao("1043", 40), solicitacao("1045", 120)];
   cliente = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
 });
@@ -158,6 +167,46 @@ afterEach(() => {
 });
 
 describe("Para aprovar enquanto os saldos são lidos", () => {
+  it("a recusa de acesso retira o retrato lido até uma nova leitura autorizada", async () => {
+    estado.saldoNaFila = true;
+    await montar();
+    await esperarAsLinhas();
+    expect(botao("Pedido 1042", "Aprovar")?.getAttribute("aria-disabled")).toBeNull();
+    for (const status of [403, 503]) {
+      estado.erroDaFila = status;
+      await act(async () => { await cliente.invalidateQueries({ queryKey: ["customer-requests"] }); });
+      await passar(20);
+      expect(container!.textContent).not.toContain("Pedido 1042");
+    }
+    estado.erroDaFila = 0;
+    await act(async () => { await cliente.invalidateQueries({ queryKey: ["customer-requests"] }); });
+    await esperarAsLinhas();
+    expect(botao("Pedido 1042", "Aprovar")?.getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it("libera pelo saldo que vem com a fila, usa a releitura após movimentação e recupera o saldo da próxima fila", async () => {
+    estado.saldoNaFila = true;
+    await montar();
+    await esperarAsLinhas();
+    const consultasDeSaldo = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes("/api/stock-balances"));
+    expect(consultasDeSaldo()).toHaveLength(0);
+    expect(botao("Pedido 1042", "Aprovar")?.getAttribute("aria-disabled")).toBeNull();
+
+    await passar(20);
+    estado.disponivel = 0;
+    await act(async () => { await cliente.invalidateQueries({ queryKey: ["stock-balances"] }); });
+    await passar(20);
+    expect(consultasDeSaldo()).toHaveLength(1);
+    expect(botao("Pedido 1042", "Aprovar")).toBeUndefined();
+    expect(linha("Pedido 1042").textContent).toContain("Ver itens");
+
+    estado.disponivel = 500;
+    await act(async () => { await cliente.invalidateQueries({ queryKey: ["customer-requests"] }); });
+    await passar(20);
+    expect(botao("Pedido 1042", "Aprovar")?.getAttribute("aria-disabled")).toBeNull();
+    expect(consultasDeSaldo()).toHaveLength(1);
+  });
+
   it("lê os códigos das saídas pendentes por cliente e por estoque, sem duplicar códigos ou reler pedidos encerrados", async () => {
     const outroEstoque = { ...solicitacao("2040", 4), customer_code: "Outro", stock_id: "institucional", items: [{ cod_cliente: "C&1", quantity: 4 }] };
     estado.solicitacoes.push(outroEstoque, { ...outroEstoque, id: "duplicado" }, {
