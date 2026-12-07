@@ -50,7 +50,7 @@ vi.mock("firebase/functions", () => ({
 }));
 
 import { PRAZO_ESGOTADO } from "../conexao";
-import { CLIENTE_DO_WMS, chaveNoAlvo, clienteDoNucleo, conversasDoModulo, mensagensDaConversa } from "./cliente";
+import { CLIENTE_DO_WMS, chaveNoAlvo, clienteDoEstoque, clienteDoNucleo, conversasDoModulo, mensagensDaConversa } from "./cliente";
 
 /**
  * O cliente do Agent Dute no app (parte 5.5i): o do WMS segue os caminhos de
@@ -138,6 +138,26 @@ describe("o agente do núcleo", () => {
 });
 
 describe("o agente do WMS", () => {
+  it("histórico e rotinas do portal carregam só o estoque escolhido e separam o cache por usuário", async () => {
+    const agente = clienteDoEstoque("inst", "uid-A");
+    expect(chaveNoAlvo(agente, ["chat"])).not.toEqual(chaveNoAlvo(clienteDoEstoque("inst", "uid-B"), ["chat"]));
+    expect(chaveNoAlvo(agente, ["chat"])).not.toEqual(chaveNoAlvo(clienteDoEstoque("store", "uid-A"), ["chat"]));
+    await agente.conversas();
+    await agente.mensagens("conversa");
+    await agente.rotinas.listar();
+    await agente.rotinas.salvar({ name: "Institucional" });
+    await agente.rotinas.rodar("rot_1");
+    await agente.rotinas.excluir("rot_1");
+    expect(chamadas.wms.map(([url, init]) => [url, init?.body ? JSON.parse(String(init.body)) : new Headers(init?.headers).get("x-stock-id")])).toEqual([
+      ["/api/agent-dute/stock-history", { stock_id: "inst" }],
+      ["/api/agent-dute/stock-history", { stock_id: "inst", conversation_id: "conversa" }],
+      ["/api/agent-dute/routines", "inst"],
+      ["/api/agent-dute/routines", { name: "Institucional", stock_id: "inst" }],
+      ["/api/agent-dute/routines/rot_1/run", { stock_id: "inst" }],
+      ["/api/agent-dute/routines/rot_1/delete", { stock_id: "inst" }],
+    ]);
+  });
+
   it("os caminhos de antes, sem o módulo da rotina, e sem cartão de anotação", async () => {
     await CLIENTE_DO_WMS.rotinas.salvar({ modulo: "wms", name: "Saldo", prompt: "Quanto tenho?", frequency: "daily", time: "08:00", active: true });
     await CLIENTE_DO_WMS.rotinas.rodar("rot_1");

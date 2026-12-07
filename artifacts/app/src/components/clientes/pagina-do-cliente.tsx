@@ -87,6 +87,7 @@ export type PaginaDoClienteProps = {
   recebimentoPorCaixa?: boolean;
   onSalvar: (patch: Partial<CustomerForm>) => Promise<void>;
   onArquivar: () => void;
+  onAbrirMobiliario?: () => void;
   /** As pessoas do portal: o "Convidar" e a lista (components/pessoas/do-cliente.tsx). */
   pessoas?: Pick<PessoasDoCliente, "convidar" | "lista">;
 };
@@ -358,7 +359,7 @@ function Cabecalho({
 
 type ValoresDaOperacao = { operation_template: OperationTemplateKey; sku_prefix: string; modules: ModuloContratavel[] };
 
-function SecaoOperacao({ row, comModulos, recebimentoPorCaixa, onSalvar }: Pick<PaginaDoClienteProps, "row" | "comModulos" | "recebimentoPorCaixa" | "onSalvar">) {
+function SecaoOperacao({ row, comModulos, recebimentoPorCaixa, onSalvar, onAbrirMobiliario }: Pick<PaginaDoClienteProps, "row" | "comModulos" | "recebimentoPorCaixa" | "onSalvar" | "onAbrirMobiliario">) {
   const { profile } = row;
   const edicao = useEdicao<ValoresDaOperacao>((valores) => onSalvar(valores));
   const abrir = () => {
@@ -408,6 +409,9 @@ function SecaoOperacao({ row, comModulos, recebimentoPorCaixa, onSalvar }: Pick<
             {profile.template.label}
             <Selo tom={profile.template.status === "ready" ? "ok" : "amber"}>{templateStatusLabel(profile.template)}</Selo>
           </Dado>
+          {profile.template.key === "mobiliario" && !row.archived && profile.modules.includes("wms") && onAbrirMobiliario && (
+            <Dado rotulo="Estoques de mobiliário"><Button variant="link" onClick={onAbrirMobiliario}>Abrir operação de mobiliário</Button></Dado>
+          )}
           <Dado rotulo="Pacote de código">{profile.pack ? <Codigo>{profile.pack.key}</Codigo> : "Nenhum"}</Dado>
           <Dado rotulo="Sigla do SKU">
             {profile.skuPrefix ? (
@@ -681,7 +685,7 @@ export function PaginaDoCliente(props: PaginaDoClienteProps) {
       </nav>
       <Cabecalho row={row} zonas={props.zonas} pessoasLidas={props.pessoasLidas} contatosAtivos={props.contatosAtivos} onArquivar={props.onArquivar} />
       <div className="grid items-start gap-5 xl:grid-cols-2">
-        <SecaoOperacao row={row} comModulos={props.comModulos} recebimentoPorCaixa={props.recebimentoPorCaixa} onSalvar={props.onSalvar} />
+        <SecaoOperacao row={row} comModulos={props.comModulos} recebimentoPorCaixa={props.recebimentoPorCaixa} onSalvar={props.onSalvar} onAbrirMobiliario={props.onAbrirMobiliario} />
         <SecaoArmazem row={row} zonas={props.zonas} ocupacao={props.ocupacao} />
         <SecaoPortal row={row} onSalvar={props.onSalvar} pessoas={props.pessoas} />
         <SecaoContrato row={row} onSalvar={props.onSalvar} />

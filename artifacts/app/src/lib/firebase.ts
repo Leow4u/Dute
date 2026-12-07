@@ -56,11 +56,9 @@ if (EMULADORES_LIGADOS && firestore) {
  */
 export const firebaseStorage: FirebaseStorage | null = null;
 
-let pedidoDoStorage: Promise<FirebaseStorage | null> | null = null;
-
 /** O bucket, na hora de enviar ou abrir um arquivo. Não roda na abertura. */
-export function storageDoApp(): Promise<FirebaseStorage | null> {
-  if (!firebaseApp) return Promise.resolve(null);
-  pedidoDoStorage ??= import("firebase/storage").then(({ getStorage }) => getStorage(firebaseApp!));
-  return pedidoDoStorage;
+export async function storageDoApp(): Promise<FirebaseStorage | null> {
+  if (!firebaseApp) return null;
+  const { getStorage } = await import("firebase/storage");
+  return getStorage(firebaseApp);
 }

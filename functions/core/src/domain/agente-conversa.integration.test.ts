@@ -218,6 +218,16 @@ describe("a conversa no núcleo", () => {
     const [uso] = await todos("agent_usage");
     assert.deepEqual([uso.source, uso.error, uso.tool_calls], ["fallback_indisponivel", "x: falhou", 0]);
   });
+
+  it("interrompe a conversa legada quando a empresa ativa a divisão por estoque durante a resposta", async () => {
+    const gerar: GerarResposta = async (pedido) => {
+      await db.collection("client_access").doc("ITAU").collection("stocks").doc("store").set({ name: "Loja" });
+      await assert.rejects(pedido.ferramentas.find((f) => f.nome === "resumo_estoque")!.executar({}), { code: "permission-denied" });
+      return { texto: "Resposta antiga.", fonte: "teste" };
+    };
+    await assert.rejects(conversarComDute(db, cliente, { message: "Estoque?", conversation_id: "conv_legada", modulo: "wms" }, { gerar }), { code: "permission-denied" });
+    assert.equal(await doc("agent_conversations", "conv_legada"), undefined);
+  });
 });
 
 describe("a nota anexada pelo cliente (parte 5.5h)", () => {

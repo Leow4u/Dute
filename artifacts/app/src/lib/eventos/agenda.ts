@@ -10,7 +10,7 @@ import { hrefDaFicha, oQueFalta, precoFormatado } from "./ficha";
 import { resumoDosItens } from "./itens";
 import { EDICOES_COLLECTION, edicaoDaLeitura } from "./leitura";
 import { semAcento } from "./lista";
-import { ROTULO_CURTO_DO_MOMENTO } from "./rotulos";
+import { rotuloCurtoDoMomento } from "./rotulos";
 import type { EdicaoView, MomentoView, PrecoView } from "./tipos";
 
 /**
@@ -86,14 +86,15 @@ function comecoDoMomento(view: EdicaoView, tipo: TipoDeMomento): string | null {
 
 /** "Montagem 28/01 10:00"; sem a hora prevista, só o dia (a hora só é exigida na entrega no local). */
 function previstoDoMomento(momento: MomentoView): string {
-  const dia = `${ROTULO_CURTO_DO_MOMENTO[momento.tipo]} ${formatarDia(momento.previsto.data)}`;
+  const dia = `${rotuloCurtoDoMomento(momento)} ${formatarDia(momento.previsto.data)}`;
   return momento.previsto.hora ? `${dia} ${momento.previsto.hora}` : dia;
 }
 
 /**
  * Os momentos da linha: a montagem e a desmontagem previstas que houver
  * ("Montagem 28/01 10:00 · Desmontagem 29/01 20:00") ou, sem as duas, o
- * evento ("Evento 28/01 10:00"). No evento, quando começou ("Evento começou
+ * evento ("Evento 28/01 10:00"), junto às etapas personalizadas da edição.
+ * No evento, quando começou ("Evento começou
  * 25/11 08:00") ou, antes do registro do começo, quando o pedido chegou ao
  * local ("Entregue no local 24/11 07:10"); retornada, quando voltou
  * ("Retornou 19/11 10:20").
@@ -109,12 +110,13 @@ export function momentosDaLinha(view: EdicaoView): string {
     const chegou = formatarInstante(view.retorno.chegou_em);
     if (chegou) return `Retornou ${chegou}`;
   }
-  const montagemEDesmontagem = (["montagem", "desmontagem"] as const)
-    .map((tipo) => momentoDoTipo(view, tipo))
-    .filter((momento): momento is MomentoView => Boolean(momento));
-  if (montagemEDesmontagem.length) return montagemEDesmontagem.map(previstoDoMomento).join(" · ");
-  const evento = momentoDoTipo(view, "evento");
-  return evento ? previstoDoMomento(evento) : "";
+  const previstos = view.cronograma.filter((momento) => DIA.test(momento.previsto.data));
+  const montagemOuDesmontagem = (momento: MomentoView) => momento.tipo === "montagem" || momento.tipo === "desmontagem";
+  const temMontagemOuDesmontagem = previstos.some(montagemOuDesmontagem);
+  return previstos
+    .filter((momento) => momento.tipo === "outro" || montagemOuDesmontagem(momento) || (!temMontagemOuDesmontagem && momento.tipo === "evento"))
+    .map(previstoDoMomento)
+    .join(" · ");
 }
 
 /** "coleta no cliente 2.190"; com a inicial maiúscula quando abre a linha. Null sem coleta. */

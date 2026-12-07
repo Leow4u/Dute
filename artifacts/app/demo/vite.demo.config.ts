@@ -33,8 +33,12 @@ function pathKey(file: string) {
 
 /** Módulos do app trocados pela versão da demo (só quando quem importa está em src/). */
 const OVERRIDES = new Map<string, string>([
+  [pathKey(path.join(src, "lib/active-customer.ts")), path.join(here, "active-customer.ts")],
+  [pathKey(path.join(src, "lib/firebase.ts")), path.join(here, "firebase.ts")],
   [pathKey(path.join(src, "lib/auth.tsx")), path.join(here, "auth.tsx")],
   [pathKey(path.join(src, "lib/functions-api.ts")), path.join(here, "functions-api.ts")],
+  [pathKey(path.join(src, "lib/wms/customer-stocks.ts")), path.join(here, "customer-stocks.ts")],
+  [pathKey(path.join(src, "pages/gerenciar-estoques.tsx")), path.join(src, "pages/estoque.tsx")],
   [pathKey(path.join(src, "pages/client/estoque.tsx")), path.join(here, "portal/estoque.tsx")],
   [pathKey(path.join(src, "pages/client/eventos.tsx")), path.join(here, "portal/eventos.tsx")],
   [pathKey(path.join(src, "pages/not-found.tsx")), path.join(here, "not-found.tsx")],

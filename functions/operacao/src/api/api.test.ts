@@ -75,6 +75,13 @@ describe("API pública v1", () => {
     );
     assert.notEqual(operationKey("a", "key"), operationKey("b", "key"));
   });
+  it("a agenda ignora a OS aberta com data e lista a mesma depois de agendada", async () => {
+    const { osEntraNaAgenda } = await import(new URL("./resources.js", import.meta.url).href);
+    const dia = "2099-01-27";
+    assert.equal(osEntraNaAgenda("aberta", dia), false);
+    assert.equal(osEntraNaAgenda("agendada", dia), true);
+    assert.equal(osEntraNaAgenda("agendada", undefined), false);
+  });
   it("projeções de leitura descartam campos extras sensíveis, inclusive dentro de objetos", async () => {
     const { projectDocument } = await api();
     const os = projectDocument("os", "10045-01", {

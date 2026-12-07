@@ -58,6 +58,8 @@ describe("quem anexa a nota", () => {
     assert.deepEqual(anexosDaMensagem(cliente, [nota()]), [nota()]);
     assert.throws(() => anexosDaMensagem({ ...cliente, audiencia: "equipe" }, [nota()]), recusa("permission-denied"));
     assert.throws(() => anexosDaMensagem({ ...cliente, modulo: "operacao" }, [nota()]), recusa("failed-precondition"));
+    const deOutroEstoque = nota({ storage_path: "operational-documents/ITAU/stocks/institucional/envios/nf.pdf" });
+    assert.throws(() => anexosDaMensagem(cliente, [nota(), deOutroEstoque]), recusa("permission-denied"));
     assert.throws(() => anexosDaMensagem(cliente, [nota(), nota({ storage_path: "operational-documents/SAFRA/nf.pdf" })]), recusa("permission-denied"));
     assert.throws(() => anexosDaMensagem(cliente, [nota({ storage_path: "operational-documents/ITAU/../SAFRA/nf.pdf" })]), recusa("permission-denied"));
   });
@@ -67,6 +69,7 @@ describe("a leitura da nota", () => {
   const { db } = bancoFalso({
     client_inventory: {
       i1: { customer_code: "ITAU", sku_code: "ITAU-000001", client_item_code: "POLO-M", product_name: "Camisa polo manga curta M" },
+      i2: { customer_code: "ITAU", stock_id: "institucional", sku_code: "ITAU-000002", client_item_code: "X9", product_name: "Calça social 42" },
       s1: { customer_code: "SAFRA", sku_code: "SAFRA-000001", client_item_code: "CAL-42", product_name: "Calça social 42" },
     },
   });
@@ -101,7 +104,7 @@ describe("a leitura da nota", () => {
     assert.match(contexto, /^\[Nota fiscal anexada pela pessoa: "NF 2471\.pdf"/);
     assert.match(contexto, /Fornecedor: Confecções Exemplo Ltda\nNF: 2471\nEmissão: 2026-10-20\nObservações da nota: Volumes: 2 CAIXA · NF emitida em 20\/10\/2026/);
     assert.match(contexto, /- código do fornecedor POLO-M \| CAMISA POLO M \| 30 UN \| no estoque como POLO-M \(Camisa polo manga curta M\)/);
-    // A calça é de outro cliente: não casa.
+    // A calça existe em outro estoque deste cliente e no cadastro de outro cliente.
     assert.match(contexto, /- código do fornecedor X9 \| Calça social 42 \| 5 PC \| não encontrado no estoque/);
     assert.deepEqual(uso, { source: "leitura_nota_chat", model: "teste", input_tokens: 900, output_tokens: 80, latency_ms: 12, items_read: 2, error: null });
   });
@@ -124,6 +127,7 @@ describe("a leitura da nota", () => {
 
     // O caminho de outro cliente nunca é baixado, mesmo que chegue aqui.
     assert.deepEqual(await lerNotaAnexada(leitor, escopo, [nota({ storage_path: "operational-documents/SAFRA/nf.pdf" })], leitura(lida, caminhos)), { contexto: semLeitura, uso: null });
+    assert.deepEqual(await lerNotaAnexada(leitor, escopo, [nota({ storage_path: "operational-documents/ITAU/stocks/institucional/envios/nf.pdf" })], leitura(lida, caminhos)), { contexto: semLeitura, uso: null });
     assert.deepEqual(caminhos, []);
   });
 });

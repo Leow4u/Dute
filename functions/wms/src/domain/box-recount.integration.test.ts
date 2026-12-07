@@ -123,6 +123,7 @@ beforeEach(async () => {
   const posicao = (code: string, shelf: number) =>
     db.collection("warehouse_positions").doc(code).set({ code, aisle: code.split("-")[0], shelf, sequence: shelf, length_m: 1.8, depth_m: 0.75, height_m: 0.65, customer_code: BTG, status: "active" });
   await Promise.all([
+    db.collection("users").doc(cliente.uid).set({ role: cliente.role, customer_code: cliente.customer_code }),
     db.collection("customers").doc("BTG_Pactual").set({ code: BTG, customer_code: BTG, name: BTG, sku_prefix: "BTG", status: "active" }),
     posicao("A-03", 3),
     posicao("A-04", 4),

@@ -147,9 +147,10 @@ describe("as quatro confirmações usam a que espera a resposta", () => {
 
   it("Emitir a fatura fecha só no sucesso", () => {
     const billing = fonte("../../pages/billing.tsx");
-    expect(billing).toMatch(/<Confirmacao[\s\S]*?ocupada=\{emit\.isPending\}[\s\S]*?confirmando="Emitindo…"/);
+    expect(billing).toMatch(/<Confirmacao[\s\S]*?ocupada=\{emit\.isPending\}[\s\S]*?confirmando="Publicando…"/);
     expect(billing).not.toContain("<AlertDialogAction");
-    expect(billing).toMatch(/onSuccess: \(\) => \{\s*setConfirmarEmissao\(false\);/);
+    expect(billing).toMatch(/onSuccess: \(\) => \{\s*setConfirmacao\(null\);/);
+    expect(billing).not.toMatch(/onError: \(erro\) => \{\s*setConfirmacao\(null\);/);
   });
 
   it("Remover item da tabela de preços fecha só no sucesso e avisa a falha", () => {

@@ -47,6 +47,8 @@ const PEDIDO: OrderGroup = {
     title: "PED-0001",
     status: "planned",
     customer_code: "BTG",
+    stock_id: "institucional",
+    stock_name: "INSTITUCIONAL",
     items: [
       {
         id: "pli_ord_req_1_01",
@@ -88,7 +90,7 @@ describe("o Para quando na fila de quem separa", () => {
   it("quem não lê as solicitações vê o prazo da solicitação do pedido, lida pelo id", () => {
     solicitacoes[CHAVE] = { due_at: "2026-11-16T14:36:00.000Z" };
     const textos = textosDaTela(linha({ lerParaQuando: true }));
-    expect(textos.slice(0, 3)).toEqual(["PED-0001", "1 item · 20 un.", "Para quando Seg 16/11 11:36"]);
+    expect(textos.slice(0, 3)).toEqual(["PED-0001", "Estoque de origem · INSTITUCIONAL · 1 item · 20 un.", "Para quando Seg 16/11 11:36"]);
     expect(chavesLidas).toEqual([CHAVE]);
   });
 
@@ -125,7 +127,7 @@ describe("a caixa só no pedido para separar", () => {
     const cliente = new QueryClient();
     cliente.setQueryData(
       ["warehouse-boxes", "BTG", "all-pages"],
-      [{ code: "CX-000014", customer_code: "BTG", status: "stored", location_id: "B-02", sku_codes: ["BTG-000125"], stored_at: "2026-10-20T10:00:00.000Z" }],
+      [{ code: "CX-000014", customer_code: "BTG", stock_id: "institucional", status: "stored", location_id: "B-02", sku_codes: ["BTG-000125"], stored_at: "2026-10-20T10:00:00.000Z" }],
     );
     return cliente;
   }
@@ -167,7 +169,7 @@ describe("o selo do pedido em separação na fila", () => {
 
   it("o pedido com a separação começada diz desde quando e quantos itens já foram", () => {
     const textos = textosDaTela(linha({ order: emSeparacao }));
-    expect(textos.slice(0, 3)).toEqual(["PED-0001", "em separação desde 12/11 · 1 de 2 itens", "2 itens · 40 un."]);
+    expect(textos.slice(0, 3)).toEqual(["PED-0001", "em separação desde 12/11 · 1 de 2 itens", "Estoque de origem · INSTITUCIONAL · 2 itens · 40 un."]);
   });
 
   it("antes da primeira linha, e depois de separado, a linha fica sem o selo", () => {
@@ -188,11 +190,12 @@ describe("Imprimir lista na fila de Pedidos", () => {
     expect(href).toBe("/pedidos/lista?pedido=ord_req_1");
     expect(textosDaTela(linha({ listaHref: href }))).toEqual([
       "PED-0001",
-      "1 item · 20 un.",
+      "Estoque de origem · INSTITUCIONAL · 1 item · 20 un.",
       "Esconder itens",
       "Imprimir lista",
       "Separado",
       "B-02",
+      "1 item · 20 un.",
       "Polo Masculino Piquet Preto · GG",
       "A.01.0806.005.GG · BTG-000125",
       "20 un.",
@@ -221,7 +224,7 @@ describe("Imprimir lista na fila de Pedidos", () => {
   it("sem o endereço da lista (o pedido para entregar), a linha fica como era", () => {
     const html = linha({ icon: Truck, tone: "deliver", action: <button type="button">Entregue</button> });
     expect(html).not.toContain("Imprimir lista");
-    expect(textosDaTela(html).slice(0, 4)).toEqual(["PED-0001", "1 item · 20 un.", "Esconder itens", "Entregue"]);
+    expect(textosDaTela(html).slice(0, 4)).toEqual(["PED-0001", "Estoque de origem · INSTITUCIONAL · 1 item · 20 un.", "Esconder itens", "Entregue"]);
   });
 
   it("o pedido sem linhas não tem o que imprimir", () => {
@@ -281,6 +284,7 @@ describe("Para entregar com os volumes", () => {
       warehouseBoxFromRecord({
         code,
         customer_code: "BTG",
+        stock_id: "institucional",
         status: "stored",
         location_id: "B-02",
         unit_count: 30,
@@ -303,12 +307,12 @@ describe("Para entregar com os volumes", () => {
   }
 
   it("a linha diz os itens, as unidades, os volumes e o lacre, com Ver volumes no lugar de Ver itens", () => {
-    expect(textosDaTela(entregar())).toEqual(["PED-0001", "2 itens · 40 un. · 3 volumes · lacre 88231", "Ver volumes", "Etiquetas dos volumes", "Romaneio", "Entregue"]);
+    expect(textosDaTela(entregar())).toEqual(["PED-0001", "Estoque de origem · INSTITUCIONAL · 2 itens · 40 un. · 3 volumes · lacre 88231", "Ver volumes", "Etiquetas dos volumes", "Romaneio", "Entregue"]);
     // Os itens não abrem aqui: o conteúdo está nos volumes.
     expect(entregar()).not.toContain("Polo Masculino Piquet Preto");
-    expect(orderMeta({ ...SEPARADO, ship: { ...SEPARADO.ship!, package_count: 1 } })).toBe("2 itens · 40 un. · 1 volume · lacre 88231");
+    expect(orderMeta({ ...SEPARADO, ship: { ...SEPARADO.ship!, package_count: 1 } })).toBe("Estoque de origem · INSTITUCIONAL · 2 itens · 40 un. · 1 volume · lacre 88231");
     // O pedido de antes dos volumes, sem a contagem, fica como era.
-    expect(orderMeta({ ...SEPARADO, pack: { id: "pack", status: "completed" }, ship: { id: "ship", status: "ready_to_dispatch" } })).toBe("2 itens · 40 un.");
+    expect(orderMeta({ ...SEPARADO, pack: { id: "pack", status: "completed" }, ship: { id: "ship", status: "ready_to_dispatch" } })).toBe("Estoque de origem · INSTITUCIONAL · 2 itens · 40 un.");
   });
 
   it("Ver volumes abre o pedido separado; as etiquetas saem em lote, e o romaneio, pelo pedido", () => {

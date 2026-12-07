@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { nomeDoAutor, revisaoCongelada, rvRestaurada, rvSeguinte } from "./quotes.js";
+import { dataDoPreco, nomeDoAutor, revisaoCongelada, rvRestaurada, rvSeguinte } from "./quotes.js";
+import { tabelaVigente } from "./tabelas.js";
 
 /**
  * O nome de quem montou o orçamento (parte 12a): o documento A4 diz
@@ -49,6 +50,54 @@ describe("nome do autor no orçamento", () => {
     assert.equal(seguinte.patch.autor_uid, "owner-1");
     assert.equal(seguinte.patch.autor_nome, "Leonardo");
     assert.equal(rvSeguinte("10045", QUOTE, "pedido_cliente", { uid: "owner-1", iso: "x" }).patch.autor_nome, null);
+  });
+
+  it("a execução de 20/10 usa a tabela A, o orçamento comum usa a de hoje, e a RV congelada guarda o total", () => {
+    const tabelas = [
+      {
+        id: "A",
+        customer_code: "ALFA",
+        contract_id: "ct-alfa",
+        variante: "Comercial",
+        vigente_de: "2026-01-01",
+        vigente_ate: "2026-10-31",
+        status: "encerrada" as const,
+      },
+      {
+        id: "B",
+        customer_code: "ALFA",
+        contract_id: "ct-alfa",
+        variante: "Comercial",
+        vigente_de: "2026-11-01",
+        vigente_ate: null,
+        status: "ativa" as const,
+      },
+    ];
+    const filtro = { customer_code: "ALFA", contract_id: "ct-alfa", variante: "Comercial" };
+    const hoje = "2026-11-15";
+    const executado = "2026-10-20";
+    assert.equal(dataDoPreco("create_execution", hoje, executado), executado);
+    assert.equal(tabelaVigente(tabelas, { ...filtro, data: dataDoPreco("create_execution", hoje, executado) })?.tabela.id, "A");
+    assert.equal(dataDoPreco("create", hoje, executado), hoje);
+    assert.equal(tabelaVigente(tabelas, { ...filtro, data: dataDoPreco("create", hoje, undefined) })?.tabela.id, "B");
+
+    const quote = {
+      ...QUOTE,
+      data_base: hoje,
+      data_preco: executado,
+      total_cents: 1000,
+      tabela: { id: "A", nome: "Tabela A", variante: "Comercial" },
+      linhas: [{ id: "l1", preco: "10.00", total_cents: 1000 }],
+    };
+    const congelada = revisaoCongelada(quote, { executado_ate: executado }, { aprovacao: { por_uid: "owner-1" } });
+    assert.equal(congelada.data_preco, executado);
+    assert.equal(congelada.data_base, hoje);
+    assert.equal(congelada.total_cents, 1000);
+    assert.deepEqual(congelada.linhas, quote.linhas);
+    assert.equal((congelada.tabela as { id: string }).id, "A");
+    const restaurada = rvRestaurada("10045", { ...quote, rv: 1, edicao: 4 }, congelada, [], { uid: "owner-1", iso: "x" });
+    assert.equal(restaurada.patch.data_preco, executado);
+    assert.equal(restaurada.patch.total_cents, 1000);
   });
 
   it("de volta à RV enviada, o autor é o dela", () => {

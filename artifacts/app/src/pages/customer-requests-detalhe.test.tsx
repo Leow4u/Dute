@@ -97,7 +97,7 @@ beforeEach(() => {
       const url = new URL(String(entrada), window.location.origin);
       if (url.pathname === "/api/customer-requests") return json({ items: estado.solicitacoes });
       if (url.pathname === "/api/stock-balances") {
-        return json({ items: [{ sku_code: "BTG-000101", customer_code: "BTG Pactual", qty_on_hand: 100, qty_reserved: 0, qty_available: 100 }] });
+        return json({ items: [{ sku_code: "BTG-000101", customer_code: "BTG Pactual", qty_on_hand: 100, qty_reserved: 0, qty_available: 100 }], has_more: false });
       }
       const decisao = /^\/api\/customer-requests\/([^/]+)\/(approve|reject|close)$/.exec(url.pathname);
       if (decisao && init?.method === "POST") {

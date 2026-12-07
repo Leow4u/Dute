@@ -100,6 +100,22 @@ function render(extra: Partial<Parameters<typeof OsView>[0]> = {}) {
 }
 
 describe("OS", () => {
+  it("a etapa gravada por registerStep sai do histórico vazio", () => {
+    const gravada = fichaDaLeitura("10002-01", {
+      status: "em_execucao",
+      edicao: 2,
+      demanda: "10002",
+      customer_code: "DEMO",
+      janela: { data: HOJE, inicio: "09:00", fim: null },
+      equipe: [{ colaborador_id: CARLOS, nome: "Carlos Silva", papel: "lider", vinculo: "proprio" }],
+      etapas: [{ etapa: "saida_patio", instante: "2026-10-22T12:00:00.000Z", canal: "escritorio", meio: "telefone", informado_por: CARLOS, registrado_por: { uid: "interno-1", role: "interno" } }],
+    }) as FichaDaOs;
+    expect(historicoDaOs(gravada, HOJE).map((entrada) => entrada.titulo)).toEqual(["Saída do pátio"]);
+    const textos = textosDaTela(render({ ficha: gravada, numero: "10002-01", cabecalho: { cliente: "Cliente DEMO", titulo: null, tipo: null } }));
+    expect(textos).toContain("Saída do pátio");
+    expect(textos).not.toContain("Nenhum registro");
+  });
+
   it("tem o cabeçalho, os passos, os locais, as etapas, os itens, as fotos, a equipe e o histórico", () => {
     const html = render();
     const textos = textosDaTela(html);

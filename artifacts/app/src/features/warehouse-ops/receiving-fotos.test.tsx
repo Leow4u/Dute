@@ -12,16 +12,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * se perdiam). Dados sintéticos.
  */
 
-type Envio = { nome: string; aoProgredir?: (fracao: number) => void; resolver: () => void };
-const estado = vi.hoisted(() => ({ envios: [] as Envio[] }));
+type Envio = { nome: string; codigo: string; cliente: string; aoProgredir?: (fracao: number) => void; resolver: () => void };
+const estado = vi.hoisted(() => ({ envios: [] as Envio[], gravadas: [] as Array<Record<string, unknown>> }));
 
 vi.mock("@/lib/warehouse-ops/model", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/warehouse-ops/model")>();
   return {
     ...original,
-    fetchJson: async (url: string) => {
+    fetchJson: async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/conference")) { estado.gravadas.push(JSON.parse(String(init?.body))); return {ok:true}; }
       const { pathname } = new URL(url, "http://dute.local");
-      if (pathname === "/api/skus" || pathname === "/api/products") return { items: [] };
+      if (pathname === "/api/skus" || pathname === "/api/products") return { items: [], has_more: false };
       throw new Error(`Chamada inesperada: ${url}`);
     },
   };
@@ -31,10 +32,10 @@ vi.mock("@/features/warehouse-ops/shared", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/features/warehouse-ops/shared")>();
   return {
     ...original,
-    uploadProductPhoto: (file: File, _codigo: string, _cliente: string, aoProgredir?: (fracao: number) => void) =>
+    uploadProductPhoto: (file: File, codigo: string, cliente: string, aoProgredir?: (fracao: number) => void) =>
       new Promise((resolve) => {
         estado.envios.push({
-          nome: file.name,
+          nome: file.name, codigo, cliente,
           aoProgredir,
           resolver: () => resolve({ fileName: file.name, fileUrl: `https://example.com/${file.name}`, storagePath: `produtos/${file.name}` }),
         });
@@ -51,7 +52,7 @@ vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: () => undefined 
 import { violacoesDeAcessibilidade } from "@/test/acessibilidade";
 import { textosDaTela, textosForaDaLista } from "@/test/textos";
 
-import { UnplannedReceiptDialog } from "./receiving";
+import { ReceivingConferenceSection, UnplannedReceiptDialog } from "./receiving";
 
 let raiz: Root | null = null;
 let container: HTMLDivElement | null = null;
@@ -107,13 +108,14 @@ const cancelar = () => Array.from(document.querySelectorAll("button")).find((bot
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   estado.envios = [];
+  estado.gravadas = [];
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   props = { open: true, isPending: false, onOpenChange: vi.fn(), onCreate: vi.fn(async () => undefined) };
   container = document.createElement("div");
   document.body.appendChild(container);
   raiz = createRoot(container);
   await act(async () => raiz!.render(<QueryClientProvider client={client}><UnplannedReceiptDialog {...props} /></QueryClientProvider>));
-  await esperar(() => client.getQueryData(["receiving-product-lookup", "BTG Pactual"]) !== undefined, "o catálogo");
+  await esperar(() => client.getQueryData(["receiving-product-lookup", "BTG Pactual", "store"]) !== undefined, "o catálogo");
 });
 
 afterEach(() => {
@@ -159,8 +161,8 @@ describe("as fotos da chegada avulsa", () => {
     expect(props.onOpenChange).not.toHaveBeenCalled();
     await soltar(0);
     await soltar(1);
-    // Com as fotos na linha, o Cancelar volta a fechar.
-    expect(cancelar().hasAttribute("aria-disabled")).toBe(false);
+    // O diálogo respeita a duração mínima do indicador antes de voltar a fechar.
+    await esperar(() => !cancelar().hasAttribute("aria-disabled"), "o Cancelar liberado");
     await act(async () => cancelar().click());
     expect(props.onOpenChange).toHaveBeenCalledWith(false);
   });
@@ -218,4 +220,33 @@ describe("as fotos da chegada avulsa", () => {
     expect(textosForaDaLista(bloco(), TEXTOS)).toEqual([]);
     expect(await violacoesDeAcessibilidade(bloco())).toEqual([]);
   });
+});
+
+it("na conferência, a foto escolhida se vincula apenas à linha nova, e a foto do cadastro é aproveitada", async () => {
+  const pending = vi.fn();
+  const task = {
+    id: "receiving:inb_demo", title: "Aviso demonstrativo", status: "checking", can_advance: true,
+    customer_code: "DEMO", source: "customer_request", reference: "inb_demo", items: [
+      {id: "linha-nova", sku_code: "ITEM-NOVO", product_name: "Caderno", expected_quantity: 2, received_qty: 2, conference_status: "ok"},
+      {id: "linha-existente", sku_code: "ITEM-CAD", product_name: "Caneta", expected_quantity: 1, received_qty: 1, conference_status: "ok", photo_url: "https://example.com/caneta.png"},
+    ],
+  };
+  await act(async () => raiz!.render(<QueryClientProvider client={client}><ReceivingConferenceSection task={task} onConferenciaPendente={pending} /></QueryClientProvider>));
+  const file = document.querySelector<HTMLInputElement>("#foto-conferencia-linha-nova")!;
+  expect(document.querySelector("#foto-conferencia-linha-existente")).toBeNull();
+  expect(document.querySelector('img[alt="Foto de Caneta"]')?.getAttribute("src")).toBe(task.items[1].photo_url);
+  Object.defineProperty(file, "files", {value: [new File(["png"], "caderno.png", {type:"image/png"})], configurable:true});
+  await act(async () => { file.dispatchEvent(new Event("change", {bubbles:true})); });
+  expect(estado.envios[0]).toMatchObject({codigo:"linha-nova", cliente:"DEMO"});
+  await soltar(0);
+  await esperar(() => !!document.querySelector('img[alt="Foto de Caderno"]'), "a foto do produto na linha");
+  expect(pending).toHaveBeenLastCalledWith(true);
+  const botao = Array.from(document.querySelectorAll("button")).find(x => x.textContent?.includes("Salvar conferência"))!;
+  await act(async () => botao.click());
+  await esperar(() => estado.gravadas.length > 0, "a conferência salva");
+  expect(estado.gravadas[0].lines).toEqual([
+    expect.objectContaining({inbound_item_id:"linha-nova", photo_storage_path:"produtos/caderno.png"}),
+    expect.not.objectContaining({photo_storage_path:expect.anything()}),
+  ]);
+  expect(JSON.stringify(estado.gravadas[0])).not.toContain("https://");
 });

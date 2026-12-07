@@ -81,6 +81,7 @@ async function notice(
   extra: { customer_code?: string; supplier?: string; invoice_number?: string } = {},
 ) {
   const customer = extra.customer_code ?? BTG;
+  await db.doc("users/cli-1").set({ role: "cliente", customer_code: customer });
   const created = await createCustomerRequestTransaction(
     db,
     {
@@ -140,6 +141,7 @@ beforeEach(async () => {
   const response = await fetch(`http://${host}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, {
     method: "DELETE",
   });
+  await db.doc("users/cli-1").set({ role: "cliente", customer_code: BTG });
   assert.equal(response.ok, true, await response.text());
   await seed();
 });
@@ -217,6 +219,45 @@ describe("um código novo, um SKU", () => {
     assert.deepEqual(await catalogOf("NOVO-1"), [["BTG-000001", 15]]);
   });
 
+  it("a foto conferida acompanha o SKU novo, o produto, o saldo e a vitrine apenas no recebimento correto", async () => {
+    const request = await noticeWith("foto-na-chegada", [{code: "ITEM-COM-FOTO", quantity: 3}]);
+    await approve(request);
+    const receipt = "inb_" + request;
+    await advanceWarehouseTaskTransaction(db, {task_uid: "receiving:" + receipt, expected_status: "created", idempotency_key: "abrir-foto"}, operacao);
+    const [line] = (await db.collection("inbound_items").where("receipt_id", "==", receipt).get()).docs;
+    const prefix = "product-photos/BTG_Pactual/" + line.id;
+    const photoPath = prefix + "/2026-11/123-amostra.png";
+    const url = "https://storage.example/amostra.png";
+    const input = (path: string) => ({
+      receipt_id: receipt, expected_status: "checking", idempotency_key: "salvar-foto",
+      lines: [{inbound_item_id: line.id, received_qty: 3, photo_storage_path: path}],
+    });
+    const reads: string[] = [];
+    const readPhoto = async (path: string) => { reads.push(path); return url; };
+    for (const invalid of [
+      photoPath.replace("BTG_Pactual", "Outro"), photoPath.replace(line.id, "outra-linha"),
+      "operational-documents/nota.pdf", prefix + "/../outra-linha/123-amostra.png",
+    ]) {
+      await assert.rejects(updateInboundReceiptConferenceTransaction(db, input(invalid), operacao, readPhoto), {code: "permission-denied"});
+    }
+    assert.deepEqual(reads, []);
+    await updateInboundReceiptConferenceTransaction(db, input(photoPath), operacao, readPhoto);
+    await updateInboundReceiptConferenceTransaction(db, input(photoPath), operacao, readPhoto);
+    assert.deepEqual(reads, [photoPath]);
+    await advanceWarehouseTaskTransaction(db, {task_uid: "receiving:" + receipt, expected_status: "checking", idempotency_key: "entrar-foto"}, operacao);
+
+    const sku = line.get("sku_code");
+    const [balance] = (await db.collection("stock_balances").where("sku_code","==",sku).get()).docs;
+    const [portal] = (await db.collection("client_inventory").where("sku_code","==",sku).get()).docs;
+    for (const doc of [await line.ref.get(), await db.doc("skus/" + sku).get(), await db.doc("products/ITEM-COM-FOTO").get(), balance, portal]) {
+      assert.deepEqual(doc.get("photo_urls"), [url], doc.ref.path);
+      assert.equal(doc.get("primary_photo_url"), url, doc.ref.path);
+      assert.equal(doc.get("customer_code"), BTG);
+    }
+    assert.equal(portal.get("qty_on_hand"), 3);
+    assert.equal((await db.doc("skus/" + sku).get()).get("produto"), "Camisa Nova");
+  });
+
   it("a chegada avulsa do código novo de um aviso aprovado usa o SKU do aviso", async () => {
     const requestId = await noticeWith("env-c", [{ code: "NOVO-3", quantity: 10 }]);
     await approve(requestId);
@@ -279,6 +320,15 @@ describe("linha existente do aviso", () => {
     return String((created as { id: unknown }).id);
   }
 
+  it("reaproveita a foto do SKU existente em um novo aviso do mesmo estoque", async () => {
+    const url = "https://storage.example/item-1.png";
+    await db.doc("skus/BTG-TEST-1").update({primary_photo_url: url});
+    const request = await existingNotice("com-foto", "BTG-TEST-1", "ITEM-1");
+    await approve(request);
+    const [line] = (await db.collection("inbound_items").where("customer_request_id","==",request).get()).docs;
+    assert.deepEqual(line.get("photo_urls"), [url]);
+  });
+
   it("o SKU de outro cliente não entra: a aprovação recusa e nada vira recebimento", async () => {
     await db.collection("skus").doc("OUTRO-000001").set({
       id: "OUTRO-000001",
@@ -301,6 +351,17 @@ describe("linha existente do aviso", () => {
 });
 
 describe("aviso de envio vinculado à chegada avulsa", () => {
+  it("recusa um aviso do mesmo cliente emitido para outro estoque", async () => {
+    const receiptId = await arrival("chegada-store");
+    const requestId = await notice("aviso-institucional");
+    const request = db.collection("customer_requests").doc(requestId);
+    await request.update({ stock_id: "institucional" });
+
+    await assert.rejects(link(receiptId, requestId), /mesmo estoque/);
+    assert.ok(!(await db.collection("inbound_receipts").doc(receiptId).get()).get("customer_request_id"));
+    assert.ok(!(await request.get()).get("linked_inbound_receipt_id"));
+  });
+
   it("a aprovação usa a chegada vinculada: um recebimento só, sem linhas nem SKU novos", async () => {
     const receiptId = await arrival("avulsa-1", { supplier: "Fornecedor da portaria" });
     const requestId = await notice("env-1");

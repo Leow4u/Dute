@@ -46,7 +46,7 @@ export function operationTemplate(key: unknown): OperationTemplate | null {
 }
 
 export function templateStatusLabel(template: Pick<OperationTemplate, "status">): string {
-  return template.status === "ready" ? "Pronto" : "Em construção";
+  return { ready: "Pronto", pilot: "Disponível para piloto", building: "Em construção" }[template.status];
 }
 
 /** O pacote é encontrado pelo código operacional do cliente, nunca digitado. */
@@ -64,6 +64,7 @@ export type CustomerProfileRecord = {
   code?: string | null;
   name?: string | null;
   operation_template?: string | null;
+  furniture_enabled?: boolean;
   sku_prefix?: string | null;
   portal_status?: string | null;
   status?: string | null;
@@ -75,6 +76,7 @@ export type CustomerProfileRecord = {
 export type OperationProfile = {
   customerCode: string;
   customerName: string;
+  furnitureEnabled?: boolean;
   template: OperationTemplate;
   /** Só se aplica quando o pacote é do mesmo modelo do cadastro. */
   pack: OperationPack | null;
@@ -107,6 +109,7 @@ export function resolveOperationProfile(
       : "active";
   return {
     customerCode,
+    furnitureEnabled: record?.furniture_enabled === true && template.key === "mobiliario",
     customerName: String(record?.name ?? "").trim() || customerCode,
     template,
     pack: pack && pack.template === template.key ? pack : null,
@@ -132,6 +135,8 @@ export const MODULO_DA_TELA_DO_PORTAL: Readonly<Record<PortalModuleKey, ModuloCo
   home: null,
   assistant: "wms",
   inventory: "wms",
+  projects: "wms",
+  assetServices: "wms",
   events: "wms",
   requests: "wms",
   orders: "wms",
@@ -176,6 +181,7 @@ export function leiturasDoPortal(modules: readonly ModuloContratavel[]) {
  */
 export function portalModulesFor(profile: OperationProfile | null | undefined): readonly PortalModuleKey[] | null {
   if (!profile) return null;
+  if (profile.furnitureEnabled && profile.modules.includes("wms")) return ["inventory", "projects", "assetServices"];
   const telas = (profile.template.portal ?? ["home"]).filter(
     (tela) => telaNoContrato(tela, profile.modules) && (!SOMENTE_ARMAZENAGEM || tela !== "services"),
   );

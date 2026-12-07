@@ -1,7 +1,12 @@
+import { explicitDestination, isOrderPurpose, type OrderPurpose } from "@workspace/dominio";
+
 export type StoredCart = {
   cart: Record<string, number>;
   orderName: string;
   destination: string;
+  orderPurpose?: OrderPurpose;
+  destinationState?: string;
+  destinationPostalCode?: string;
   dueAt: string;
   notes: string;
   /**
@@ -20,6 +25,8 @@ export type StoredCart = {
  * o servidor gravar, ele devolve o pedido gravado em vez de criar outro e
  * reservar o estoque de novo. O pedido mudado é outro envio, com outra chave.
  */
+export type OrderCartFields = Omit<StoredCart, "cart" | "envio" | "mensagemDoAgente">;
+
 export type EnvioDoPedido = { chave: string; conteudo: string };
 
 export type CartStorage = Pick<Storage, "getItem" | "setItem">;
@@ -48,8 +55,11 @@ export function browserCartStorage(): CartStorage | null {
 }
 
 /** Por cliente e por pessoa: quem entra depois no mesmo aparelho não abre o pedido de outro. */
-export function cartStorageKey(customerCode: string, uid: string) {
-  return customerCode && uid ? `dute.portal.pedido.${customerCode}.${uid}` : "";
+export function cartStorageKey(customerCode: string, uid: string, stockId = "store") {
+  if (!customerCode || !uid || !stockId) return "";
+  // Os pedidos já guardados antes da divisão pertencem ao estoque original.
+  return stockId === "store" ? `dute.portal.pedido.${customerCode}.${uid}`
+    : `dute.portal.pedido-estoque.${JSON.stringify([customerCode, uid, stockId])}`;
 }
 
 function quantities(value: unknown): Record<string, number> {
@@ -78,6 +88,9 @@ function parseStoredCart(raw: string | null | undefined): StoredCart {
       cart: quantities(parsed.cart),
       orderName: text(parsed.orderName),
       destination: text(parsed.destination),
+      ...(isOrderPurpose(parsed.orderPurpose) ? { orderPurpose: parsed.orderPurpose } : {}),
+      ...(text(parsed.destinationState) ? { destinationState: text(parsed.destinationState) } : {}),
+      ...(text(parsed.destinationPostalCode) ? { destinationPostalCode: text(parsed.destinationPostalCode) } : {}),
       dueAt: text(parsed.dueAt),
       notes: text(parsed.notes),
       ...(mensagem ? { mensagemDoAgente: mensagem } : {}),
@@ -146,6 +159,9 @@ export function consumirEnvioGuardado(storage: CartStorage | null, key: string, 
   for (const campo of ["orderName", "destination", "dueAt", "notes"] as const) {
     if (atual[campo] !== enviado[campo]) restante[campo] = atual[campo];
   }
+  if (atual.orderPurpose && atual.orderPurpose !== enviado.orderPurpose) restante.orderPurpose = atual.orderPurpose;
+  if (atual.destinationState && atual.destinationState !== enviado.destinationState) restante.destinationState = atual.destinationState;
+  if (atual.destinationPostalCode && atual.destinationPostalCode !== enviado.destinationPostalCode) restante.destinationPostalCode = atual.destinationPostalCode;
   writeStoredCart(storage, key, restante);
   return restante;
 }
@@ -197,4 +213,26 @@ export function watchStoredCart(
   };
   target.addEventListener("storage", listener);
   return () => target.removeEventListener("storage", listener);
+}
+
+/** Um pedido enviado antes desta escolha conserva a finalidade original ao repetir o envio. */
+export function cartPurpose(stored: StoredCart, stockId: string): OrderPurpose {
+  if (stored.orderPurpose) return stored.orderPurpose;
+  if (stored.envio) {
+    try {
+      const sent = JSON.parse(stored.envio.conteudo);
+      if (sent?.type === "retirada" && (sent.stock_id || "store") === stockId) {
+        return isOrderPurpose(sent.order_purpose) ? sent.order_purpose : "store_replenishment";
+      }
+    } catch { /* Conteúdo legado irregular: use o padrão do estoque. */ }
+  }
+  return stockId === "store" ? "store_replenishment" : "other_delivery";
+}
+
+/** A gravação anterior ao novo formulário não tinha geografia estruturada. */
+export function usesLegacyOrderFields(fields: OrderCartFields) {
+  const inferred = explicitDestination(fields.destination);
+  return fields.orderPurpose === "store_replenishment" &&
+    (!fields.destinationState || fields.destinationState === inferred.state) &&
+    (!fields.destinationPostalCode || fields.destinationPostalCode.replace("-", "") === inferred.postal);
 }

@@ -33,6 +33,9 @@ export type BillingErrorCode =
   | "DUPLICATE_LPU_ITEM"
   | "DUPLICATE_MANUAL_QUANTITY"
   | "MANUAL_ITEM_NOT_BILLED"
+  | "STALE_REVIEW"
+  | "INCOMPLETE_REVIEW"
+  | "INVALID_REVIEW"
   | "PERIOD_NOT_FOUND"
   | "PERIOD_NOT_OPEN"
   | "PERIOD_INVOICED"
@@ -64,6 +67,8 @@ export interface LpuItem {
   ativo?: boolean;
   /** A tabela do Comercial de onde saiu o `valor_unit` (parte 7.3a). */
   tabela_id?: string | null;
+  /** Set only on the one storage position used to report furniture occupancy. */
+  furniture_pallet_detail?: boolean;
 }
 
 export interface BillingManualQuantity {
@@ -72,11 +77,41 @@ export interface BillingManualQuantity {
   observacao?: string | null;
 }
 
+export interface BillingReviewInput {
+  price_list_id: LpuItemId;
+  override_qty: number | null;
+  internal_note: string | null;
+  furniture_pallet_qty?: number | null;
+}
+
+export interface BillingReviewLine extends BillingReviewInput {
+  suggested_qty: number;
+  pending_reason: string | null;
+}
+
 /**
  * Operational totals for a competence. `metrics` accepts any future LPU source
  * in addition to the first-class sources used by the current application.
  */
+export interface BillingSourceEvidence {
+  status: "verified" | "partial" | "unavailable";
+  source: string;
+  description: string;
+  record_count: number;
+  unresolved_count: number;
+  references?: Array<{
+    id: string;
+    quantity: number | null;
+    date?: string;
+    stock_id?: string;
+    receipt_id?: string;
+    receipt_number?: string;
+    invoice_number?: string;
+  }>;
+}
+
 export interface BillingUsage {
+  evidence?: Readonly<Record<string, BillingSourceEvidence>>;
   custo_estoque?: DecimalValue;
   entradas_pecas?: DecimalValue;
   saidas_pecas?: DecimalValue;
@@ -93,10 +128,16 @@ export interface BillingMetricEvent {
   quantity: DecimalValue;
 }
 
+export type BillingOrderFreight = { orderId: string; orderNumber: string; stockId: string; cents: number };
+
 export interface BillingCalculationInput {
+  orderFreights?: readonly BillingOrderFreight[];
   competencia: string;
   priceList: readonly LpuItem[];
   manualQuantities?: readonly BillingManualQuantity[];
+  reviewItems?: readonly BillingReviewInput[];
+  reviewSequence?: number;
+  excludedFurniturePieceIds?: readonly string[];
   usage?: BillingUsage;
   adValoremRate?: DecimalValue;
 }
@@ -116,6 +157,7 @@ export interface BillingLine {
   ordem: number;
   /** A tabela do Comercial de onde saiu o preço; ausente no preço do próprio WMS. */
   tabela_id?: string;
+  furniture_pallet_qty?: number | null;
 }
 
 export interface BillingGroup {
@@ -465,6 +507,19 @@ function groupLines(lines: readonly BillingLine[]): readonly BillingGroup[] {
   }));
 }
 
+/** Some imported invoices kept their published lines without group subtotals. */
+export function historicalBillingGroups(record: Record<string, unknown>) {
+  const groups = record.grupos ?? record.groups;
+  if (Array.isArray(groups) && groups.length) return groups;
+  const lines = record.linhas ?? record.lines;
+  if (!Array.isArray(lines)) return [];
+  return groupLines(lines.map((line) => ({
+    ...line,
+    grupo: line.grupo || "outros",
+    total_cents: line.total_cents ?? Math.round(Number(line.total ?? 0) * 100),
+  })));
+}
+
 function invoiceSnapshotFromUnknown(value: unknown): Readonly<InvoiceSnapshot> {
   if (!value || typeof value !== "object") {
     throw new BillingDomainError(
@@ -722,6 +777,7 @@ export function calculateLpuLines(
   parseCompetencia(input.competencia);
   const metrics = metricMapFromUsage(input.usage);
   const manualByItem = new Map<string, BillingManualQuantity>();
+  const reviews = new Map((input.reviewItems ?? []).map((item) => [itemKey(item.price_list_id), item]));
 
   for (const manual of input.manualQuantities ?? []) {
     const key = itemKey(manual.price_list_id);
@@ -751,9 +807,12 @@ export function calculateLpuLines(
     const key = itemKey(item.id);
     const autoSource = item.auto_source?.trim() || null;
     const manual = manualByItem.get(key);
-    const quantity = autoSource
+    const suggested = autoSource
       ? (metrics.get(autoSource) ?? { coefficient: 0n, scale: 0 })
       : parseDecimal(manual?.qtde ?? 0, `quantidade do item ${key}`);
+    const review = reviews.get(key);
+    const override = review?.override_qty;
+    const quantity = override == null ? suggested : parseDecimal(override, `quantidade revisada do item ${key}`);
     assertNonNegative(quantity, `quantidade do item ${key}`);
 
     const unitPrice =
@@ -775,11 +834,98 @@ export function calculateLpuLines(
       total: centsToNumber(totalCents, `total do item ${key}`),
       auto: autoSource !== null,
       auto_source: autoSource,
-      observacao: autoSource ? null : (manual?.observacao ?? null),
+      observacao: null,
+      ...(item.furniture_pallet_detail ? { furniture_pallet_qty: review?.furniture_pallet_qty ?? null } : {}),
       ordem: normalizedOrder(item.ordem),
       ...(item.tabela_id ? { tabela_id: item.tabela_id } : {}),
     };
   });
+}
+
+function palletDetailError(total: number, furniture: number | null, validateTotal: boolean): string | null {
+  if ((validateTotal || furniture !== null) && (!Number.isSafeInteger(total) || total < 0))
+    return "Informe uma quantidade inteira de pallets maior ou igual a zero.";
+  if (furniture !== null && (!Number.isSafeInteger(furniture) || furniture < 0 || furniture > total))
+    return "Os pallets de móveis devem ser uma quantidade inteira entre zero e o total de pallets.";
+  return null;
+}
+
+/** Private working papers. Never spread these rows into a published invoice. */
+export function billingReviewLines(input: BillingCalculationInput): BillingReviewLine[] {
+  const suggested = calculateLpuLines({ ...input, reviewItems: [] });
+  const reviews = new Map((input.reviewItems ?? []).map((row) => [itemKey(row.price_list_id), row]));
+  const oldNotes = new Map((input.manualQuantities ?? []).map((row) => [itemKey(row.price_list_id), row.observacao]));
+  return suggested.map((line) => {
+    const key = itemKey(line.price_list_id);
+    const row = reviews.get(key);
+    const override = row?.override_qty ?? null;
+    const note = row?.internal_note ?? (!input.reviewSequence ? oldNotes.get(key) : null) ?? null;
+    const source = line.auto_source && input.usage?.evidence?.[line.auto_source];
+    const furniture = row?.furniture_pallet_qty ?? null;
+    let pending = "furniture_pallet_qty" in line ? palletDetailError(override ?? line.qtde, furniture, false) : null;
+    if (!pending && source && source.status !== "verified" && override === null) {
+      pending = "Confirme a quantidade a cobrar. A apuração automática está incompleta.";
+    } else if (!pending && line.auto && override !== null && !note?.trim()) {
+      pending = "Informe o motivo do ajuste da quantidade automática.";
+    }
+    return {
+      price_list_id: line.price_list_id, suggested_qty: line.qtde, override_qty: override, internal_note: note, pending_reason: pending,
+      ...("furniture_pallet_qty" in line ? { furniture_pallet_qty: furniture } : {}),
+    };
+  });
+}
+
+export function normalizeBillingReview(rows: readonly BillingReviewInput[], priceList: readonly LpuItem[]): BillingReviewInput[] {
+  const active = new Map(priceList.filter((item) => item.ativo !== false).map((item) => [itemKey(item.id), item]));
+  const seen = new Set<string>();
+  return rows.flatMap((row) => {
+    const key = itemKey(row.price_list_id);
+    if (!active.has(key) || seen.has(key)) {
+      throw new BillingDomainError("INVALID_REVIEW", `O item ${key} está inativo, ausente ou repetido na revisão.`);
+    }
+    seen.add(key);
+    const item = active.get(key)!;
+    if (row.furniture_pallet_qty !== undefined && !item.furniture_pallet_detail)
+      throw new BillingDomainError("INVALID_REVIEW", "O detalhamento de móveis só pode ser informado na posição de pallets.");
+    const internal_note = row.internal_note?.trim() || null;
+    if (row.override_qty === null && !internal_note && row.furniture_pallet_qty == null) return [];
+    return [{
+      price_list_id: row.price_list_id, override_qty: row.override_qty, internal_note,
+      ...(row.furniture_pallet_qty != null ? { furniture_pallet_qty: row.furniture_pallet_qty } : {}),
+    }];
+  });
+}
+
+/**
+ * A full review created by an older client has no field for furniture. Keep
+ * the recorded occupancy unless the editor explicitly supplies a value/null.
+ */
+export function retainFurnitureQuantity(rows: readonly BillingReviewInput[], previous: readonly BillingReviewLine[]): BillingReviewInput[] {
+  const saved = previous.find((row) => row.furniture_pallet_qty != null);
+  if (!saved) return [...rows];
+  const key = itemKey(saved.price_list_id);
+  if (!rows.some((row) => itemKey(row.price_list_id) === key)) {
+    return [...rows, { price_list_id: saved.price_list_id, override_qty: null, internal_note: null, furniture_pallet_qty: saved.furniture_pallet_qty }];
+  }
+  return rows.map((row) => itemKey(row.price_list_id) === key && row.furniture_pallet_qty === undefined
+    ? { ...row, furniture_pallet_qty: saved.furniture_pallet_qty }
+    : row);
+}
+
+export function assertPalletReviewForSave(
+  rows: readonly BillingReviewLine[],
+  previousRows: readonly BillingReviewLine[],
+  legacyItems: readonly BillingManualQuantity[] = [],
+) {
+  const row = rows.find((line) => "furniture_pallet_qty" in line);
+  if (!row) return;
+  const key = itemKey(row.price_list_id);
+  const before = previousRows.find((line) => itemKey(line.price_list_id) === key);
+  const total = row.override_qty ?? row.suggested_qty;
+  const changedOverride = row.override_qty !== null && row.override_qty !== before?.override_qty;
+  const legacyEdited = legacyItems.some((item) => itemKey(item.price_list_id) === key && Number(item.qtde) !== before?.suggested_qty);
+  const error = palletDetailError(total, row.furniture_pallet_qty ?? null, changedOverride || legacyEdited);
+  if (error) throw new BillingDomainError("INVALID_REVIEW", error);
 }
 
 export function calculateBillingTotal(
@@ -800,7 +946,12 @@ export function calculateBillingTotal(
 export function calculateBillingPeriod(
   input: BillingCalculationInput,
 ): BillingCalculation {
-  const lines = calculateLpuLines(input);
+  const freightLines = (input.orderFreights ?? []).map((freight): BillingLine => ({
+    price_list_id: `order_freight:${freight.orderId}`, grupo: "transporte", item: `Frete do pedido ${freight.orderNumber}`, unidade: "pedido",
+    qtde: 1, valor_unit: freight.cents / 100, total_cents: freight.cents, total: freight.cents / 100,
+    auto: true, auto_source: "order_freight", observacao: null, ordem: Number.MAX_SAFE_INTEGER,
+  }));
+  const lines = [...calculateLpuLines(input), ...freightLines];
   const totalCents = lines.reduce(
     (total, line) => total + BigInt(line.total_cents),
     0n,
@@ -822,6 +973,16 @@ export function calculateBillingPeriod(
     total_cents: centsToSafeInteger(totalCents),
     total: centsToNumber(totalCents),
   };
+}
+
+/** A fatura pertence ao contrato. O portal pode ver os valores, mas não os pedidos de estoques sem acesso. */
+export function publicInvoiceServices(snapshot: Readonly<InvoiceSnapshot>) {
+  if (!snapshot.linhas.some(line => line.auto_source === "order_freight")) return { lines: snapshot.linhas, groups: snapshot.grupos };
+  let number = 0;
+  const lines = snapshot.linhas.map(line => line.auto_source !== "order_freight" ? line : {
+    ...line, price_list_id: `frete_faturado_${++number}`, item: "Frete de pedido",
+  });
+  return { lines, groups: groupLines(lines) };
 }
 
 export function buildInvoiceSnapshot(
@@ -935,6 +1096,12 @@ export function prepareInvoiceEmission(
   });
   assertCompetenciaClosed(input.competencia, options.issuedAt);
   assertManualQuantitiesBilled(input);
+  normalizeBillingReview(input.reviewItems ?? [], input.priceList);
+  const pending = billingReviewLines(input).find((line) => line.pending_reason);
+  if (pending) {
+    const name = input.priceList.find((item) => itemKey(item.id) === itemKey(pending.price_list_id))?.item;
+    throw new BillingDomainError("INCOMPLETE_REVIEW", `${name ?? pending.price_list_id}: ${pending.pending_reason}`);
+  }
   const snapshot = buildInvoiceSnapshot(input, options);
   const timestamp = options.firestoreTimestamp ?? options.issuedAt;
   const periodUpdate = Object.freeze({

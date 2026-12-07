@@ -104,7 +104,7 @@ describe("Etiquetas para trocar (separação com caixas, parte 3d)", () => {
       [evento.title, evento.description, evento.entity_type, evento.entity_id, evento.customer_code, evento.actor.uid],
       ["Etiqueta da caixa CX-000027 trocada · A-05", "Etiqueta com o saldo de 12 un.", "warehouse_boxes", "CX-000027", BTG, "wms-1"],
     );
-    assert.deepEqual(evento.payload, { box_code: "CX-000027", location_id: "A-05", balance_units: 12, balance_at: "2026-11-11T14:00:00.000Z", print_count: 1 });
+    assert.deepEqual(evento.payload, { box_code: "CX-000027", stock_id: "store", location_id: "A-05", balance_units: 12, balance_at: "2026-11-11T14:00:00.000Z", print_count: 1 });
     const avisos = (await db.collection("ai_agent_inbox").get()).docs.map((doc) => doc.get("event_id"));
     assert.equal(avisos.includes(evento.id), false);
   });

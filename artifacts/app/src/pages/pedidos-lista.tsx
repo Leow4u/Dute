@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { doc } from "firebase/firestore";
 import { useSearch } from "wouter";
 
+import { recordStockId, stockDisplayName } from "@/lib/wms/stock-scope";
 import { useActiveCustomer } from "@/lib/active-customer-context";
 import { useAppUser } from "@/lib/auth";
 import { relerDoZero } from "@/lib/carregando/reler-do-zero";
@@ -11,7 +12,7 @@ import { faltaDaConsulta, useLeituraComFalha } from "@/lib/carregando/use-leitur
 import { juntarTentativas, novaTentativaDe, useDocumento } from "@/lib/operacao/leitura";
 import { folhaDaLista, pedidoDaBusca } from "@/lib/warehouse-ops/lista-de-separacao";
 import { fraseDoQueNaoChegou } from "@/lib/warehouse-ops/o-que-nao-chegou";
-import { fetchJson, type WarehouseOpsResponse, type WarehouseTaskItem } from "@/lib/warehouse-ops/model";
+import { orderQueuesQuery, type WarehouseTaskItem } from "@/lib/warehouse-ops/model";
 import { groupWarehouseOrders } from "@/lib/warehouse-ops/orders";
 import { useLeituraDaLista } from "@/lib/warehouse-ops/use-lista-de-separacao";
 
@@ -33,8 +34,7 @@ export default function PaginaPedidosLista() {
   const { options: clientes } = useActiveCustomer();
   // A mesma chave da fila de Pedidos: quem veio dela já tem o pedido lido.
   const ops = useQuery({
-    queryKey: ["warehouse-ops"],
-    queryFn: () => fetchJson<WarehouseOpsResponse>("/api/warehouse/ops"),
+    ...orderQueuesQuery,
     refetchOnWindowFocus: false,
   });
   // A fila que falhou sem nada lido fica na falha enquanto tenta de novo: o aviso não sai e volta no mesmo quadro, e o
@@ -45,7 +45,7 @@ export default function PaginaPedidosLista() {
   const itens = tarefa?.items ?? SEM_ITENS;
   const codigoDoCliente = tarefa?.customer_code ?? null;
   // A caixa só entra na folha do pedido que ainda está para separar: depois, o item já saiu dela.
-  const lista = useLeituraDaLista(itens, pedido?.stage === "separar" ? codigoDoCliente : null);
+  const lista = useLeituraDaLista(itens, pedido?.stage === "separar" ? codigoDoCliente : null, recordStockId(tarefa));
   const solicitacaoId = pedido?.requestId ?? null;
   const solicitacao = useDocumento(
     solicitacaoId ? `customer_requests/${solicitacaoId}` : null,
@@ -71,7 +71,7 @@ export default function PaginaPedidosLista() {
     estado === "pronto" && pedido
       ? folhaDaLista({
           numero: pedido.orderNumber,
-          cliente: clientes.find((cliente) => cliente.code === codigoDoCliente)?.name || codigoDoCliente,
+          cliente: [clientes.find((cliente) => cliente.code === codigoDoCliente)?.name || codigoDoCliente, stockDisplayName(tarefa ?? {})].filter(Boolean).join(" · "),
           destino: solicitacao.item?.destino,
           paraQuando: solicitacao.item?.paraQuando,
           // O destino e o prazo que não chegaram: o papel diz, nos campos, em vez do traço (parte 13m).
@@ -97,7 +97,7 @@ export default function PaginaPedidosLista() {
   const queryClient = useQueryClient();
   const tentar = () =>
     Promise.all([
-      relerDoZero(queryClient, [["warehouse-ops"], ["warehouse-positions"], ["warehouse-boxes"], ["opening-inventory-lines"]]),
+      relerDoZero(queryClient, [orderQueuesQuery.queryKey, ["warehouse-positions"], ["warehouse-boxes"], ["opening-inventory-lines"]]),
       solicitacaoId && solicitacao.item === undefined ? solicitacao.tentar() : undefined,
     ]);
   const imprimir = () => {

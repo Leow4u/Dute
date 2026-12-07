@@ -1105,3 +1105,91 @@ describe("a vistoria da Operação na montagem (parte 3.11e)", () => {
     assert.equal((await doc(`quotes/${numero}`)).vistoria_os, `${numero}-01`);
   });
 });
+
+describe("preço da execução pela data executada", () => {
+  const novembro = () => new Date("2026-11-15T15:00:00.000Z");
+
+  async function prepararAlfa() {
+    const batch = db.batch();
+    batch.set(db.doc("customers/ALFA"), { code: "ALFA", customer_code: "ALFA", name: "Alfa", stage: "cliente", status: "active" });
+    batch.set(db.doc("contracts/alfa-2026"), { id: "alfa-2026", customer_code: "ALFA", regime_padrao: "por_demanda", status: "vigente", edicao: 1 });
+    batch.set(db.doc("lpu_items/lpu_alfa"), { id: "lpu_alfa", item: "Transporte", descricao: "Transporte", unidade: "UN", orcavel: true, ativo: true });
+    batch.set(db.doc("customer_contacts/ct_alfa"), { id: "ct_alfa", customer_code: "ALFA", nome: "Ana", ativo: true });
+    const preco = (id: string, nome: string, de: string, ate: string | null, valor: string, status: string) =>
+      batch.set(db.doc(`price_tables/${id}`), {
+        id,
+        nome,
+        customer_code: "ALFA",
+        contract_id: "alfa-2026",
+        variante: "Comercial",
+        vigente_de: de,
+        vigente_ate: ate,
+        status,
+        precos: { lpu_alfa: { codigo: id, descricao_cliente: "Transporte", preco: valor } },
+      });
+    preco("pt_alfa_a", "Tabela A", "2026-01-01", "2026-10-31", "10.00", "encerrada");
+    preco("pt_alfa_b", "Tabela B", "2026-11-01", null, "20.00", "ativa");
+    await batch.commit();
+  }
+
+  it("execução em 20/10 orçada em novembro usa a tabela A e grava data_preco; o orçamento comum usa a B", async () => {
+    await prepararAlfa();
+    const criada = await saveQuoteFor(
+      db,
+      comercial,
+      {
+        action: "create_execution",
+        request_id: key(),
+        customer_code: "ALFA",
+        contrato_id: "alfa-2026",
+        contato_id: "ct_alfa",
+        titulo: "Transporte executado em outubro",
+        executado_de: "2026-10-20",
+        executado_ate: "2026-10-20",
+        linhas: [{ origem: "tabela", lpu_item_id: "lpu_alfa", quantidade: "1" }],
+      },
+      { agora: novembro },
+    );
+    const quote = await doc(`quotes/${criada.numero}`);
+    assert.equal((quote.tabela as Record<string, unknown>).id, "pt_alfa_a");
+    assert.equal(quote.data_preco, "2026-10-20");
+    assert.equal(quote.data_base, "2026-11-15");
+    assert.equal(quote.total_cents, 1000);
+
+    const comum = await saveQuoteFor(
+      db,
+      comercial,
+      {
+        action: "create",
+        request_id: key(),
+        customer_code: "ALFA",
+        contrato_id: "alfa-2026",
+        linhas: [{ origem: "tabela", lpu_item_id: "lpu_alfa", quantidade: "1" }],
+      },
+      { agora: novembro },
+    );
+    const quoteComum = await doc(`quotes/${comum.numero}`);
+    assert.equal((quoteComum.tabela as Record<string, unknown>).id, "pt_alfa_b");
+    assert.equal(quoteComum.data_preco, "2026-11-15");
+    assert.equal(quoteComum.total_cents, 2000);
+
+    await advanceQuoteFor(
+      db,
+      comercial,
+      { action: "submit", request_id: key(), numero: criada.numero, expected_status: quote.status, expected_edicao: quote.edicao },
+      { agora: novembro },
+    );
+    await advanceQuoteFor(
+      db,
+      owner,
+      { action: "approve", request_id: key(), numero: criada.numero, expected_status: "para_aprovar", expected_edicao: quote.edicao },
+      { agora: novembro },
+    );
+    const revisao = await doc(`quotes/${criada.numero}/revisoes/0`);
+    assert.equal(revisao.data_preco, "2026-10-20");
+    assert.equal(revisao.total_cents, 1000);
+    assert.equal((revisao.tabela as Record<string, unknown>).id, "pt_alfa_a");
+    assert.deepEqual(revisao.marcas, []);
+    assert.deepEqual(await doc(`quotes/${criada.numero}/revisoes/0`), revisao);
+  });
+});

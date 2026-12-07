@@ -26,6 +26,9 @@ import { ExceptionDialog, useWarehouseTaskActions } from "@/features/warehouse-o
 import { TaskDetailPanel } from "@/features/warehouse-ops/task-detail";
 import { useToast } from "@/hooks/use-toast";
 import { useIsDesktop } from "@/hooks/use-desktop";
+import { useSearch } from "wouter";
+import { useCustomerStocks } from "@/lib/wms/customer-stocks";
+import { ORIGINAL_STOCK_ID, stockDisplayName, stockFromSearch } from "@/lib/wms/stock-scope";
 import { useActiveCustomer } from "@/lib/active-customer-context";
 import { caixasGuardadas, chegadaPorCaixa } from "@/lib/wms/caixas-do-recebimento";
 import { useAppUser } from "@/lib/auth";
@@ -92,7 +95,9 @@ export default function Receber() {
   const [view, setView] = useState<"open" | "done" | "cancelled">("open");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedNoticeId, setSelectedNoticeId] = useState<string | null>(null);
-  const [unplannedOpen, setUnplannedOpen] = useState(false);
+  const linkedStock = stockFromSearch(useSearch(), customerCode);
+  const [unplannedOpen, setUnplannedOpen] = useState(Boolean(linkedStock && operador));
+  const stockList = useCustomerStocks(customerCode, unplannedOpen && operador);
   const [cancelTask, setCancelTask] = useState<WarehouseTask | null>(null);
   const [lineConfirmations, setLineConfirmations] = useState<LineConfirmationMap>({});
   const mounted = useRef(true);
@@ -107,10 +112,10 @@ export default function Receber() {
     setSelectedId(null);
     setSelectedNoticeId(null);
     setCancelTask(null);
-    setUnplannedOpen(false);
+    setUnplannedOpen(Boolean(linkedStock && operador));
     setLineConfirmations({});
     setView("open");
-  }, [customerCode]);
+  }, [customerCode, linkedStock, operador]);
   useEffect(() => {
     if (!selectedId && restoreFocus.current) {
       restoreFocus.current = false;
@@ -348,6 +353,7 @@ export default function Receber() {
 
   const panel = selected ? (
     <div className="space-y-4">
+      <p className="text-sm text-muted-foreground">Estoque de destino · <strong>{stockDisplayName(selected.task)}</strong></p>
       {operador && selected.queue.key === "receiving" && podeCancelarRecebimento(selected.task) ? (
         <div className="flex justify-end"><Button type="button" variant="outline" onClick={() => setCancelTask(selected.task)}>Cancelar recebimento</Button></div>
       ) : null}
@@ -497,7 +503,7 @@ export default function Receber() {
                       icon={Inbox}
                       tone="check"
                       title={[notice.number, notice.supplier].filter(Boolean).join(" · ") || "Aviso de envio"}
-                      meta={[notice.invoice ? `NF ${notice.invoice}` : null, notice.units ? `${notice.units} un.` : null]
+                      meta={[stockDisplayName(notice), notice.invoice ? `NF ${notice.invoice}` : null, notice.units ? `${notice.units} un.` : null]
                         .filter(Boolean)
                         .join(" · ")}
                       note={
@@ -527,7 +533,7 @@ export default function Receber() {
                       icon={Inbox}
                       tone="check"
                       title={getTaskTitle(entry.task)}
-                      meta={receivingArrivalMeta(entry.task, noticeById.get(entry.task.customer_request_id ?? "") ?? null)}
+                      meta={[stockDisplayName(entry.task), receivingArrivalMeta(entry.task, noticeById.get(entry.task.customer_request_id ?? "") ?? null)].filter(Boolean).join(" · ")}
                       age={formatRequestAge(entry.task.created_at)}
                       note={blockedNote(entry)}
                       className={cn(
@@ -626,7 +632,11 @@ export default function Receber() {
       ) : null}
 
       <UnplannedReceiptDialog
-        key={customerCode}
+        key={customerCode + linkedStock}
+        stocks={stockList.data?.stocks || []}
+        initialStockId={linkedStock || ORIGINAL_STOCK_ID}
+        stockError={stockList.error}
+        onRetryStocks={() => void stockList.refetch()}
         open={unplannedOpen}
         isPending={actions.createUnplannedReceipt.isPending}
         onOpenChange={setUnplannedOpen}

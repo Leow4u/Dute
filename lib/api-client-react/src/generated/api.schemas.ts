@@ -295,7 +295,8 @@ export interface BillingMe {
 }
 
 export interface PriceListItem {
-  id: number;
+  id: number | string;
+  _docId?: string;
   grupo: string;
   item: string;
   /** @nullable */
@@ -329,7 +330,15 @@ export interface PriceListPatch {
   ativo?: boolean;
 }
 
+export interface BillingOperationalPolicy {
+  max_supply_weight_kg?: number | null;
+  sources: string[];
+  vigente_de?: string | null;
+  vigente_ate?: string | null;
+}
+
 export interface BillingConfig {
+  operational_policy?: BillingOperationalPolicy;
   id: number;
   ad_valorem_rate: number;
   /** @nullable */
@@ -340,14 +349,17 @@ export interface BillingConfig {
 }
 
 export interface BillingConfigPatch {
+  operational_policy?: BillingOperationalPolicy;
   ad_valorem_rate?: number;
   cliente_nome?: string;
   cliente_email?: string;
 }
 
 export interface LineItem {
+  /** Subconjunto dos pallets cobrados. Nulo enquanto a ocupação por móveis estiver em aberto. */
+  furniture_pallet_qty?: number | null;
   /** @nullable */
-  price_list_id?: number | null;
+  price_list_id?: string | number | null;
   grupo: string;
   item: string;
   /** @nullable */
@@ -371,7 +383,35 @@ export interface GroupResult {
   itens: LineItem[];
 }
 
+export interface BillingReviewEdit {
+  price_list_id: string | number;
+  override_qty: number | null;
+  internal_note: string | null;
+  furniture_pallet_qty?: number | null;
+}
+
+export interface BillingReviewItem extends BillingReviewEdit {
+  suggested_qty: number;
+  pending_reason: string | null;
+}
+
+export interface BillingEvidence {
+  status: 'verified' | 'partial' | 'unavailable';
+  source: string;
+  description: string;
+  record_count: number;
+  unresolved_count: number;
+  references?: Array<{ id: string; quantity: number | null; date?: string; stock_id?: string; receipt_id?: string; receipt_number?: string; invoice_number?: string }>;
+}
+
 export interface PeriodResult {
+  customer_code?: string;
+  customer_name?: string;
+  review_version?: string | null;
+  review_items?: BillingReviewItem[];
+  evidence?: Record<string, BillingEvidence>;
+  emission?: { can_emit: boolean; available_from: string };
+  fatura_id?: string | null;
   competencia: string;
   status: string;
   custo_estoque: number;
@@ -405,8 +445,19 @@ export interface ManualItemInput {
   observacao?: string | null;
 }
 
-export interface ManualInput {
-  items: ManualItemInput[];
+export type ManualInput =
+  | { expected_review_version: string; review_items: BillingReviewEdit[] }
+  | { expected_review_version: string; items: ManualItemInput[] };
+
+export interface BillingReviewSaved {
+  ok: boolean;
+  competencia: string;
+  status: string;
+  review_version: string;
+}
+
+export interface EmitBillingInput {
+  expected_review_version: string;
 }
 
 export interface EmailStatus {
@@ -416,7 +467,12 @@ export interface EmailStatus {
 }
 
 export interface EmitResult {
-  period: PeriodResult;
+  ok: boolean;
+  invoice: {
+    competencia: string;
+    status: string;
+    total: number;
+  };
   email: EmailStatus;
 }
 

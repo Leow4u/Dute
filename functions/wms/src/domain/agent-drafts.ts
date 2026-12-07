@@ -2,7 +2,7 @@ import type { Firestore } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/https";
 
 import { erroQuantidadeDeEnvio, quantidadeDeEnvioValida } from "../api/shared/aviso-de-envio.js";
-import { normalize, type AgentScope } from "./agent-dute.js";
+import { inAgentStock, inventoryRows, normalize, type AgentScope } from "./agent-dute.js";
 
 /**
  * Rascunho de ação do Agent Dute (ideia do Hermes Agent, com aprovação
@@ -40,10 +40,7 @@ function short(value: string | undefined, max: number) {
 }
 
 async function inventory(db: Firestore, scope: AgentScope) {
-  const snapshot = await db.collection("client_inventory").where("customer_code", "==", scope.customerCode).limit(5000).get();
-  return snapshot.docs
-    .map((doc) => ({ ...(doc.data() as Record<string, unknown>), id: doc.id }) as Row)
-    .filter((item) => item.client_archived !== true && text(item.sku_code));
+  return (await inventoryRows(db, scope)).filter(item => item.client_archived !== true && text(item.sku_code));
 }
 
 function available(item: Row) {
@@ -136,6 +133,7 @@ export async function buildOrderDraft(db: Firestore, scope: AgentScope, input: O
   const destino = short(input.destino, 200);
   return {
     tipo: "pedido" as const,
+    ...(scope.stockId ? { stock_id: scope.stockId } : {}),
     nome: short(input.nome, 120),
     destino,
     prazo: isoDay(input.prazo),
@@ -187,6 +185,7 @@ export async function buildShipmentDraft(db: Firestore, scope: AgentScope, input
   });
   return {
     tipo: "envio" as const,
+    ...(scope.stockId ? { stock_id: scope.stockId } : {}),
     fornecedor: short(input.fornecedor, 160),
     nota_fiscal: short(input.nota_fiscal, 60),
     chegada: isoDay(input.chegada),
@@ -228,12 +227,12 @@ export type DraftSent = { request_id: string; request_number: string; sent_at: s
  */
 export async function sendAgentDraft<T extends Record<string, unknown>>(
   db: Firestore,
-  input: { messageId: string; uid: string; customerCode: string; tipo: "pedido" | "envio" | "rotina" },
+  input: { messageId: string; uid: string; customerCode: string; stockId?: string; tipo: "pedido" | "envio" | "rotina" },
   create: (idempotencyKey: string) => Promise<T>,
 ) {
   const ref = db.collection("agent_messages").doc(input.messageId);
   const message = (await ref.get()).data();
-  if (!message || message.user_id !== input.uid || message.customer_code !== input.customerCode || message.role !== "assistant") {
+  if (!message || message.user_id !== input.uid || message.customer_code !== input.customerCode || message.role !== "assistant" || !inAgentStock(message, input.stockId)) {
     throw new HttpsError("permission-denied", "Este rascunho não é desta conversa.");
   }
   const label = { pedido: ["um pedido", "Este pedido já foi enviado"], envio: ["um aviso", "Este aviso já foi enviado"], rotina: ["uma rotina", "Esta rotina já foi criada"] }[input.tipo];

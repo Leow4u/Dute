@@ -88,7 +88,8 @@ export function telaSobDemanda<T extends ComponentType<any>>(
   return Object.assign(tela, {
     arquivo,
     precarregar() {
-      void pedir();
+      // Se a antecipação falhar, a tela pode tentar de novo ao montar.
+      void pedir().catch(() => undefined);
     },
   });
 }

@@ -29,6 +29,9 @@ export type LinhaDaCaixa = {
 /** A caixa da chegada, lida de `warehouse_boxes` com o `receipt_id` dela. */
 export type CaixaDaChegada = {
   code: string;
+  supplier_box_code?: string | null;
+  arrival_expected_boxes?: number | null;
+  arrived_at?: string | null;
   /** counting (em conferência), reviewed (fechada), committing (destino confirmado) ou stored (guardada). */
   status: string;
   /** A prateleira reservada (committing) ou onde a caixa está (stored); vazio antes. */
@@ -327,6 +330,7 @@ export function caixasGuardadas(task: { box_count?: number | null; boxes_stored?
 
 type NomeDaCallable =
   | "startInboundBox"
+  | "scanInboundBoxPiece"
   | "saveInboundBoxLine"
   | "setInboundBoxState"
   | "suggestInboundBoxPosition"
@@ -371,8 +375,12 @@ export type DaCaixa = DaChegada & { box_code: string; expected_revision: number;
 export type Resultado = Record<string, unknown> & { ok?: boolean };
 
 /** Devolve a caixa criada (`box.code`), já em conferência. */
-export function iniciarCaixa(input: DaChegada & { idempotency_key: string }) {
+export function iniciarCaixa(input: DaChegada & { idempotency_key: string; supplier_box_code?: string; expected_boxes?: number }) {
   return chamarWms<Resultado & { box?: { code?: string } }>("startInboundBox", input);
+}
+
+export function lerPecaDaCaixa(input: DaChegada & { box_code: string; barcode: string; idempotency_key: string }) {
+  return chamarWms<{line: LinhaDaCaixa; draft_unit_count: number; conference_revision: number; inbound_item:{id:string;boxed_qty:number}}>("scanInboundBoxPiece",input);
 }
 
 /** Lança (ou acerta) a quantidade de uma linha da NF na caixa; 0 tira o produto da caixa. */

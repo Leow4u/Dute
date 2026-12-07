@@ -6,7 +6,7 @@ import { getFirestore, type Firestore } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/https";
 
 import { answerStockAlertFor, runStockAlertsFor } from "./alertas-parados-gravacao.js";
-import { AI_STOCK_ALERTS_COLLECTION } from "./alertas-parados.js";
+import { AI_STOCK_ALERTS_COLLECTION, idDoAlerta } from "./alertas-parados.js";
 import { AI_CURSORS_COLLECTION, EVENTS_COLLECTION } from "./cursor.js";
 import { AI_STOCK_AGE_COLLECTION, idDoItemParado } from "./parados-gravacao.js";
 import type { CoreProfile } from "./profile.js";
@@ -116,6 +116,35 @@ function decisaoNoMeio(banco: Firestore, decidir: () => Promise<unknown>): Fires
 }
 
 describe("o alerta do item parado", () => {
+  it("separa propostas, saldo e decisões do mesmo SKU por estoque e bloqueia agregados antigos na ativação", async () => {
+    await runStockAlertsFor(db, { agora: agora(DIA_1) });
+    const storeId = idDoAlerta("ITAU", "2026-10-20");
+    const store = db.doc(`${AI_STOCK_ALERTS_COLLECTION}/${storeId}`);
+    assert.equal((await store.get()).get("stock_id"), undefined);
+    await db.doc("client_access/ITAU/stocks/institucional").set({ allowed_user_ids: ["portal"] });
+    await recusa(answerStockAlertFor(db, interno, { alerta_id: storeId, decisao: "aprovar", itens: ["SKU-B"] }), "failed-precondition");
+    assert.equal((await db.collection(EVENTS_COLLECTION).get()).size, 0);
+
+    // O SKU-B ainda tem memória agregada: fica fora dos dois alertas até ser refeito.
+    const comum = item("ITAU", "SKU-A", "2026-04-03T15:00:00.000Z");
+    await db.doc(`${AI_STOCK_AGE_COLLECTION}/${idDoItemParado("ITAU", "SKU-A")}`).set({ ...comum, stock_id: "store", saldo: 4 });
+    await db.doc(`${AI_STOCK_AGE_COLLECTION}/${idDoItemParado("ITAU", "SKU-A", "institucional")}`).set({ ...comum, stock_id: "institucional", saldo: 71 });
+    await runStockAlertsFor(db, { agora: agora(DIA_2) });
+    const institucionalId = idDoAlerta("ITAU", "2026-10-21", "institucional");
+    const institucional = db.doc(`${AI_STOCK_ALERTS_COLLECTION}/${institucionalId}`);
+    for (const [ref, estoque, saldo] of [[store, "store", 4], [institucional, "institucional", 71]] as const) {
+      const proposta = await ref.get();
+      assert.equal(proposta.get("stock_id"), estoque);
+      assert.deepEqual(proposta.get("itens").map((linha: Record<string, unknown>) => [linha.sku_code, linha.stock_id, linha.saldo]), [["SKU-A", estoque, saldo]]);
+    }
+    await answerStockAlertFor(db, interno, { alerta_id: institucionalId, decisao: "aprovar", itens: ["SKU-A"] });
+    assert.equal((await institucional.get()).get("itens_enviados")[0].stock_id, "institucional");
+    assert.equal((await db.collection(EVENTS_COLLECTION).get()).docs[0]?.get("stock_id"), "institucional");
+    await runStockAlertsFor(db, { agora: agora(DIA_3) });
+    assert.equal((await store.get()).get("status"), "proposta");
+    assert.equal((await db.collection(AI_STOCK_ALERTS_COLLECTION).where("customer_code", "==", "ITAU").get()).size, 2);
+  });
+
   it("uma vez por dia, a proposta de cada cliente com portal, com os parados pela regra, os mais parados primeiro", async () => {
     assert.deepEqual(await runStockAlertsFor(db, { agora: agora(DIA_1) }), { dia: "2026-10-20", rodou: true, clientes: 4, propostas: 2, removidas: 0 });
     const propostas = await alertas();

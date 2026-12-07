@@ -17,12 +17,10 @@ import {
   dividir,
   igualarAoSaldo,
   linhasDoPlano,
+  impedimentosDoPlano,
   pedidoDaVistoria,
   pedidoDoPlano,
   planoInicial,
-  problemasDaVistoriaNoPlano,
-  problemasDoPlano,
-  revisoesNoPlano,
   removerOs,
   restantes,
   vistoriaInicial,
@@ -130,12 +128,8 @@ export default function PaginaPlanejar() {
     chave.current = null;
   }
 
-  // Agendando, o veículo no dia da revisão preventiva também impede (parte 3.13b); no rascunho não há data.
-  const problemasDe = (agendar: boolean) => {
-    if (!form) return [];
-    const doPlano = vistoria ? problemasDaVistoriaNoPlano(form, hoje, agendar) : problemasDoPlano(form, saldo, hoje, agendar);
-    return agendar ? [...doPlano, ...revisoesNoPlano(form, veiculos.itens ?? [], vistoria ? "A vistoria" : undefined)] : doPlano;
-  };
+  // A revisão preventiva do veículo impede também no rascunho, se a data estiver preenchida.
+  const problemasDe = (agendar: boolean) => (form ? impedimentosDoPlano(form, saldo, hoje, agendar, veiculos.itens ?? [], vistoria ? "A vistoria" : undefined) : []);
   const problemasAgendando = problemasDe(true);
   const [agendando, setAgendando] = useState(true);
   const problemas = tentou ? problemasDe(agendando) : [];

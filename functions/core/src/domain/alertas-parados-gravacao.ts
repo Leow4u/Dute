@@ -1,6 +1,7 @@
-import type { Firestore, Timestamp, Transaction } from "firebase-admin/firestore";
+import { FieldValue, type Firestore, type Timestamp, type Transaction } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/https";
 
+import { estoqueGerenciado } from "./agente-estoque-gerenciado.js";
 import {
   AI_STOCK_ALERTS_COLLECTION,
   chaveDoItemDecidido,
@@ -17,6 +18,7 @@ import { AI_CURSORS_COLLECTION } from "./cursor.js";
 import { estavel } from "./estavel.js";
 import { createCoreEvent } from "./eventos.js";
 import { AI_STOCK_AGE_COLLECTION, runStockAgeFor, type ResultadoDosParados } from "./parados-gravacao.js";
+import { ESTOQUE_ORIGINAL } from "./estoque-identidade.js";
 import { diaEmSaoPaulo, regraDoModelo } from "./parados.js";
 import { alertaProblem } from "./platform-roles.js";
 import type { CoreProfile } from "./profile.js";
@@ -54,6 +56,7 @@ function itensGravados(valor: unknown): ItemDoAlerta[] {
     if (!skuCode || !ultima) return [];
     return [
       {
+        ...(texto(registro.stock_id) && { stock_id: texto(registro.stock_id) }),
         sku_code: skuCode,
         client_item_code: texto(registro.client_item_code) || null,
         product_name: texto(registro.product_name) || null,
@@ -94,35 +97,60 @@ export async function runStockAlertsFor(db: Firestore, opcoes: { agora?: () => D
   if ((await cursor.get()).get("dia") === hoje) return { dia: hoje, rodou: false, clientes: 0, propostas: 0, removidas: 0 };
 
   const [comSaldo, alertas] = await Promise.all([
-    db.collection(AI_STOCK_AGE_COLLECTION).where("saldo", ">", 0).select("customer_code", "sku_code", "client_item_code", "product_name", "saldo", "relogio").get(),
-    db.collection(AI_STOCK_ALERTS_COLLECTION).select("customer_code", "status", "itens").get(),
+    db.collection(AI_STOCK_AGE_COLLECTION).where("saldo", ">", 0).select("customer_code", "stock_id", "sku_code", "client_item_code", "product_name", "saldo", "relogio").get(),
+    db.collection(AI_STOCK_ALERTS_COLLECTION).select("customer_code", "stock_id", "status", "itens").get(),
   ]);
-  const itensPorCliente = new Map<string, ItemDaMemoria[]>();
-  for (const doc of comSaldo.docs) {
-    const customerCode = texto(doc.get("customer_code"));
-    const item = itemDaMemoria(doc.data());
-    if (customerCode && item) itensPorCliente.set(customerCode, [...(itensPorCliente.get(customerCode) ?? []), item]);
+  type Grupo = {
+    cliente: string;
+    estoque: string;
+    itens: ItemDaMemoria[];
+    decididos: Set<string>;
+    aberta?: { id: string; stock_id: string; itens: ItemDoAlerta[]; lida: Timestamp };
+  };
+  const grupos = new Map<string, Grupo>();
+  function grupo(cliente: string, estoque: string): Grupo {
+    const chave = JSON.stringify([cliente, estoque]);
+    const atual = grupos.get(chave);
+    if (atual) return atual;
+    const novo: Grupo = { cliente, estoque, itens: [], decididos: new Set() };
+    grupos.set(chave, novo);
+    return novo;
   }
-  const decididos = new Map<string, Set<string>>();
-  // A proposta aberta leva o instante em que foi lida: a rotina só a grava ou tira se ela não mudou desde então.
-  const abertas = new Map<string, { id: string; itens: ItemDoAlerta[]; lida: Timestamp }>();
+  // A memória anterior à divisão pode misturar saldos. Após a ativação do cadastro,
+  // só um item refeito a partir do razão pode alimentar uma proposta.
+  const clientesLegados = new Set(comSaldo.docs.filter((doc) => !texto(doc.get("stock_id"))).map((doc) => texto(doc.get("customer_code"))).filter(Boolean));
+  const gerenciados = new Set((await Promise.all([...clientesLegados].map(async (cliente) => (await estoqueGerenciado(db, cliente)) ? cliente : null))).filter(Boolean));
+  for (const doc of comSaldo.docs) {
+    const cliente = texto(doc.get("customer_code"));
+    const item = itemDaMemoria(doc.data());
+    if (cliente && item && (item.stock_id || !gerenciados.has(cliente))) grupo(cliente, item.stock_id || ESTOQUE_ORIGINAL).itens.push(item);
+  }
+  const idsDecididos = new Set<string>();
   for (const doc of alertas.docs) {
-    const customerCode = texto(doc.get("customer_code"));
+    const cliente = texto(doc.get("customer_code"));
+    if (!cliente) continue;
+    const stockId = texto(doc.get("stock_id"));
+    const alvo = grupo(cliente, stockId || ESTOQUE_ORIGINAL);
     const itens = itensGravados(doc.get("itens"));
-    if (doc.get("status") === "proposta") abertas.set(customerCode, { id: doc.id, itens, lida: doc.updateTime });
-    else decididos.set(customerCode, new Set([...(decididos.get(customerCode) ?? []), ...itens.map(chaveDoItemDecidido)]));
+    if (doc.get("status") === "proposta") {
+      alvo.aberta = { id: doc.id, stock_id: stockId, itens, lida: doc.updateTime };
+    } else {
+      idsDecididos.add(doc.id);
+      for (const item of itens) alvo.decididos.add(chaveDoItemDecidido(item));
+    }
   }
 
-  const clientes = [...new Set([...itensPorCliente.keys(), ...abertas.keys()])].sort();
+  const ativos = [...grupos.values()].filter((alvo) => alvo.itens.length || alvo.aberta);
+  const clientes = [...new Set(ativos.map((alvo) => alvo.cliente))].sort();
   const porCodigo = await cadastros(db, clientes);
   const batch = db.batch();
   let propostas = 0;
   let removidas = 0;
-  for (const customerCode of clientes) {
-    const cadastro = porCodigo.get(customerCode);
+  for (const alvo of ativos) {
+    const cadastro = porCodigo.get(alvo.cliente);
     const regra = regraDoModelo(cadastro?.operation_template);
-    const itens = clienteComPortal(cadastro) ? itensParaAlertar(itensPorCliente.get(customerCode) ?? [], regra, hoje, decididos.get(customerCode) ?? new Set()) : [];
-    const aberta = abertas.get(customerCode);
+    const itens = clienteComPortal(cadastro) ? itensParaAlertar(alvo.itens, regra, hoje, alvo.decididos) : [];
+    const aberta = alvo.aberta;
     if (!itens.length) {
       if (aberta) {
         batch.delete(db.collection(AI_STOCK_ALERTS_COLLECTION).doc(aberta.id), { lastUpdateTime: aberta.lida });
@@ -130,12 +158,14 @@ export async function runStockAlertsFor(db: Firestore, opcoes: { agora?: () => D
       }
       continue;
     }
-    if (aberta && estavel(aberta.itens) === estavel(itens)) continue;
-    const id = aberta?.id ?? idDoAlerta(customerCode, hoje);
+    const stockId = itens.every((item) => item.stock_id === alvo.estoque) ? alvo.estoque : "";
+    if (aberta && aberta.stock_id === stockId && estavel(aberta.itens) === estavel(itens)) continue;
+    const id = aberta?.id ?? idDoAlerta(alvo.cliente, hoje, alvo.estoque);
+    if (idsDecididos.has(id)) continue;
     const ref = db.collection(AI_STOCK_ALERTS_COLLECTION).doc(id);
-    const proposta = { id, customer_code: customerCode, status: "proposta", regra, itens, atualizada_em: instante.toISOString() };
-    if (aberta) batch.update(ref, proposta, { lastUpdateTime: aberta.lida });
-    else batch.set(ref, { ...proposta, proposta_em: instante.toISOString() }, { merge: true });
+    const proposta = { id, customer_code: alvo.cliente, status: "proposta", regra, itens, atualizada_em: instante.toISOString() };
+    if (aberta) batch.update(ref, { ...proposta, stock_id: stockId || FieldValue.delete() }, { lastUpdateTime: aberta.lida });
+    else batch.create(ref, { ...proposta, ...(stockId && { stock_id: stockId }), proposta_em: instante.toISOString() });
     propostas += 1;
   }
   // A decisão que entrou depois da leitura faz o lote falhar inteiro, sem
@@ -174,8 +204,16 @@ export async function answerStockAlertFor(db: Firestore, caller: CoreProfile, da
       throw new HttpsError("failed-precondition", "O alerta já foi decidido.");
     }
 
-    const enviados = esperado === "aprovada" ? itensEscolhidos(proposta, resposta.itens) : [];
     const customerCode = texto(snapshot.get("customer_code"));
+    const stockId = texto(snapshot.get("stock_id"));
+    if (esperado === "aprovada") {
+      const inconsistente = stockId
+        ? proposta.some((item) => item.stock_id !== stockId)
+        : proposta.some((item) => item.stock_id && item.stock_id !== ESTOQUE_ORIGINAL);
+      const semOrigem = !stockId && !(await transaction.get(db.collection("client_access").doc(customerCode).collection("stocks").limit(1))).empty;
+      if (inconsistente || semOrigem) throw new HttpsError("failed-precondition", "Aguarde o recálculo do alerta por estoque.");
+    }
+    const enviados = esperado === "aprovada" ? itensEscolhidos(proposta, resposta.itens) : [];
     const instante = agora().toISOString();
     const decididaPor: Registro = { uid: caller.uid, role: caller.role };
     if (caller.name) decididaPor.name = caller.name;
@@ -184,6 +222,7 @@ export async function answerStockAlertFor(db: Firestore, caller: CoreProfile, da
       type: esperado === "aprovada" ? "estoque_parado.aprovado" : "estoque_parado.descartado",
       payload: { id: resposta.alerta_id, itens: esperado === "aprovada" ? enviados.length : proposta.length },
       customer_code: customerCode,
+      ...(stockId && { stock_id: stockId }),
       actor: caller,
       occurred_at: instante,
     });

@@ -33,6 +33,7 @@ export const SERVICO_ROTULO: Record<string, string> = {
 export type LinhaDoEscopo = { id: string; item: string; quantidade: string; unidade?: string | null; lpuItemId?: string | null };
 
 export type DemandaDoHoje = {
+  pedidoWms?: { id: string; numero: string };
   numero: string;
   customerCode: string;
   titulo: string | null;
@@ -91,10 +92,14 @@ export function demandaDoHoje(id: string, data: Record<string, unknown>): Demand
   const customerCode = texto(data.customer_code);
   if (!customerCode) return null;
   const fechado = linhasDoEscopo(data.escopo, "linha_id");
+  const origem = data.canal === "wms" && data.pedido_wms && typeof data.pedido_wms === "object"
+    ? data.pedido_wms as Record<string, unknown> : null;
+  const pedidoId = texto(origem?.order_id);
   return {
     numero: id,
     customerCode,
     titulo: texto(data.titulo) || null,
+    ...(pedidoId && { pedidoWms: { id: pedidoId, numero: texto(origem?.order_number) || pedidoId } }),
     tipo: daLista(TIPOS_DA_DEMANDA, data.tipo, "planejada"),
     entrada: daLista(ENTRADAS_DA_DEMANDA, data.entrada, "comercial"),
     canal: texto(data.canal) || null,

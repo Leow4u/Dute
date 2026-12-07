@@ -10,6 +10,7 @@ import { DividirEmVolumesDialog } from "@/features/warehouse-ops/dividir-em-volu
 import { OutraCaixaDialog, type OutraCaixaDaLinha } from "@/features/warehouse-ops/outra-caixa";
 import { SepararMenosDialog, type DiferencaDaLinha } from "@/features/warehouse-ops/separar-menos";
 import { useToast } from "@/hooks/use-toast";
+import { recordStockId, stockDisplayName } from "@/lib/wms/stock-scope";
 import { useActiveCustomer } from "@/lib/active-customer-context";
 import { useAppUser } from "@/lib/auth";
 import type { EstadoDaAcao } from "@/components/ui/botao-de-acao";
@@ -47,7 +48,7 @@ import {
   type ParteDaDivisao,
 } from "@/lib/warehouse-ops/divisao-em-volumes";
 import { hrefDaListaDeSeparacao, pedidoDaBusca, resumoDoGrupo, type LinhaDaLista } from "@/lib/warehouse-ops/lista-de-separacao";
-import { fetchJson, type WarehouseOpsResponse, type WarehouseTaskItem } from "@/lib/warehouse-ops/model";
+import { fetchJson, orderQueuesQuery, type WarehouseTaskItem } from "@/lib/warehouse-ops/model";
 import { oQueNaoChegou, useAnunciarARecusa } from "@/lib/warehouse-ops/o-que-nao-chegou";
 import { groupWarehouseOrders } from "@/lib/warehouse-ops/orders";
 import { hrefDoRomaneio } from "@/lib/warehouse-ops/romaneio";
@@ -117,12 +118,10 @@ export default function PaginaPedidosSeparar() {
   const { options: clientes } = useActiveCustomer();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const fotoDoItem = useItemPhotos();
 
   // A mesma chave da fila de Pedidos: quem veio dela já tem o pedido lido.
   const ops = useQuery({
-    queryKey: ["warehouse-ops"],
-    queryFn: () => fetchJson<WarehouseOpsResponse>("/api/warehouse/ops"),
+    ...orderQueuesQuery,
     refetchOnWindowFocus: false,
   });
   // A fila que falhou sem nada lido fica na falha enquanto tenta de novo: o aviso não sai e volta no mesmo quadro, e o
@@ -132,6 +131,8 @@ export default function PaginaPedidosSeparar() {
   const tarefa = pedido?.pick;
   const pickTaskId = idDaTarefaDeSeparacao(tarefa);
   const codigoDoCliente = tarefa?.customer_code ?? null;
+  const stockId = recordStockId(tarefa);
+  const fotoDoItem = useItemPhotos(Boolean(tarefa), codigoDoCliente, stockId);
 
   // As linhas e a tarefa ao vivo; enquanto não chegam, vale o que a fila leu.
   const linhasAoVivo = useLeitura(
@@ -156,7 +157,7 @@ export default function PaginaPedidosSeparar() {
   const itens = useMemo(() => comTamanhoDoCatalogo(linhasDaTarefa, tamanhos), [linhasDaTarefa, tamanhos]);
   const situacao = tarefaAoVivo.item ?? tarefa;
   const aguardaSeparacao = RESERVA_POR_PERIODO && situacao?.status === "planned" && situacao.stock_reservation_status === "scheduled";
-  const lista = useLeituraDaLista(itens, codigoDoCliente);
+  const lista = useLeituraDaLista(itens, codigoDoCliente, stockId);
   const progresso = useMemo(() => progressoDoPedido(itens), [itens]);
   // Os volumes só com a tarefa lida ao vivo: é nela que eles moram.
   const volumesDaTarefaAoVivo = tarefaAoVivo.item?.volumes;
@@ -173,12 +174,14 @@ export default function PaginaPedidosSeparar() {
     (db) => query(collection(db, "opening_inventory_lines"), where("customer_code", "==", codigoDoCliente)),
     linhaDeEntrada,
   );
+  const caixasDoEstoque = useMemo(() => caixasAoVivo.itens?.filter((caixa) => recordStockId(caixa) === stockId), [caixasAoVivo.itens, stockId]);
   // De qual caixa cada linha sai: a sugestão, na linha por separar; o gravado, na separada.
   const { caixasDaLinha, candidatasDaLinha } = useMemo(() => {
     const daLinha = new Map<string, CaixaDaLinha[]>();
     const candidatas = new Map<string, CaixaDaPrateleira[]>();
-    const guardadas = caixasAoVivo.itens;
-    const entrada = guardadas && entradaAoVivo.itens ? entradaDasCaixas(guardadas, entradaAoVivo.itens) : null;
+    const guardadas = caixasDoEstoque;
+    const linhas = entradaAoVivo.itens?.filter((linha) => recordStockId(linha) === stockId);
+    const entrada = guardadas && linhas ? entradaDasCaixas(guardadas, linhas) : null;
     for (const linha of lista.grupos.flatMap((grupo) => grupo.linhas)) {
       if (estadoDaLinha(linha.item) !== "pendente") {
         daLinha.set(linha.id, caixasGravadas(linha.item));
@@ -189,10 +192,10 @@ export default function PaginaPedidosSeparar() {
       }
     }
     return { caixasDaLinha: daLinha, candidatasDaLinha: candidatas };
-  }, [lista.grupos, caixasAoVivo.itens, entradaAoVivo.itens, codigoDoCliente]);
+  }, [lista.grupos, caixasDoEstoque, entradaAoVivo.itens, codigoDoCliente, stockId]);
   // As caixas que o pedido abriu e que estão com a etiqueta velha, e as caixas do pedido para o diálogo de concluir.
-  const etiquetas = useMemo(() => (caixasAoVivo.itens ? etiquetasParaTrocar(itens, caixasAoVivo.itens) : []), [itens, caixasAoVivo.itens]);
-  const caixasDoDialogo = useMemo(() => (caixasAoVivo.itens ? caixasDoPedido(itens, caixasAoVivo.itens) : null), [itens, caixasAoVivo.itens]);
+  const etiquetas = useMemo(() => (caixasDoEstoque ? etiquetasParaTrocar(itens, caixasDoEstoque) : []), [itens, caixasDoEstoque]);
+  const caixasDoDialogo = useMemo(() => (caixasDoEstoque ? caixasDoPedido(itens, caixasDoEstoque) : null), [itens, caixasDoEstoque]);
   // "Levar a caixa" só na linha por separar de que alguma caixa sai inteira.
   const caixasInteiras = useMemo(() => {
     const inteiras = new Map<string, number>();
@@ -217,6 +220,7 @@ export default function PaginaPedidosSeparar() {
   const paraQuando = solicitacao.item ? textoDoParaQuando(solicitacao.item.paraQuando) : "";
   const resumo = [
     clientes.find((cliente) => cliente.code === codigoDoCliente)?.name || codigoDoCliente,
+    tarefa && stockDisplayName(tarefa),
     aguardaSeparacao ? null : resumoDoGrupo({ itens: progresso.itens, unidades: progresso.unidades }),
     paraQuando ? `Para quando ${paraQuando}` : null,
   ]
@@ -239,7 +243,7 @@ export default function PaginaPedidosSeparar() {
   const separado = Boolean(pedido && pickTaskId && (pedido.stage !== "separar" || concluiuAgora));
   const pedidoId = pedido?.orderId ?? pedido?.key ?? null;
   const doPedidoSeparado = useVolumesDoPedido(separado ? pedidoId : null);
-  const caixasVazias = useMemo(() => (separado && caixasAoVivo.itens ? caixasVaziasDoPedido(itens, caixasAoVivo.itens) : []), [separado, itens, caixasAoVivo.itens]);
+  const caixasVazias = useMemo(() => (separado && caixasDoEstoque ? caixasVaziasDoPedido(itens, caixasDoEstoque) : []), [separado, itens, caixasDoEstoque]);
 
   // "Dividir em volumes" (parte 7b): a linha separada ganha o botão enquanto tem 2 un. ou mais no volume aberto.
   const linhasDaLista = useMemo(() => lista.grupos.flatMap((grupo) => grupo.linhas), [lista.grupos]);
@@ -378,7 +382,7 @@ export default function PaginaPedidosSeparar() {
     if (conferindo) return;
     setConferindo(true);
     try {
-      const lida = await queryClient.fetchQuery({ queryKey: ["warehouse-ops"], queryFn: () => fetchJson<WarehouseOpsResponse>("/api/warehouse/ops"), staleTime: 0 });
+      const lida = await queryClient.fetchQuery({ ...orderQueuesQuery, staleTime: 0 });
       const agora = chave ? groupWarehouseOrders(lida).find((order) => order.key === chave) : undefined;
       if (agora && agora.stage !== "separar") await concluido({ jaLida: true });
       else setFimDaConclusao(null);
@@ -432,6 +436,7 @@ export default function PaginaPedidosSeparar() {
         selo={pedido.stage === "entregue" ? "entregue" : "separado"}
         resumo={[
           clientes.find((cliente) => cliente.code === codigoDoCliente)?.name || codigoDoCliente,
+          tarefa && stockDisplayName(tarefa),
           resumoDoGrupo({ itens: progresso.itens, unidades }),
           lidos && volumesDoPedido.length ? textoDeVolumes(volumesDoPedido.length) : null,
           doPedidoSeparado.pedido?.lacre ? `lacre ${doPedidoSeparado.pedido.lacre}` : null,
@@ -462,7 +467,7 @@ export default function PaginaPedidosSeparar() {
   const leituraDaBancada = juntarTentativas(novaTentativaDe([linhasAoVivo, tarefaAoVivo, caixasAoVivo, entradaAoVivo, solicitacao]), {
     tentando: false,
     tentar: () => {
-      if (opsNaTela.isError) void relerDoZero(queryClient, [["warehouse-ops"]]);
+      if (opsNaTela.isError) void relerDoZero(queryClient, [orderQueuesQuery.queryKey]);
     },
     ...faltaDaConsulta(opsNaTela),
   });
@@ -477,7 +482,7 @@ export default function PaginaPedidosSeparar() {
       <PedidosSepararView
         estado={estado}
         // A primeira leitura é a da fila: "Tentar de novo" a lê do zero (o react-query não recomeça a leitura presa).
-        onTentar={() => relerDoZero(queryClient, [["warehouse-ops"]])}
+        onTentar={() => relerDoZero(queryClient, [orderQueuesQuery.queryKey])}
         leitura={leituraDaBancada}
         apoio={apoioNaTela}
         numero={pedido?.orderNumber ?? ""}

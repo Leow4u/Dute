@@ -15,7 +15,13 @@ import { textosForaDaLista } from "@/test/textos";
  * tamanho repetido. Dados sintéticos.
  */
 
-const dados = vi.hoisted(() => ({ overview: {} as Record<string, unknown> }));
+const dados = vi.hoisted(() => ({
+  overview: {} as Record<string, unknown>,
+  stocks: [{ id: "store", name: "STORE" }],
+}));
+vi.mock("@/lib/portal/stock-context", () => ({
+  usePortalStock: () => ({ stocks: dados.stocks, stock: dados.stocks[0] ?? null }),
+}));
 vi.mock("./shared", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./shared")>()),
   ClientDataBoundary: ({ children }: { children: (overview: Record<string, unknown>) => ReactNode }) => children(dados.overview),
@@ -39,6 +45,7 @@ let queryClient: QueryClient;
 
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  dados.stocks = [{ id: "store", name: "STORE" }];
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -96,6 +103,27 @@ describe("os itens do pedido no portal", () => {
       ["BTG-000301", "Sacola quadrada", "—", "1"],
       ["código a definir", "Mochila nova", "—", "4"],
     ]);
+  });
+
+  it("só apresenta pedidos dos estoques liberados, inclusive depois de revogar o acesso no detalhe", async () => {
+    dados.stocks = [{ id: "inst", name: "INSTITUCIONAL" }];
+    dados.overview = {
+      request_history: [
+        { id: "legacy", type: "retirada", request_number: "PED-STORE" },
+        { id: "inst1", stock_id: "inst", type: "retirada", request_number: "PED-INS" },
+      ],
+    };
+    const render = () => act(async () => root.render(<QueryClientProvider client={queryClient}><ClientePedidos /></QueryClientProvider>));
+    await render();
+    expect(container.textContent).toContain("INSTITUCIONAL");
+    expect(container.textContent).not.toContain("PED-STORE");
+    const item = [...container.querySelectorAll("button")].find(button => button.textContent?.includes("PED-INS"));
+    await act(async () => item!.click());
+    expect(container.textContent).toContain("Estoque de origem: INSTITUCIONAL");
+    dados.stocks = [];
+    await render();
+    expect(container.textContent).toContain("Nenhum estoque liberado");
+    expect(container.textContent).not.toMatch(/PED-INS|PED-STORE|Fazer um pedido/);
   });
 
   it("mostra só rótulos e dados e passa no axe", async () => {

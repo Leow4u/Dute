@@ -17,6 +17,25 @@ test("contrato converte null/required/exclusiveMinimum e documenta todos os esco
   assert.equal(openapi.components.schemas.CreateIntegration.properties.scopes.minItems, 1);
   assert.equal(openapi.components.schemas.CreateIntegration.properties.customers.minItems, 0);
 });
+test("o contrato público de recebimento aceita contagem física opcional e a expõe na lista e no detalhe", () => {
+  const list = openapi.paths["/api/v1/armazenagem/recebimentos"].get;
+  const detail = openapi.paths["/api/v1/armazenagem/recebimentos/{id}"];
+  const input = detail.patch.requestBody.content["application/json"].schema;
+  const boxes = input.properties.confirmed_box_count;
+  assert.deepEqual([...input.required].sort(), ["expected_status", "expected_version", "lines"]);
+  assert.equal(boxes.type, "integer");
+  assert.equal(boxes.nullable, true);
+  assert.equal(boxes.minimum, 0);
+  assert.equal(boxes.maximum, Number.MAX_SAFE_INTEGER);
+  const listItem = list.responses["200"].content["application/json"].schema.properties.data.items;
+  const record = detail.get.responses["200"].content["application/json"].schema.properties.data;
+  for (const schema of [listItem, record]) {
+    for (const field of ["confirmed_box_count", "box_count"]) {
+      assert.ok(Object.hasOwn(schema.properties, field));
+      assert.ok(!schema.required?.includes(field));
+    }
+  }
+});
 test("gateway roteia módulos e aprovações para destinos fixos sem encaminhar cookies", async () => {
   const request = { method: "PATCH", path: "/api/v1/rh/registros/reg_1", query: {}, body: { value: "ok" }, headers: { authorization: "Bearer test", cookie: "private", "idempotency-key": "key" } };
   assert.equal(platformModule(request), "rh");

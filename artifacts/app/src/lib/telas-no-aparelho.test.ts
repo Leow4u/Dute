@@ -62,6 +62,20 @@ describe("telaSobDemanda", () => {
     expect(carregar).not.toHaveBeenCalled();
   });
 
+  it("repete um download antecipado interrompido ao abrir a rota", async () => {
+    const carregar = vi.fn(carregarModulo).mockRejectedValueOnce(new Error("Conexão perdida"));
+    const Tela = telaSobDemanda("pages/pedidos", carregar);
+    Tela.precarregar();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const raiz = createRoot(document.createElement("div"));
+    try {
+      await act(async () => { raiz.render(createElement(Suspense, { fallback: null }, createElement(Tela))); });
+      expect(carregar).toHaveBeenCalledTimes(2);
+    } finally {
+      act(() => raiz.unmount());
+    }
+  });
+
   it("a rota que mostra a tela por um componente próprio leva o arquivo dela", () => {
     const bancada = telaSobDemanda("pages/warehouse-ops", carregarModulo);
     const qualidade = abreATela(() => null, bancada);

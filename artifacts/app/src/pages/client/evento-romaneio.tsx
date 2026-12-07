@@ -12,7 +12,7 @@ export function ClienteEventoRomaneio() {
   const codigo = user?.publicMetadata.customer_code;
   const id = idDaEdicaoNaBusca(useSearch());
   const leitura = useEdicaoDoEvento(codigo ? id : null);
-  const { data } = useClientOverview();
+  const { data } = useClientOverview("store");
   const lida = leitura.edicao;
   const semEdicao = !id || (isLoaded && !codigo) || (lida && (lida.customer_code !== codigo || lida.id !== id));
   const edicao = semEdicao ? null : lida;

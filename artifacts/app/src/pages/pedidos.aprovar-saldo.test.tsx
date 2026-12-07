@@ -25,6 +25,8 @@ const estado = vi.hoisted(() => ({
   saldosPresos: null as Array<() => void> | null,
   /** O saldo livre de cada SKU. */
   disponivel: 500,
+  saldoNaFila: false,
+  erroDaFila: 0,
 }));
 
 vi.mock("@/lib/auth", () => ({ useAppUser: () => ({ user: { publicMetadata: { role: "admin" } } }) }));
@@ -67,15 +69,22 @@ function resposta(corpo: unknown, status = 200) {
 
 async function servir(entrada: RequestInfo | URL) {
   const url = new URL(String(entrada), "http://localhost");
+  const saldos = () => ["BTG-000001", "BTG-000002", "BTG-000003"].map(sku => ({ sku_code: sku, customer_code: "BTG Pactual", location_id: "A-01", qty_available: estado.disponivel }));
   if (url.pathname === "/api/warehouse/ops") return resposta({ queues: {}, alerts: [] });
   if (url.pathname === "/api/stock-balances") {
     const presos = estado.saldosPresos;
     if (presos) await new Promise<void>((soltar) => presos.push(soltar));
     return resposta({
-      items: ["BTG-000001", "BTG-000002", "BTG-000003"].map((sku) => ({ sku_code: sku, customer_code: "BTG Pactual", location_id: "A-01", qty_available: estado.disponivel })),
+      has_more: false,
+      items: saldos(),
     });
   }
-  if (url.pathname === "/api/customer-requests") return resposta({ items: estado.solicitacoes.map((item) => ({ ...item })) });
+  if (url.pathname === "/api/customer-requests" && estado.erroDaFila) return resposta({ message: "Falha na leitura." }, estado.erroDaFila);
+  if (url.pathname === "/api/customer-requests") return resposta({
+    items: estado.solicitacoes.map((item) => ({ ...item })),
+    ...(estado.saldoNaFila && url.searchParams.get("view") === "orders" && { approval_balances: saldos() }),
+  });
+  if (url.pathname === "/api/customer-requests/req_1042/approve") return resposta({});
   throw new Error(`API inesperada: ${url.pathname}`);
 }
 
@@ -140,6 +149,8 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(servir));
   estado.saldosPresos = null;
   estado.disponivel = 500;
+  estado.saldoNaFila = false;
+  estado.erroDaFila = 0;
   estado.solicitacoes = [solicitacao("1042", 12), solicitacao("1043", 40), solicitacao("1045", 120)];
   cliente = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
 });
@@ -156,6 +167,78 @@ afterEach(() => {
 });
 
 describe("Para aprovar enquanto os saldos são lidos", () => {
+  it("a recusa de acesso retira o retrato lido até uma nova leitura autorizada", async () => {
+    estado.saldoNaFila = true;
+    await montar();
+    await esperarAsLinhas();
+    expect(botao("Pedido 1042", "Aprovar")?.getAttribute("aria-disabled")).toBeNull();
+    for (const status of [403, 503]) {
+      estado.erroDaFila = status;
+      await act(async () => { await cliente.invalidateQueries({ queryKey: ["customer-requests"] }); });
+      await passar(20);
+      expect(container!.textContent).not.toContain("Pedido 1042");
+    }
+    estado.erroDaFila = 0;
+    await act(async () => { await cliente.invalidateQueries({ queryKey: ["customer-requests"] }); });
+    await esperarAsLinhas();
+    expect(botao("Pedido 1042", "Aprovar")?.getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it("libera pelo saldo que vem com a fila, usa a releitura após movimentação e recupera o saldo da próxima fila", async () => {
+    estado.saldoNaFila = true;
+    await montar();
+    await esperarAsLinhas();
+    const consultasDeSaldo = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes("/api/stock-balances"));
+    expect(consultasDeSaldo()).toHaveLength(0);
+    expect(botao("Pedido 1042", "Aprovar")?.getAttribute("aria-disabled")).toBeNull();
+
+    await passar(20);
+    estado.disponivel = 0;
+    await act(async () => { await cliente.invalidateQueries({ queryKey: ["stock-balances"] }); });
+    await passar(20);
+    expect(consultasDeSaldo()).toHaveLength(1);
+    expect(botao("Pedido 1042", "Aprovar")).toBeUndefined();
+    expect(linha("Pedido 1042").textContent).toContain("Ver itens");
+
+    estado.disponivel = 500;
+    await act(async () => { await cliente.invalidateQueries({ queryKey: ["customer-requests"] }); });
+    await passar(20);
+    expect(botao("Pedido 1042", "Aprovar")?.getAttribute("aria-disabled")).toBeNull();
+    expect(consultasDeSaldo()).toHaveLength(1);
+  });
+
+  it("lê os códigos das saídas pendentes por cliente e por estoque, sem duplicar códigos ou reler pedidos encerrados", async () => {
+    const outroEstoque = { ...solicitacao("2040", 4), customer_code: "Outro", stock_id: "institucional", items: [{ cod_cliente: "C&1", quantity: 4 }] };
+    estado.solicitacoes.push(outroEstoque, { ...outroEstoque, id: "duplicado" }, {
+      ...solicitacao("2041", 5), status: "approved", items: [{ sku_code: "ENCERRADO", quantity: 5 }],
+    });
+    await montar();
+    await esperarAsLinhas();
+
+    const urls = vi.mocked(fetch).mock.calls.map(([url]) => new URL(String(url), "http://localhost")).filter(url => url.pathname === "/api/stock-balances");
+    expect(urls).toHaveLength(2);
+    const consultas = urls.map(url => url.searchParams);
+    expect(consultas.every(query => query.get("view") === "approval")).toBe(true);
+    const store = consultas.find(query => query.get("customer_code") === "BTG Pactual")!;
+    expect(store.get("stock_id")).toBe("store");
+    expect(store.getAll("sku")).toEqual(["BTG-000001", "BTG-000002", "BTG-000003"]);
+    const institucional = consultas.find(query => query.get("customer_code") === "Outro")!;
+    expect(institucional.get("stock_id")).toBe("institucional");
+    expect(institucional.getAll("item")).toEqual(["C&1"]);
+  });
+
+  it("libera entradas e saídas já reservadas sem consultar saldos", async () => {
+    estado.solicitacoes = [
+      { ...solicitacao("1042", 12), type: "recebimento" },
+      { ...solicitacao("1045", 5), stock_reservation_status: "reserved" },
+    ];
+    await montar();
+    await esperarAsLinhas();
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/api/stock-balances"))).toBe(false);
+    expect(botao("Pedido 1042", "Aprovar")?.getAttribute("aria-disabled")).toBeNull();
+    expect(botao("Pedido 1045", "Aprovar")?.getAttribute("aria-disabled")).toBeNull();
+  });
+
   it("a linha fica neutra: o Aprovar e o Recusar no lugar, travados, e Conferindo saldo… só aos 300 ms, sem o alerta âmbar", async () => {
     estado.saldosPresos = [];
     await montar();
@@ -220,7 +303,7 @@ describe("Para aprovar enquanto os saldos são lidos", () => {
         "Para aprovar",
         /^\d+$/,
         /^Pedido 104[235]$/,
-        /^Retirada · BTG Pactual · \d+ itens · \d+ un\.$/,
+        /^Retirada · BTG Pactual · Origem · STORE · \d+ itens · \d+ un\.$/,
         "há 25 min",
         /^· há \d+ min$/,
         "·",
@@ -258,10 +341,9 @@ describe("as ações da linha no celular", () => {
 
 /**
  * A revisão da parte 13i, no navegador: a espera do saldo não mexe na lista
- * nem pisca. "Conferindo saldo…" fica no lugar do resumo sem mudar a altura
+ * ao concluir. "Conferindo saldo…" fica no lugar do resumo sem mudar a altura
  * da linha (o resumo continua ocupando o lugar, escondido, e a espera fica por
- * cima, numa linha de 20 px); o indicador que apareceu fica pelo menos 500 ms,
- * com os botões travados junto; antes de 300 ms o botão travado não esmaece
+ * cima, numa linha de 20 px). Antes de 300 ms o botão travado não esmaece
  * (a trava vale desde 0 ms, mas nada aparece); e o foco que estava no botão
  * travado vai ao "Ver itens" quando o saldo chega com falta, nunca ao body.
  */
@@ -284,7 +366,7 @@ describe("a espera do saldo sem salto, sem piscar e com o foco", () => {
     const celula = espera!.parentElement!;
     expect(celula.className).toContain("grid");
     const resumo = Array.from(celula.children).find((filho) => filho !== espera) as HTMLElement | undefined;
-    expect(resumo?.textContent).toMatch(/^Retirada · BTG Pactual · 3 itens · 12 un\./);
+    expect(resumo?.textContent).toMatch(/^Retirada · BTG Pactual · Origem · STORE · 3 itens · 12 un\./);
     expect(resumo!.className).toContain("invisible");
     expect(resumo!.getAttribute("aria-hidden")).toBe("true");
     for (const filho of [espera!, resumo!]) {
@@ -296,27 +378,28 @@ describe("a espera do saldo sem salto, sem piscar e com o foco", () => {
     expect(espera!.className).not.toContain("inline-flex");
   });
 
-  it("o saldo que chega logo depois dos 300 ms não pisca: \"Conferindo saldo…\" fica 500 ms, com os botões travados", async () => {
+  it("aprova uma vez assim que o saldo chega, inclusive quando o indicador acabou de aparecer", async () => {
     estado.saldosPresos = [];
+    const aprovacoes = () => vi.mocked(fetch).mock.calls.filter(([url, init]) =>
+      String(url).endsWith("/req_1042/approve") && init?.method === "POST");
     await montar();
     await esperarAsLinhas();
     await passar(CARREGANDO.atrasoMs + 50);
+    const aprovar = botao("Pedido 1042", "Aprovar")!;
     expect(linha("Pedido 1042").textContent).toContain("Conferindo saldo…");
+    act(() => aprovar.click());
+    expect(aprovacoes()).toHaveLength(0);
+
     await soltarSaldos();
     await passar(10);
-    // 60 ms depois de aparecer: o indicador fica até completar 500 ms, e os botões seguem travados com ele.
-    expect(linha("Pedido 1042").textContent).toContain("Conferindo saldo…");
-    expect(botao("Pedido 1042", "Aprovar")!.getAttribute("aria-disabled")).toBe("true");
-    await passar(CARREGANDO.minimoMs - 100);
-    expect(linha("Pedido 1042").textContent).toContain("Conferindo saldo…");
-    await vi.waitFor(
-      async () => {
-        await passar(10);
-        expect(linha("Pedido 1042").textContent).not.toContain("Conferindo saldo…");
-      },
-      { timeout: 3_000 },
-    );
-    expect(botao("Pedido 1042", "Aprovar")!.getAttribute("aria-disabled")).toBeNull();
+    expect(linha("Pedido 1042").textContent).not.toContain("Conferindo saldo…");
+    expect(aprovar.getAttribute("aria-disabled")).toBeNull();
+    expect(botao("Pedido 1042", "Recusar")!.getAttribute("aria-disabled")).toBeNull();
+    await act(async () => {
+      aprovar.click();
+      aprovar.click();
+    });
+    expect(aprovacoes()).toHaveLength(1);
   });
 
   it("antes de 300 ms, o botão travado pelo saldo não esmaece: a trava vale, mas nada aparece", async () => {
