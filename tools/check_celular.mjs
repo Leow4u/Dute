@@ -132,6 +132,28 @@ async function main() {
     const wms = await browser.newContext({ viewport: { width: 360, height: 800 }, serviceWorkers: "block" });
     const armazem = await wms.newPage();
     await entrar(armazem, base, "Operação Dutelog");
+    const contagem = await wms.newPage();
+    // A demo resolve a leitura rapidamente. Mede o main no primeiro render do esqueleto da Contagem.
+    await contagem.addInitScript(() => {
+      const primeiraLeitura = new MutationObserver(() => {
+        const main = document.getElementById("contagem-linha-de-estado")?.closest("main");
+        if (!main?.querySelector("[data-esqueleto]")) return;
+        window.medidaDaContagem = { area: main.clientWidth, conteudo: main.scrollWidth };
+        primeiraLeitura.disconnect();
+      });
+      primeiraLeitura.observe(document, { childList: true, subtree: true });
+    });
+    const contagemUrl = new URL(base);
+    contagemUrl.hash = "#/wms/contagem";
+    for (const largura of [320, 390]) {
+      await contagem.setViewportSize({ width: largura, height: 740 });
+      await contagem.goto(contagemUrl.href, { waitUntil: "domcontentloaded" });
+      const medida = await contagem.waitForFunction(() => window.medidaDaContagem, undefined, { timeout: 15000 });
+      const { area, conteudo } = await medida.jsonValue();
+      if (area !== largura || conteudo > area) falhas.push(`${largura} contagem carregando: ${conteudo} px em ${area} px`);
+      await contagem.goto("about:blank");
+    }
+    await contagem.close();
     const estoque = new URL(base);
     estoque.hash = "#/estoque";
     await abrir(armazem, estoque.href);
