@@ -49,8 +49,8 @@ function Fantasmas() {
   return (
     <div aria-hidden="true" className="flex flex-col gap-6">
       <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-5 py-4">
-        <Esqueleto forma="texto" className="w-56" />
-        <Esqueleto forma="texto" className="w-80" />
+        <Esqueleto forma="texto" className="w-56 max-w-full" />
+        <Esqueleto forma="texto" className="w-80 max-w-full" />
       </div>
       <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-4">
         <Esqueleto forma="texto" className="w-2/5" />
