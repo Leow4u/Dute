@@ -48,7 +48,7 @@ const suites = Object.freeze([
   "campo",
   "fechamento",
 ]);
-const optionalSuites = ["desempenho-pedidos", "reservas-eventos"];
+const optionalSuites = ["desempenho-pedidos", "reservas-eventos", "eventos"];
 function parseSuites(raw) {
   if (raw === undefined || raw === "") return [...suites];
   assert.ok(typeof raw === "string" && raw.length <= 180, "Seleção inválida.");

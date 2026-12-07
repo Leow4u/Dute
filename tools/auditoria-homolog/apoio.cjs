@@ -1,15 +1,14 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const eventos = require("./eventos.cjs");
 const zapOrigin = "https://dute-zap-368642218894.southamerica-east1.run.app";
 
 async function run(ctx) {
   const scope = { customer_code: ctx.customerCode };
   const title = "Evento de demonstração " + ctx.runId;
   let edition;
-  for (const collection of ["client_events", "client_event_editions", "client_event_prices"]) {
-    ctx.trackQuery(collection, "customer_code", ctx.customerCode);
-  }
+  await eventos.run(ctx);
   await ctx.step("eventos-criar-e-reabrir-rascunho", async () => {
     const draft = { ...scope, name: title, idempotency_key: ctx.marker + "-evento",
       patch: { onde: { local: "Sala de treinamento" } } };

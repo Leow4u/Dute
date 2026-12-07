@@ -47,6 +47,15 @@ function comPrevisto(view: EdicaoView, tipo: MomentoView["tipo"], previsto: Part
 }
 
 describe("a linha da agenda: os momentos", () => {
+  it("inclui cada etapa personalizada na ordem cadastrada", () => {
+    const cronograma = [
+      momento("outro", { data: "2027-01-28", hora: "08:00" }, { rotulo: "Credenciamento" }),
+      momento("evento", { data: "2027-01-28", hora: "10:00" }),
+      momento("outro", { data: "2027-01-28", hora: "14:00" }, { rotulo: "Oficina" }),
+    ];
+    expect(momentosDaLinha(edicao({ cronograma }))).toBe("Credenciamento 28/01 08:00 · Evento 28/01 10:00 · Oficina 28/01 14:00");
+  });
+
   it("nos cinco status da prancha: a montagem e a desmontagem previstas, o evento que começou e o retorno", () => {
     expect(momentosDaLinha(NECTON_ENVIADA_COM_PEDIDO)).toBe("Montagem 28/01 10:00 · Desmontagem 29/01 20:00");
     expect(momentosDaLinha(CONVENCAO_CONFIRMADA)).toBe("Montagem 11/03 14:00");
