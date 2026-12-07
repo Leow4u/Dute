@@ -191,6 +191,14 @@ function dialogo() {
   return elemento!;
 }
 
+function detalhesDoCadastro(titulo: string) {
+  const summary = [...dialogo().querySelectorAll("details > summary")].find(
+    (elemento) => elemento.textContent?.trim().startsWith(titulo),
+  );
+  expect(summary, titulo).toBeTruthy();
+  return { summary: summary! as HTMLElement, details: summary!.parentElement as HTMLDetailsElement };
+}
+
 /** O dado do diálogo pelo rótulo: o <dd> do <dt>. */
 function dadoDoDialogo(rotulo: string) {
   const termo = [...dialogo().querySelectorAll("dt")].find((item) => item.textContent?.trim() === rotulo);
@@ -315,16 +323,19 @@ const TEXTOS_DA_GALERIA = [
 ];
 
 const UNIFORMES = operationTemplate("uniformes")!;
+const MOBILIARIO = operationTemplate("mobiliario")!;
 const INSUMOS = operationTemplate("insumos")!;
 const TEXTOS_DO_NOVO_CLIENTE = [
-  "Novo cliente", "Nome exibido", "Código operacional", "Sigla do SKU", "SKU gerado: SIGLA-000001", "SKU gerado: BTG-000001",
+  "Novo cliente", "Identificação", "Operação e acesso", "Nome exibido", "Código operacional", "Sigla do SKU", "SKU gerado: BTG-000001",
+  "Detalhes do modelo", "Dados fiscais, contato e observações", "Opcional",
   "Modelo de operação", "Uniformes e materiais", "Mobiliário", "Insumos internos (em construção)",
   "Portal do cliente", "Ativo", "Sem portal", "Módulos contratados", "Armazenagem", "Operação", "Financeiro",
   "Pacote de código do cliente", "Nenhum", "lib/operations/packs/btg.ts",
   "Razão social", "CNPJ", "Contato principal", "E-mail do contato", "Observações internas",
-  `O que o modelo ${UNIFORMES.label} define`, `O que o modelo ${INSUMOS.label} define`, "Pronto", "Em construção",
+  ...[UNIFORMES, MOBILIARIO, INSUMOS].map((modelo) => `O que o modelo ${modelo.label} define`),
+  "Pronto", "Disponível para piloto", "Em construção",
   // A ficha do modelo (rótulo e valor) é dado: vem do código do modelo, em lib/operations/templates.
-  ...[UNIFORMES, INSUMOS].flatMap((modelo) => modelo.defines.flatMap(({ label, value }) => [label, value])),
+  ...[UNIFORMES, MOBILIARIO, INSUMOS].flatMap((modelo) => modelo.defines.flatMap(({ label, value }) => [label, value])),
   "Cancelar", "Criar cliente", "Criando…", "Conferir", "Fechar",
 ];
 
@@ -414,12 +425,115 @@ describe("Configurações › Clientes, a galeria", () => {
     expect(window.location.search).toBe("");
   });
 
-  it("'Novo cliente': as observações internas sem texto de exemplo", async () => {
+  it("'Novo cliente' abre com identificação e operação visíveis, detalhes fechados e dados em branco", async () => {
     await abrirGaleria();
     await tocar("Novo cliente");
-    const observacoes = document.getElementById("c-notes");
-    expect(observacoes, "campo c-notes").not.toBeNull();
-    expect(observacoes!.getAttribute("placeholder")).toBeNull();
+    const form = dialogo().querySelector<HTMLFormElement>("#customer-form")!;
+    expect(form.noValidate).toBe(true);
+    for (const nome of ["Identificação", "Operação e acesso"]) {
+      expect([...form.querySelectorAll("h3")].some((titulo) => titulo.textContent?.trim() === nome)).toBe(true);
+    }
+    for (const id of ["c-name", "c-code", "c-prefix", "c-template", "c-portal"]) {
+      expect(form.querySelector(`#${id}`), id).toBeTruthy();
+      expect(form.querySelector(`#${id}`)?.closest("details"), id).toBeNull();
+    }
+    expect(detalhesDoCadastro("Detalhes do modelo").details.open).toBe(false);
+    const fiscal = detalhesDoCadastro("Dados fiscais, contato e observações");
+    expect(fiscal.details.open).toBe(false);
+    expect(fiscal.summary.textContent).toContain("Opcional");
+    expect(form.textContent).not.toContain("SKU gerado:");
+    expect([...form.querySelectorAll("[placeholder]")].map((elemento) => elemento.getAttribute("placeholder")).join(" ")).not.toMatch(/Ita[uú]|BTG|Dutelog/i);
+    const observacoes = fiscal.details.querySelector<HTMLTextAreaElement>("#c-notes")!;
+    expect(observacoes.getAttribute("placeholder")).toBeNull();
+    expect(observacoes.value).toBe("");
+  });
+
+  it("'Novo cliente' indica o primeiro campo inválido, leva o foco ao erro e evita a gravação", async () => {
+    await abrirGaleria();
+    await tocar("Novo cliente");
+
+    async function conferirErro(id: string, mensagem: string) {
+      await tocar("Criar cliente", dialogo());
+      await esperar(() => {
+        const campo = dialogo().querySelector(`#${id}`)!;
+        expect(campo.getAttribute("aria-invalid")).toBe("true");
+        expect(document.activeElement).toBe(campo);
+        const alerta = dialogo().querySelector('[role="alert"]')!;
+        expect(alerta.textContent).toBe(mensagem);
+        expect(campo.getAttribute("aria-describedby")?.split(" ")).toContain(alerta.id);
+      });
+      expect(chamadas.filter((chamada) => chamada.method === "POST")).toHaveLength(0);
+    }
+    await conferirErro("c-name", "Informe o nome do cliente.");
+    await preencher("c-name", "Empresa Exemplo");
+    await conferirErro("c-code", "Informe o código operacional do cliente.");
+    await preencher("c-code", "EMP");
+    await preencher("c-prefix", "E");
+    expect(dialogo().textContent).not.toContain("SKU gerado:");
+    await conferirErro("c-prefix", "Use 2 a 6 letras ou números, começando por letra.");
+    expect(await violacoesDeAcessibilidade(dialogo().outerHTML)).toEqual([]);
+  });
+
+  it("'Novo cliente' reabre o detalhe do e-mail inválido e conserva os dados até a correção", async () => {
+    await abrirGaleria();
+    await tocar("Novo cliente");
+    await preencher("c-name", "Empresa Exemplo");
+    await preencher("c-code", "EXEMPLO");
+    const fiscal = detalhesDoCadastro("Dados fiscais, contato e observações");
+    await act(async () => fiscal.summary.click());
+    await preencher("c-email", "contato-invalido");
+    await preencher("c-notes", "Receber em dias úteis.");
+    await act(async () => fiscal.summary.click());
+    expect(fiscal.details.open).toBe(false);
+    await tocar("Criar cliente", dialogo());
+    const email = fiscal.details.querySelector<HTMLInputElement>("#c-email")!;
+    await esperar(() => {
+      expect(fiscal.details.open).toBe(true);
+      expect(document.activeElement).toBe(email);
+      expect(email.getAttribute("aria-invalid")).toBe("true");
+      expect(dialogo().querySelector('[role="alert"]')?.textContent).toContain("E-mail do contato inválido.");
+    });
+    expect(chamadas.filter((chamada) => chamada.method === "POST")).toHaveLength(0);
+    expect(await violacoesDeAcessibilidade(dialogo().outerHTML)).toEqual([]);
+    expect(email.value).toBe("contato-invalido");
+    expect(fiscal.details.querySelector<HTMLTextAreaElement>("#c-notes")?.value).toBe("Receber em dias úteis.");
+    await preencher("c-email", "contato@example.org");
+    await tocar("Criar cliente", dialogo());
+    await esperar(() => expect(container.querySelector("h1#cliente-titulo")?.textContent).toContain("Empresa Exemplo"));
+    const posts = chamadas.filter((chamada) => chamada.method === "POST");
+    expect(posts).toHaveLength(1);
+    expect(posts[0]!.body).toMatchObject({ name: "Empresa Exemplo", code: "EXEMPLO", primary_contact_email: "contato@example.org", notes: "Receber em dias úteis." });
+  });
+
+  it("'Novo cliente' exige um módulo e grava a seleção corrigida sem perder o modelo", async () => {
+    await abrirGaleria();
+    await tocar("Novo cliente");
+    await preencher("c-name", "Empresa Exemplo");
+    await preencher("c-code", "EXEMPLO");
+    await escolherModelo("mobiliario");
+    const grupo = [...dialogo().querySelectorAll("fieldset")].find(
+      (campo) => campo.querySelector("legend")?.textContent?.trim() === "Módulos contratados",
+    )!;
+    expect(grupo).toBeTruthy();
+    const modulos = [...grupo.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+    expect(modulos.map((campo) => campo.closest("label")?.textContent)).toEqual(["Armazenagem", "Operação", "Financeiro"]);
+    for (const marcadoInicialmente of modulos.filter((campo) => campo.checked)) {
+      await act(async () => marcadoInicialmente.click());
+    }
+    await tocar("Criar cliente", dialogo());
+    await esperar(() => expect(dialogo().querySelector('[role="alert"]')?.textContent).toContain("Marque ao menos um módulo contratado."));
+    expect(grupo.contains(document.activeElement)).toBe(true);
+    expect(grupo.matches('[aria-invalid="true"]') || grupo.querySelector('[aria-invalid="true"]') !== null).toBe(true);
+    expect(chamadas.filter((chamada) => chamada.method === "POST")).toHaveLength(0);
+    const armazenagem = modulos.find((campo) => campo.closest("label")?.textContent === "Armazenagem");
+    expect(armazenagem).toBeTruthy();
+    await act(async () => armazenagem!.click());
+    expect(armazenagem!.checked).toBe(true);
+    expect(dialogo().querySelector('[role="alert"]')).toBeNull();
+    await tocar("Criar cliente", dialogo());
+    await esperar(() => expect(chamadas.find((chamada) => chamada.method === "POST")?.body).toMatchObject({
+      code: "EXEMPLO", operation_template: "mobiliario", modules: ["wms"],
+    }));
   });
 
   it("'Novo cliente' cadastra, e o cliente criado abre na página dele", async () => {
@@ -469,19 +583,40 @@ describe("Configurações › Clientes, a galeria", () => {
     await abrirGaleria();
     await tocar("Novo cliente");
     expect(textosForaDaLista(dialogo().innerHTML, TEXTOS_DO_NOVO_CLIENTE)).toEqual([]);
-    expect(dadoDoDialogo("Pacote de código do cliente").textContent).toBe("Nenhum");
     expect(await violacoesDeAcessibilidade(dialogo().outerHTML)).toEqual([]);
+    const modelo = detalhesDoCadastro("Detalhes do modelo");
+    await act(async () => modelo.summary.click());
+    expect(modelo.details.open).toBe(true);
+    const pacote = dadoDoDialogo("Pacote de código do cliente");
+    expect(pacote.closest("details")).toBe(modelo.details);
+    expect(pacote.textContent).toBe("Nenhum");
+    function conferirFicha(template: typeof UNIFORMES) {
+      expect(modelo.details.querySelector("h4")?.textContent).toBe(`O que o modelo ${template.label} define`);
+      for (const { label, value } of template.defines) {
+        const dado = dadoDoDialogo(label);
+        expect(dado.closest("details")).toBe(modelo.details);
+        expect(dado.textContent).toBe(value);
+      }
+    }
+    conferirFicha(UNIFORMES);
 
     // O código do pacote da BTG, no modelo dele: o pacote é o arquivo, em fonte fixa.
     await preencher("c-name", "BTG Pactual");
     await preencher("c-code", "BTG Pactual");
+    expect(dialogo().textContent).toContain("SKU gerado: BTG-000001");
     expect(textosForaDaLista(dialogo().innerHTML, TEXTOS_DO_NOVO_CLIENTE)).toEqual([]);
     expect(dadoDoDialogo("Pacote de código do cliente").querySelector(".font-mono")?.textContent).toBe("lib/operations/packs/btg.ts");
     expect(await violacoesDeAcessibilidade(dialogo().outerHTML)).toEqual([]);
 
-    // Noutro modelo o pacote não se aplica; o modelo sem portal deixa o portal em "Sem portal".
+    await escolherModelo("mobiliario");
+    conferirFicha(MOBILIARIO);
+    expect(dadoDoDialogo("Pacote de código do cliente").textContent).toBe("Nenhum");
+    expect((document.getElementById("c-portal") as HTMLButtonElement).disabled).toBe(false);
+    expect(textosForaDaLista(dialogo().innerHTML, TEXTOS_DO_NOVO_CLIENTE)).toEqual([]);
+
+    // O modelo sem portal deixa o portal em "Sem portal".
     await escolherModelo("insumos");
-    expect(dialogo().textContent).toContain(`O que o modelo ${INSUMOS.label} define`);
+    conferirFicha(INSUMOS);
     expect(textosForaDaLista(dialogo().innerHTML, TEXTOS_DO_NOVO_CLIENTE)).toEqual([]);
     expect(dadoDoDialogo("Pacote de código do cliente").textContent).toBe("Nenhum");
     expect(document.getElementById("c-portal")?.textContent).toBe("Sem portal");
