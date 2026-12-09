@@ -247,6 +247,13 @@ celular, a agenda fica em “Mais”.
   confirmação aprova a solicitação vinculada. Aprovar pela fila de Pedidos
   também confirma a edição. Na agenda, `owner` e `admin` podem usar “Confirmar
   e fechar preço” com o valor e a proposta. O preço pode ser registrado depois.
+- **Consultar o material agendado em homologação.** No estoque principal do
+  cliente, abra o item para ver as quantidades e as datas de cada evento. A
+  confirmação compromete o material de “Separar até” até o retorno previsto,
+  incluindo a folga de conferência. Por padrão, a folga é de um dia.
+  Se o retorno é dia 10 e a folga é de um dia, o próximo evento pode começar a
+  separar no dia 12. A equipe pode trocar o material de prateleira antes de
+  iniciar a separação. Ao iniciar, o pedido reserva as peças no endereço atual.
 - **Registrar o que aconteceu.** Abra a ficha, escolha o momento e use
   “Registrar” ou “Registrar fim”. Em “Editar”, corrija o previsto ou o registro
   conforme a sua permissão. A entrega no local mantém a data e a hora depois do
@@ -266,6 +273,8 @@ celular, a agenda fica em “Mais”.
   no estoque** e selecione o recebimento existente. A hora de chegada vem
   desse recebimento. Confira as quantidades por item e a coleta antes de
   confirmar. A edição guarda o vínculo e o resultado.
+  Em homologação, se houver atraso, avaria ou falta, confira na ficha quais
+  outros eventos têm quantidade insuficiente para os mesmos itens.
 - **Fechar a edição.** Depois do retorno, a coordenação abre a ficha e usa
   “Fechar edição”. A ficha mostra se faltam registros, fotos ou preço para
   quem pode lê-lo. A coordenação pode fechar mesmo com essas pendências. O
@@ -412,6 +421,14 @@ mínimo), "Reservados", "Sem foto", "Zerados" e, onde a memória roda,
   prateleira"). "sem data" são peças de antes do primeiro registro de
   entrada. O `RECEBIMENTO` e a `EXPEDICAO` vêm no fim, sem data. Enquanto as
   datas carregam, ou se a leitura falha, aparece a quantidade de cada local.
+
+- **"Últimos movimentos"**: os 5 mais recentes do item, cada um com o tipo, o
+  motivo (o pedido, o recebimento, a guarda, a contagem ou o motivo digitado
+  no ajuste, como em "Pedido PED-0012" e "Ajuste: Avaria"), quem fez e
+  quando. O motivo e quem fez seguem a regra de Relatórios › Movimentações; a
+  mudança de prateleira diz só "Mudança de prateleira", sem caixa nem
+  prateleira. No "Histórico", os dois ficam nas colunas "Motivo" e
+  "Operador".
 
 - **Ações:** "Adicionar foto" ou "Mais fotos" (`owner`, `admin`, `interno` e
   `wms`, até 4 por vez); "Contar este item"; "Editar cadastro" (os dois

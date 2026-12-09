@@ -10,6 +10,7 @@ import {
   getDocs as lerDocsDoFirestore,
   limit as fsLimit,
   onSnapshot,
+  or,
   orderBy,
   query,
   startAfter,
@@ -22,8 +23,10 @@ import {
   type QuerySnapshot,
 } from "firebase/firestore";
 
-import { PAPEIS_DO_WMS, estagioDoCadastro, isPapel, livreParaOCliente, modulosContratados } from "@workspace/dominio";
-import { clienteDaChamada, LEGACY_CUSTOMER_CODE } from "./active-customer";
+import { PAPEIS_DO_WMS, estagioDoCadastro, isLegacyFurniturePieceLine, isPapel, livreParaOCliente, modulosContratados, supportsFurniturePalletDetail } from "@workspace/dominio";
+import { escopoDasFaturasPublicadas } from "./portal/faturas-publicadas";
+import { ORIGINAL_STOCK_ID, recordStockId } from "./wms/stock-scope";
+import { belongsToCustomer, clienteDaChamada, LEGACY_CUSTOMER_CODE } from "./active-customer";
 import { periodBelongsToCustomer } from "./billing-scope";
 import { firestoreRespondeu, firestoreSoNoCache, ouvirRespostasDoFirestore } from "./carregando/respostas-do-firestore";
 import { aparelhoSemRede, corpoDaFalta, faltaDeAgora, firestoreSemConexao } from "./conexao";
@@ -134,11 +137,16 @@ function stripPublishedMoney(row: AnyRecord): AnyRecord {
 
 type CatalogPricePoint = { unit?: number; total?: number };
 
-async function readCatalogPriceIndex(customerCode?: string) {
+function scopedPriceKey(customer: unknown, stock: unknown, kind: "sku" | "item", code: string) {
+  return JSON.stringify([customer ?? LEGACY_CUSTOMER_CODE, stock ?? "store", kind, code]);
+}
+
+async function readCatalogPriceIndex(customerCode?: string, stockId?: string) {
   const index = new Map<string, CatalogPricePoint>();
   if (!firestore) return index;
   const constraints: QueryConstraint[] = [];
   if (customerCode) constraints.push(where("customer_code", "==", customerCode));
+  if (stockId) constraints.push(where("stock_id", "==", stockId));
   constraints.push(fsLimit(CATALOG_READ_CAP));
   try {
     const snapshot = await getDocs(
@@ -152,9 +160,8 @@ async function readCatalogPriceIndex(customerCode?: string) {
       if (Number.isFinite(unit)) point.unit = unit;
       if (Number.isFinite(total)) point.total = total;
       if (point.unit === undefined && point.total === undefined) continue;
-      const store = (key: string) => index.set(key, point);
-      if (typeof data.sku_code === "string" && data.sku_code) store(`sku:${data.sku_code}`);
-      if (typeof data.item_code === "string" && data.item_code) store(`item:${data.item_code}`);
+      if (typeof data.sku_code === "string" && data.sku_code) index.set(scopedPriceKey(data.customer_code, data.stock_id, "sku", data.sku_code), point);
+      if (typeof data.item_code === "string" && data.item_code) index.set(scopedPriceKey(data.customer_code, data.stock_id, "item", data.item_code), point);
     }
   } catch (error) {
     // Sem conexão, o índice vazio tiraria os valores da tela sem aviso.
@@ -168,20 +175,24 @@ function pricePoint(
   index: Map<string, CatalogPricePoint>,
   skuCode: unknown,
   itemCode: unknown,
+  customer: unknown,
+  stock: unknown,
 ) {
   if (typeof skuCode === "string") {
-    const sku = index.get(`sku:${skuCode}`);
+    const sku = index.get(scopedPriceKey(customer, stock, "sku", skuCode));
     if (sku) return sku;
   }
-  return typeof itemCode === "string" ? index.get(`item:${itemCode}`) : undefined;
+  return typeof itemCode === "string" ? index.get(scopedPriceKey(customer, stock, "item", itemCode)) : undefined;
 }
 
 function unitFromPriceIndex(
   index: Map<string, CatalogPricePoint>,
   skuCode: unknown,
   itemCode: unknown,
+  customer: unknown,
+  stock: unknown,
 ) {
-  return pricePoint(index, skuCode, itemCode)?.unit;
+  return pricePoint(index, skuCode, itemCode, customer, stock)?.unit;
 }
 
 const DEFAULT_LIST_LIMIT = 50;
@@ -437,6 +448,46 @@ async function readWhereIn(
   return snapshots.flatMap((snapshot) => snapshot.docs.map(normalizeDoc));
 }
 
+/** Uma posição por documento, inclusive quando ela corresponde ao SKU e ao código do cliente. */
+async function readApprovalBalances(params: URLSearchParams) {
+  const customer = params.get("customer_code");
+  const stock = params.get("stock_id");
+  if (!customer || !stock) throw new RouteError("Informe o cliente e o estoque do pedido.", 400);
+
+  const comparisons = [];
+  for (const [param, fields] of [["sku", ["sku_code", "cod_sku"]], ["item", ["client_item_code", "cod_cliente"]]] as const) {
+    for (const code of new Set(params.getAll(param).filter(Boolean))) {
+      const numeric = Number(code);
+      // O validador compara códigos como texto, inclusive códigos numéricos de cadastros antigos.
+      const values = Number.isFinite(numeric) && String(numeric) === code ? [code, numeric] : [code];
+      for (const field of fields) {
+        for (const value of values) comparisons.push(where(field, "==", value));
+      }
+    }
+  }
+  if (!comparisons.length || !firestore) return [];
+  // Uma disjunção em índices simples inclui aliases e todas as prateleiras do item. Os campos
+  // de cliente/estoque podem estar ausentes no STORE legado e são conferidos antes da resposta.
+  const ref = collection(firestore, collectionNames.stockBalances);
+  const batches = [];
+  for (let i = 0; i < comparisons.length; i += FIRESTORE_IN_MAX) {
+    batches.push(getDocs(query(ref, or(...comparisons.slice(i, i + FIRESTORE_IN_MAX)))));
+  }
+  const byDocument = new Map<string, AnyRecord>();
+  const fields = [
+    "id", "_docId", "customer_code", "stock_id", "sku_code", "cod_sku", "client_item_code", "cod_cliente",
+    "location_id", "location", "qty_available", "available_pieces", "qty_on_hand", "qty_reserved",
+  ];
+  for (const page of await Promise.all(batches)) {
+    for (const snap of page.docs) {
+      const row = normalizeDoc(snap);
+      if (row.archived === true || row.status === "archived" || !belongsToCustomer(row, customer) || recordStockId(row) !== stock) continue;
+      byDocument.set(snap.id, Object.fromEntries(fields.map(field => [field, row[field]])));
+    }
+  }
+  return [...byDocument.values()];
+}
+
 async function readCollectionCount(name: string): Promise<number> {
   if (!firestore) return 0;
   try {
@@ -475,6 +526,8 @@ type ReadPagedOptions = {
   /** Max page size when client omits limit. */
   defaultLimit?: number;
   hardCap?: number;
+  /** Listas que percorrem o cursor até o fim já obtêm a contagem junto com os itens. */
+  skipTotalCount?: boolean;
   /** Ocupação exige consulta paginável completa; não aceita scan limitado. */
   requireIndexedRead?: boolean;
 };
@@ -682,7 +735,7 @@ async function readPaged(
     );
   let total = offset + items.length + (hasMore ? 1 : 0);
   try {
-    if (offset === 0 && !cursorParam && !narrowedInMemory) {
+    if (!options.skipTotalCount && offset === 0 && !cursorParam && !narrowedInMemory) {
       const countConstraints: QueryConstraint[] = activeFilters.map((filter) =>
         where(filter.field, "==", filter.value),
       );
@@ -1060,7 +1113,19 @@ export function quantidadesDoPortal(item: AnyRecord, options: { saldoPorLocal: b
   };
 }
 
-async function getClientOverview() {
+async function readPortalStockData(stockId?: string): Promise<{
+  inventory: AnyRecord[]; orders: AnyRecord[]; requests: AnyRecord[]; documents: AnyRecord[];
+}> {
+  const response = await callFunctionsApi("/api/client/stock-data", "POST", {
+    body: JSON.stringify(stockId ? { stock_id: stockId } : {}),
+  });
+  if (!response) throw new RouteError("Consulta de estoque indisponível.", 503);
+  const data = await response.json();
+  if (!response.ok) throw new RouteError(data.message || "Não foi possível consultar os estoques liberados.", response.status);
+  return data;
+}
+
+async function getClientOverview(stockId?: string) {
   const profile = await getCurrentProfile();
   const customerCode = String(profile.customer_code || DEFAULT_CUSTOMER.code);
   const isClient = profile.role === "cliente";
@@ -1073,6 +1138,7 @@ async function getClientOverview() {
         ),
       )
     : null;
+  const stockData = leituras?.estoque ? readPortalStockData(stockId) : null;
   const nada = () => Promise.resolve([] as AnyRecord[]);
   const [
     products,
@@ -1089,56 +1155,20 @@ async function getClientOverview() {
       ? [
           Promise.resolve([]),
           Promise.resolve([]),
-          // readOptional*: um índice ainda em construção não pode derrubar
-          // as cinco seções do portal.
-          leituras?.estoque
-            ? readOptionalWhereEqual(
-                collectionNames.clientInventory,
-                "customer_code",
-                customerCode,
-                { maxDocs: CATALOG_READ_CAP, orderByField: "sku_code", direction: "asc" },
-              )
-            : nada(),
-          leituras?.pedidos
-            ? readOptionalWhereEqual(
-                collectionNames.clientOrderTracking,
-                "customer_code",
-                customerCode,
-                { maxDocs: PORTAL_READ_CAP, orderByField: "updated_at" },
-              )
+          stockData?.then(data => data.inventory) ?? nada(),
+          stockData?.then(data => data.orders) ?? nada(),
+          nada(),
+          stockData?.then(data => data.requests) ?? nada(),
+          leituras?.faturas && firestore
+            ? getDocs(query(
+                collection(firestore, collectionNames.clientInvoices),
+                escopoDasFaturasPublicadas(customerCode),
+                orderBy("competencia", "desc"),
+                fsLimit(PORTAL_READ_CAP),
+              )).then((snapshot) => snapshot.docs.map(normalizeDoc))
             : nada(),
           Promise.resolve([]),
-          leituras?.solicitacoes
-            ? readOptionalWhereEqual(
-                collectionNames.clientRequestStatus,
-                "customer_code",
-                customerCode,
-                { maxDocs: PORTAL_READ_CAP, orderByField: "updated_at" },
-              )
-            : nada(),
-          leituras?.faturas
-            ? readOptionalWhereEqual(
-                collectionNames.clientInvoices,
-                "customer_code",
-                customerCode,
-                { maxDocs: PORTAL_READ_CAP, orderByField: "competencia" },
-              )
-            : nada(),
-          Promise.resolve([]),
-          leituras?.documentos
-            ? readOptionalWhereEqual(
-                collectionNames.clientDocuments,
-                "customer_code",
-                customerCode,
-                {
-                  maxDocs: PORTAL_READ_CAP,
-                  orderByField: "created_at",
-                  // A regra exige customer_visible == true; a consulta precisa
-                  // declarar isso ou o Firestore nega a lista inteira.
-                  extraEquals: [{ field: "customer_visible", value: true }],
-                },
-              )
-            : nada(),
+          stockData?.then(data => data.documents) ?? nada(),
         ]
       : [
           readLimited(collectionNames.products, CATALOG_READ_CAP),
@@ -1169,15 +1199,15 @@ async function getClientOverview() {
   const balancesSource: AnyRecord[] = savedBalances.length
     ? savedBalances
     : buildDerivedStockBalances(skus);
-  const balances: AnyRecord[] = balancesSource.filter((item) =>
-    matchesCustomer(item, customerCode),
-  );
+  const inStock = (row: AnyRecord) => !stockId || (row.stock_id || "store") === stockId;
+  const balances: AnyRecord[] = balancesSource.filter(item => matchesCustomer(item, customerCode) && inStock(item));
   const customerOrders = orders.filter((order) => {
+    if (!inStock(order)) return false;
     if (order.customer_code) return matchesCustomer(order, customerCode);
     return String(order.cod_cliente ?? DEFAULT_CUSTOMER.code) === customerCode;
   });
   const customerRequests = requests.filter((request) =>
-    matchesCustomer(request, customerCode),
+    matchesCustomer(request, customerCode) && inStock(request),
   );
   const customerAlerts = inbox.filter((item) =>
     matchesCustomer(item, customerCode),
@@ -1195,7 +1225,7 @@ async function getClientOverview() {
   );
   const showMerchandise = canSeeMerchandiseValue(String(profile.role));
   // O valor da mercadoria é do estoque: sem armazenagem no contrato, nada a ler.
-  const priceIndex = showMerchandise && (leituras?.estoque ?? true)
+  const priceIndex = !isClient && showMerchandise
     ? await readCatalogPriceIndex(customerCode)
     : new Map<string, CatalogPricePoint>();
   const lineValue = (item: AnyRecord) => {
@@ -1205,12 +1235,13 @@ async function getClientOverview() {
       priceIndex,
       item.sku_code,
       item.client_item_code ?? item.cod_cliente,
+      customerCode, item.stock_id,
     );
     // A conta da fatura (merchandiseValue, nas Functions): o saldo vezes o
     // preço unitário; o total gravado só para o SKU sem preço unitário.
     if (point?.unit !== undefined && point.unit > 0) return qty * point.unit;
     if (point?.total !== undefined) return point.total;
-    return Number(item.total_cost ?? 0);
+    return Number(item.total_cost ?? Number(item.unit_cost ?? 0) * qty);
   };
   const inventoryValueFromBalances = balances.reduce<number>(
     (sum, item) => sum + lineValue(item),
@@ -1218,10 +1249,10 @@ async function getClientOverview() {
   );
   const inventoryValue =
     inventoryValueFromBalances ||
-    products.reduce<number>(
+    (isClient || stockId ? 0 : products.reduce<number>(
       (sum, product) => sum + Number(product.custo_total ?? 0),
       0,
-    );
+    ));
   const byCategory = new Map<string, AnyRecord>();
   for (const balance of balances) {
     const category = String(balance.category ?? "Sem categoria");
@@ -1243,6 +1274,7 @@ async function getClientOverview() {
     .sort((a, b) => Number(b.total_cost ?? 0) - Number(a.total_cost ?? 0))
     .map((item) => ({
       id: item.id,
+      stock_id: item.stock_id ?? "store",
       sku: item.sku_code,
       sku_code: item.sku_code,
       cod_sku: item.sku_code,
@@ -1260,6 +1292,7 @@ async function getClientOverview() {
             priceIndex,
             item.sku_code,
             item.client_item_code ?? item.cod_cliente,
+            customerCode, item.stock_id,
           ) ?? Number(item.unit_cost ?? 0))
         : undefined,
       // Fotos tiradas pelo operador na entrada/contagem — a projeção já as
@@ -1322,7 +1355,7 @@ async function getClientOverview() {
   const alertItems = sortByDateDesc(customerAlerts, "created_at").slice(0, 6);
 
   let outboundBlocked = false;
-  if (firestore) {
+  if (firestore && (!stockId || stockId === "store")) {
     try {
       const portalStatus = await getDoc(doc(firestore, collectionNames.clientPortalStatus, customerCode));
       outboundBlocked = portalStatus.exists() && portalStatus.data()?.outbound_blocked === true;
@@ -1569,6 +1602,15 @@ function laneStatus(laneId: OpsLaneId, task: AnyRecord): string {
   return String(task.status ?? OPS_LANE_DEFAULT_STATUS[laneId]);
 }
 
+/** Sugestão da declaração de volumes da NF. A contagem física é registrada na conferência. */
+function caixasDeclaradasNaNota(notes: unknown): number | undefined {
+  if (typeof notes !== "string") return undefined;
+  const volumes = /^Volumes:\s*(\d+)\s+(?:caixas?|cxs?\.?)(?: · Transporte: [^·\n]+)?(?: · NF emitida em \d{2}\/\d{2}\/\d{4})?$/i.exec(notes.trim());
+  if (!volumes) return undefined;
+  const quantidade = Number(volumes[1]);
+  return Number.isSafeInteger(quantidade) && quantidade > 0 ? quantidade : undefined;
+}
+
 function laneTask(input: {
   id: string;
   type: string;
@@ -1576,6 +1618,8 @@ function laneTask(input: {
   subtitle?: string;
   status: string;
   customer_code?: string;
+  stock_id?: string;
+  stock_name?: string;
   units?: number;
   priority?: string;
   source?: string;
@@ -1604,6 +1648,8 @@ function laneTask(input: {
   duplicate_of_receipt_id?: string;
   duplicate_of_receipt_number?: string;
   box_count?: number;
+  confirmed_box_count?: number;
+  declared_box_count?: number;
   boxes_stored?: number;
   putaway_status?: string;
   boxes?: AnyRecord[];
@@ -1615,6 +1661,7 @@ function laneTask(input: {
   box_lines?: AnyRecord[];
   /** Quando a primeira linha do pedido foi separada (separação com caixas, parte 2). */
   separation_started_at?: unknown;
+  stock_reservation_status?: string;
   /** O lacre do pedido e quantos volumes ele tem (separação com caixas, parte 4d). */
   seal_code?: unknown;
   package_count?: unknown;
@@ -1627,6 +1674,8 @@ function laneTask(input: {
     subtitle: input.subtitle ?? "",
     status: input.status,
     customer_code: input.customer_code ?? DEFAULT_CUSTOMER.code,
+    stock_id: input.stock_id,
+    stock_name: input.stock_name,
     units: Number(input.units ?? 0),
     priority: input.priority ?? "normal",
     source: input.source ?? "firestore",
@@ -1654,6 +1703,8 @@ function laneTask(input: {
     duplicate_of_receipt_id: input.duplicate_of_receipt_id,
     duplicate_of_receipt_number: input.duplicate_of_receipt_number,
     box_count: input.box_count,
+    confirmed_box_count: input.confirmed_box_count,
+    declared_box_count: input.declared_box_count,
     boxes_stored: input.boxes_stored,
     putaway_status: input.putaway_status,
     boxes: input.boxes,
@@ -1662,6 +1713,7 @@ function laneTask(input: {
     box: input.box,
     receipt_id: input.receipt_id,
     box_lines: input.box_lines,
+    stock_reservation_status: input.stock_reservation_status,
     separation_started_at: input.separation_started_at === undefined ? undefined : toIso(input.separation_started_at) || undefined,
     seal_code: String(input.seal_code ?? "").trim() || undefined,
     package_count: Number(input.package_count ?? 0) || undefined,
@@ -1675,34 +1727,28 @@ export function isOpenQualityException(exception: { status?: unknown }): boolean
   return OPEN_QUALITY_EXCEPTION_STATUSES.has(String(exception.status ?? "open"));
 }
 
-async function getWarehouseOps() {
+async function getWarehouseOps(view: "full" | "orders" | "receber" = "full") {
+  const ordersOnly = view === "orders";
+  const receivingOnly = view === "receber";
+  const full = view === "full";
   const [
-    skus,
-    movements,
-    orders,
-    savedLocations,
-    savedBalances,
-    inboundReceipts,
-    putawayTasks,
-    qualityExceptions,
-    pickTasks,
-    packTasks,
-    shipments,
-    inbox,
-  ] = (await Promise.all([
-    readLimited(collectionNames.skus, CATALOG_READ_CAP),
-    readLimited(collectionNames.movements, RECENT_MOVEMENTS_CAP, "data", "desc"),
-    readLimited(collectionNames.orders, OPS_TASK_READ_CAP, "data_solic", "desc"),
-    readLimited(collectionNames.locations, CATALOG_READ_CAP),
-    readLimited(collectionNames.stockBalances, CATALOG_READ_CAP),
-    readLimited(collectionNames.inboundReceipts, OPS_TASK_READ_CAP, "created_at", "desc"),
-    readLimited(collectionNames.putawayTasks, OPS_TASK_READ_CAP, "updated_at", "desc"),
+    skus, movements, orders, savedLocations, savedBalances, inboundReceipts, putawayTasks,
+    qualityExceptions, pickTasks, packTasks, shipments, inbox,
+  ] = await Promise.all([
+    full ? readLimited(collectionNames.skus, CATALOG_READ_CAP) : [],
+    full ? readLimited(collectionNames.movements, RECENT_MOVEMENTS_CAP, "data", "desc") : [],
+    receivingOnly ? [] : readLimited(collectionNames.orders, OPS_TASK_READ_CAP, "data_solic", "desc"),
+    full ? readLimited(collectionNames.locations, CATALOG_READ_CAP) : [],
+    full ? readLimited(collectionNames.stockBalances, CATALOG_READ_CAP) : [],
+    ordersOnly ? [] : readLimited(collectionNames.inboundReceipts, OPS_TASK_READ_CAP, "created_at", "desc"),
+    ordersOnly ? [] : readLimited(collectionNames.putawayTasks, OPS_TASK_READ_CAP, "updated_at", "desc"),
     readLimited(collectionNames.qualityExceptions, OPS_TASK_READ_CAP, "created_at", "desc"),
-    readLimited(collectionNames.pickTasks, OPS_TASK_READ_CAP, "updated_at", "desc"),
-    readLimited(collectionNames.packTasks, OPS_TASK_READ_CAP, "updated_at", "desc"),
-    readLimited(collectionNames.shipments, OPS_TASK_READ_CAP, "updated_at", "desc"),
+    receivingOnly ? [] : readLimited(collectionNames.pickTasks, OPS_TASK_READ_CAP, "updated_at", "desc"),
+    receivingOnly ? [] : readLimited(collectionNames.packTasks, OPS_TASK_READ_CAP, "updated_at", "desc"),
+    receivingOnly ? [] : readLimited(collectionNames.shipments, OPS_TASK_READ_CAP, "updated_at", "desc"),
+    // A ficha da chegada mostra o aviso desta caixa (alerts da resposta).
     readLimited(collectionNames.agentInbox, 100, "created_at", "desc"),
-  ])) as AnyRecord[][];
+  ]);
 
   const locations: AnyRecord[] = savedLocations.length
     ? savedLocations
@@ -1713,15 +1759,16 @@ async function getWarehouseOps() {
   const derivedReceipts: AnyRecord[] = inboundReceipts.length
     ? inboundReceipts
     : buildDerivedInboundReceipts(movements);
+  const legacyOrders = orders.filter((order) => order.source !== "furniture_shipment");
   const derivedPickTasks: AnyRecord[] = pickTasks.length
     ? pickTasks
-    : buildDerivedPickTasks(orders);
+    : buildDerivedPickTasks(legacyOrders);
   const derivedPackTasks: AnyRecord[] = packTasks.length
     ? packTasks
-    : buildDerivedPackTasks(orders);
+    : buildDerivedPackTasks(legacyOrders);
   const derivedShipments: AnyRecord[] = shipments.length
     ? shipments
-    : orders
+    : legacyOrders
         .filter((order) =>
           ["FATURADO", "ENTREGUE"].includes(
             String(order.status ?? "").toUpperCase(),
@@ -1729,7 +1776,9 @@ async function getWarehouseOps() {
         )
         .map((order) => ({
           id: `ship_${safeDocId(String(order.id ?? order.num_pedido))}`,
-          customer_code: DEFAULT_CUSTOMER.code,
+          customer_code: order.customer_code || DEFAULT_CUSTOMER.code,
+          stock_id: order.stock_id,
+          stock_name: order.stock_name,
           order_id: String(order.id),
           order_number: String(order.num_pedido ?? order.id),
           status:
@@ -1838,9 +1887,9 @@ async function getWarehouseOps() {
   ];
   const [inboundItems, pickLines, orderItems, stockReservations, receiptBoxes] = await Promise.all([
     readWhereIn(collectionNames.inboundItems, "receipt_id", idsOf(queued.receiving)),
-    readWhereIn(collectionNames.pickLines, "pick_task_id", idsOf(queued.picking)),
-    readWhereIn(collectionNames.orderItems, "order_id", orderIdsOf([...queued.picking, ...queued.packing])),
-    readWhereIn(collectionNames.stockReservations, "order_id", orderIdsOf(queued.picking)),
+    receivingOnly ? [] : readWhereIn(collectionNames.pickLines, "pick_task_id", idsOf(queued.picking)),
+    receivingOnly ? [] : readWhereIn(collectionNames.orderItems, "order_id", orderIdsOf([...queued.picking, ...queued.packing])),
+    receivingOnly ? [] : readWhereIn(collectionNames.stockReservations, "order_id", orderIdsOf(queued.picking)),
     readWhereIn(collectionNames.warehouseBoxes, "receipt_id", chegadasComCaixas),
   ]);
   const inboundItemsByReceipt = groupByField(inboundItems, "receipt_id");
@@ -1912,6 +1961,7 @@ async function getWarehouseOps() {
       location: item.location_id,
       // A chegada por caixa (parte 5): o que está nas caixas e a falta marcada.
       line_number: item.line_number === undefined ? undefined : Number(item.line_number),
+      photo_url: item.primary_photo_url || (Array.isArray(item.photo_urls) && item.photo_urls[0]) || item.photo_url || item.image_url || undefined,
       barcode: item.barcode ? String(item.barcode) : undefined,
       boxed_qty: item.boxed_qty === undefined ? undefined : Number(item.boxed_qty),
       box_codes: Array.isArray(item.box_codes) ? item.box_codes.map(String) : undefined,
@@ -1925,6 +1975,9 @@ async function getWarehouseOps() {
         code: String(box.code ?? box.id),
         status: String(box.status ?? ""),
         location_id: String(box.location_id ?? ""),
+        supplier_box_code: box.supplier_box_code == null ? undefined : String(box.supplier_box_code),
+        arrival_expected_boxes: box.arrival_expected_boxes == null ? undefined : Number(box.arrival_expected_boxes),
+        arrived_at: box.arrived_at ? toIso(box.arrived_at) : undefined,
         lines: Array.isArray(box.lines)
           ? (box.lines as AnyRecord[]).map((line) => ({
               inbound_item_id: String(line.inbound_item_id ?? ""),
@@ -1977,12 +2030,13 @@ async function getWarehouseOps() {
     return lines.map((line) => itemDaLinhaDeSeparacao(String(line.id), line));
   };
 
+  const tasksToProject = ordersOnly ? queued : laneRecords;
   const lanes = [
     {
       id: "receiving",
       title: "Receiving",
       description: "Entradas por NF/remessa",
-      items: laneRecords.receiving.map((receipt) => {
+      items: tasksToProject.receiving.map((receipt) => {
         const receiptItems = receivingItemsFor(receipt);
         const expectedUnits = receiptItems.length
           ? receiptItems.reduce(
@@ -2007,6 +2061,8 @@ async function getWarehouseOps() {
           subtitle: `${receiptItems.length || Number(receipt.item_count ?? 0)} linha(s) · ${expectedUnits} un. esperadas`,
           status: laneStatus("receiving", receipt),
           customer_code: receipt.customer_code,
+          stock_id: receipt.stock_id,
+          stock_name: receipt.stock_name,
           units: expectedUnits || receivedUnits,
           source: receipt.source,
           updated_at: receipt.updated_at ?? receipt.received_at,
@@ -2033,6 +2089,9 @@ async function getWarehouseOps() {
           duplicate_of_receipt_id: receipt.duplicate_of_receipt_id,
           duplicate_of_receipt_number: receipt.duplicate_of_receipt_number,
           box_count: receipt.box_count == null ? undefined : Number(receipt.box_count),
+          confirmed_box_count: Number.isSafeInteger(receipt.confirmed_box_count) && receipt.confirmed_box_count >= 0
+            ? receipt.confirmed_box_count : undefined,
+          declared_box_count: receipt.conference_mode === "per_box" ? undefined : caixasDeclaradasNaNota(receipt.notes),
           boxes_stored: receipt.boxes_stored == null ? undefined : Number(receipt.boxes_stored),
           putaway_status: receipt.putaway_status == null ? undefined : String(receipt.putaway_status),
           boxes: receipt.conference_mode === "per_box" ? receiptBoxesFor(receipt) : undefined,
@@ -2045,7 +2104,7 @@ async function getWarehouseOps() {
       id: "putaway",
       title: "Guarda",
       description: "Guarda e endereçamento",
-      items: laneRecords.putaway.map((task) => {
+      items: tasksToProject.putaway.map((task) => {
         const quantity = Number(task.quantity ?? task.total_units ?? 0);
         const destinationLocation = String(
           task.destination_location_id ?? task.location_id ?? "",
@@ -2062,6 +2121,8 @@ async function getWarehouseOps() {
           ),
           status: laneStatus("putaway", task),
           customer_code: task.customer_code,
+          stock_id: task.stock_id,
+          stock_name: task.stock_name,
           units: quantity,
           source: task.source,
           updated_at: task.updated_at,
@@ -2100,7 +2161,7 @@ async function getWarehouseOps() {
       id: "picking",
       title: "Picking",
       description: "Separação por pedido",
-      items: laneRecords.picking.map((task) => {
+      items: tasksToProject.picking.map((task) => {
         const taskItems = pickingItemsFor(task);
         const reserved =
           reservationsByOrder.get(String(task.order_id ?? "")) ?? [];
@@ -2128,6 +2189,8 @@ async function getWarehouseOps() {
           subtitle: `${pickedUnits} / ${totalUnits} un. · ${taskItems.length || Number(task.total_lines ?? 0)} linha(s)`,
           status: laneStatus("picking", task),
           customer_code: task.customer_code,
+          stock_id: task.stock_id,
+          stock_name: task.stock_name,
           units: totalUnits,
           priority: task.priority,
           source: task.source,
@@ -2140,9 +2203,10 @@ async function getWarehouseOps() {
           location: taskItems[0]?.location ?? undefined,
           due_at: task.due_at,
           separation_started_at: task.separation_started_at,
+          stock_reservation_status: task.stock_reservation_status,
           blocked_reason: exceptions
             ? "Há exceção aberta para este picking."
-            : reserved.length && !taskItems.length
+            : task.stock_reservation_status !== "scheduled" && reserved.length && !taskItems.length
               ? "Reserva existe, mas nenhuma linha de picking foi criada."
               : undefined,
         });
@@ -2152,7 +2216,7 @@ async function getWarehouseOps() {
       id: "packing",
       title: "Packing",
       description: "Conferência e volumes",
-      items: laneRecords.packing.map((task) =>
+      items: tasksToProject.packing.map((task) =>
         laneTask({
           id: String(task.id),
           type: "packing",
@@ -2160,6 +2224,8 @@ async function getWarehouseOps() {
           subtitle: `${Number(task.packed_units ?? 0)} un. separadas`,
           status: laneStatus("packing", task),
           customer_code: task.customer_code,
+          stock_id: task.stock_id,
+          stock_name: task.stock_name,
           units: Number(task.packed_units ?? 0),
           source: task.source,
           updated_at: task.updated_at,
@@ -2191,7 +2257,7 @@ async function getWarehouseOps() {
       id: "shipping",
       title: "Expedição",
       description: "Despacho e entrega",
-      items: laneRecords.shipping.map((task) =>
+      items: tasksToProject.shipping.map((task) =>
         laneTask({
           id: String(task.id),
           type: "shipping",
@@ -2199,6 +2265,8 @@ async function getWarehouseOps() {
           subtitle: String(task.destination ?? "Destino a confirmar"),
           status: laneStatus("shipping", task),
           customer_code: task.customer_code,
+          stock_id: task.stock_id,
+          stock_name: task.stock_name,
           units: Number(task.total_units ?? 0),
           source: task.source,
           updated_at: task.updated_at,
@@ -2225,7 +2293,7 @@ async function getWarehouseOps() {
     0,
   );
 
-  return {
+  const result = {
     generated_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
     metrics: {
@@ -2254,6 +2322,8 @@ async function getWarehouseOps() {
           reference: task.id,
           sku: task.items[0]?.sku ?? task.subtitle,
           customer: task.customer_code,
+          stock_id: task.stock_id,
+          stock_name: task.stock_name,
           customer_code: task.type === "receiving" ? task.receipt_customer_code : task.customer_code,
           created_at: task.created_at,
           location:
@@ -2287,6 +2357,7 @@ async function getWarehouseOps() {
           order_id: task.order_id,
           // "em separação desde 12/11" (separação com caixas, parte 2).
           separation_started_at: task.separation_started_at,
+          stock_reservation_status: task.stock_reservation_status,
           // "42 volumes · lacre 88231" em Para entregar (separação com caixas, parte 4d).
           seal_code: task.seal_code,
           package_count: task.package_count,
@@ -2303,6 +2374,8 @@ async function getWarehouseOps() {
           duplicate_of_receipt_id: task.duplicate_of_receipt_id,
           duplicate_of_receipt_number: task.duplicate_of_receipt_number,
           box_count: task.box_count,
+          confirmed_box_count: task.confirmed_box_count,
+          declared_box_count: task.declared_box_count,
           boxes_stored: task.boxes_stored,
           putaway_status: task.putaway_status,
           boxes: task.boxes,
@@ -2358,7 +2431,7 @@ async function getWarehouseOps() {
                   tasks.length) *
                 100
               : 0,
-            next_action: lane.items[0]
+            next_action: laneRecords[lane.id as OpsLaneId].length
               ? "Executar a primeira tarefa pendente da fila."
               : "Fila limpa no momento.",
             tasks,
@@ -2374,6 +2447,11 @@ async function getWarehouseOps() {
       ? `${activeTasks.length} tarefa(s) ainda precisam de avanço operacional.`
       : "Filas sem pendências críticas neste momento.",
   };
+  if (ordersOnly) {
+    const { picking, packing, expedition } = result.queues;
+    return { queues: { picking, packing, expedition }, alerts: result.alerts, updated_at: result.updated_at };
+  }
+  return result;
 }
 
 async function readOperationalFoundationInput() {
@@ -2437,16 +2515,18 @@ async function getOperationalFoundation() {
   );
 }
 
-async function getBillingConfig() {
+async function getBillingConfig(customer: string) {
   if (!firestore) throw new Error("Firestore não configurado.");
-  const ref = doc(firestore, "billing_config", "default");
-  const snapshot = await getDoc(ref);
-  if (snapshot.exists()) return { id: 1, ...snapshot.data() };
+  const settings = collection(firestore, "billing_config");
+  const scoped = await getDoc(doc(settings, "customer_" + encodeURIComponent(customer)));
+  const current = scoped.data();
+  if (current && current.customer_code !== customer) throw new RouteError("A configuração financeira pertence a outro cliente.", 409);
+  const legacy = current?.ad_valorem_rate == null || customer === LEGACY_CUSTOMER_CODE
+    ? (await getDoc(doc(settings, "default"))).data() : undefined;
   return {
-    id: 1,
-    cliente_nome: LEGACY_CUSTOMER_CODE,
-    cliente_email: "",
-    ad_valorem_rate: 0.005,
+    id: 1, cliente_nome: customer, cliente_email: "",
+    ...(customer === LEGACY_CUSTOMER_CODE ? legacy : {}), ...current,
+    ad_valorem_rate: current?.ad_valorem_rate ?? legacy?.ad_valorem_rate ?? 0.005,
   };
 }
 
@@ -2775,7 +2855,7 @@ async function route(
     return json(await getOperationalFoundation());
   }
   if (pathname === "/api/client/overview" && method === "GET") {
-    return json(await getClientOverview());
+    return json(await getClientOverview(searchParams.get("stock_id") || undefined));
   }
   if (pathname === "/api/client/profile" && method === "GET") {
     return json(await getClientProfile());
@@ -2789,7 +2869,16 @@ async function route(
     );
   }
   if (pathname === "/api/warehouse/ops" && method === "GET") {
-    return json(await getWarehouseOps());
+    return json(await getWarehouseOps(searchParams.get("view") === "orders" ? "orders" : "full"));
+  }
+  if (pathname === "/api/stock-balances" && method === "GET" && searchParams.get("view") === "approval") {
+    return json({ items: await readApprovalBalances(searchParams), has_more: false });
+  }
+  // A primeira pintura do Receber: chegadas, guardas, a divergência e o
+  // aviso da caixa do agente. Os avisos de envio continuam em
+  // /api/customer-requests. Pedidos usa sua própria projeção.
+  if (pathname === "/api/warehouse/receber" && method === "GET") {
+    return json(await getWarehouseOps("receber"));
   }
 
 
@@ -2813,6 +2902,7 @@ async function route(
     orderByField: string;
     direction?: "asc" | "desc";
     equalityFilterFields?: string[];
+    stockItems?: boolean;
     hardCap?: number;
     requireIndexedRead?: boolean;
     /** Campo com índice que suporta busca por prefixo no servidor. */
@@ -2867,6 +2957,7 @@ async function route(
     {
       regex: /^\/api\/products$/,
       name: collectionNames.products,
+      stockItems: true,
       filters: ["categoria", "grupo", "genero"],
       searchFields: ["cod_cliente", "produto", "categoria", "grupo"],
       orderByField: "produto",
@@ -2876,6 +2967,7 @@ async function route(
     {
       regex: /^\/api\/skus$/,
       name: collectionNames.skus,
+      stockItems: true,
       filters: ["cod_cliente", "rua", "prateleira", "estoque_tipo"],
       searchFields: ["cod_btg", "cod_cliente", "produto"],
       orderByField: "cod_btg",
@@ -2918,6 +3010,7 @@ async function route(
     {
       regex: /^\/api\/stock-balances$/,
       name: collectionNames.stockBalances,
+      stockItems: true,
       filters: ["customer_code", "sku_code", "location_id", "status"],
       searchFields: ["sku_code", "client_item_code", "product_name", "location_id"],
       orderByField: "sku_code",
@@ -2927,7 +3020,7 @@ async function route(
     {
       regex: /^\/api\/movements$/,
       name: collectionNames.movements,
-      filters: ["cod_sku", "tipo_mov", "responsavel"],
+      filters: ["cod_sku", "tipo_mov", "responsavel", "customer_code", "stock_id"],
       searchFields: ["cod_sku", "produto", "doc_nf"],
       orderByField: "data",
       equalityFilterFields: ["cod_sku", "tipo_mov"],
@@ -3023,14 +3116,6 @@ async function route(
       equalityFilterFields: ["customer_code", "entity_type"],
     },
     {
-      regex: /^\/api\/billing\/price-list$/,
-      name: collectionNames.priceList,
-      filters: [],
-      searchFields: ["item", "grupo"],
-      orderByField: "item",
-      hardCap: 500,
-    },
-    {
       regex: /^\/api\/billing\/users$/,
       name: collectionNames.users,
       filters: [],
@@ -3055,20 +3140,30 @@ async function route(
           ? equalityFilters
           : equalityFilters.slice(0, 1);
 
+      const customerCode = searchParams.get("customer_code") || "";
+      const stockId = searchParams.get("stock_id") || "";
+      const stockItems = routeConfig.stockItems && searchParams.get("view") === "stock-items" && Boolean(customerCode && stockId);
+      // O STORE aceita registros sem stock_id e o cliente legado aceita registros sem customer_code.
+      // Firestore não consulta campos ausentes com igualdade: somente essas dimensões são resolvidas na página lida.
+      const sourceFilters = stockItems ? [
+        ...(customerCode === LEGACY_CUSTOMER_CODE ? [] : [{ field: "customer_code", value: customerCode }]),
+        ...(stockId === ORIGINAL_STOCK_ID ? [] : [{ field: "stock_id", value: stockId }]),
+      ] : preferredFilters;
       const readRoute = (params: URLSearchParams) =>
         readPaged(routeConfig.name, {
           orderByField: routeConfig.orderByField,
           direction: routeConfig.direction,
-          equalityFilters: preferredFilters,
+          equalityFilters: sourceFilters,
           searchFields: routeConfig.searchFields,
           prefixSearchField: routeConfig.prefixSearchField,
           // Filtros da rota que sobram para a memória invalidam o total exato.
           inMemoryFilterFields: routeConfig.filters.filter(
-            (field) => !preferredFilters.some((filter) => filter.field === field),
+            (field) => !sourceFilters.some((filter) => filter.field === field),
           ),
           params,
           hardCap: routeConfig.hardCap,
-          requireIndexedRead: routeConfig.requireIndexedRead,
+          requireIndexedRead: stockItems || routeConfig.requireIndexedRead,
+          skipTotalCount: stockItems || (routeConfig.name === collectionNames.customerRequests && searchParams.get("view") === "orders"),
         });
 
       // O prospect do Comercial mora em `customers` mas não é cliente do WMS:
@@ -3081,11 +3176,21 @@ async function route(
 
       // Filtros que rodam em memória sobre as linhas já lidas.
       const applyMemoryFilters = (rows: AnyRecord[]): AnyRecord[] => {
-        let kept = rows;
+        let kept = stockItems
+          ? rows.filter((row) => belongsToCustomer(row, customerCode) && recordStockId(row) === stockId)
+          : rows;
         for (const field of routeConfig.filters) {
-          if (preferredFilters.some((f) => f.field === field)) continue;
+          if (stockItems && field === "customer_code") continue;
+          if (sourceFilters.some((f) => f.field === field)) continue;
           const value = searchParams.get(field);
-          if (value) kept = kept.filter((row) => includes(row[field], value));
+          if (!value) continue;
+          if (routeConfig.name === collectionNames.movements && field === "stock_id") {
+            kept = kept.filter(row => recordStockId(row) === value);
+          } else if (routeConfig.name === collectionNames.movements && field === "customer_code") {
+            kept = kept.filter(row => (row.customer_code || row.cod_cliente || LEGACY_CUSTOMER_CODE) === value);
+          } else {
+            kept = kept.filter((row) => includes(row[field], value));
+          }
         }
         // "Excluir" arquiva o registro (mutateManagedEntity action=archive);
         // sem esconder aqui, o item continua aparecendo na lista para sempre.
@@ -3104,6 +3209,22 @@ async function route(
 
       let result = await readRoute(searchParams);
       let items = applyMemoryFilters(result.items);
+
+      if (routeConfig.name === collectionNames.movements && searchParams.has("stock_id")) {
+        const wanted = Math.max(1, Math.min(
+          Number(searchParams.get("limit")) || DEFAULT_LIST_LIMIT,
+          routeConfig.hardCap ?? HARD_LIST_CAP,
+        ));
+        const next = new URLSearchParams(searchParams);
+        next.delete("offset");
+        while (items.length < wanted && result.has_more && result.next_cursor) {
+          next.set("limit", String(wanted - items.length));
+          next.set("cursor", result.next_cursor);
+          result = await readRoute(next);
+          items.push(...applyMemoryFilters(result.items));
+        }
+        result.total = (Number(searchParams.get("offset")) || 0) + items.length + (result.has_more ? 1 : 0);
+      }
 
       if (hideProspects) {
         // Os filtros acima rodam depois do limite da página: com centenas de
@@ -3182,17 +3303,22 @@ async function route(
               prices,
               sku.cod_btg ?? sku.sku_code,
               sku.cod_cliente,
+              sku.customer_code,
+              sku.stock_id,
             );
             return unit !== undefined && Number.isFinite(unit)
               ? { ...sku, preco_unit: unit }
               : sku;
           });
         } else if (routeConfig.name === collectionNames.products) {
-          const prices = await readCatalogPriceIndex();
+          const prices = await readCatalogPriceIndex(
+            stockItems && customerCode !== LEGACY_CUSTOMER_CODE ? customerCode : undefined,
+            stockItems && stockId !== ORIGINAL_STOCK_ID ? stockId : undefined,
+          );
           items = items.map((product) => {
             const code = String(product.cod_cliente ?? "");
             const unit =
-              unitFromPriceIndex(prices, code, code) ??
+              unitFromPriceIndex(prices, product.sku_code ?? product.cod_btg ?? code, code, product.customer_code, product.stock_id) ??
               (product.preco_unit as number | undefined);
             const numeric = Number(unit);
             const qty = Number(product.estoque_btg ?? 0);
@@ -3261,8 +3387,23 @@ async function route(
     });
   }
 
+  if (pathname === "/api/billing/price-list" && method === "GET") {
+    const customer = clienteDaChamada(init) ?? LEGACY_CUSTOMER_CODE;
+    if (!firestore) throw new Error("Firestore não configurado.");
+    const ref = collection(firestore, collectionNames.priceList);
+    // No cadastro legado os itens sem código pertencem ao primeiro cliente.
+    const rows = await getDocs(customer === LEGACY_CUSTOMER_CODE ? ref : query(ref, where("customer_code", "==", customer)));
+    const customerItems = rows.docs.map(normalizeDoc)
+      .filter(item => item.archived !== true && (String(item.customer_code ?? "").trim() || LEGACY_CUSTOMER_CODE) === customer);
+    const furnitureDetail = supportsFurniturePalletDetail(customer, LEGACY_CUSTOMER_CODE, customerItems);
+    const items = customerItems
+      .filter(item => !furnitureDetail || !isLegacyFurniturePieceLine(item))
+      .sort((left, right) => String(left.item ?? "").localeCompare(String(right.item ?? ""), "pt-BR"));
+    return json({ items, total: items.length, has_more: false });
+  }
+
   if (pathname === "/api/billing/config" && method === "GET") {
-    return json(await getBillingConfig());
+    return json(await getBillingConfig(clienteDaChamada(init) ?? LEGACY_CUSTOMER_CODE));
   }
 
   if (pathname === "/api/billing/periods" && method === "GET") {
@@ -3334,6 +3475,7 @@ export function installCloudApi() {
         url.pathname,
         method,
         init,
+        url.searchParams,
       );
       if (functionsResponse) return functionsResponse;
 

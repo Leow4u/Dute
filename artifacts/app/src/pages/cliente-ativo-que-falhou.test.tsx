@@ -87,7 +87,7 @@ async function servir(entrada: RequestInfo | URL, init?: RequestInit) {
   }
   const mes = url.pathname.match(/^\/api\/billing\/periods\/(\d{4}-\d{2})$/);
   if (mes && metodo === "GET") return json(periodo(mes[1]));
-  if (url.pathname === "/api/warehouse/ops") return json({ alerts: [], queues: {} });
+  if (url.pathname === "/api/warehouse/ops" || url.pathname === "/api/warehouse/receber") return json({ alerts: [], queues: {} });
   return json({ items: [] });
 }
 

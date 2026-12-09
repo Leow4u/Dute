@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { execSync } from "child_process";
 import path from "path";
 import react from "@vitejs/plugin-react";
@@ -52,6 +53,8 @@ function folhaDepoisDaAbertura(): Plugin {
 const buildCommit = gitBuildCommit();
 
 export default defineConfig({
+  // As datas das fixtures usam o mesmo fuso do CI, independentemente da máquina.
+  test: { env: { TZ: "UTC" } },
   base: basePath,
   define: {
     __BUILD_COMMIT__: JSON.stringify(buildCommit),

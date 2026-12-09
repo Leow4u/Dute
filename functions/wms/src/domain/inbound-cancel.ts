@@ -1,3 +1,4 @@
+import { assertLegacyStockWritable } from "./furniture-legacy.js";
 import { createHash } from "node:crypto";
 import { FieldValue, type Firestore, type Transaction, type DocumentReference, type QueryDocumentSnapshot } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/https";
@@ -74,6 +75,7 @@ export async function cancelInboundReceiptTransaction(db: Firestore, raw: unknow
   const inputHash = hash(input);
   const occurredAt = new Date().toISOString();
   return db.runTransaction(async (tx) => {
+    await assertLegacyStockWritable(tx, db, input.customer_code);
     // O dono é conferido até no replay, antes de devolver seu resultado.
     const [operationSnapshot, receiptSnapshot] = await Promise.all([tx.get(operationRef), tx.get(receiptRef)]);
     if (!receiptSnapshot.exists) throw new HttpsError("not-found", "Chegada não encontrada.");

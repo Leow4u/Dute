@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 
+import { ORIGINAL_STOCK_ID, rowsInStock } from "./wms/stock-scope";
 import { buildStockItems } from "./stock-items";
 
 type AnyRecord = Record<string, unknown>;
@@ -30,7 +31,7 @@ export function useCatalogoDeSkus(enabled = true) {
  * Estoque mostra. Usa as mesmas consultas e chaves de cache da tela de
  * Estoque, então quem já passou por lá não busca de novo.
  */
-export function useItemPhotos(enabled = true) {
+export function useItemPhotos(enabled = true, customerCode?: string | null, stockId = ORIGINAL_STOCK_ID) {
   const skus = useCatalogoDeSkus(enabled);
   const balances = useQuery({
     queryKey: ["stock-balances", "estoque"],
@@ -47,10 +48,11 @@ export function useItemPhotos(enabled = true) {
 
   const byCode = useMemo(() => {
     const map = new Map<string, string>();
+    const inScope = (rows?: AnyRecord[]) => customerCode ? rowsInStock(rows, customerCode, stockId) : rows;
     for (const item of buildStockItems({
-      skus: skus.data?.items,
-      balances: balances.data?.items,
-      products: products.data?.items,
+      skus: inScope(skus.data?.items),
+      balances: inScope(balances.data?.items),
+      products: inScope(products.data?.items),
     })) {
       const photo = item.photos[0];
       if (!photo) continue;
@@ -58,7 +60,7 @@ export function useItemPhotos(enabled = true) {
       if (item.clientCode) map.set(item.clientCode, photo);
     }
     return map;
-  }, [balances.data?.items, products.data?.items, skus.data?.items]);
+  }, [balances.data?.items, products.data?.items, skus.data?.items, customerCode, stockId]);
 
   const fotoDe = (...codes: Array<string | null | undefined>) => {
     for (const code of codes) {

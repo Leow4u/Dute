@@ -67,20 +67,17 @@ function NovoEvento({ variante }: { variante: "default" | "outline" }) {
 
 function Etapas({ etapa }: { etapa: number }) {
   return (
-    <ol aria-label="Etapas da edição" className="flex items-start px-4 pb-3">
+    <ol aria-label="Etapas da edição" className="flex flex-wrap gap-x-3 gap-y-2 px-4 pb-3">
       {ETAPAS_DA_EDICAO.map((status, indice) => (
-        <li key={status} aria-current={indice === etapa ? "step" : undefined} className="relative flex min-w-0 flex-1 flex-col items-center gap-1">
-          {indice < ETAPAS_DA_EDICAO.length - 1 ? (
-            <span aria-hidden="true" className={cn("absolute left-1/2 top-1.5 h-0.5 w-full", indice < etapa ? "bg-success-soft-border" : "bg-border")} />
-          ) : null}
+        <li key={status} aria-current={indice === etapa ? "step" : undefined} className="flex max-w-full items-center gap-1.5">
           <span
             aria-hidden="true"
             className={cn(
-              "relative z-10 size-3 rounded-full border-2",
+              "size-2.5 shrink-0 rounded-full border-2",
               indice < etapa ? "border-success-soft-foreground bg-success-soft-foreground" : indice === etapa ? "border-primary-fundo bg-primary ring-4 ring-primary/15" : "border-border bg-card",
             )}
           />
-          <span className={cn("whitespace-nowrap text-xs font-semibold", indice <= etapa ? "text-foreground" : "text-muted-foreground")}>{ROTULO_DO_STATUS[status]}</span>
+          <span className={cn("max-w-full text-xs font-semibold leading-tight", indice <= etapa ? "text-foreground" : "text-muted-foreground")}>{ROTULO_DO_STATUS[status]}</span>
         </li>
       ))}
     </ol>
@@ -158,9 +155,9 @@ function Cartao({ cartao, onExcluir }: { cartao: CartaoDoEvento; onExcluir: () =
             </Fragment>
           ))}
         </span>
-        <span className="flex flex-wrap gap-2">
+        <span className="flex w-full flex-wrap items-center gap-4">
           {cartao.acoes.excluirRascunho ? (
-            <Button type="button" variant="ghost" size="sm" onClick={onExcluir}>
+            <Button type="button" variant="destructive" size="sm" className="mr-auto" onClick={onExcluir}>
               Excluir rascunho
             </Button>
           ) : null}
@@ -286,7 +283,7 @@ export function ListaDeEventos() {
   const filtro = escolhido ?? (contagens.proximos ? "proximos" : "todos");
 
   return (
-    <ClientDataBoundary titulo={TITULO}>
+    <ClientDataBoundary titulo={TITULO} stockId="store">
       {() => (
         <>
           <ListaDeEventosView

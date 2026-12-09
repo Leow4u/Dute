@@ -1367,6 +1367,56 @@ describe("orçar a execução da direta aberta pela Operação (parte 3.10d)", (
     return { action: "price_execution", request_id: key(), numero, ...extra };
   }
 
+  it("o frete de um pedido gera uma só linha pelo valor aprovado, inclusive com viagem de retorno", async () => {
+    const numero = "10320";
+    const code = "DEMO-ENTREGA";
+    const orderId = "pedido-demonstracao";
+    await db.doc(`customers/${code}`).set({ code, customer_code: code, name: "Cliente de ensaio", stage: "cliente", status: "active" });
+    await diretaDaOperacao(numero, code, {
+      pedido_wms: { order_id: orderId },
+      stock_id: "institucional",
+      operacao: { itens: [
+        { item: "Transporte do pedido", unidade: "viagem", a_cobrar: "1" },
+        { item: "Retorno ao armazém", unidade: "viagem", a_cobrar: "1" },
+        { item: "Montagem no destino", unidade: "vb", a_cobrar: "1" },
+      ] },
+    });
+    await db.doc(`orders/${orderId}`).set({ customer_code: code, stock_id: "institucional", entrega: { demanda: numero } });
+    const decision = db.doc(`order_freight_finance/${orderId}`);
+    await decision.set({ order_id: orderId, customer_code: code, stock_id: "institucional", billing_basis: "separate", review_status: "approved", customer_charge_cents: 2789 });
+    const input = orcar(numero);
+    const saved = await saveQuoteFor(db, comercial, input, { agora: JULHO });
+    assert.equal(saved.total_cents, 2789);
+    assert.deepEqual(saved.fora_da_tabela, [{ item: "Montagem no destino", unidade: "vb", quantidade: "1" }]);
+    assert.deepEqual(linhasDe(await doc(`quotes/${numero}`)).map(l => [l.item, l.quantidade, l.total_cents]), [["Frete do pedido", "1", 2789]]);
+    assert.equal((await saveQuoteFor(db, comercial, input, { agora: JULHO })).replayed, true);
+    await rejeita(saveQuoteFor(db, comercial, { action: "duplicate", request_id: key(), origem_numero: numero }), "failed-precondition", /pedido de origem/);
+    await decision.update({ customer_charge_cents: 2790 });
+    await rejeita(editar(numero, { contato_id: null }, JULHO), "failed-precondition", /valor aprovado/);
+    await decision.update({ review_status: "pending" });
+    await rejeita(orcamento(comercial, "submit", numero, {}, JULHO), "failed-precondition", /frete separado aprovado/);
+  });
+
+  it("a armazenagem com abastecimento configurado bloqueia um frete duplicado até com revisão antiga separada", async () => {
+    const numero = "10321";
+    const customer = "DEMO-REPOSICAO";
+    const order = "pedido-reposicao";
+    await db.doc(`customers/${customer}`).set({ code: customer, customer_code: customer, name: customer, stage: "cliente", status: "active" });
+    await diretaDaOperacao(numero, customer, { canal: "wms", operacao: { itens: [{ item: "Transporte", unidade: "viagem", a_cobrar: "1" }] } });
+    await db.doc(`orders/${order}`).set({ customer_code: customer, entrega: { demanda: numero }, created_at: "2026-07-01" });
+    await db.doc("customer_requests/pedido-antigo").set({ customer_code: customer, created_entities: { order_id: order }, title: "Reposição da loja", destination: "São Paulo" });
+    await db.doc(`order_freight_finance/${order}`).set({ customer_code: customer, stock_id: "store", order_id: order, billing_basis: "separate", review_status: "approved", customer_charge_cents: 137 });
+    await db.doc("billing_price_list/servico-demonstrativo").set({ customer_code: customer, ativo: true, auto_source: "abastecimento_sp" });
+    await rejeita(saveQuoteFor(db, comercial, orcar(numero), { agora: JULHO }), "failed-precondition", /apurado na armazenagem/);
+    assert.equal((await db.doc(`quotes/${numero}`).get()).exists, false);
+    await db.doc(`demands/${numero}`).update({ operacao: { itens: [
+      { item: "Transporte", unidade: "viagem", a_cobrar: "1" }, { item: "Montagem no destino", unidade: "vb", a_cobrar: "1" },
+    ] } });
+    const onlyAssembly = await saveQuoteFor(db, comercial, orcar(numero), { agora: JULHO });
+    assert.deepEqual(onlyAssembly.fora_da_tabela, [{ item: "Montagem no destino", unidade: "vb", quantidade: "1" }]);
+    assert.equal(onlyAssembly.total_cents, 0);
+  });
+
   it("o orçamento nasce com o que a Operação manda cobrar, pela tabela do contrato escolhido; o resto volta para lançar", async () => {
     await diretaDaOperacao("10301");
     const entrada = orcar("10301", { contrato_id: "itau-2026" });

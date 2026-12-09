@@ -10,6 +10,7 @@ import { Anunciador } from "@/lib/carregando/anunciador";
 import { CARREGANDO } from "@/lib/carregando/tempo";
 import { browserCartStorage, cartStorageKey, patchStoredCart, readStoredCart } from "@/lib/client-cart";
 import { periodoDaEdicao } from "@/lib/eventos/cronograma";
+import { BRAZIL_STATES } from "@workspace/dominio";
 import { comQuantidade, faltasDeSaldo, itemDeEntrada, textoDasFaltas, type ProdutoDoEstoque } from "@/lib/eventos/itens";
 import { hrefDaEdicao, hrefDoEstoqueDoEvento } from "@/lib/eventos/navegacao";
 import type { EdicaoView, ItemDaEdicao, ItemView, PatchDaEdicao, ResultadoDoSalvar } from "@/lib/eventos/tipos";
@@ -3011,10 +3012,12 @@ const TEXTOS_DO_PEDIDO = [
   "1 item · 2 peças",
   "Tela cheia",
   TOALHA.product_name,
-  `${TOALHA.client_item_code} · 670 disponíveis`,
+  `${TOALHA.client_item_code} · 2 no carrinho · 672 disponíveis`,
   "Nome do pedido (opcional)",
+  "Finalidade do pedido", "Abastecimento", "Venda online", "Outra entrega",
   "Entregar em",
   "*",
+  "UF", "Selecione", ...BRAZIL_STATES, "CEP",
   "Para quando",
   "Observações",
   "1 item",
@@ -3022,7 +3025,7 @@ const TEXTOS_DO_PEDIDO = [
   "Enviar pedido para a Dutelog",
 ];
 /** As camadas do envio que não estão à vista no repouso (o erro repete o rótulo). */
-const CAMADAS_DO_ENVIO = ["Enviando o pedido…", "Conferir"];
+const CAMADAS_DO_ENVIO = ["Enviando…", "Conferir"];
 
 describe("o pedido avulso e os links de edição no Estoque", PRAZO_DO_CASO, () => {
   it("fora da liberação, um link de edição mantém o pedido avulso e não lê a edição", async () => {
@@ -3070,7 +3073,7 @@ describe("o pedido avulso e os links de edição no Estoque", PRAZO_DO_CASO, () 
     expect(pedidosA("/api/client/events")).toBe(0);
     expect(pedidoGuardado()).toEqual({ [daToalha!.key]: 2 });
     expect(dialogo("Seu pedido")).toBeUndefined();
-    expect(container.querySelector('[aria-label^="Abrir pedido"]')?.getAttribute("aria-label")).toBe("Abrir pedido de abastecimento com 2 peças");
+    expect(container.querySelector('[aria-label^="Abrir pedido"]')?.getAttribute("aria-label")).toBe("Abrir pedido com 2 peças");
     expect(aFaixa()).toBeNull();
     expect(botoesDoCabecalho()).toEqual([]);
     expect(opcoes(oSaldoDaBarra()).map(([valor]) => valor)).toEqual(SALDO_FORA_DO_MODO);

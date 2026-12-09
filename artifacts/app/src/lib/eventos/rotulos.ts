@@ -42,6 +42,11 @@ export const ROTULO_CURTO_DO_MOMENTO: Record<TipoDeMomento, string> = {
   outro: "Outro",
 };
 
+export function rotuloCurtoDoMomento(momento: { tipo: TipoDeMomento; rotulo: string | null }): string {
+  if (momento.tipo === "outro" && momento.rotulo?.trim()) return momento.rotulo.trim();
+  return ROTULO_CURTO_DO_MOMENTO[momento.tipo];
+}
+
 /** Os nomes acessíveis dos campos de cada linha do cronograma, como a prancha; `ate` null onde a linha não tem fim. */
 export const CAMPOS_DO_MOMENTO: Record<TipoDeMomento, { data: string; hora: string; ate: string | null; observacao: string }> = {
   coleta_no_cliente: { data: "Data da coleta no cliente", hora: "Hora da coleta no cliente", ate: null, observacao: "Observação da coleta no cliente" },
@@ -54,7 +59,7 @@ export const CAMPOS_DO_MOMENTO: Record<TipoDeMomento, { data: string; hora: stri
   outro: { data: "Data do outro momento", hora: "Hora do outro momento", ate: "Fim do outro momento", observacao: "Observação do outro momento" },
 };
 
-export const ROTULO_DO_OUTRO = "Rótulo do outro momento";
+export const ROTULO_DO_OUTRO = "Nome da etapa";
 
 export const FILTROS_DA_LISTA = ["proximos", "em_andamento", "fechados", "todos"] as const;
 export type FiltroDaLista = (typeof FILTROS_DA_LISTA)[number];

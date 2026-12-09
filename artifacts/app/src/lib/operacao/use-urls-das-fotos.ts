@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { getDownloadURL, ref } from "firebase/storage";
 
-import { firebaseStorage } from "../firebase";
+import { obterStorage, storageConfigurado } from "../storage-do-app";
 
 /**
  * As URLs das fotos com o estado da leitura (carregamento v2, parte 13f): as
@@ -31,24 +31,26 @@ export function useUrlsDasFotosComEstado(caminhos: readonly string[]): UrlsDasFo
   const [tentativa, setTentativa] = useState(0);
   const chave = caminhos.join("|");
   useEffect(() => {
-    if (!firebaseStorage || !caminhos.length) return undefined;
+    if (!caminhos.length) return undefined;
     let vivo = true;
-    const storage = firebaseStorage;
-    void Promise.all(
-      caminhos.map(async (caminho) => {
-        try {
-          return [caminho, await getDownloadURL(ref(storage, caminho))] as const;
-        } catch {
-          return [caminho, null] as const;
-        }
-      }),
-    ).then((pares) => {
-      if (!vivo) return;
-      setEstado({
-        chave,
-        tentativa,
-        urls: Object.fromEntries(pares.filter((par): par is readonly [string, string] => par[1] !== null)),
-        falharam: pares.filter(([, url]) => url === null).map(([caminho]) => caminho),
+    void obterStorage().then((storage) => {
+      if (!vivo || !storage) return;
+      void Promise.all(
+        caminhos.map(async (caminho) => {
+          try {
+            return [caminho, await getDownloadURL(ref(storage, caminho))] as const;
+          } catch {
+            return [caminho, null] as const;
+          }
+        }),
+      ).then((pares) => {
+        if (!vivo) return;
+        setEstado({
+          chave,
+          tentativa,
+          urls: Object.fromEntries(pares.filter((par): par is readonly [string, string] => par[1] !== null)),
+          falharam: pares.filter(([, url]) => url === null).map(([caminho]) => caminho),
+        });
       });
     });
     return () => {
@@ -61,7 +63,7 @@ export function useUrlsDasFotosComEstado(caminhos: readonly string[]): UrlsDasFo
   return {
     // Na nova tentativa, as que já tinham vindo continuam na tela.
     urls: estado.urls,
-    lendo: Boolean(firebaseStorage) && caminhos.length > 0 && !lidas,
+    lendo: storageConfigurado() && caminhos.length > 0 && !lidas,
     falharam: lidas ? estado.falharam : [],
     tentando: lidas && estado.tentativa !== tentativa,
     tentar: () => setTentativa((atual) => atual + 1),

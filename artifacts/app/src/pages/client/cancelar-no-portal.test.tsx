@@ -17,13 +17,13 @@ import { textosDaTela } from "@/test/textos";
  * código. Dados sintéticos.
  */
 
-const dados = vi.hoisted(() => ({ overview: {} as Record<string, unknown>, cancelamentos: [] as Array<(ok: boolean) => void> }));
+const dados = vi.hoisted(() => ({ overview: {} as Record<string, unknown>, cancelamentos: [] as Array<(ok: boolean) => void>, toast: vi.fn() }));
 
 vi.mock("./shared", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./shared")>()),
   ClientDataBoundary: ({ children }: { children: (overview: Record<string, unknown>) => ReactNode }) => children(dados.overview),
 }));
-vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
+vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: dados.toast }) }));
 vi.mock("@/lib/auth", () => ({
   useAppUser: () => ({ user: { uid: "c1", publicMetadata: { role: "cliente", customer_code: "ACME" } }, isLoaded: true }),
 }));
@@ -37,6 +37,7 @@ let container: HTMLDivElement;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   dados.cancelamentos = [];
+  dados.toast.mockClear();
   vi.stubGlobal(
     "fetch",
     vi.fn(
@@ -211,6 +212,19 @@ describe("Cancelar no portal, o tempo e o foco (revisão da parte 13f)", () => {
     ["o pedido", PEDIDO, "Cancelar pedido", "Cancelar PED-0001?"],
     ["o aviso de envio", AVISO, "Cancelar aviso", "Cancelar este aviso?"],
   ] as const) {
+    it(`${tela}: uma recusa no corpo da resposta 200 conserva a confirmação aberta e mostra o erro`, async () => {
+      dados.overview = overview;
+      await montar(tela === "o pedido" ? <ClientePedidos /> : <ClienteEnvios />);
+      const mensagem = "A equipe já iniciou a conferência.";
+      vi.mocked(fetch).mockResolvedValueOnce(Response.json({ ok: false, error: { message: mensagem } }));
+      await act(async () => botao(gatilho)!.click());
+      await act(async () => botao(gatilho)!.click());
+      await ate(() => dados.toast.mock.calls.length);
+      expect(dados.toast.mock.calls).toEqual([[{ title: "Não foi possível cancelar", description: mensagem, variant: "destructive" }]]);
+      expect(container.textContent).toContain(pergunta);
+      expect(botao("Manter")).toBeDefined();
+    });
+
     it(`${tela}: ao abrir, o foco vai ao Manter, no grupo com a pergunta; o Manter e o sucesso devolvem o foco ao gatilho, nunca ao body`, async () => {
       dados.overview = overview;
       await montar(tela === "o pedido" ? <ClientePedidos /> : <ClienteEnvios />);

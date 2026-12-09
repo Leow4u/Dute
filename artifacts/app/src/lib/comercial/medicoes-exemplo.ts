@@ -87,8 +87,8 @@ export const TRES_QUARTOS = itemDoDoc({
 
 export const TRUCK_AVULSO = itemDoDoc({
   lpu_item_id: null,
-  item: "Truck até Jundiaí",
-  descricao: "Truck até Jundiaí",
+  item: "Truck até o arquivo DEMO",
+  descricao: "Truck até o arquivo DEMO",
   preco: "1350.00",
   preco_tabela: null,
   origem: "avulso",
@@ -115,34 +115,34 @@ type LinhaDoc = {
 };
 
 export function linhaDoDoc(linha: LinhaDoc & Partial<Documento>): Documento {
-  return { demanda_numero: null, janela: "diurna", tabela_id: "safra-2026", ...linha };
+  return { demanda_numero: null, janela: "diurna", tabela_id: "demo-horizonte-2026", ...linha };
 }
 
 export const L1 = linhaDoDoc({
   id: "l1",
-  os: "OS 10031-01",
+  os: "OS 91001-01",
   solicitada_em: "2026-09-29",
   area_solicitante: "Infraestrutura",
   executada_em: "2026-10-01",
   dia_tipo: "util",
-  origem: "Sede Paulista",
-  destino: "Agência Augusta",
+  origem: "Sede DEMO Norte",
+  destino: "Agência DEMO Centro",
   mercadoria: "18 caixas de arquivo",
   itens: [VUC("1", 62000), AJUDANTE_UTIL("2", 56000)],
   total_cents: 118000,
   marcas: [],
-  anexo: { nome: "OS 10031-01.pdf", referencia: "OneDrive/Safra/10031.pdf" },
+  anexo: { nome: "OS 91001-01.pdf", referencia: "exemplos/demo-horizonte/91001.pdf" },
 });
 
 export const L2 = linhaDoDoc({
   id: "l2",
-  os: "OS 10034-01",
+  os: "OS 91002-01",
   solicitada_em: "2026-10-02",
   area_solicitante: "Facilities",
   executada_em: "2026-10-03",
   dia_tipo: "sabado",
-  origem: "Agência Augusta",
-  destino: "Sede Paulista",
+  origem: "Agência DEMO Centro",
+  destino: "Sede DEMO Norte",
   mercadoria: "14 cadeiras e 2 armários altos",
   itens: [
     TRES_QUARTOS,
@@ -155,34 +155,34 @@ export const L2 = linhaDoDoc({
   ],
   total_cents: 173000,
   marcas: ["dia_nao_bate_tarifa"],
-  anexo: { nome: "OS 10034-01.pdf", referencia: "OneDrive/Safra/10034.pdf" },
+  anexo: { nome: "OS 91002-01.pdf", referencia: "exemplos/demo-horizonte/91002.pdf" },
 });
 
 export const L3 = linhaDoDoc({
   id: "l3",
-  os: "OS 10038-01",
+  os: "OS 91003-01",
   solicitada_em: "2026-10-08",
   area_solicitante: "Arquivo",
   executada_em: "2026-10-12",
   dia_tipo: "domingo_feriado",
-  origem: "Sede Paulista",
-  destino: "Arquivo Jundiaí",
+  origem: "Sede DEMO Norte",
+  destino: "Arquivo DEMO Oeste",
   mercadoria: "120 caixas de arquivo",
   itens: [TRUCK_AVULSO, AJUDANTE_DOMINGO("4", 190400)],
   total_cents: 325400,
   marcas: ["rota_fora_da_tabela"],
-  anexo: { nome: "OS 10038-01.pdf", referencia: "OneDrive/Safra/10038.pdf" },
+  anexo: { nome: "OS 91003-01.pdf", referencia: "exemplos/demo-horizonte/91003.pdf" },
 });
 
 export const L4 = linhaDoDoc({
   id: "l4",
-  os: "OS 10043-01",
+  os: "OS 91004-01",
   solicitada_em: "2026-10-15",
   area_solicitante: "Facilities",
   executada_em: "2026-10-18",
   dia_tipo: "domingo_feriado",
-  origem: "Sede Paulista",
-  destino: "Agência Vila Olímpia",
+  origem: "Sede DEMO Norte",
+  destino: "Agência DEMO Sul",
   mercadoria: "40 caixas de material",
   itens: [VUC("1", 62000), AJUDANTE_DOMINGO("2", 95200)],
   total_cents: 157200,
@@ -194,13 +194,13 @@ export const LINHAS_DE_OUTUBRO = [L1, L2, L3, L4];
 /** 1.180,00 + 1.730,00 + 3.254,00 + 1.572,00. */
 export const TOTAL_DE_OUTUBRO_CENTS = 773600;
 
-/** `medicoes/safra_2026-10`: a medição de outubro em rascunho. */
+/** `medicoes/demo-horizonte_2026-10`: a medição de outubro em rascunho. */
 export function medicaoDoDoc(sobrescrever: Documento = {}): Documento {
   return {
-    id: "safra_2026-10",
+    id: "demo-horizonte_2026-10",
     schema_version: 1,
-    customer_code: "BANCO-SAFRA",
-    contrato_id: "safra",
+    customer_code: "DEMO-BANCO-HORIZONTE",
+    contrato_id: "demo-horizonte",
     competencia: "2026-10",
     variante: "Comercial",
     status: "rascunho",

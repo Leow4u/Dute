@@ -1,3 +1,4 @@
+import { recordStockId } from "./stock-scope";
 import { httpsCallable } from "firebase/functions";
 import { callableSemResposta, mensagemDaFalta } from "../conexao";
 import { firebaseApp } from "../firebase";
@@ -32,7 +33,7 @@ export function podeCancelarRecebimento(task: WarehouseTask): boolean {
 
 export function opcoesDeRecebimentoOriginal(task: WarehouseTask, receipts: WarehouseTask[], customerCode: string): WarehouseTask[] {
   return receipts.filter((candidate) =>
-    candidate.id.startsWith("receiving:") && candidate.customer === customerCode &&
+    candidate.id.startsWith("receiving:") && candidate.customer === customerCode && recordStockId(candidate) === recordStockId(task) &&
     idDoRecebimento(candidate) !== idDoRecebimento(task) &&
     !["cancelled", "canceled"].includes(candidate.status ?? ""),
   ).sort((left, right) => {

@@ -64,7 +64,7 @@ async function servir(entrada: RequestInfo | URL, init?: RequestInit) {
   if (url.pathname === "/api/customer-requests") return estado.falha ? json({ error: "Falha no servidor" }, 500) : json({ items: [FARIA_LIMA] });
   if (url.pathname === "/api/stock-balances") {
     await new Promise((pronto) => setTimeout(pronto, estado.atrasoDoSaldoMs));
-    return json({ items: [{ sku_code: "BTG-000101", customer_code: "BTG Pactual", qty_on_hand: 100, qty_reserved: 0, qty_available: 100 }] });
+    return json({ has_more: false, items: [{ sku_code: "BTG-000101", customer_code: "BTG Pactual", qty_on_hand: 100, qty_reserved: 0, qty_available: 100 }] });
   }
   return json({});
 }

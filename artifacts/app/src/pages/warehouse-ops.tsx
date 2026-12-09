@@ -123,7 +123,6 @@ import {
   clampPercent,
   coerceNumber,
   coerceText,
-  dateFormatter,
   deriveMetrics,
   fetchJson,
   firstFiniteNumber,

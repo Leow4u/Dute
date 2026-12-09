@@ -1,5 +1,7 @@
+import { useStockSkus } from "@/lib/wms/customer-stocks";
+import { ORIGINAL_STOCK_ID, recordStockId, mapStockRow, stockReadKey } from "@/lib/wms/stock-scope";
 import { useMemo } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { collection, query, where } from "firebase/firestore";
 
 import { relerDoZero } from "@/lib/carregando/reler-do-zero";
@@ -8,7 +10,7 @@ import { juntarTentativas, novaTentativaDe, useLeitura, type NovaTentativa } fro
 import { warehouseBoxFromRecord, type WarehouseBox } from "@/lib/warehouse-boxes";
 
 import { catalogoDaContagem, type NomeDoSku, type SaldoLido } from "./contagem-por-caixa";
-import { fetchJson, type AnyRecord } from "./model";
+import { type AnyRecord } from "./model";
 import {
   bancadaDaPrateleira,
   linhaRecontada,
@@ -32,8 +34,6 @@ import { useEntradaDaAbertura, usePosicoesDoArmazem } from "./use-lista-de-separ
  * chaves. Toda consulta é por igualdade (sem índice composto) e pelo
  * cliente ativo: o `customer_code` é a fronteira.
  */
-
-type Itens = { items?: AnyRecord[] };
 
 function texto(valor: unknown): string {
   return String(valor ?? "").trim();
@@ -71,35 +71,30 @@ const guardaLida = (id: string, data: AnyRecord): GuardaLida => ({
 
 /** O catálogo, a mesma chave do Estoque, do Mapa e da folha: o nome dos produtos, o item fora da lista e o item da rodada. */
 export function useCatalogoDoCliente(ligado: boolean) {
-  return useQuery({
-    queryKey: ["estoque", "skus"],
-    enabled: ligado,
-    staleTime: 120_000,
-    queryFn: () => fetchJson<Itens>("/api/skus?limit=2000"),
-  });
+  return useStockSkus(ligado);
 }
 
 /** As guardas abertas do cliente (as duas situações da guarda que ainda vai mexer na prateleira). */
-function useGuardasAbertas(cliente: string | null) {
+function useGuardasAbertas(cliente: string | null, stockId = ORIGINAL_STOCK_ID) {
   const planejadas = useLeitura(
-    cliente ? `putaway_tasks:${cliente}:planned` : null,
+    cliente ? stockReadKey(`putaway_tasks:${cliente}:planned`, stockId) : null,
     (db) => query(collection(db, "putaway_tasks"), where("customer_code", "==", cliente), where("status", "==", "planned")),
-    guardaLida,
+    mapStockRow(stockId, guardaLida),
   );
   const emAndamento = useLeitura(
-    cliente ? `putaway_tasks:${cliente}:in_progress` : null,
+    cliente ? stockReadKey(`putaway_tasks:${cliente}:in_progress`, stockId) : null,
     (db) => query(collection(db, "putaway_tasks"), where("customer_code", "==", cliente), where("status", "==", "in_progress")),
-    guardaLida,
+    mapStockRow(stockId, guardaLida),
   );
   return { planejadas, emAndamento };
 }
 
 /** As recontagens da rodada do cliente (`cycle_counts` com o `round_id` dela), ao vivo; sem rodada, nada é lido. */
-function useRecontagensDaRodada(cliente: string | null, rodada: string | null, catalogo: ReadonlyMap<string, NomeDoSku>) {
+function useRecontagensDaRodada(cliente: string | null, rodada: string | null, catalogo: ReadonlyMap<string, NomeDoSku>, stockId = ORIGINAL_STOCK_ID) {
   const linhas = useLeitura<LinhaRecontada>(
-    cliente && rodada ? `cycle_counts:${cliente}:${rodada}` : null,
+    cliente && rodada ? stockReadKey(`cycle_counts:${cliente}:${rodada}`, stockId) : null,
     (db) => query(collection(db, "cycle_counts"), where("customer_code", "==", cliente), where("round_id", "==", rodada)),
-    (id, data) => linhaRecontada(id, data),
+    mapStockRow(stockId, linhaRecontada),
   );
   // O nome sai da linha gravada; o catálogo completa o que ela não trouxe.
   const recontagens = useMemo<Recontagem[]>(
@@ -135,42 +130,42 @@ export type LeituraDaBancada = {
  * reservas dela, as guardas abertas e as recontagens da rodada, ao vivo.
  * Sem o cliente confirmado ou sem a prateleira, nada é lido.
  */
-export function useBancadaDaPrateleira(cliente: string | null, posicao: string | null, rodada: string | null): LeituraDaBancada {
+export function useBancadaDaPrateleira(cliente: string | null, posicao: string | null, rodada: string | null, stockId = ORIGINAL_STOCK_ID): LeituraDaBancada {
   const codigo = texto(cliente);
   const alvo = texto(posicao).toUpperCase();
   const ligado = Boolean(codigo && alvo);
   const doCliente = ligado ? codigo : null;
 
   const posicoes = usePosicoesDoArmazem(ligado);
-  const abertura = useEntradaDaAbertura(doCliente);
+  const abertura = useEntradaDaAbertura(stockId === ORIGINAL_STOCK_ID ? doCliente : null);
   const catalogoLido = useCatalogoDoCliente(ligado);
   const posicoesNaTela = useLeituraComFalha(posicoes);
   const aberturaNaTela = useLeituraComFalha(abertura);
   const catalogoNaTela = useLeituraComFalha(catalogoLido);
 
   const caixas = useLeitura<WarehouseBox>(
-    ligado ? `warehouse_boxes:${codigo}:${alvo}` : null,
+    ligado ? stockReadKey(`warehouse_boxes:${codigo}:${alvo}`, stockId) : null,
     (db) => query(collection(db, "warehouse_boxes"), where("customer_code", "==", codigo), where("location_id", "==", alvo)),
-    (id, data) => warehouseBoxFromRecord({ id, ...data }),
+    mapStockRow(stockId, (id, data) => warehouseBoxFromRecord({ id, ...data })),
   );
   const saldos = useLeitura<SaldoLido>(
-    ligado ? `stock_balances:${codigo}:${alvo}` : null,
+    ligado ? stockReadKey(`stock_balances:${codigo}:${alvo}`, stockId) : null,
     (db) => query(collection(db, "stock_balances"), where("customer_code", "==", codigo), where("location_id", "==", alvo)),
-    saldoLido,
+    mapStockRow(stockId, saldoLido),
   );
   const reservadas = useLeitura<ReservaLida>(
-    ligado ? `stock_reservations:${codigo}:${alvo}:reserved` : null,
+    ligado ? stockReadKey(`stock_reservations:${codigo}:${alvo}:reserved`, stockId) : null,
     (db) => query(collection(db, "stock_reservations"), where("customer_code", "==", codigo), where("location_id", "==", alvo), where("status", "==", "reserved")),
-    reservaLida,
+    mapStockRow(stockId, reservaLida),
   );
   const separadas = useLeitura<ReservaLida>(
-    ligado ? `stock_reservations:${codigo}:${alvo}:picked` : null,
+    ligado ? stockReadKey(`stock_reservations:${codigo}:${alvo}:picked`, stockId) : null,
     (db) => query(collection(db, "stock_reservations"), where("customer_code", "==", codigo), where("location_id", "==", alvo), where("status", "==", "picked")),
-    reservaLida,
+    mapStockRow(stockId, reservaLida),
   );
-  const guardas = useGuardasAbertas(doCliente);
-  const catalogo = useMemo(() => catalogoDaContagem(catalogoLido.data?.items ?? []), [catalogoLido.data?.items]);
-  const { linhas, recontagens } = useRecontagensDaRodada(doCliente, rodada, catalogo);
+  const guardas = useGuardasAbertas(doCliente, stockId);
+  const catalogo = useMemo(() => catalogoDaContagem(catalogoLido.data?.items?.filter(row => recordStockId(row) === stockId) ?? []), [stockId, catalogoLido.data?.items]);
+  const { linhas, recontagens } = useRecontagensDaRodada(doCliente, rodada, catalogo, stockId);
 
   const bancada = useMemo(
     () =>
@@ -180,7 +175,7 @@ export function useBancadaDaPrateleira(cliente: string | null, posicao: string |
             posicao: alvo,
             posicoes: posicoes.data?.items ?? [],
             caixas: caixas.itens ?? [],
-            abertura: abertura.data ?? [],
+            abertura: stockId === ORIGINAL_STOCK_ID ? abertura.data ?? [] : [],
             saldos: saldos.itens ?? [],
             reservas: [...(reservadas.itens ?? []), ...(separadas.itens ?? [])],
             guardas: [...(guardas.planejadas.itens ?? []), ...(guardas.emAndamento.itens ?? [])],
@@ -189,9 +184,9 @@ export function useBancadaDaPrateleira(cliente: string | null, posicao: string |
             catalogo,
           })
         : null,
-    [ligado, codigo, alvo, posicoes.data?.items, caixas.itens, abertura.data, saldos.itens, reservadas.itens, separadas.itens, guardas.planejadas.itens, guardas.emAndamento.itens, recontagens, rodada, catalogo],
+    [ligado, stockId, codigo, alvo, posicoes.data?.items, caixas.itens, abertura.data, saldos.itens, reservadas.itens, separadas.itens, guardas.planejadas.itens, guardas.emAndamento.itens, recontagens, rodada, catalogo],
   );
-  const produtos = useMemo(() => produtosDoCliente(catalogoLido.data?.items ?? [], codigo), [catalogoLido.data?.items, codigo]);
+  const produtos = useMemo(() => produtosDoCliente(catalogoLido.data?.items?.filter(row => recordStockId(row) === stockId) ?? [], codigo), [stockId, catalogoLido.data?.items, codigo]);
   const gravadas = useMemo(() => new Set(recontagens.map((recontagem) => recontagem.id)), [recontagens]);
 
   const queryClient = useQueryClient();
@@ -237,16 +232,16 @@ export type LeituraDaRodada = {
  * rodada, as guardas abertas e as reservas separadas esperando a entrega do
  * cliente, ao vivo.
  */
-export function useLeiturasDaRodada(cliente: string | null, rodada: string | null, catalogo: ReadonlyMap<string, NomeDoSku>): LeituraDaRodada {
+export function useLeiturasDaRodada(cliente: string | null, rodada: string | null, catalogo: ReadonlyMap<string, NomeDoSku>, stockId = ORIGINAL_STOCK_ID): LeituraDaRodada {
   const codigo = texto(cliente);
   const doCliente = codigo || null;
-  const guardas = useGuardasAbertas(doCliente);
+  const guardas = useGuardasAbertas(doCliente, stockId);
   const separadas = useLeitura<ReservaLida>(
-    doCliente ? `stock_reservations:${codigo}:picked` : null,
+    doCliente ? stockReadKey(`stock_reservations:${codigo}:picked`, stockId) : null,
     (db) => query(collection(db, "stock_reservations"), where("customer_code", "==", codigo), where("status", "==", "picked")),
-    reservaLida,
+    mapStockRow(stockId, reservaLida),
   );
-  const { linhas, recontagens } = useRecontagensDaRodada(doCliente, rodada, catalogo);
+  const { linhas, recontagens } = useRecontagensDaRodada(doCliente, rodada, catalogo, stockId);
   const aoVivo = [...(rodada ? [linhas] : []), guardas.planejadas, guardas.emAndamento, separadas];
   return {
     recontagens,

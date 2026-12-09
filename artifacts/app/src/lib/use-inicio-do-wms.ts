@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useActiveCustomer } from "./active-customer-context";
+import { releituraDePainel } from "./carregando/releitura-de-painel";
 import { relerDoZero } from "./carregando/reler-do-zero";
 import { useLeituraComFalha } from "./carregando/use-leitura-com-falha";
 import { semConexaoNaLeitura, type LeituraNaTela } from "./conexao";
@@ -65,23 +66,20 @@ export function useInicioDoWms(role: ProfileRole | null | undefined, ligado = tr
     queryKey: ["warehouse-ops"],
     queryFn: () => fetchJson<WarehouseOpsResponse>("/api/warehouse/ops"),
     enabled: seesWarehouse,
-    refetchInterval: 60_000,
-    refetchOnWindowFocus: false,
+    ...releituraDePainel,
   });
   const leituraDasSolicitacoes = useQuery({
     queryKey: ["customer-requests", "home"],
     queryFn: () => fetchJson<{ items?: HomeRequest[] }>("/api/customer-requests?limit=200"),
     enabled: seesRequests,
-    refetchInterval: 60_000,
-    refetchOnWindowFocus: false,
+    ...releituraDePainel,
   });
   // A mesma chave da tela Estoque › Alertas: a decisão lá atualiza o Início.
   const leituraDosAlertas = useQuery({
     queryKey: ["stock-alerts"],
     queryFn: () => fetchJson<{ items?: Record<string, unknown>[] }>("/api/stock-alerts"),
     enabled: seesAlerts,
-    refetchInterval: 120_000,
-    refetchOnWindowFocus: false,
+    ...releituraDePainel,
   });
   // As edições enviadas, de todos os clientes (eventos, parte 7), pelo react-query: a cada minuto e quando a
   // solicitação muda (realtime-sync.tsx invalida ["eventos"]), sem assinar client_event_editions. A confirmação
@@ -113,18 +111,16 @@ export function useInicioDoWms(role: ProfileRole | null | undefined, ligado = tr
     queryKey: chaveNoAlvo(agente, CHAVE_DAS_ANOTACOES),
     queryFn: () => agente.anotacoes.listar(),
     enabled: decidesAgent,
-    refetchInterval: 120_000,
-    refetchOnWindowFocus: false,
+    ...releituraDePainel,
   });
   const leituraDosPlaybooks = useQuery({
     queryKey: chaveNoAlvo(agente, playbooksKey),
     queryFn: () => agente.playbooks.listar(),
     enabled: decidesAgent,
-    refetchInterval: 120_000,
-    refetchOnWindowFocus: false,
+    ...releituraDePainel,
   });
   // A fonte que falhou sem nada lido fica na falha enquanto é relida (o "Tentar de novo" e o intervalo de cada uma):
-  // o react-query 5 a voltaria a "carregando", e o aviso com o botão sairia da tela com o foco nele, a cada minuto.
+  // o react-query 5 a voltaria a "carregando", e o aviso com o botão sairia da tela com o foco nele, a cada releitura.
   const ops = useLeituraComFalha(leituraDoArmazem);
   const requests = useLeituraComFalha(leituraDasSolicitacoes);
   const alerts = useLeituraComFalha(leituraDosAlertas);

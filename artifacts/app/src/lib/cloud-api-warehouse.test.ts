@@ -17,6 +17,7 @@ vi.mock("firebase/firestore", async (importOriginal) => {
     doc: vi.fn((_store: unknown, path: string, id: string) => ({ path, id })),
     // Legíveis, para o Firestore de mentira das linhas filtrar, ordenar e cortar.
     where: (campo: unknown, op: string, valor: unknown) => ({ tipo: "where", campo: String(campo), op, valor }),
+    or: (...filtros: unknown[]) => ({ tipo: "or", filtros }),
     orderBy: (campo: unknown, direcao: "asc" | "desc" = "asc") => ({ tipo: "orderBy", campo: String(campo), direcao }),
     limit: (n: number) => ({ tipo: "limit", n }),
     startAfter: () => ({ tipo: "outra" }),
@@ -52,7 +53,75 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("histórico do estoque selecionado", () => {
+  it("busca as páginas seguintes quando as primeiras movimentações são de outro estoque", async () => {
+    const movement = (id: string, stock?: string, customer?: string) => document(id, {
+      cod_sku: id, data: "2026-12-01", ...(stock && { stock_id: stock }), ...(customer && { cod_cliente: customer }),
+    });
+    readDocs.mockResolvedValueOnce({ docs: [movement("institucional", "institucional"), movement("outro-cliente", "store", "Outro"), movement("legado")] });
+    readDocs.mockResolvedValueOnce({ docs: [movement("legado"), movement("novo-store", "store")] });
+    const response = await window.fetch("/api/movements?stock_id=store&customer_code=BTG%20Pactual&limit=2");
+    const page = await response.json();
+    expect(page.items.map((row: { id: string }) => row.id)).toEqual(["legado", "novo-store"]);
+    expect(page.total).toBe(2);
+    expect(page.has_more).toBe(false);
+  });
+});
+
 describe("leituras de ocupação do armazém", () => {
+  it("a janela de Pedidos sem callable carrega as solicitações sem esperar a contagem do histórico", async () => {
+    readDocs.mockResolvedValue({ docs: [document("aberta", { status: "open" }), document("decidida", { status: "approved" })] });
+    const fila = await (await window.fetch("/api/customer-requests?view=orders&limit=200")).json();
+    expect(fila.items.map((item: {id: string}) => item.id)).toEqual(["aberta", "decidida"]);
+    expect(readDocs).toHaveBeenCalledTimes(1);
+    expect(countDocs).not.toHaveBeenCalled();
+    await window.fetch("/api/customer-requests?limit=200");
+    expect(countDocs).toHaveBeenCalledTimes(1);
+  });
+
+  it("busca só os códigos pendentes e seus aliases, mantém todas as posições do STORE legado e descarta outro dono, estoque ou arquivados", async () => {
+    const docs = [
+      document("A", { sku_code: "S1", client_item_code: "C1", qty_available: 2, location_id: "A", preco_unit: 90 }),
+      document("B", { cod_sku: "S1", qty_available: 4, location_id: "B", stock_id: "store" }),
+      document("C", { cod_cliente: 55, qty_available: 7, location: "C" }),
+      document("outra-empresa", { customer_code: "Outro", sku_code: "S1", qty_available: 99 }),
+      document("outro-estoque", { stock_id: "institucional", sku_code: "S1", qty_available: 99 }),
+      document("arquivado", { status: "archived", sku_code: "S1", qty_available: 99 }),
+      document("excluido", { archived: true, sku_code: "S1", qty_available: 99 }),
+      document("nao-pedido", { sku_code: "S2", qty_available: 99 }),
+    ];
+    const lidos: string[] = [];
+    readDocs.mockImplementation(async ({ target, constraints }) => {
+      expect(target.path).toBe("stock_balances");
+      expect(constraints).toHaveLength(1);
+      expect(constraints[0].tipo).toBe("or");
+      const filtros = constraints[0].filtros as { tipo: string; campo: string; op: string; valor: unknown }[];
+      expect(filtros.length).toBeLessThanOrEqual(30);
+      const matches = docs.filter((doc) => filtros.some(({ campo, op, valor }) => op === "==" && doc.get(campo) === valor));
+      lidos.push(...matches.map(doc => doc.id));
+      return { docs: matches };
+    });
+    const response = await window.fetch("/api/stock-balances?view=approval&customer_code=BTG%20Pactual&stock_id=store&sku=S1&item=C1&item=55");
+    const page = await response.json();
+    expect(response.status).toBe(200);
+    expect(page.has_more).toBe(false);
+    expect(page.items.map((r: { id: string }) => r.id)).toEqual(["A", "B", "C"]);
+    expect(page.items[0]).not.toHaveProperty("preco_unit");
+    expect(lidos).not.toContain("nao-pedido");
+    expect(readDocs).toHaveBeenCalledTimes(1);
+    expect(countDocs).not.toHaveBeenCalled();
+    expect(readDoc).not.toHaveBeenCalled();
+
+    // Duas consultas para números também gravados como texto. A posição comum conta uma vez.
+    const params = new URLSearchParams({ view: "approval", customer_code: "BTG Pactual", stock_id: "store" });
+    for (let code = 1; code <= 15; code++) params.append("sku", String(code));
+    docs.push(document("fragmento", { sku_code: 1, cod_sku: 15, qty_available: 4 }));
+    readDocs.mockClear();
+    const varias = await (await window.fetch("/api/stock-balances?" + params)).json();
+    expect(varias.items.map((r: { id: string }) => r.id)).toEqual(["fragmento"]);
+    expect(readDocs).toHaveBeenCalledTimes(2);
+  });
+
   it.each([
     "/api/warehouse/positions?limit=2000",
     "/api/warehouse/boxes?limit=5000",
@@ -238,6 +307,34 @@ describe("a fila leva toda tarefa aberta", () => {
     );
   const referencias = (fila: Fila) => fila.tasks.map((tarefa) => tarefa.reference);
 
+  it("leva o identificador e o nome do estoque original às filas do armazém", async () => {
+    const estoque = { stock_id: "institucional", stock_name: "INSTITUCIONAL" };
+    const origem = { ...estoque, order_id: "ord_1", order_number: "PED-1" };
+    servir({
+      inbound_receipts: [tarefa("inb_1", { ...estoque, status: "planned" })],
+      putaway_tasks: [tarefa("put_1", { ...estoque, status: "pending" })],
+      pick_tasks: [tarefa("pick_ord_1", { ...origem, status: "planned" })],
+      pack_tasks: [tarefa("pack_ord_1", { ...origem, status: "ready" })],
+      shipments: [tarefa("ship_ord_1", { ...origem, status: "ready_to_dispatch" })],
+    });
+    const { queues } = await lerAsFilas();
+    for (const fila of ["receiving", "putaway", "picking", "packing", "expedition"]) {
+      expect(queues[fila]!.tasks[0], fila).toMatchObject(estoque);
+    }
+  });
+
+  it("mantém o pedido do mobiliário fora das tarefas derivadas do estoque legado", async () => {
+    servir({ orders: [
+      tarefa("mob-pendente", { source: "furniture_shipment", num_pedido: "PED-MOB-1", status: "PENDENTE" }),
+      tarefa("mob-entregue", { source: "furniture_shipment", num_pedido: "PED-MOB-2", status: "ENTREGUE", qtd_sep: 2 }),
+      tarefa("legado", { num_pedido: "PED-ANTIGO", status: "PENDENTE" }),
+    ] });
+    const { queues } = await lerAsFilas();
+    expect(queues.picking.tasks.map((item) => item.reference)).toEqual(["pick_legado"]);
+    expect(queues.packing.tasks).toEqual([]);
+    expect(queues.expedition.tasks).toEqual([]);
+  });
+
   it("o pedido e a guarda antigos em aberto aparecem depois de doze pedidos entregues mais recentes", async () => {
     servir(
       juntar(...entregues(), pedido("ANTIGO", { pick: ["planned", hora(0)] }), {
@@ -416,6 +513,42 @@ describe("as linhas das tarefas da fila chegam inteiras", () => {
     });
   const lerAsFilas = async () =>
     (await (await window.fetch("/api/warehouse/ops")).json()) as WarehouseOpsResponse & { queues: Record<string, Fila> };
+
+  it("Pedidos traz as mesmas etapas, exceções e alertas sem consultar o restante do armazém", async () => {
+    const dados = juntar(...historico(), pedido("novo", { pick: "planned" }, 2, 1000), {
+      quality_exceptions: [registro("ex1", { order_id: "ord_creq_novo", status: "open", created_at: hora(1001) })],
+      ai_agent_inbox: [registro("alerta1", { title: "Conferir separação", status: "open", created_at: hora(1002) })],
+    });
+    comoOFirestore(dados);
+    const completo = await lerAsFilas();
+    comoOFirestore(dados);
+    const pedidos = await (await window.fetch("/api/warehouse/ops?view=orders")).json();
+
+    expect(Object.keys(devolvidos).sort()).toEqual([
+      "orders", "pick_tasks", "pack_tasks", "shipments", "quality_exceptions", "ai_agent_inbox",
+      "pick_lines", "order_items", "stock_reservations",
+    ].sort());
+    expect(pedidos.queues).toEqual({
+      picking: completo.queues.picking, packing: completo.queues.packing, expedition: completo.queues.expedition,
+    });
+    expect(pedidos.queues.picking.tasks).toContainEqual(expect.objectContaining({ order_id: "ord_creq_novo", exception_count: 1 }));
+    expect(pedidos.alerts).toEqual(completo.alerts);
+    expect(pedidos.alerts).toHaveLength(1);
+    expect(pedidos).not.toHaveProperty("lanes");
+  });
+
+  it("Pedidos mantém as etapas de pedidos legados sem liberar operações derivadas", async () => {
+    comoOFirestore({ orders: [
+      registro("antigo1", { num_pedido: "PED-ANTIGO-1", status: "SEPARACAO", data_solic: hora(0), qtd_solic: 5 }),
+      registro("antigo2", { num_pedido: "PED-ANTIGO-2", status: "ENTREGUE", data_solic: hora(1), qtd_sep: 2 }),
+    ] });
+    const completo = await lerAsFilas();
+    const pedidos = await (await window.fetch("/api/warehouse/ops?view=orders")).json();
+    for (const etapa of ["picking", "packing", "expedition"]) {
+      expect(pedidos.queues[etapa]).toEqual(completo.queues[etapa]);
+      expect(pedidos.queues[etapa].tasks).toEqual([expect.objectContaining({ source: "derived_from_orders", can_advance: false })]);
+    }
+  });
 
   it("a separação do pedido novo chega com as linhas, depois de 600 linhas antigas na ordem do id", async () => {
     comoOFirestore(juntar(...historico(), pedido("f3c9e1", { pick: "planned" }, 2, 1000)));
@@ -631,6 +764,35 @@ describe("as linhas das tarefas da fila chegam inteiras", () => {
     expect(guarda.box).toMatchObject({ code: "CX-000131", status: "committing", location_id: "B-02", conference_revision: 7 });
   });
 
+  it("na conferência por linha, distingue caixas confirmadas, declaradas na NF e volumes sem espécie", async () => {
+    const campos = { status: "checking", created_at: hora(1), updated_at: hora(1) };
+    const recebimento = (id: string, dados: Record<string, unknown>) => registro(id, { ...campos, ...dados });
+    comoOFirestore({ inbound_receipts: [
+      recebimento("contado", { confirmed_box_count: 2, notes: "Volumes: 3 CAIXA · Transporte: Transportadora · NF emitida em 05/12/2026" }),
+      recebimento("zero", { confirmed_box_count: 0, notes: "Volumes: 1 CX" }),
+      recebimento("somente_nota", { notes: "Volumes: 2 caixas" }),
+      recebimento("somente_volumes", { box_count: 5, notes: "Volumes: 5" }),
+      recebimento("misto", { confirmed_box_count: "", notes: "Volumes: 3 caixas e 1 pallet" }),
+      recebimento("pallet", { confirmed_box_count: -1, notes: "Volumes: 2 pallets" }),
+      recebimento("texto", { confirmed_box_count: 2.5, notes: "Aguardar fornecedor com 8 caixas" }),
+    ] });
+
+    const ops = await lerAsFilas();
+    const caixas = Object.fromEntries(ops.queues.receiving!.tasks.map((tarefa) => {
+      const { reference, confirmed_box_count, declared_box_count } = tarefa as WarehouseTask;
+      return [reference, [confirmed_box_count, declared_box_count]];
+    }));
+    expect(caixas).toEqual({
+      contado: [2, 3],
+      zero: [0, 1],
+      somente_nota: [undefined, 2],
+      somente_volumes: [undefined, undefined],
+      misto: [undefined, undefined],
+      pallet: [undefined, undefined],
+      texto: [undefined, undefined],
+    });
+  });
+
   it("a chegada por caixa recebida traz quando a entrada foi concluída, e a guarda aberta no Estoque diz de onde veio (parte 5e)", async () => {
     const receiptId = "inb_avulso_caixa2";
     const filas: Colecoes = {
@@ -687,4 +849,24 @@ describe("as linhas das tarefas da fila chegam inteiras", () => {
     expect(tasks.find((task) => task.reference === "cancelada_13")).toMatchObject({ customer: "BTG Pactual", customer_code: "BTG Pactual", supplier: "Fornecedor", cancellation_reason: "duplicate", cancellation_note: "Repetida", cancellation_previous_status: "checking", cancelled_at: hora(113), cancelled_by: { uid: "operador", role: "wms", name: "Guilherme" }, duplicate_of_receipt_id: "original_13", duplicate_of_receipt_number: "AVL-13", can_advance: false, items: [expect.objectContaining({ expected_quantity: 7, size: "M", color: "Preto" })] });
   });
 
+});
+
+describe("leitura estreita do Receber", () => {
+  it("na abertura não lê picking, packing, expedição, SKUs nem saldos", async () => {
+    const lidas: string[] = [];
+    readDocs.mockImplementation(async (alvo: { target?: { path?: string }; path?: string }) => {
+      lidas.push(alvo.target?.path ?? alvo.path ?? "");
+      return { docs: [] };
+    });
+
+    const resposta = await window.fetch("/api/warehouse/receber");
+    expect(resposta.status).toBe(200);
+    const corpo = await resposta.json();
+    expect(corpo.queues.receiving).toBeDefined();
+    expect(corpo.queues.putaway).toBeDefined();
+    expect(lidas).toEqual(expect.arrayContaining(["inbound_receipts", "putaway_tasks", "ai_agent_inbox", "quality_exceptions"]));
+    for (const colecao of ["pick_tasks", "pack_tasks", "shipments", "skus", "stock_balances", "pick_lines", "order_items", "stock_reservations"]) {
+      expect(lidas, colecao).not.toContain(colecao);
+    }
+  });
 });

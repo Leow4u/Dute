@@ -17,6 +17,7 @@ import {
   equipeNoCampo,
   etapasNoCampo,
   feitoDepoisDoToque,
+  horaDaConclusao,
   inclusoesGuardadas,
   itensNoCampo,
   locaisNoCampo,
@@ -32,7 +33,7 @@ import {
   type ItemNoCampo,
 } from "@/lib/campo/os-no-campo";
 import { buscarNoCatalogo, type ItemDoCatalogo } from "@/lib/operacao/demanda-direta";
-import { ETAPA_ROTULO, horaDe, type EtapaDaOs, type FichaDaOs } from "@/lib/operacao/ficha-da-os";
+import { aceitaFoto, ETAPA_ROTULO, horaDe, MOTIVO_FOTO_BLOQUEADA, type EtapaDaOs, type FichaDaOs } from "@/lib/operacao/ficha-da-os";
 import { cn } from "@/lib/utils";
 import { CarregandoNaRegiao } from "@/components/ui/carregando-na-regiao";
 import { FaixaAoVivo, FalhaAoVivo } from "@/components/ui/erro-na-leitura";
@@ -66,12 +67,14 @@ export function Cartao({ titulo, children, acao }: { titulo: string; children: R
   );
 }
 
-export function BotaoDeFoto({ rotulo, onFotos, variante = "outline" }: { rotulo: string; onFotos: (arquivos: File[]) => void; variante?: "outline" | "primario" }) {
-  return (
+export function BotaoDeFoto({ rotulo, onFotos, bloqueado = false, variante = "outline" }: { rotulo: string; onFotos: (arquivos: File[]) => void; bloqueado?: boolean; variante?: "outline" | "primario" }) {
+  const motivoId = useId();
+  const controle = (
     <label
       className={cn(
         "inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-md px-4 text-sm font-semibold focus-within:outline-hidden focus-within:ring-2 focus-within:ring-foco",
         variante === "primario" ? "bg-primary text-primary-foreground hover:bg-primary-hover" : "border border-border bg-card text-foreground hover:bg-muted",
+        bloqueado && "cursor-not-allowed opacity-50",
       )}
     >
       <Camera aria-hidden="true" className="size-4" />
@@ -81,14 +84,22 @@ export function BotaoDeFoto({ rotulo, onFotos, variante = "outline" }: { rotulo:
         accept="image/jpeg,image/png,image/webp"
         capture="environment"
         multiple
+        disabled={bloqueado}
+        aria-describedby={bloqueado ? motivoId : undefined}
         className="sr-only"
         onChange={(event) => {
-          onFotos(Array.from(event.target.files ?? []));
+          if (!bloqueado) onFotos(Array.from(event.target.files ?? []));
           event.target.value = "";
         }}
       />
     </label>
   );
+  return bloqueado ? (
+    <div className="flex flex-wrap items-center gap-2">
+      {controle}
+      <span id={motivoId} className="text-sm text-muted-foreground">{MOTIVO_FOTO_BLOQUEADA}</span>
+    </div>
+  ) : controle;
 }
 
 /** A origem e o destino, com "Abrir no Maps" e o contato do local com "Ligar" (canvas de 26/10/2026, item 4). */
@@ -177,11 +188,8 @@ function Etapas({ ficha, pendentes, recebe, onRegistrar, agora }: { ficha: Ficha
           </li>
         ))}
       </ol>
-      {recebe && proxima ? (
+      {recebe && restantes.length ? (
         <div className="flex flex-col gap-2">
-          <Button type="button" size="lg" className="w-full" onClick={() => tocar("etapa", () => onRegistrar(registroDeEtapa(ficha, proxima, agora())))}>
-            {acaoDaEtapa(proxima)}
-          </Button>
           {restantes.length ? (
             <>
               <Button type="button" variant="ghost" size="sm" aria-expanded={outras} onClick={() => setOutras(!outras)} className="self-center">
@@ -193,6 +201,7 @@ function Etapas({ ficha, pendentes, recebe, onRegistrar, agora }: { ficha: Ficha
                   {restantes.map((etapa) => (
                     <Button
                       key={etapa}
+                      feedbackDeAcao
                       type="button"
                       variant="outline"
                       onClick={() =>
@@ -220,6 +229,7 @@ function Itens({
   itens,
   guardadas,
   emExecucao,
+  soLeitura,
   onRegistrar,
   onIncluir,
   agora,
@@ -228,24 +238,26 @@ function Itens({
   itens: readonly ItemNoCampo[];
   guardadas: readonly InclusaoGuardada[];
   emExecucao: boolean;
+  /** OS concluída: os itens ficam à vista, sem a frase de quem ainda vai começar. */
+  soLeitura: boolean;
   onRegistrar: (novo: NovoRegistro) => void;
   onIncluir: (linha: string | null) => void;
   agora: () => Date;
 }) {
   return (
     <Cartao titulo={`Itens · ${itens.length + guardadas.length}`}>
-      {!emExecucao ? <p className="text-sm text-muted-foreground">Registre a primeira etapa antes dos itens.</p> : null}
+      {!emExecucao && !soLeitura ? <p className="text-sm text-muted-foreground">Registre a primeira etapa antes dos itens.</p> : null}
       <ul className="flex flex-col divide-y divide-border">
         {itens.map((item) => {
           const cheio = item.feito >= item.previsto;
           return (
             <li key={item.id} className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
-              <div className="flex items-center gap-3">
-                <span className="flex min-w-0 flex-1 flex-col">
+              <div className="flex flex-col gap-2">
+                <span className="flex w-full min-w-0 flex-col">
                   <span className="text-xs text-muted-foreground">{[item.codigo, item.servico].filter(Boolean).join(" · ")}</span>
-                  <span className="text-sm font-semibold text-foreground">{item.item}</span>
+                  <span className="break-words text-sm font-semibold text-foreground">{item.item}</span>
                 </span>
-                <span className="flex shrink-0 items-center gap-2">
+                <span className="flex items-center gap-2">
                   <Button
                     type="button"
                     size="icon"
@@ -356,9 +368,10 @@ export function useUrlsGuardadas(pendentes: readonly RegistroNaFila[], numero: s
   return urls;
 }
 
-function Fotos({ ficha, urls, pendentes, recebe, onFotos }: { ficha: FichaDaOs; urls: Readonly<Record<string, string>>; pendentes: readonly RegistroNaFila[]; recebe: boolean; onFotos: (arquivos: File[]) => void }) {
+function Fotos({ ficha, urls, pendentes, concluidaNaFila, soLeitura, onFotos }: { ficha: FichaDaOs; urls: Readonly<Record<string, string>>; pendentes: readonly RegistroNaFila[]; concluidaNaFila: boolean; soLeitura: boolean; onFotos: (arquivos: File[]) => void }) {
   const guardadas = useUrlsGuardadas(pendentes, ficha.numero);
   const gravadas = [...ficha.fotos].sort((a, b) => b.instante.localeCompare(a.instante));
+  const bloqueada = !aceitaFoto(ficha.status);
   return (
     <Cartao titulo={`Fotos · ${gravadas.length + guardadas.length}`}>
       <ul className="grid grid-cols-3 gap-2">
@@ -379,7 +392,7 @@ function Fotos({ ficha, urls, pendentes, recebe, onFotos }: { ficha: FichaDaOs; 
           </li>
         ))}
       </ul>
-      {recebe ? <BotaoDeFoto rotulo="Tirar foto" onFotos={onFotos} /> : null}
+      {!soLeitura && !concluidaNaFila ? <BotaoDeFoto rotulo="Tirar foto" bloqueado={bloqueada} onFotos={onFotos} /> : null}
     </Cartao>
   );
 }
@@ -543,13 +556,14 @@ function Ocorrencia({ ficha, onRegistrar, onFotos, onFechar, agora }: { ficha: F
   const [fotos, setFotos] = useState<File[]>([]);
   const [tentou, setTentou] = useState(false);
   const curta = descricao.trim().length < 3;
+  const bloqueada = !aceitaFoto(ficha.status);
   return (
     <form
       className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault();
         setTentou(true);
-        if (curta) return;
+        if (curta || bloqueada) return;
         onRegistrar(registroDeOcorrencia(ficha, descricao, agora()));
         if (fotos.length) onFotos(fotos, { legenda: `Ocorrência: ${descricao.trim()}` });
         onFechar();
@@ -560,7 +574,7 @@ function Ocorrencia({ ficha, onRegistrar, onFotos, onFechar, agora }: { ficha: F
         <textarea id={`${id}-descricao`} rows={4} className="w-full rounded-md border border-input bg-card px-3 py-2 text-base text-foreground" value={descricao} onChange={(event) => setDescricao(event.target.value)} />
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <BotaoDeFoto rotulo={fotos.length ? `Fotos · ${fotos.length}` : "Tirar foto"} onFotos={(novas) => setFotos([...fotos, ...novas])} />
+        <BotaoDeFoto rotulo={fotos.length ? `Fotos · ${fotos.length}` : "Tirar foto"} bloqueado={bloqueada} onFotos={(novas) => setFotos([...fotos, ...novas])} />
       </div>
       {tentou && curta ? (
         <p role="alert" className="text-sm text-destructive">
@@ -571,7 +585,7 @@ function Ocorrencia({ ficha, onRegistrar, onFotos, onFechar, agora }: { ficha: F
         <Button type="button" variant="outline" size="lg" onClick={onFechar}>
           Cancelar
         </Button>
-        <Button type="submit" size="lg">
+        <Button type="submit" size="lg" disabled={bloqueada}>
           Registrar
         </Button>
       </div>
@@ -610,6 +624,7 @@ export function CampoOsView({
 }) {
   const [incluir, setIncluir] = useState<{ linha: string | null } | null>(null);
   const [ocorrencia, setOcorrencia] = useState(false);
+  const tocarEtapa = useToqueUnico(agora);
   const voltar = (
     <Link href={ROTA_CAMPO} className="inline-flex items-center gap-1.5 self-start text-sm font-medium text-muted-foreground hover:text-foreground">
       <ArrowLeft aria-hidden="true" className="size-4" />
@@ -629,7 +644,8 @@ export function CampoOsView({
   }
   // A conclusão guardada na fila fecha a OS no celular: nada mais se registra nela.
   const concluidaNaFila = Boolean(conclusaoGuardada(ficha, pendentes));
-  const recebe = (ficha.status === "agendada" || ficha.status === "em_execucao") && !concluidaNaFila;
+  const recebe = aceitaFoto(ficha.status) && !concluidaNaFila;
+  const soLeitura = ficha.status === "em_revisao" || ficha.status === "revisada";
   const podeConcluir = problemaParaConcluir(ficha, pendentes, uid) === null;
   const etapas = etapasNoCampo(ficha, pendentes);
   const emExecucao = ficha.status === "em_execucao" || etapas.etapas.some((etapa) => etapa.estado === "guardada");
@@ -672,29 +688,71 @@ export function CampoOsView({
       {!recebe ? (
         <p className={cn(selo, seloAlerta, "h-auto self-start py-1.5 text-sm")}>{ficha.status === "cancelada" ? "OS cancelada" : concluidaNaFila ? "OS concluída · guardada" : "OS concluída"}</p>
       ) : null}
+      {soLeitura ? (
+        <dl className="grid grid-cols-2 gap-2" aria-label="Resumo">
+          <div className="flex flex-col rounded-lg bg-muted px-3 py-2">
+            <dt className="text-xs text-muted-foreground">Etapas</dt>
+            <dd className="text-base font-bold tabular-nums text-foreground">{etapas.etapas.filter((etapa) => etapa.estado === "feita" || etapa.estado === "guardada").length}</dd>
+          </div>
+          <div className="flex flex-col rounded-lg bg-muted px-3 py-2">
+            <dt className="text-xs text-muted-foreground">Itens</dt>
+            <dd className="text-base font-bold tabular-nums text-foreground">{itens.length + guardadas.length}</dd>
+          </div>
+          <div className="flex flex-col rounded-lg bg-muted px-3 py-2">
+            <dt className="text-xs text-muted-foreground">Fotos</dt>
+            <dd className="text-base font-bold tabular-nums text-foreground">{ficha.fotos.length}</dd>
+          </div>
+          <div className="flex flex-col rounded-lg bg-muted px-3 py-2">
+            <dt className="text-xs text-muted-foreground">Concluída às</dt>
+            <dd className="text-base font-bold tabular-nums text-foreground">{horaDaConclusao(ficha) ?? "Sem hora"}</dd>
+          </div>
+        </dl>
+      ) : null}
 
       <Local ficha={ficha} />
       <Etapas ficha={ficha} pendentes={pendentes} recebe={recebe} onRegistrar={onRegistrar} agora={agora} />
-      <Itens ficha={ficha} itens={itens} guardadas={guardadas} emExecucao={recebe && emExecucao} onRegistrar={onRegistrar} onIncluir={(linha) => setIncluir({ linha })} agora={agora} />
+      <Itens ficha={ficha} itens={itens} guardadas={guardadas} emExecucao={recebe && emExecucao} soLeitura={soLeitura} onRegistrar={onRegistrar} onIncluir={(linha) => setIncluir({ linha })} agora={agora} />
       <Equipe ficha={ficha} pendentes={pendentes} uid={uid} recebe={recebe} onRegistrar={onRegistrar} agora={agora} />
-      <Fotos ficha={ficha} urls={urls} pendentes={pendentes} recebe={recebe} onFotos={(arquivos) => onFotos(arquivos, { etapa: etapaEmCurso })} />
+      <Fotos ficha={ficha} urls={urls} pendentes={pendentes} concluidaNaFila={concluidaNaFila} soLeitura={soLeitura} onFotos={(arquivos) => onFotos(arquivos, { etapa: etapaEmCurso })} />
       {erroDasFotos ? (
         <p role="alert" className="text-sm text-destructive">
           {erroDasFotos}
         </p>
       ) : null}
-      {recebe ? (
-        <Button type="button" variant="outline" size="lg" onClick={() => setOcorrencia(true)}>
-          Registrar ocorrência
-        </Button>
-      ) : null}
-      {podeConcluir ? (
-        <Button asChild size="lg" variant={etapas.proxima && etapas.proxima !== "fim" ? "outline" : "default"}>
-          <Link href={hrefDaConclusaoNoCampo(ficha.numero)}>
-            <Check aria-hidden="true" className="size-5" />
-            Concluir OS
-          </Link>
-        </Button>
+      {recebe || podeConcluir ? <div aria-hidden="true" className="h-36 shrink-0" /> : null}
+      {recebe || podeConcluir ? (
+        <div
+          data-barra-da-os=""
+          className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card pt-3"
+          style={{
+            paddingLeft: "max(1rem, env(safe-area-inset-left))",
+            paddingRight: "max(1rem, env(safe-area-inset-right))",
+            paddingBottom: "calc(0.75rem + env(safe-area-inset-bottom))",
+          }}
+        >
+          <div className="mx-auto flex w-full max-w-xl flex-col gap-2">
+            {recebe && etapas.proxima ? (
+              <Button feedbackDeAcao type="button" size="lg" className="min-h-11 w-full" onClick={() => tocarEtapa("etapa", () => onRegistrar(registroDeEtapa(ficha, etapas.proxima!, agora())))}>
+                {acaoDaEtapa(etapas.proxima)}
+              </Button>
+            ) : null}
+            <div className="flex gap-2">
+              {podeConcluir ? (
+                <Button asChild size="lg" className="min-h-11 flex-[1.4]">
+                  <Link href={hrefDaConclusaoNoCampo(ficha.numero)}>
+                    <Check aria-hidden="true" className="size-5" />
+                    Concluir OS
+                  </Link>
+                </Button>
+              ) : null}
+              {recebe ? (
+                <Button type="button" variant="outline" size="lg" className="min-h-11 flex-1" onClick={() => setOcorrencia(true)}>
+                  Registrar ocorrência
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        </div>
       ) : null}
 
       <Sheet open={Boolean(incluir)} onOpenChange={(aberto) => (aberto ? null : setIncluir(null))}>
@@ -708,7 +766,7 @@ export function CampoOsView({
           {incluir ? <IncluirItem ficha={ficha} linhaInicial={incluir.linha} catalogo={catalogo} onRegistrar={onRegistrar} onFechar={() => setIncluir(null)} agora={agora} /> : null}
         </SheetContent>
       </Sheet>
-      <Sheet open={ocorrencia} onOpenChange={setOcorrencia}>
+      <Sheet open={ocorrencia && !concluidaNaFila} onOpenChange={setOcorrencia}>
         <SheetContent side="bottom" className="max-h-[92dvh] overflow-y-auto bg-card">
           <SheetHeader className="mb-4 text-left">
             <SheetTitle>Registrar ocorrência</SheetTitle>

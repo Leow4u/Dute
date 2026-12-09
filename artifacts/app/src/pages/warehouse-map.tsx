@@ -6,7 +6,7 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, LayoutGrid, PackageOpen, Printer, X } from "lucide-react";
 import { Link, useLocation } from "wouter";
 
@@ -24,6 +24,9 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Skeleton } from "@/components/ui/skeleton";
 import { useOpeningInventorySession } from "@/features/warehouse-ops/opening-inventory-status";
 import { ShelfVolumeSummary } from "@/features/warehouse-ops/shelf-volume-summary";
+import { useFurniture } from "@/lib/furniture";
+import { relerDoZero } from "@/lib/carregando/reler-do-zero";
+import { FurnitureMap } from "./furniture-operations/map";
 import { useIsDesktop } from "@/hooks/use-desktop";
 import { cn } from "@/lib/utils";
 import { useActiveCustomer } from "@/lib/active-customer-context";
@@ -87,7 +90,32 @@ function zoneLabel(zone: ZoneFilter) {
   return zone === "all" ? "todas as zonas" : zone === null ? "sem cliente" : zone;
 }
 
+function FurnitureMapForCustomer({ customer }: { customer: string }) {
+  const client = useQueryClient();
+  const snapshot = useLeituraComFalha(useFurniture(customer));
+  const [allZones, setAllZones] = useState(false);
+  if (snapshot.isError) return <FalhaNaLeitura leitura={snapshot} mensagem="Não consegui carregar o mapa de mobiliário." />;
+  if (!snapshot.data) return <CarregandoNaRegiao rotulo="Carregando o mapa de mobiliário…" continuaARota onTentar={() => relerDoZero(client, [["furniture", customer]])} />;
+  if (!snapshot.data.enabled) return <WarehouseShelvesMap />;
+  if (allZones) {
+    return (
+      <div className="grid gap-4">
+        <Button variant="outline" className="w-fit" onClick={() => setAllZones(false)}>Voltar ao mobiliário de {customer}</Button>
+        <WarehouseShelvesMap />
+      </div>
+    );
+  }
+  return <FurnitureMap snapshot={snapshot.data} customer={customer} showAll={() => setAllZones(true)} />;
+}
+
 export default function WarehouseMapPage() {
+  const { active, code } = useActiveCustomer();
+  return active.profile?.furnitureEnabled
+    ? <FurnitureMapForCustomer key={code} customer={code} />
+    : <WarehouseShelvesMap />;
+}
+
+function WarehouseShelvesMap() {
   const [, navigate] = useLocation();
   const desktop = useIsDesktop();
   const { code: activeCustomerCode, active: activeCustomer } = useActiveCustomer();
@@ -208,7 +236,6 @@ export default function WarehouseMapPage() {
     <div className="flex flex-col gap-6 pb-24">
       <PageHeader
         title="Mapa do armazém"
-        description="Prateleiras, ocupação registrada e caixas por zona de cliente."
         estado={<LinhaDeEstado id={ID_DA_LINHA} leitura={leiturasDoMapa} objeto="prateleiras" />}
         actions={
           <AcoesDoCabecalho
@@ -280,9 +307,8 @@ export default function WarehouseMapPage() {
               note={`${formatNumber(summary.occupied)} com caixa · ${formatNumber(summary.empty)} sem caixas registradas · ${formatNumber(summary.unavailable)} indisponível(is)`}
             />
             <Tile
-              label="Volume registrado"
+              label="Volume das caixas guardadas"
               value={formatVolumeM3(summary.occupied_volume_m3)}
-              note="Volume das caixas guardadas na zona."
             />
             <Tile
               label="Caixas guardadas"
@@ -346,15 +372,10 @@ export default function WarehouseMapPage() {
           <div className={cn("grid grid-cols-1 gap-4", desktop && panel && "lg:grid-cols-[minmax(0,1fr)_400px]")}>
             <section className="@container rounded-lg border border-border bg-card">
               <div className="flex flex-col gap-2 border-b border-border/60 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <h2 className="text-base font-semibold text-foreground">
-                    {zone === "all" ? "Todas as zonas" : `Zona ${zoneLabel(zone)}`}
-                    {aisle !== ALL ? ` · rua ${aisle}` : ""}
-                  </h2>
-                  <p className="text-xs text-muted-foreground">
-                    Sequência de caminhada: a primeira prateleira de cada rua é a mais perto da expedição. Toque numa prateleira para ver as caixas.
-                  </p>
-                </div>
+                <h2 className="text-base font-semibold text-foreground">
+                  {zone === "all" ? "Todas as zonas" : `Zona ${zoneLabel(zone)}`}
+                  {aisle !== ALL ? ` · rua ${aisle}` : ""}
+                </h2>
                 <Badge variant="outline" className="w-fit">
                   {formatNumber(summary.boxes)} caixa(s) · {Math.round(summary.fill * 100)}% da frente
                 </Badge>
@@ -405,25 +426,18 @@ export default function WarehouseMapPage() {
               </SheetContent>
             </Sheet>
           ) : null}
-
-          <section className="rounded-lg border border-border bg-card p-4">
-            <h2 className="text-sm font-semibold text-foreground">Como o número de posições é contado</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Cada prateleira com ao menos uma caixa guardada conta uma posição para o cliente dono da zona. O número aparece aqui como referência; a fatura continua sendo enviada manualmente.
-            </p>
-          </section>
         </>
       ) : null}
     </div>
   );
 }
 
-function Tile({ label, value, note }: { label: string; value: string; note: string }) {
+function Tile({ label, value, note }: { label: string; value: string; note?: string }) {
   return (
     <div className="rounded-lg border border-border bg-card p-4">
       <div className="text-xs text-muted-foreground">{label}</div>
       <div className="mt-1 text-2xl font-semibold text-foreground">{value}</div>
-      <div className="mt-1 text-xs text-muted-foreground">{note}</div>
+      {note ? <div className="mt-1 text-xs text-muted-foreground">{note}</div> : null}
     </div>
   );
 }

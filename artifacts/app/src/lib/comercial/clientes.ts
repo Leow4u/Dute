@@ -56,6 +56,26 @@ export function dataBr(value: string): string {
   return match ? `${match[3]}/${match[2]}/${match[1]}` : value;
 }
 
+/** Digitação de data: só dígitos, com as barras do dd/mm/aaaa. */
+export function mascararData(valor: string): string {
+  const digitos = valor.replace(/\D/g, "").slice(0, 8);
+  if (digitos.length <= 2) return digitos;
+  if (digitos.length <= 4) return `${digitos.slice(0, 2)}/${digitos.slice(2)}`;
+  return `${digitos.slice(0, 2)}/${digitos.slice(2, 4)}/${digitos.slice(4)}`;
+}
+
+/** "30/06/2027" → "2027-06-30". Dia inexistente ou incompleto devolve null. */
+export function isoDeDataBr(valor: string): string | null {
+  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(valor.trim());
+  if (!match) return null;
+  const dia = Number(match[1]);
+  const mes = Number(match[2]);
+  const ano = Number(match[3]);
+  const data = new Date(ano, mes - 1, dia);
+  if (data.getFullYear() !== ano || data.getMonth() !== mes - 1 || data.getDate() !== dia) return null;
+  return `${match[3]}-${match[2]}-${match[1]}`;
+}
+
 /** Hoje como "AAAA-MM-DD", no fuso de quem usa (o dia do calendário, como no contrato). */
 export function hojeLocal(date: Date = new Date()): string {
   const mes = String(date.getMonth() + 1).padStart(2, "0");
@@ -89,6 +109,8 @@ export type CadastroComercial = {
   estagio: EstagioCadastro;
   /** Tem sigla do SKU ou é a BTG: a identidade se edita em Configurações › Clientes. */
   armazenagem: boolean;
+  /** Selo da lista: módulo wms explícito, ou o cadastro legado da BTG sem o campo. */
+  moduloArmazenagem: boolean;
   cidade: string | null;
   uf: string | null;
   responsavelUid: string | null;
@@ -107,6 +129,20 @@ function arquivado(data: Registro): boolean {
  */
 function temArmazenagem(data: Registro): boolean {
   if (canonicalSkuPrefix(texto(data.sku_prefix))) return true;
+  const legado = canonico(LEGACY_CUSTOMER_CODE);
+  return [data.code, data.customer_code].some((code) => canonico(code) === legado);
+}
+
+/**
+ * Selo Armazenagem da lista de clientes. O módulo wms explícito conta.
+ * Sem o campo, só o cadastro legado da BTG. A sigla do SKU não entra:
+ * ela continua só na trava de identidade (temArmazenagem).
+ */
+export function temModuloArmazenagem(data: Registro): boolean {
+  if (Array.isArray(data.modules)) {
+    const modulos = data.modules.map((modulo) => (typeof modulo === "string" ? modulo.trim().toLowerCase() : ""));
+    return modulos.includes("wms");
+  }
   const legado = canonico(LEGACY_CUSTOMER_CODE);
   return [data.code, data.customer_code].some((code) => canonico(code) === legado);
 }
@@ -140,6 +176,7 @@ export function cadastroDoDocumento(id: string, data: Registro): CadastroComerci
     cnpj: opcional(data.document),
     estagio: estagioDoCadastro(data.stage),
     armazenagem: temArmazenagem(data),
+    moduloArmazenagem: temModuloArmazenagem(data),
     cidade: opcional(comercial.cidade),
     uf: opcional(comercial.uf),
     responsavelUid: opcional(comercial.responsavel_uid),
@@ -171,6 +208,31 @@ function correspondeABusca(cadastro: CadastroComercial, busca: string): boolean 
   return digitos.length >= 2 && texto(cadastro.cnpj).replace(/\D/g, "").includes(digitos);
 }
 
+/**
+ * O cadastro da ficha. Abaixo do lg, só o id que ainda está na lista
+ * visível: trocar segmento ou busca sem ele na lista não abre o primeiro.
+ * No lg ou mais, a escolha explícita vale mesmo fora do filtro; sem ela,
+ * abre o primeiro visível.
+ */
+export function cadastroEscolhido(
+  todos: readonly CadastroComercial[],
+  visiveis: readonly CadastroComercial[],
+  id: string | null,
+  telaLarga = true,
+): CadastroComercial | null {
+  if (id) {
+    if (telaLarga) {
+      const guardado = todos.find((cadastro) => cadastro.id === id);
+      if (guardado) return guardado;
+    }
+    const naLista = visiveis.find((cadastro) => cadastro.id === id);
+    if (naLista) return naLista;
+    if (!telaLarga) return null;
+  }
+  if (!telaLarga || visiveis.length === 0) return null;
+  return visiveis[0] ?? null;
+}
+
 /** Clientes e prospects do segmento que batem com a busca, cada grupo por nome. */
 export function filtrarCadastros(
   cadastros: readonly CadastroComercial[],
@@ -199,6 +261,20 @@ export function iniciais(nome: string): string {
   if (!palavras.length) return "?";
   if (palavras.length === 1) return palavras[0].slice(0, 2);
   return `${palavras[0][0]}${palavras[1][0]}`;
+}
+
+/**
+ * Máscara enquanto se digita (00.000.000/0000-00). O que a callable grava
+ * continua sendo o texto do campo, como hoje.
+ */
+export function mascaraCnpj(valor: string): string {
+  const limpo = texto(valor).toUpperCase().replace(/[^0-9A-Z]/g, "").slice(0, 14);
+  let saida = limpo.slice(0, 2);
+  if (limpo.length > 2) saida += `.${limpo.slice(2, 5)}`;
+  if (limpo.length > 5) saida += `.${limpo.slice(5, 8)}`;
+  if (limpo.length > 8) saida += `/${limpo.slice(8, 12)}`;
+  if (limpo.length > 12) saida += `-${limpo.slice(12)}`;
+  return saida;
 }
 
 /** CNPJ com máscara (numérico ou alfanumérico); texto que não tem 14 caracteres fica como está. */
@@ -503,6 +579,20 @@ export function empresasSugeridas(
 const SUFIXOS = new Set(["LTDA", "SA", "S", "A", "ME", "EPP", "EIRELI", "MEI", "SS"]);
 
 /** Palavras que muitas empresas têm: sozinhas não fazem dois nomes parecidos. */
+/** Palavras de teste e de formulário: sozinhas não avisam nome parecido. */
+const CORRIQUEIRAS = new Set([
+  "TESTE",
+  "TESTES",
+  "TEST",
+  "EXEMPLO",
+  "EXEMPLOS",
+  "DEMO",
+  "NOVO",
+  "NOVA",
+  "CLIENTE",
+  "PROSPECT",
+]);
+
 const GENERICAS = new Set([
   "BANCO",
   "GRUPO",
@@ -541,16 +631,22 @@ function palavrasDoNome(value: unknown): string[] {
   return palavras;
 }
 
+function propriasDoNome(palavras: string[]): string[] {
+  return palavras.filter((palavra) => palavra.length >= 3 && !GENERICAS.has(palavra) && !CORRIQUEIRAS.has(palavra));
+}
+
 function parecido(a: string[], b: string[]): boolean {
-  const juntoA = a.join("");
-  const juntoB = b.join("");
-  if (!juntoA || !juntoB) return false;
+  const deA = propriasDoNome(a);
+  const deB = propriasDoNome(b);
+  // "teste" e outras palavras corriqueiras não disparam o aviso.
+  if (!deA.length || !deB.length) return false;
+  const juntoA = deA.join("");
+  const juntoB = deB.join("");
   if (juntoA === juntoB) return true;
   const [menor, maior] = juntoA.length <= juntoB.length ? [juntoA, juntoB] : [juntoB, juntoA];
   if (menor.length >= 4 && maior.includes(menor)) return true;
-  const proprias = (palavras: string[]) => palavras.filter((palavra) => palavra.length >= 3 && !GENERICAS.has(palavra));
-  const deB = new Set(proprias(b));
-  return proprias(a).some((palavra) => deB.has(palavra));
+  const conjunto = new Set(deB);
+  return deA.some((palavra) => conjunto.has(palavra));
 }
 
 /**

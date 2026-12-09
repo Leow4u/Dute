@@ -1,12 +1,15 @@
+import { AbrirFrete } from "@/features/warehouse-ops/order-freight";
 import { useEffect, useRef, useState } from "react";
 import { Ban, ClipboardCheck, ClipboardPen, ImagePlus, Printer, RotateCcw } from "lucide-react";
 import { collection, doc } from "firebase/firestore";
 import { Link, useSearch } from "wouter";
 
+import { PosicaoDosVeiculosDaOs } from "@/components/operacao/posicao-dos-veiculos-da-os";
 import { BotaoDeAcao } from "@/components/ui/botao-de-acao";
 import { Button } from "@/components/ui/button";
 import { ProgressoDasFotos } from "@/components/ui/progresso-das-fotos";
 import { useEnvioDeFotos } from "@/lib/carregando/use-envio-de-fotos";
+import { OS_AO_VIVO_LIBERADA } from "@/lib/liberacao";
 import { useAppUser } from "@/lib/auth";
 import {
   andamentoInicial,
@@ -54,7 +57,11 @@ function arquivoDoCaminho(caminho: string): string {
 
 export default function PaginaOs() {
   const numero = fichaDaBusca(useSearch()) ?? "";
-  const os = useDocumento(numero ? `service_orders/${numero}` : null, (db) => doc(db, "service_orders", numero), fichaDaLeitura);
+  const os = useDocumento(
+    numero ? `service_orders/${numero}` : null,
+    (db) => doc(db, "service_orders", numero),
+    (id, dados) => fichaDaLeitura(id, dados, OS_AO_VIVO_LIBERADA),
+  );
   const demandaNumero = os.item?.demanda ?? null;
   const demanda = useDocumento(demandaNumero ? `demands/${demandaNumero}` : null, (db) => doc(db, "demands", demandaNumero ?? "-"), demandaDoHoje);
   const clientes = useLeitura("customers", (db) => collection(db, "customers"), clienteDaLeitura);
@@ -244,7 +251,18 @@ export default function PaginaOs() {
   return (
     <OsView
       estado={estado}
+      origemDoPedido={ficha && demanda.item?.pedidoWms && demanda.item.customerCode === ficha.customerCode ? (
+        <div className="flex flex-wrap items-center gap-2 text-sm"><span>Pedido de origem {demanda.item.pedidoWms.numero}</span>
+          <AbrirFrete orderId={demanda.item.pedidoWms.id} customer={ficha.customerCode} />
+        </div>
+      ) : undefined}
       leitura={novaTentativaDe([os])}
+      linhaDoTempo={OS_AO_VIVO_LIBERADA}
+      rastreamento={
+        OS_AO_VIVO_LIBERADA && coordena && ficha?.status === "em_execucao" ? (
+          <PosicaoDosVeiculosDaOs key={`${user?.uid}:${ficha.numero}`} numero={ficha.numero} veiculos={ficha.veiculos} />
+        ) : null
+      }
       numero={numero}
       ficha={ficha}
       cabecalho={{
@@ -377,7 +395,7 @@ export default function PaginaOs() {
               />
             ) : null}
             {acoesDaRecusa(ficha).includes("concluir") && !form ? (
-              <Button type="button" onClick={concluirComDados} disabled={ocupado}>
+              <Button feedbackDeAcao type="button" onClick={concluirComDados} disabled={ocupado}>
                 Concluir com estes dados
               </Button>
             ) : null}

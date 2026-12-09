@@ -165,6 +165,7 @@ beforeEach(async () => {
   const response = await fetch(`http://${host}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, {
     method: "DELETE",
   });
+  await db.doc("users/cli-1").set({ role: "cliente", customer_code: UNIFORMES });
   assert.equal(response.ok, true, await response.text());
   await seed();
 });

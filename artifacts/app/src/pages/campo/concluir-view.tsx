@@ -1,9 +1,11 @@
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { Link } from "wouter";
 import { AlertTriangle, ArrowLeft, Camera, Check, Pencil } from "lucide-react";
 
 import { QuadroDeAssinatura } from "@/components/campo/quadro-de-assinatura";
 import { selo, seloAlerta } from "@/components/operacao/partes";
+import { BotaoDeAcao } from "@/components/ui/botao-de-acao";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -95,7 +97,9 @@ export function CampoConcluirView({
   const [assinatura, setAssinatura] = useState<Blob | null>(null);
   const [limpar, setLimpar] = useState(0);
   const [tentou, setTentou] = useState(false);
+  const [enviando, setEnviando] = useState(false);
   const [enviada, setEnviada] = useState(false);
+  const trava = useRef(false);
 
   // O nome sugerido chega com a OS (a primeira leitura vem vazia).
   const sugerido = ficha ? responsavelSugerido(ficha) : "";
@@ -179,11 +183,14 @@ export function CampoConcluirView({
       className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault();
+        if (trava.current) return;
         setTentou(true);
         if (problemas.length) return;
+        trava.current = true;
+        flushSync(() => setEnviando(true));
         const comAssinatura = aceite === "assinatura" && assinatura ? { arquivo: assinatura, nome: nomeDaAssinatura() } : null;
         onConcluir(registroDeConclusao(ficha, formulario, itens, comAssinatura, agora()));
-        setEnviada(true);
+        requestAnimationFrame(() => setEnviada(true));
       }}
     >
       {voltar}
@@ -262,6 +269,11 @@ export function CampoConcluirView({
       </Cartao>
 
       <Cartao titulo={`Fotos do final · ${totalDoFinal}`} acao={<span className="text-sm font-semibold text-muted-foreground">{ficha.fotos.length} na OS</span>}>
+        {totalDoFinal === 0 ? (
+          <p id={`${id}-foto-do-final`} className="text-sm font-semibold text-foreground">
+            1 foto do final
+          </p>
+        ) : null}
         <ul className="grid grid-cols-4 gap-2">
           {guardadas.map((foto) => (
             <li key={foto.chave} className="relative aspect-square overflow-hidden rounded-md border border-border bg-muted">
@@ -300,13 +312,15 @@ export function CampoConcluirView({
       </Cartao>
 
       <Cartao titulo="Responsável do cliente">
-        <label className="flex min-h-11 items-center gap-3 text-sm font-semibold text-foreground">
-          <input
-            type="checkbox"
-            className="size-5 accent-primary"
-            checked={semResponsavel}
-            onChange={(event) => setAceite(event.target.checked ? "sem_aceite" : "assinatura")}
-          />
+        <label className="flex min-h-11 items-center gap-1 text-sm font-semibold text-foreground">
+          <span className="inline-flex size-11 shrink-0 items-center justify-center">
+            <input
+              type="checkbox"
+              className="size-5 accent-primary"
+              checked={semResponsavel}
+              onChange={(event) => setAceite(event.target.checked ? "sem_aceite" : "assinatura")}
+            />
+          </span>
           Sem responsável no local
         </label>
         <div className="flex flex-col gap-2">
@@ -350,10 +364,31 @@ export function CampoConcluirView({
           </ul>
         </div>
       ) : null}
-      <Button type="submit" size="lg" className="h-14 w-full text-base">
-        <Check aria-hidden="true" className="size-5" />
-        {semResponsavel ? "Concluir sem aceite no local" : "Concluir com assinatura"}
-      </Button>
+      <div aria-hidden="true" className="h-28 shrink-0" />
+      <div
+        data-barra-da-conclusao=""
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card pt-3"
+        style={{
+          paddingLeft: "max(1rem, env(safe-area-inset-left))",
+          paddingRight: "max(1rem, env(safe-area-inset-right))",
+          paddingBottom: "calc(0.75rem + env(safe-area-inset-bottom))",
+        }}
+      >
+        <div className="mx-auto flex w-full max-w-xl flex-col gap-2">
+          <BotaoDeAcao
+            type="submit"
+            size="lg"
+            naHora
+            bloqueado={totalDoFinal === 0}
+            aria-describedby={totalDoFinal === 0 ? `${id}-foto-do-final` : undefined}
+            className="h-14 w-full text-base"
+            estado={enviando ? "andamento" : "repouso"}
+            andamento="Enviando…"
+            rotulo={semResponsavel ? "Concluir sem aceite no local" : "Concluir com assinatura"}
+            icone={<Check aria-hidden="true" className="size-5" />}
+          />
+        </div>
+      </div>
     </form>
   );
 }

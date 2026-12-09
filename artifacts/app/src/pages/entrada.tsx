@@ -38,6 +38,7 @@ export type ResumosDaEntrada = Partial<Record<string, ResumoDoModulo>>;
 
 type EntradaViewProps = {
   decision: EntradaTela;
+  interna?: boolean;
   name: string;
   today: Date;
   basePath: string;
@@ -108,7 +109,7 @@ function Contador({ resumo }: { resumo: ResumoDoModulo }) {
   );
 }
 
-export function EntradaView({ decision, name, today, basePath, onSignOut, resumos = {}, resumosProntos = false }: EntradaViewProps) {
+export function EntradaView({ decision, interna, name, today, basePath, onSignOut, resumos = {}, resumosProntos = false }: EntradaViewProps) {
   const firstName = name.split(" ")[0] ?? "";
   const total = Object.values(resumos).reduce((soma, resumo) => soma + (resumo?.total ?? 0), 0);
   const frase = fraseDoInicio(total, "hoje");
@@ -116,7 +117,7 @@ export function EntradaView({ decision, name, today, basePath, onSignOut, resumo
   // Com número ímpar de módulos, o último bloco ocupa as duas colunas do celular, para não sobrar buraco.
   const ultimoInteiro = modulos.length % 2 === 1 ? modulos.length - 1 : -1;
   return (
-    <div className="v3 relative min-h-dvh overflow-hidden bg-v3-header text-v3-header-foreground">
+    <div data-interface-interna={interna ? "equipe" : undefined} className="v3 relative min-h-dvh overflow-hidden bg-v3-header text-v3-header-foreground">
       <div
         aria-hidden="true"
         className="absolute inset-0 bg-cover bg-no-repeat"
@@ -230,6 +231,7 @@ export default function EntradaPage({ decision }: { decision: EntradaTela }) {
   return (
     <EntradaView
       decision={decision}
+      interna={Boolean(user && user.publicMetadata.role !== "cliente")}
       name={user?.fullName ?? ""}
       today={new Date()}
       basePath={basePath}

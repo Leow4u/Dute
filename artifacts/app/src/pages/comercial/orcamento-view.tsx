@@ -34,6 +34,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { itensDoAditivoEmTexto, type ExecucaoDaOperacao } from "@/lib/comercial/aditivos-da-operacao";
 import { carregarVistoria, foraDaTabelaDaVistoria, itensDaVistoriaEmTexto, type VistoriaNoComercial } from "@/lib/comercial/vistoria-da-operacao";
 import { dataBr, type ContatoResumo, type LocalResumo } from "@/lib/comercial/clientes";
+import { CampoData } from "./campo-data";
 import {
   fechamentoEmTexto,
   itensParaUsar,
@@ -414,7 +415,13 @@ function Cabecalho(props: MontarViewProps & { totalCents: number | null }) {
           <span className="text-sm font-medium">Total</span>
           <div className="text-3xl font-extrabold tabular-nums tracking-tight">{reais(totalCents)}</div>
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-2.5">
+        <div
+          className={cn(
+            "flex flex-wrap items-center justify-end gap-2.5",
+            acoes.editavel && props.sujo &&
+              "max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-30 max-md:border-t max-md:border-border max-md:bg-card max-md:px-4 max-md:pb-[max(0.75rem,env(safe-area-inset-bottom))] max-md:pt-3",
+          )}
+        >
           {dados.situacao ? (
             <span className="inline-flex h-10 items-center gap-1.5 text-sm font-bold text-success-soft-foreground">
               <Check className="size-4" aria-hidden="true" />
@@ -677,13 +684,7 @@ function Execucao(props: MontarViewProps) {
         </div>
       ) : null}
       <Campo id="execucao-visita" rotulo="Visita técnica">
-        <Input
-          id="execucao-visita"
-          type="date"
-          value={exec.visitaTecnica}
-          onChange={muda("visitaTecnica")}
-          disabled={desabilitado}
-        />
+        <CampoData id="execucao-visita" value={exec.visitaTecnica} onChange={(valor) => muda("visitaTecnica")({ target: { value: valor } })} disabled={desabilitado} />
       </Campo>
     </Bloco>
   );
@@ -721,8 +722,9 @@ function SeletorDeLocal({
           </option>
         ))}
       </select>
+      <Label htmlFor={`${id}-complemento`}>Complemento</Label>
       <Input
-        aria-label={`Complemento ${rotulo === "Origem" ? "da origem" : "do destino"}`}
+        id={`${id}-complemento`}
         value={local.complemento}
         onChange={(evento) => onMuda({ ...local, complemento: evento.target.value })}
         maxLength={200}
@@ -760,7 +762,12 @@ function Locais(props: MontarViewProps) {
 // --- Grade de itens --------------------------------------------------------------------------
 
 /** O código da LPU (DTL-0002-T) cabe numa linha: a coluna tem a largura dele. */
-const COLUNAS = "grid grid-cols-[7.5rem_minmax(15rem,1fr)_7.5rem_4.5rem_11rem_5.5rem_8rem_2.75rem]";
+const COLUNAS =
+  "flex flex-col gap-3 p-4 md:grid md:grid-cols-[7.5rem_minmax(15rem,1fr)_7.5rem_4.5rem_11rem_5.5rem_8rem_2.75rem] md:gap-0 md:p-0";
+
+function RotuloDoCampo({ children }: { children: ReactNode }) {
+  return <span className="text-xs font-bold text-muted-foreground md:hidden">{children}</span>;
+}
 
 /** Célula da grade: borda à direita, menos na última coluna. */
 function celula(extra?: string, ultima = false): string {
@@ -789,7 +796,7 @@ export function ListaDaBusca({
       id="itens-da-tabela"
       role="listbox"
       aria-label="Itens da tabela"
-      className="absolute left-0 right-0 top-11 z-20 max-h-80 overflow-y-auto rounded-md border border-border bg-popover py-1 shadow-md"
+      className="absolute inset-x-0 top-full z-20 mt-1 max-h-80 overflow-y-auto rounded-md border border-border bg-popover py-1 shadow-md"
     >
       {itens.length === 0 ? (
         <li role="option" aria-selected={false} aria-disabled="true" className="px-3 py-2 text-sm font-bold text-muted-foreground">
@@ -911,6 +918,8 @@ function LinhaDaGrade({
   onMuda,
   onRemover,
   onEnterNaQuantidade,
+  mostrarErros,
+  onBlur,
 }: {
   linha: LinhaForm;
   totalCents: number | null;
@@ -921,9 +930,12 @@ function LinhaDaGrade({
   onMuda: (linha: LinhaForm) => void;
   onRemover: () => void;
   onEnterNaQuantidade: () => void;
+  /** Linha nova só mostra o erro depois do blur ou de salvar. */
+  mostrarErros: boolean;
+  onBlur: () => void;
 }) {
   const origem = origemDaLinha(linha);
-  const problemas = editavel ? problemasDaLinha(linha) : [];
+  const problemas = editavel && mostrarErros ? problemasDaLinha(linha) : [];
   const nome = linha.origem === "tabela" ? linha.item : linha.descricao;
   const rotulo = [nome || ORIGEM_ROTULO[origem], linha.servico].filter(Boolean).join(" · ");
   const muda = (campo: keyof LinhaForm) => (evento: { target: { value: string } }) =>
@@ -932,11 +944,13 @@ function LinhaDaGrade({
   // Linha que ainda não foi salva (sem id do servidor) fica destacada, como .xr.new no mockup.
   const nova = editavel && !linha.id;
   return (
-    <div role="row" className={cn(COLUNAS, "border-t border-muted", nova && "bg-info-soft")}>
+    <div role="row" className={cn(COLUNAS, "border-t border-muted md:border-t", nova && "bg-info-soft")} onBlur={onBlur}>
       <span role="cell" className={cn(celula(), "whitespace-nowrap font-bold tabular-nums text-muted-foreground")}>
+        <RotuloDoCampo>Código</RotuloDoCampo>
         {linha.codigo ?? "—"}
       </span>
       <div role="cell" className={celula("flex-col items-start justify-center gap-1")}>
+        <RotuloDoCampo>Item</RotuloDoCampo>
         <div className="flex w-full flex-wrap items-center gap-2 font-bold">
           {origem === "ajuste" ? <MarcaDaOrigem origem="ajuste" rotulo="Ajuste" /> : null}
           {linha.origem === "tabela" ? (
@@ -972,7 +986,8 @@ function LinhaDaGrade({
           </span>
         ) : null}
       </div>
-      <span role="cell" className={celula()}>
+      <span role="cell" className={celula("flex-col items-start gap-1 md:flex-row md:items-center")}>
+        <RotuloDoCampo>Serviço</RotuloDoCampo>
         {linha.origem === "avulso" ? (
           <Input
             aria-label={`Serviço · ${rotulo}`}
@@ -986,7 +1001,8 @@ function LinhaDaGrade({
           linha.servico || "—"
         )}
       </span>
-      <span role="cell" className={celula()}>
+      <span role="cell" className={celula("flex-col items-start gap-1 md:flex-row md:items-center")}>
+        <RotuloDoCampo>Unidade</RotuloDoCampo>
         {linha.origem === "avulso" ? (
           <Input
             aria-label={`Unidade · ${rotulo}`}
@@ -1000,7 +1016,8 @@ function LinhaDaGrade({
           linha.unidade || "—"
         )}
       </span>
-      <div role="cell" className={celula("items-center justify-end gap-2")}>
+      <div role="cell" className={celula("flex-col items-stretch gap-1 md:flex-row md:items-center md:justify-end")}>
+        <RotuloDoCampo>Valor</RotuloDoCampo>
         {origem === "alterado" && linha.precoTabela ? (
           <s className="text-sm font-semibold tabular-nums text-muted-foreground">{formatarDecimal(linha.precoTabela, 2)}</s>
         ) : null}
@@ -1018,7 +1035,8 @@ function LinhaDaGrade({
           )}
         />
       </div>
-      <div role="cell" className={celula("items-center justify-end")}>
+      <div role="cell" className={celula("flex-col items-stretch gap-1 md:flex-row md:items-center md:justify-end")}>
+        <RotuloDoCampo>Quantidade</RotuloDoCampo>
         {origem === "ajuste" ? (
           <span className="font-bold">1</span>
         ) : (
@@ -1039,7 +1057,8 @@ function LinhaDaGrade({
           />
         )}
       </div>
-      <span role="cell" className={cn(celula("items-center justify-end"), "font-extrabold tabular-nums")}>
+      <span role="cell" className={cn(celula("items-center justify-between md:justify-end"), "font-extrabold tabular-nums")}>
+        <RotuloDoCampo>Total</RotuloDoCampo>
         {valor(totalCents)}
       </span>
       <span role="cell" className={cn(celula("items-center justify-center", true), "px-1")}>
@@ -1092,8 +1111,9 @@ function Sugestoes({
   );
 }
 
-function Itens(props: MontarViewProps) {
+function Itens(props: MontarViewProps & { forcarErros?: boolean }) {
   const { form, onForm, acoes, catalogo, dados } = props;
+  const [tocadas, setTocadas] = useState<ReadonlySet<string>>(new Set());
   const editavel = acoes.editavel;
   const travada = travado(props);
   const contador = useRef(0);
@@ -1135,9 +1155,9 @@ function Itens(props: MontarViewProps) {
         </h3>
         <span className="text-sm font-bold text-muted-foreground">{tabelaRotulo}</span>
       </div>
-      <div className="overflow-x-auto">
-        <div role="table" aria-label="Itens do orçamento" className="min-w-[63rem]">
-          <div role="row" className={cn(COLUNAS, "border-t border-muted bg-background text-sm font-bold text-muted-foreground")}>
+      <div className="md:overflow-x-auto">
+        <div role="table" aria-label="Itens do orçamento" className="md:min-w-[63rem]">
+          <div role="row" className={cn(COLUNAS, "hidden border-t border-muted bg-background text-sm font-bold text-muted-foreground md:grid")}>
             <span role="columnheader" className={celula()}>
               Código
             </span>
@@ -1171,6 +1191,8 @@ function Itens(props: MontarViewProps) {
                   totalCents={previa.porLinha[linha.chave] ?? null}
                   editavel={editavel}
                   travada={travada}
+                  mostrarErros={Boolean(linha.id) || tocadas.has(linha.chave) || Boolean(props.forcarErros)}
+                  onBlur={() => setTocadas((atual) => new Set(atual).add(linha.chave))}
                   onMuda={(nova) =>
                     onForm((atual) => ({
                       ...atual,
@@ -1572,12 +1594,25 @@ function OrcamentosParecidos(props: MontarViewProps & { parecidos: Parecidos }) 
 
 export function MontarView(props: MontarViewProps) {
   const totais = totaisDaTela(props);
+  const [forcarErros, setForcarErros] = useState(false);
+  const marcarEnvio = (acao: () => void) => () => {
+    setForcarErros(true);
+    acao();
+  };
+  const handlers = {
+    ...props.handlers,
+    salvar: marcarEnvio(props.handlers.salvar),
+    enviar: marcarEnvio(props.handlers.enviar),
+    previaSalva: marcarEnvio(props.handlers.previaSalva),
+    enviarCliente: marcarEnvio(props.handlers.enviarCliente),
+    enviarDispensado: marcarEnvio(props.handlers.enviarDispensado),
+  };
   const { aviso, dados } = props;
   // O aviso do recálculo fica escrito, sem região viva solta: o Anunciador o diz uma vez (o "Orçamento salvo" é do toast).
   useAnunciarAoMudar(aviso?.tipo === "info" ? aviso.texto : null);
   return (
     <div className="v3 flex flex-col gap-5 text-foreground">
-      <Cabecalho {...props} totalCents={totais.total} />
+      <Cabecalho {...props} handlers={handlers} totalCents={totais.total} />
       {props.leitura ? <FaixaAoVivo leitura={props.leitura} objeto="orçamento" /> : null}
       {props.desatualizado && props.sujo ? (
         <p
@@ -1616,7 +1651,7 @@ export function MontarView(props: MontarViewProps) {
         <Execucao {...props} />
         <Locais {...props} />
       </div>
-      <Itens {...props} />
+      <Itens {...props} forcarErros={forcarErros} />
       {props.acoes.editavel && props.parecidos?.casos.length ? <OrcamentosParecidos {...props} parecidos={props.parecidos} /> : null}
       <Rodape {...props} totais={totais} />
     </div>

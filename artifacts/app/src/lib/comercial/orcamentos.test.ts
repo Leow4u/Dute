@@ -22,11 +22,14 @@ import {
   historicoDoOrcamento,
   hrefDoOrcamento,
   itemDaFila,
+  itensVisiveisDaFila,
   linhasPorOrigem,
+  orcamentoDaFicha,
   pontoDaEtapa,
   rotuloDoContratoDoOrcamento,
   segmentoInicial,
   tempoNaEtapa,
+  tempoNaEtapaDaFila,
   tipoDoItem,
   type ItemDaFila,
 } from "./orcamentos";
@@ -142,7 +145,7 @@ describe("listas iguais às de functions/comercial", () => {
     expect([...lista]).toEqual(tsList(eventsDoComercial, nome));
   });
 
-  it("a fila tem as oito etapas do mockup e A faturar (parte 6.22), na ordem, e Todas na frente", () => {
+  it("a fila tem as oito etapas do mockup e A faturar (parte 6.22), na ordem, e Todos na frente", () => {
     expect(ETAPAS_DA_FILA.map((etapa) => SEGMENTO_ROTULO[etapa])).toEqual([
       "Em montagem",
       "Para aprovar",
@@ -155,7 +158,7 @@ describe("listas iguais às de functions/comercial", () => {
       "Perdidas",
     ]);
     expect(SEGMENTOS_DA_FILA[0]).toBe("todas");
-    expect(SEGMENTO_ROTULO.todas).toBe("Todas");
+    expect(SEGMENTO_ROTULO.todas).toBe("Todos");
     expect(ETAPA_ROTULO.perdida).toBe("Perdida");
   });
 });
@@ -315,11 +318,34 @@ describe("busca na fila", () => {
   it("várias palavras: todas precisam aparecer", () => {
     expect(numeros("bradesco alphaville")).toEqual(["10034"]);
     expect(numeros("bradesco zzz")).toEqual([]);
+    expect(numeros("execucao 9898 monitores")).toEqual(["10036"]);
   });
 
   it("busca vazia mostra tudo; a busca filtra os grupos", () => {
     expect(numeros("  ")).toHaveLength(FILA.length);
     expect(filtrarFila(FILA, "todas", "bradesco").map((grupo) => grupo.itens.map((orc) => orc.numero))).toEqual([["10034", "10030"]]);
+  });
+});
+
+describe("ordenação da carteira", () => {
+  const itens = [
+    item("3", { customer_name: "Çavaleiro", etapa_desde: null }, { total_cents: null }),
+    item("2", { customer_name: "Álamos", etapa: "para_planejar", etapa_desde: "2026-09-15T12:00:00Z" }, { total_cents: 0 }),
+    item("1", { customer_name: "Bambu", etapa_desde: "2026-09-18T09:00:00-03:00" }, { total_cents: 100 }),
+    item("4", { customer_name: "Delta", etapa_desde: "inválida" }, { total_cents: -5 }),
+    item("5", { etapa: "cancelada" }),
+  ];
+  const numeros = (lista: ItemDaFila[]) => lista.map((orc) => orc.numero);
+
+  it("ordena por tempo entre as etapas, com datas ausentes ou inválidas por último", () => {
+    expect(numeros(itensVisiveisDaFila(itens, "todas", ""))).toEqual(["2", "1", "3", "4"]);
+    expect(numeros(itens)).toEqual(["3", "2", "1", "4", "5"]);
+  });
+
+  it("ordena por cliente em português ou valor decrescente, com total desconhecido após zero e negativos", () => {
+    expect(numeros(itensVisiveisDaFila(itens, "todas", "", "cliente"))).toEqual(["2", "1", "3", "4"]);
+    expect(numeros(itensVisiveisDaFila(itens, "todas", "", "valor"))).toEqual(["1", "2", "4", "3"]);
+    expect(numeros(itensVisiveisDaFila(itens, "em_montagem", "cavaleiro mudanca", "valor"))).toEqual(["3"]);
   });
 });
 
@@ -345,6 +371,14 @@ describe("dias na etapa", () => {
   it("sem data, nada", () => {
     expect(tempoNaEtapa(null, AGORA, "em_montagem")).toBe("");
     expect(tempoNaEtapa("xyz", AGORA, "em_montagem")).toBe("");
+  });
+
+  it("contextualiza o tempo na carteira, distingue datas de encerramento e sinaliza autorização em atraso", () => {
+    expect(tempoNaEtapaDaFila("2026-10-15T13:00:00Z", AGORA, "para_planejar")).toBe("Há 6 dias nesta etapa");
+    expect(tempoNaEtapaDaFila("2026-10-21T10:00:00Z", AGORA, "em_montagem")).toBe("Nesta etapa desde hoje");
+    expect(tempoNaEtapaDaFila("2026-10-08T12:20:00Z", AGORA, "perdida")).toBe("Perdida em 08/10");
+    expect(tempoNaEtapaDaFila("2026-09-21T12:00:00Z", AGORA, "aguardando_autorizacao")).toBe("Há 30 dias aguardando autorização · prazo excedido");
+    expect(tempoNaEtapaDaFila(null, AGORA, "perdida")).toBe("");
   });
 
   it("dias corridos em número, para o prazo da autorização", () => {
@@ -404,8 +438,10 @@ describe("segmento inicial por papel", () => {
     expect(segmentoInicial("comercial", { ...contagem, para_enviar: 0 })).toBe("em_montagem");
   });
 
-  it("o owner abre em Para aprovar; o admin, em Todas", () => {
+  it("o owner abre em Para aprovar quando há pendência; sem fila pendente, abre em Todos", () => {
     expect(segmentoInicial("owner", contagem)).toBe("para_aprovar");
+    expect(segmentoInicial("owner", { ...contagem, para_aprovar: 0 })).toBe("todas");
+    expect(segmentoInicial("comercial", { ...contagem, em_montagem: 0, para_enviar: 0 })).toBe("todas");
     expect(segmentoInicial("admin", contagem)).toBe("todas");
     expect(segmentoInicial(null, contagem)).toBe("todas");
   });
@@ -556,5 +592,25 @@ describe("ficha resumida", () => {
     expect(acaoDaEtapa("para_aprovar")).toBe("Abrir orçamento");
     expect(acaoDaEtapa("perdida")).toBe("Abrir orçamento");
     expect(hrefDoOrcamento("10045")).toBe("/comercial/orcamento?numero=10045");
+  });
+});
+
+describe("ficha da fila com e sem lg", () => {
+  const todos = [{ numero: "1" }, { numero: "2" }];
+  const soDois = [{ numero: "2" }];
+
+  it("no lg, sem escolha, abre o primeiro; abaixo do lg, não", () => {
+    expect(orcamentoDaFicha(todos, todos, null, null, true)?.numero).toBe("1");
+    expect(orcamentoDaFicha(todos, todos, null, null, false)).toBeNull();
+  });
+
+  it("trocar o filtro limpa a ficha no celular e, no desktop, cai no primeiro do filtro novo", () => {
+    expect(orcamentoDaFicha(todos, soDois, "1", null, false)).toBeNull();
+    expect(orcamentoDaFicha(todos, soDois, "1", null, true)?.numero).toBe("2");
+  });
+
+  it("o toque explícito permanece nos dois tamanhos", () => {
+    expect(orcamentoDaFicha(todos, todos, "2", null, false)?.numero).toBe("2");
+    expect(orcamentoDaFicha(todos, todos, "2", null, true)?.numero).toBe("2");
   });
 });

@@ -11,6 +11,7 @@ describe("dados da demonstração", () => {
   beforeEach(() => resetDemoState());
 
   it("só tem a conta de demonstração", () => {
+    expect(call("/api/client/stocks")).toEqual({ managed: false, stocks: [{ stock_id: "store", name: "Estoque principal" }] });
     const overview = clientOverview();
     expect(overview.customer.name).toBe(CUSTOMER);
     for (const item of overview.inventory.items) expect(item.customer_code).toBe(CUSTOMER);
@@ -120,6 +121,71 @@ describe("dados da demonstração", () => {
     const blocked = positions.filter((position: { status: string }) => position.status === "blocked");
     expect(blocked).toHaveLength(1);
     expect(resolveGuardDestination(blocked[0].code, positions, CUSTOMER)).toEqual({ problem: "Esta posição está bloqueada." });
+  });
+
+  it("congela a revisão emitida, recusa versão vencida e conserva a nota apenas no fechamento", () => {
+    const month = "2025-11";
+    const path = `/api/billing/periods/${month}`;
+    const initial = call(path);
+    const edits = initial.review_items.map((item: { price_list_id: string; override_qty: number | null }) => ({
+      price_list_id: item.price_list_id,
+      override_qty: item.price_list_id === "pl_3" ? 12 : item.override_qty,
+      internal_note: item.price_list_id === "pl_3" ? "Motivo interno de teste" : null,
+    }));
+    const saved = call(path + "/manual", "PUT", { expected_review_version: initial.review_version, review_items: edits });
+    const reviewed = call(path);
+    expect(reviewed.review_version).toBe(saved.review_version);
+    expect(reviewed.total).not.toBe(initial.total);
+    expect(() => call(path + "/emit", "POST", { expected_review_version: initial.review_version })).toThrow(/competência mudou/);
+    expect(clientOverview().invoices.some((invoice) => invoice.competencia === month)).toBe(false);
+    call(path + "/emit", "POST", { expected_review_version: saved.review_version });
+    expect(call(path)).toMatchObject({ status: "emitido", total: reviewed.total, grupos: reviewed.grupos, review_version: saved.review_version });
+    expect(() => call(path + "/manual", "PUT", { expected_review_version: saved.review_version, review_items: [] })).toThrow();
+    const published = clientOverview().invoices.find((invoice) => invoice.competencia === month);
+    expect(published?.total).toBe(reviewed.total);
+    expect(JSON.stringify(published)).not.toMatch(/Motivo interno|review_items|internal_note|evidence|references/);
+  });
+
+  it("distingue ocupação desconhecida e zero, e publica o subconjunto de móveis sem alterar os 65 pallets cobrados", () => {
+    const month = "2025-09";
+    const path = `/api/billing/periods/${month}`;
+    const initial = call(path);
+    const edits = initial.review_items.map((row: { price_list_id: string; override_qty: number | null }) => ({
+      price_list_id: row.price_list_id, override_qty: row.override_qty, internal_note: null,
+    }));
+    const palletLine = (invoice: { grupos: { itens: { item: string }[] }[] }) =>
+      invoice.grupos.flatMap((group) => group.itens).find((row) => row.item === "Posição pallet (mês)");
+    function save(count: number | null) {
+      call(path + "/manual", "PUT", {
+        expected_review_version: call(path).review_version,
+        review_items: edits.map((row: { price_list_id: string }) => row.price_list_id === "pl_2" ? { ...row, furniture_pallet_qty: count } : row),
+      });
+    }
+    expect(palletLine(initial)).toMatchObject({ qtde: 65, furniture_pallet_qty: 12 });
+    for (const invalid of [-1, 1.5, 66]) expect(() => save(invalid)).toThrow();
+    for (const invalid of [
+      { price_list_id: "pl_1", furniture_pallet_qty: null },
+      { price_list_id: "pl_2", override_qty: 65.5, furniture_pallet_qty: null },
+    ]) {
+      expect(() => call(path + "/manual", "PUT", {
+        expected_review_version: initial.review_version,
+        review_items: edits.map((row: { price_list_id: string }) => row.price_list_id === invalid.price_list_id ? { ...row, ...invalid } : row),
+      })).toThrow();
+    }
+    expect(call(path).review_version).toBe(initial.review_version);
+    for (const count of [null, 0, 8]) {
+      save(count);
+      const saved = call(path);
+      expect(palletLine(saved)).toMatchObject({ qtde: 65, total: 65 * 85, furniture_pallet_qty: count });
+      expect(saved.total).toBe(initial.total);
+    }
+    // Um cliente antigo que não envia este atributo preserva o subconjunto salvo.
+    call(path + "/manual", "PUT", { expected_review_version: call(path).review_version, review_items: edits });
+    call(path + "/emit", "POST", { expected_review_version: call(path).review_version });
+    const published = clientOverview().invoices.find((invoice) => invoice.competencia === month)!;
+    expect(palletLine(published)).toMatchObject({ qtde: 65, total: 65 * 85, furniture_pallet_qty: 8 });
+    expect(published.total).toBe(initial.total);
+    expect(palletLine(call("/api/billing/periods/2026-09"))).not.toHaveProperty("furniture_pallet_qty");
   });
 
   it("restaurar volta ao roteiro original", () => {

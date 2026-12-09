@@ -1,6 +1,6 @@
 import { useRef, type ReactNode } from "react";
 import { CheckCircle2, ChevronRight, Printer, Scale } from "lucide-react";
-import { Link } from "wouter";
+import { CountStockLink as Link } from "@/components/estoques/count-stock-link";
 
 import { FalhaDoClienteAtivo } from "@/components/layout/falha-do-cliente-ativo";
 import type { EstadoDaAcao } from "@/components/ui/botao-de-acao";
@@ -49,8 +49,8 @@ function Fantasmas() {
   return (
     <div aria-hidden="true" className="flex flex-col gap-6">
       <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-5 py-4">
-        <Esqueleto forma="texto" className="w-56" />
-        <Esqueleto forma="texto" className="w-80" />
+        <Esqueleto forma="texto" className="w-56 max-w-full" />
+        <Esqueleto forma="texto" className="w-80 max-w-full" />
       </div>
       <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-4">
         <Esqueleto forma="texto" className="w-2/5" />
@@ -102,6 +102,7 @@ export function ContagemView({
   falha = null,
   clienteFalhou = false,
   hrefDaFolha,
+  estoque,
 }: {
   estado: EstadoDaEntrada;
   /** O nome do cliente ativo: "Contagem · BTG". */
@@ -128,6 +129,7 @@ export function ContagemView({
   clienteFalhou?: boolean;
   /** A folha de contagem da primeira rua. */
   hrefDaFolha: string;
+  estoque?: React.ReactNode;
 }) {
   const continuar = rodada?.continuar ?? null;
   const linhas = estado === "pronto" ? linhasAnteriores(anteriores, abertura) : [];
@@ -167,6 +169,7 @@ export function ContagemView({
           </>
         }
       />
+      {estoque}
       {clienteFalhou ? (
         <FalhaDoClienteAtivo focoAoSair={ID_DA_LINHA} />
       ) : estado === "carregando" ? (

@@ -103,7 +103,7 @@ export function RetornosView({ retornos, aberto, acoes, somenteConsulta = false,
             icon={Undo2}
             tone="deliver"
             title={retorno.numero}
-            meta={detalheDoRetorno(retorno) || "—"}
+            meta={[`Estoque de origem · ${retorno.stockName}`, detalheDoRetorno(retorno)].filter(Boolean).join(" · ")}
             actions={
               somenteConsulta ? undefined : (
                 <Button type="button" onClick={() => acoes.abrir(retorno)}>
@@ -120,6 +120,7 @@ export function RetornosView({ retornos, aberto, acoes, somenteConsulta = false,
             <>
               <DialogHeader>
                 <DialogTitle>{aberto.retorno.numero}: o que voltou</DialogTitle>
+                <p className="text-sm text-muted-foreground">Estoque de origem · {aberto.retorno.stockName}</p>
               </DialogHeader>
               {/* As linhas que não vieram nunca ficam em "Carregando..." para sempre: o aviso, com "Tentar de novo"; antes,
                   a espera em bloco, nada antes de 300 ms (carregamento v2, parte 13c). */}

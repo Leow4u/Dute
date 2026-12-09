@@ -210,7 +210,7 @@ describe("a agenda dos eventos", () => {
     const invalidar = vi.spyOn(queryClient, "invalidateQueries");
     await tocar(confirmarDaLinha());
     expect(dialogo()?.textContent).toContain("Confirmar a edição");
-    expect(dialogo()?.querySelector<HTMLInputElement>('input[type="date"]')?.value).toBe("2027-01-27");
+    expect(dialogo()?.querySelector<HTMLInputElement>('input[placeholder="dd/mm/aaaa"]')?.value).toBe("27/01/2027");
     // O interno não escreve valores: o diálogo da parte 7, sem o preço.
     expect(dialogo()?.textContent).not.toContain("Preço fechado");
     await tocar(botaoPeloRotulo(dialogo()!, "Confirmar"));
@@ -227,9 +227,9 @@ describe("a agenda dos eventos", () => {
     estado.confirmar.mockResolvedValue({ id: "ced_1", status: "confirmado", separar_ate: "2027-01-25", order_id: "ord_1", order_number: "PED-0007", edition: NECTON });
     await montar();
     await tocar(confirmarDaLinha());
-    const campo = dialogo()!.querySelector<HTMLInputElement>('input[type="date"]')!;
+    const campo = dialogo()!.querySelector<HTMLInputElement>('input[placeholder="dd/mm/aaaa"]')!;
     await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(campo, "2027-01-25");
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(campo, "25/01/2027");
       campo.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await tocar(botaoPeloRotulo(dialogo()!, "Confirmar"));

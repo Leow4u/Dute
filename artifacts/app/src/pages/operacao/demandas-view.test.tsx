@@ -1,9 +1,9 @@
 import { JSDOM } from "jsdom";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
 
-import { SEM_FILTRO_DE_DEMANDAS, type DemandaDaOperacao, type LinhaDeDemanda } from "@/lib/operacao/demandas";
+import { demandaDaOperacao, SEM_FILTRO_DE_DEMANDAS, type DemandaDaOperacao, type LinhaDeDemanda } from "@/lib/operacao/demandas";
 import type { OsDaFila } from "@/lib/operacao/fila";
 import { violacoesDeAcessibilidade } from "@/test/acessibilidade";
 import { textosDaTela, textosForaDaLista } from "@/test/textos";
@@ -203,6 +203,12 @@ describe("Demanda", () => {
     expect(html).not.toContain("R$");
   });
 
+  it("a OS aberta com data na janela mostra a data, e sem janela diz Sem data", () => {
+    const aberta: OsDaFila = { ...ABERTA, status: "aberta" };
+    expect(textosDaTela(ficha({ ordens: [aberta] }))).toContain("23/10/2026 15:00–19:00 · Lucas Ferreira · Sem veículo");
+    expect(textosDaTela(ficha({ ordens: [{ ...aberta, agenda: null }] }))).toContain("Sem data · Lucas Ferreira · Sem veículo");
+  });
+
   it("a demanda do Comercial diz Orçado; fora de Para planejar, sem abrir OS", () => {
     const textos = textosDaTela(ficha({ demanda: { ...DIRETA, entrada: "comercial", pedidoPor: null, recebidaEm: null, canal: null }, etapa: "execucao_a_orcar", prazo: null }));
     expect(textos).toContain("Orçado");
@@ -228,6 +234,32 @@ describe("Demanda", () => {
 
   it("não tem problema de acessibilidade", async () => {
     expect(await violacoesDeAcessibilidade(ficha())).toEqual([]);
+  });
+});
+
+describe("próximo passo na demanda", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([
+    { caso: "uma OS pendente", etapa: "para_planejar", revisadas: ["90001-01"], abertas: ["90001-02"], mostra: false },
+    { caso: "todas revisadas", etapa: "para_planejar", revisadas: ["90001-01", "90001-02"], abertas: [], mostra: true },
+    { caso: "já em execução a orçar", etapa: "execucao_a_orcar", revisadas: ["90001-01", "90001-02"], abertas: [], mostra: false },
+    { caso: "nenhuma OS", etapa: "para_planejar", revisadas: [], abertas: [], mostra: false },
+    { caso: "projeto de teste fora da homologação", projeto: "demo-local", etapa: "para_planejar", revisadas: ["90001-01"], abertas: [], mostra: false },
+  ])("$caso", ({ etapa, revisadas, abertas, mostra, projeto = "dute-homolog" }) => {
+    vi.stubEnv("VITE_FIREBASE_PROJECT_ID", projeto);
+    const demanda = demandaDaOperacao("90001", {
+      customer_code: "CLIENTE_TESTE", etapa,
+      operacao: { os_revisadas: revisadas, os_em_aberto: abertas },
+    });
+    const html = ficha({
+      numero: "90001", cliente: "Cliente Teste", demanda, etapa: "para_planejar",
+      ordens: [], escopo: [], linhasComSaldo: 0, locais: [], prazo: null,
+    });
+    const pagina = JSDOM.fragment(html);
+    const texto = "Comercial: registrar execução e validar para liberar o faturamento";
+    expect(textosDaTela(html).includes("Próximo passo")).toBe(mostra);
+    expect(pagina.querySelector('a[href="/comercial/orcamento?numero=90001"]')?.textContent ?? null).toBe(mostra ? texto : null);
   });
 });
 

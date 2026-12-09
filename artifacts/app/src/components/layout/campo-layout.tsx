@@ -46,12 +46,13 @@ function AvisoDaFila() {
     return anunciar("Enviando os registros guardados");
   }, [espera.visivel, anunciar]);
   const faixa = espera.visivel ? { texto: textoDoEnvio.current, online: true } : semSinal.current ? { texto: semSinal.current, online: false } : null;
+  if (!faixa && !falhas.length) return null;
   return (
-    <>
+    <div data-aviso-da-fila="" className="pointer-events-none fixed inset-x-0 top-14 z-30 flex flex-col">
       {faixa ? (
         <p
           className={cn(
-            "flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold",
+            "pointer-events-auto flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold",
             faixa.online ? "bg-info-soft text-info-soft-foreground" : "bg-amber-soft text-amber-soft-foreground",
           )}
         >
@@ -60,7 +61,7 @@ function AvisoDaFila() {
         </p>
       ) : null}
       {falhas.map((falha) => (
-        <div key={falha.chave} role="alert" className="flex items-start gap-2 bg-destructive-soft px-4 py-2 text-sm text-destructive-soft-foreground">
+        <div key={falha.chave} role="alert" className="pointer-events-auto flex items-start gap-2 bg-destructive-soft px-4 py-2 text-sm text-destructive-soft-foreground">
           <span className="min-w-0 flex-1">
             <span className="font-semibold">{falha.rotulo}</span> · {falha.mensagem}
           </span>
@@ -69,7 +70,7 @@ function AvisoDaFila() {
           </button>
         </div>
       ))}
-    </>
+    </div>
   );
 }
 
@@ -85,7 +86,7 @@ export default function CampoLayout({ children }: { children: ReactNode }) {
 
   return (
     <FilaDoCampoProvider>
-      <div className="flex min-h-dvh flex-col bg-background">
+      <div data-interface-interna="campo" className="flex h-dvh flex-col overflow-y-auto overscroll-contain bg-background">
         <header className="sticky top-0 z-20 border-b border-border bg-card">
           <div className="mx-auto flex h-14 w-full max-w-xl items-center justify-between gap-3 px-4">
             <Link href={ROTA_CAMPO} className="flex items-center gap-2 rounded focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-foco">
@@ -96,7 +97,7 @@ export default function CampoLayout({ children }: { children: ReactNode }) {
           </div>
           <AvisoDaFila />
         </header>
-        <main className="mx-auto w-full max-w-xl flex-1 px-4 py-5">{children}</main>
+        <main className="mx-auto w-full max-w-xl flex-1 py-5 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(1.25rem+env(safe-area-inset-bottom))]">{children}</main>
       </div>
     </FilaDoCampoProvider>
   );

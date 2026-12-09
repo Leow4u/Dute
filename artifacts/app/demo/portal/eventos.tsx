@@ -42,7 +42,7 @@ export function ClienteEventos() {
   const [, navigate] = useLocation();
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
-  if (overview.isLoading || events.isLoading || !overview.data) return <ClientModuleLoading title={pick("Carregando eventos", "Loading events")} />;
+  if (overview.isLoading || events.isLoading || !overview.data) return <ClientModuleLoading titulo={pick("Eventos", "Events")} rotulo={pick("Carregando eventos…", "Loading events…")} />;
 
   const items = getInventoryItems(overview.data);
   const availableBySku = new Map<string, number>();

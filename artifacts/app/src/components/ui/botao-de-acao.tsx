@@ -21,6 +21,11 @@ export interface BotaoDeAcaoProps extends Omit<ButtonProps, "children" | "disabl
   rotulo: string;
   /** O gerúndio, com a reticência de um caractere: "Aprovando…". */
   andamento: string;
+  /**
+   * O gerúndio entra no mesmo quadro do toque, antes da espera de 300 ms.
+   * O envio do portal usa isso: em rede lenta o rótulo não pode ficar parado.
+   */
+  naHora?: boolean;
   /** "Aprovado"; sem ele, fica o rótulo. */
   sucesso?: string;
   /** "Não aprovado"; sem ele, fica o rótulo. */
@@ -220,6 +225,7 @@ const BotaoDeAcao = React.forwardRef<HTMLButtonElement, BotaoDeAcaoProps>(functi
     icone,
     rotulo,
     andamento,
+    naHora = false,
     sucesso,
     erro,
     conferir = "Conferir",
@@ -244,7 +250,7 @@ const BotaoDeAcao = React.forwardRef<HTMLButtonElement, BotaoDeAcaoProps>(functi
   const gerundio = React.useRef(andamento);
   if (estado === "andamento") gerundio.current = andamento;
   const [troca, setTroca] = React.useState<Troca>(() => ({ atual: camadaDe(estado, false, "repouso"), de: null }));
-  const atual = camadaDe(estado, espera.visivel, troca.atual);
+  const atual = camadaDe(estado, (naHora && estado === "andamento") || espera.visivel, troca.atual);
   if (atual !== troca.atual) setTroca({ atual, de: troca.atual });
 
   // A marca de quem saiu sai quando a troca acaba.
@@ -399,6 +405,7 @@ const BotaoDeAcao = React.forwardRef<HTMLButtonElement, BotaoDeAcaoProps>(functi
   return (
     <Button
       {...props}
+      feedbackDeAcao
       ref={juntarRef}
       type={type}
       variant={variant}

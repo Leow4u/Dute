@@ -75,8 +75,8 @@ describe("tabela criada na ficha do contrato", () => {
   it("na Armazenagem seleciona o contrato sem sair do faturamento", async () => {
     window.history.replaceState({}, "", "/faturamento/contratos");
     await act(async () => raiz.render(<ComercialContratosPage rotaBase="/faturamento/contratos" clienteCodigo="ITAU" />));
-    const contrato = container.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
-    expect(contrato).not.toBeNull();
+    const contrato = [...container.querySelectorAll<HTMLButtonElement>("button")].find((botao) => botao.textContent?.includes("Serviços Itaú"));
+    expect(contrato).toBeDefined();
     await act(async () => contrato!.click());
     expect(window.location.pathname).toBe("/faturamento/contratos");
     expect(window.location.search).toBe("?id=ct_itau");
@@ -87,6 +87,7 @@ describe("tabela criada na ficha do contrato", () => {
     campo("tabela-item-1-descricao", "Armazenagem");
     campo("tabela-item-1-unidade", "UN");
     campo("tabela-item-1-preco", "12,50");
+    expect(document.body.textContent).toContain("Item não orçável: o nome contém armazenagem.");
     estado.falhar = false;
     // O Salvar é o BotaoDeAcao, que ignora o segundo toque dentro de 1 s (o toque duplo): a nova tentativa vem depois.
     const voltarORelogio = depoisDoToqueDuplo();
@@ -105,18 +106,24 @@ describe("tabela criada na ficha do contrato", () => {
 
   it("grava pela callable, repete a mesma intenção após erro e mostra a tabela recebida pela leitura", async () => {
     await act(async () => raiz.render(<ComercialContratosPage />));
+    const linha = [...container.querySelectorAll<HTMLButtonElement>("button")].find((botao) => botao.textContent?.includes("Serviços Itaú"));
+    await act(async () => linha!.click());
     await clicar("Adicionar tabela");
     campo("tabela-nome", "LPU 2026");
     campo("tabela-codigo", "ITAU-26");
     campo("tabela-item-1-codigo", "3.05");
-    campo("tabela-item-1-descricao", "Transporte de cadeira");
+    campo("tabela-item-1-descricao", "Armazenagem");
+    campo("tabela-item-1-categoria", "Serviços");
+    campo("tabela-item-1-item", "Cadeira");
+    campo("tabela-item-1-servico", "Transporte");
     campo("tabela-item-1-unidade", "UN");
     campo("tabela-item-1-preco", "12,3456");
+    expect(document.body.textContent).not.toContain("Item não orçável: o nome contém armazenagem.");
     await clicar("Salvar tabela");
     expect(document.querySelector('[role="alert"]')?.textContent).toBe("A conexão caiu. Tente novamente.");
     expect(estado.chamadas[0]).toEqual({ nome: "saveContractPriceTable", dados: {
       contrato_id: "ct_itau", idempotency_key: expect.any(String), nome: "LPU 2026", codigo: "ITAU-26", variante: "Comercial",
-      vigente_de: null, vigente_ate: null, itens: [{ codigo: "3.05", descricao: "Transporte de cadeira", unidade: "UN", preco: "12.3456" }],
+      vigente_de: null, vigente_ate: null, itens: [{ codigo: "3.05", descricao: "Armazenagem", unidade: "UN", preco: "12.3456", categoria: "Serviços", item: "Cadeira", servico: "Transporte" }],
     } });
     estado.falhar = false;
     // O Salvar é o BotaoDeAcao, que ignora o segundo toque dentro de 1 s (o toque duplo): a nova tentativa vem depois.
@@ -133,6 +140,8 @@ describe("tabela criada na ficha do contrato", () => {
 
   it("no Financeiro mantém as tabelas em leitura, sem abrir uma escrita", async () => {
     await act(async () => raiz.render(<ComercialContratosPage somenteLeitura />));
+    const linha = [...container.querySelectorAll<HTMLButtonElement>("button")].find((botao) => botao.textContent?.includes("Serviços Itaú"));
+    await act(async () => linha!.click());
     expect(document.querySelector('[aria-label="Tabelas de preço"]')).not.toBeNull();
     expect(container.textContent).not.toContain("Adicionar tabela");
     expect(estado.chamadas).toEqual([]);

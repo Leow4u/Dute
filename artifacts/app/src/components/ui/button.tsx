@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
+import { animate } from "framer-motion/dom/mini";
 
 import { cn } from "@/lib/utils";
 
@@ -28,10 +29,10 @@ const buttonVariants = cva(
         link: "h-auto px-0 text-primary-texto underline-offset-4 hover:underline",
       },
       size: {
-        default: "min-h-10 px-4 py-2",
-        sm: "min-h-9 px-3 py-1.5",
+        default: "min-h-10 px-4 py-2 max-md:min-h-11",
+        sm: "min-h-9 px-3 py-1.5 max-md:min-h-11",
         lg: "min-h-11 px-5 py-2.5 text-base",
-        icon: "h-10 w-10",
+        icon: "h-10 w-10 max-md:h-11 max-md:w-11",
       },
     },
     defaultVariants: {
@@ -46,16 +47,42 @@ export interface ButtonProps
     React.ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof buttonVariants> {
   asChild?: boolean;
+  /** Retorno imediato de uma ação da equipe. Formulários já o usam ao enviar. */
+  feedbackDeAcao?: boolean;
+}
+
+function realcarAcionamento(botao: HTMLButtonElement) {
+  if (
+    botao.disabled || botao.getAttribute("aria-disabled") === "true" ||
+    !botao.ownerDocument.querySelector("[data-interface-interna]") ||
+    !window.matchMedia?.("(prefers-reduced-motion: no-preference)").matches ||
+    typeof botao.animate !== "function"
+  ) return;
+
+  // O brilho volta em 160 ms. As dimensões do alvo e o anel de foco ficam estáveis.
+  animate(botao, { filter: ["none", "brightness(0.92)", "none"] }, { duration: 0.16, ease: "easeInOut" });
 }
 
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, asChild = false, ...props }, ref) => {
+  ({ className, variant, size, asChild = false, feedbackDeAcao, onPointerDown, onClick, ...props }, ref) => {
     const Comp = asChild ? Slot : "button";
+    const comFeedback = !asChild && (feedbackDeAcao ?? props.type === "submit");
     return (
       <Comp
         className={cn(buttonVariants({ variant, size, className }))}
         ref={ref}
         {...props}
+        data-feedback-de-acao={comFeedback ? "" : undefined}
+        onPointerDown={comFeedback ? (event) => {
+          onPointerDown?.(event);
+          if (!event.defaultPrevented && event.button === 0) realcarAcionamento(event.currentTarget);
+        } : onPointerDown}
+        onClick={comFeedback ? (event) => {
+          // O clique sem ponteiro também cobre o Enter no campo do formulário
+          // e a ativação por tecnologia assistiva. O toque já respondeu ao pressionar.
+          if (!event.defaultPrevented && event.detail === 0) realcarAcionamento(event.currentTarget);
+          onClick?.(event);
+        } : onClick}
       />
     );
   },

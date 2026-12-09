@@ -7,6 +7,7 @@ import {
   classificarErroDaMedicao,
   competenciaEscolhida,
   competenciasDoContrato,
+  contratoDaMedicao,
   contratosDeMedicao,
   diaDaSemana,
   formDaLinha,
@@ -29,6 +30,7 @@ import {
   resumoPorItem,
   rotuloDaCompetencia,
   rotuloDoFrete,
+  seloDaCompetencia,
   seloDaMedicao,
   tabelaParaALinha,
   type Medicao,
@@ -46,7 +48,7 @@ import { L2, L4, LINHAS_DE_OUTUBRO, TOTAL_DE_OUTUBRO_CENTS, medicaoDoDoc } from 
  */
 
 function medicao(sobrescrever: Record<string, unknown> = {}): Medicao {
-  const lida = medicaoDoRegistro("safra_2026-10", medicaoDoDoc(sobrescrever));
+  const lida = medicaoDoRegistro("demo-horizonte_2026-10", medicaoDoDoc(sobrescrever));
   if (!lida) throw new Error("medição não foi lida");
   return lida;
 }
@@ -55,14 +57,14 @@ describe("leitura do documento", () => {
   it("lê a medição de outubro: situação, edição, total e as quatro linhas", () => {
     const lida = medicao();
     expect(lida).toMatchObject({
-      id: "safra_2026-10",
-      contrato_id: "safra",
+      id: "demo-horizonte_2026-10",
+      contrato_id: "demo-horizonte",
       competencia: "2026-10",
       status: "rascunho",
       edicao: 6,
       total_cents: TOTAL_DE_OUTUBRO_CENTS,
     });
-    expect(lida.linhas.map((linha) => linha.os)).toEqual(["OS 10031-01", "OS 10034-01", "OS 10038-01", "OS 10043-01"]);
+    expect(lida.linhas.map((linha) => linha.os)).toEqual(["OS 91001-01", "OS 91002-01", "OS 91003-01", "OS 91004-01"]);
   });
 
   it("documento sem contrato, com competência ou situação inválida fica de fora", () => {
@@ -89,7 +91,7 @@ describe("resumo por item", () => {
     ]);
     expect(grupos[1].itens).toEqual([
       { rotulo: "3/4", quantidade: "1", preco: "890,00", total_cents: 89000 },
-      { rotulo: "Truck até Jundiaí", quantidade: "1", preco: "1.350,00", total_cents: 135000 },
+      { rotulo: "Truck até o arquivo DEMO", quantidade: "1", preco: "1.350,00", total_cents: 135000 },
       { rotulo: "VUC", quantidade: "2", preco: "620,00", total_cents: 124000 },
     ]);
   });
@@ -134,11 +136,11 @@ describe("anexos dos pedidos", () => {
       anexados: 3,
       completo: false,
       itens: [
-        { linhaId: "l1", os: "OS 10031-01", nome: "OS 10031-01.pdf", referencia: "OneDrive/Safra/10031.pdf", data: "2026-09-29" },
-        { linhaId: "l2", os: "OS 10034-01", nome: "OS 10034-01.pdf", referencia: "OneDrive/Safra/10034.pdf", data: "2026-10-02" },
-        { linhaId: "l3", os: "OS 10038-01", nome: "OS 10038-01.pdf", referencia: "OneDrive/Safra/10038.pdf", data: "2026-10-08" },
+        { linhaId: "l1", os: "OS 91001-01", nome: "OS 91001-01.pdf", referencia: "exemplos/demo-horizonte/91001.pdf", data: "2026-09-29" },
+        { linhaId: "l2", os: "OS 91002-01", nome: "OS 91002-01.pdf", referencia: "exemplos/demo-horizonte/91002.pdf", data: "2026-10-02" },
+        { linhaId: "l3", os: "OS 91003-01", nome: "OS 91003-01.pdf", referencia: "exemplos/demo-horizonte/91003.pdf", data: "2026-10-08" },
       ],
-      faltando: [{ linhaId: "l4", os: "OS 10043-01" }],
+      faltando: [{ linhaId: "l4", os: "OS 91004-01" }],
     });
   });
 
@@ -149,9 +151,21 @@ describe("anexos dos pedidos", () => {
   });
 });
 
+describe("contrato da medição com e sem lg", () => {
+  const contratos = [{ id: "a" }, { id: "b" }];
+
+  it("no lg, sem id, o primeiro; abaixo do lg, nada, e um id de outro filtro não cai no vizinho", () => {
+    expect(contratoDaMedicao(contratos, null, true)?.id).toBe("a");
+    expect(contratoDaMedicao(contratos, null, false)).toBeNull();
+    expect(contratoDaMedicao(contratos, "sumiu", false)).toBeNull();
+    expect(contratoDaMedicao(contratos, "b", false)?.id).toBe("b");
+    expect(contratoDaMedicao([], "a", true)).toBeNull();
+  });
+});
+
 describe("competências do contrato", () => {
-  const rascunhoDeAgosto = medicao({ id: "safra_2026-08", competencia: "2026-08", status: "enviada", enviada_em: "2026-09-01T13:00:00.000Z", total_cents: 1694000 });
-  const setembro = medicao({ id: "safra_2026-09", competencia: "2026-09", status: "aprovada", aprovada_em: "2026-10-05T13:00:00.000Z", total_cents: 1521000 });
+  const rascunhoDeAgosto = medicao({ id: "demo-horizonte_2026-08", competencia: "2026-08", status: "enviada", enviada_em: "2026-09-01T13:00:00.000Z", total_cents: 1694000 });
+  const setembro = medicao({ id: "demo-horizonte_2026-09", competencia: "2026-09", status: "aprovada", aprovada_em: "2026-10-05T13:00:00.000Z", total_cents: 1521000 });
   const outubro = medicao();
 
   it("existentes em ordem, com situação e resumo (Enviada 01/09 · R$ 16.940,00)", () => {
@@ -209,6 +223,9 @@ describe("selo e dia da semana", () => {
     expect(seloDaMedicao("aprovada")).toEqual({ rotulo: "Aprovada", tom: "ok" });
     expect(seloDaMedicao("contestada")).toEqual({ rotulo: "Contestada", tom: "critico" });
     expect(seloDaMedicao("nao_aberta")).toEqual({ rotulo: "Não aberta", tom: "neutro" });
+    expect(seloDaCompetencia("nao_aberta", "2026-09", "2026-10-21")).toEqual({ rotulo: "Atrasada", tom: "critico" });
+    expect(seloDaCompetencia("nao_aberta", "2026-10", "2026-10-21")).toEqual({ rotulo: "Não aberta", tom: "neutro" });
+    expect(seloDaCompetencia("rascunho", "2026-09", "2026-10-21").rotulo).toBe("Rascunho");
   });
 
   it("frete: data e dia da semana (01/10 · qui)", () => {
@@ -260,10 +277,10 @@ describe("chamadas das callables", () => {
   const lida = medicao();
 
   it("abrir a medição do mês: contrato e competência, com a chave", () => {
-    expect(payloadCriar("safra", "2026-10", "chave-1")).toEqual({
+    expect(payloadCriar("demo-horizonte", "2026-10", "chave-1")).toEqual({
       action: "create",
       request_id: "chave-1",
-      contrato_id: "safra",
+      contrato_id: "demo-horizonte",
       competencia: "2026-10",
     });
   });
@@ -272,24 +289,24 @@ describe("chamadas das callables", () => {
     expect(payloadAvancar(lida, "send", "c2")).toEqual({
       action: "send",
       request_id: "c2",
-      medicao_id: "safra_2026-10",
+      medicao_id: "demo-horizonte_2026-10",
       expected_status: "rascunho",
       expected_edicao: 6,
     });
     const enviada = medicao({ status: "enviada" });
-    expect(payloadAvancar(enviada, "approve", "c3", { link: " https://mail/aprovou ", em: "2026-10-22T09:00-03:00" })).toEqual({
+    expect(payloadAvancar(enviada, "approve", "c3", { link: " https://example.invalid/medicao/aprovada ", em: "2026-10-22T09:00-03:00" })).toEqual({
       action: "approve",
       request_id: "c3",
-      medicao_id: "safra_2026-10",
+      medicao_id: "demo-horizonte_2026-10",
       expected_status: "enviada",
       expected_edicao: 6,
-      link: "https://mail/aprovou",
+      link: "https://example.invalid/medicao/aprovada",
       em: "2026-10-22T09:00-03:00",
     });
     expect(payloadAvancar(enviada, "approve", "c3b", {})).toEqual({
       action: "approve",
       request_id: "c3b",
-      medicao_id: "safra_2026-10",
+      medicao_id: "demo-horizonte_2026-10",
       expected_status: "enviada",
       expected_edicao: 6,
     });
@@ -301,7 +318,7 @@ describe("chamadas das callables", () => {
     expect(payloadRetirarLinha(lida, "l4", "c6")).toEqual({
       action: "remove_line",
       request_id: "c6",
-      medicao_id: "safra_2026-10",
+      medicao_id: "demo-horizonte_2026-10",
       expected_edicao: 6,
       linha_id: "l4",
     });
@@ -310,21 +327,21 @@ describe("chamadas das callables", () => {
   it("aplicar a tarifa: a mesma linha com o item trocado pelo da tabela, só a quantidade", () => {
     const linha = lida.linhas[1];
     const payload = payloadAplicarTarifa(lida, linha, "ajud-util", "c7") as { linha: { itens: Record<string, unknown>[] } };
-    expect(payload).toMatchObject({ action: "upsert_line", request_id: "c7", medicao_id: "safra_2026-10", expected_edicao: 6 });
+    expect(payload).toMatchObject({ action: "upsert_line", request_id: "c7", medicao_id: "demo-horizonte_2026-10", expected_edicao: 6 });
     expect(payload.linha.itens).toEqual([
       { lpu_item_id: "tres-quartos", quantidade: "1", origem: "tabela" },
       { lpu_item_id: "ajud-sab", quantidade: "3", origem: "tabela" },
     ]);
-    expect(payload.linha).toMatchObject({ id: "l2", os: "OS 10034-01", dia_tipo: "sabado", janela: "diurna" });
+    expect(payload.linha).toMatchObject({ id: "l2", os: "OS 91002-01", dia_tipo: "sabado", janela: "diurna" });
   });
 
   it("anexar: a mesma linha, com o anexo (nome e referência)", () => {
     const linha = lida.linhas[3];
-    const payload = payloadAnexar(lida, linha, { nome: " OS 10043-01.pdf ", referencia: " OneDrive/Safra/10043.pdf " }, "c8") as {
+    const payload = payloadAnexar(lida, linha, { nome: " OS 91004-01.pdf ", referencia: " exemplos/demo-horizonte/91004.pdf " }, "c8") as {
       linha: Record<string, unknown>;
     };
-    expect(payload.linha.anexo).toEqual({ nome: "OS 10043-01.pdf", referencia: "OneDrive/Safra/10043.pdf" });
-    expect(payload.linha).toMatchObject({ id: "l4", os: "OS 10043-01", itens: [{ lpu_item_id: "vuc", quantidade: "1", origem: "tabela" }, { lpu_item_id: "ajud-dom", quantidade: "2", origem: "tabela" }] });
+    expect(payload.linha.anexo).toEqual({ nome: "OS 91004-01.pdf", referencia: "exemplos/demo-horizonte/91004.pdf" });
+    expect(payload.linha).toMatchObject({ id: "l4", os: "OS 91004-01", itens: [{ lpu_item_id: "vuc", quantidade: "1", origem: "tabela" }, { lpu_item_id: "ajud-dom", quantidade: "2", origem: "tabela" }] });
   });
 });
 
@@ -340,25 +357,25 @@ describe("formulário da linha", () => {
 
   it("linha gravada volta ao formulário com os itens, e o salvar leva só o que o servidor aceita", () => {
     const form = formDaLinha(lida.linhas[2], "chave");
-    expect(form).toMatchObject({ id: "l3", os: "OS 10038-01", diaTipo: "domingo_feriado" });
+    expect(form).toMatchObject({ id: "l3", os: "OS 91003-01", diaTipo: "domingo_feriado" });
     expect(form.itens.map((item) => [item.origem, item.lpuItemId, item.quantidade, item.preco, item.descricao])).toEqual([
-      ["avulso", null, "1", "1.350,00", "Truck até Jundiaí"],
+      ["avulso", null, "1", "1.350,00", "Truck até o arquivo DEMO"],
       ["tabela", "ajud-dom", "4", "", ""],
     ]);
     expect(problemasDaLinha(form, "2026-10", "2026-10-21")).toEqual([]);
     const payload = payloadSalvarLinha(lida, form, "c9") as { linha: Record<string, unknown> };
-    expect(payload).toMatchObject({ action: "upsert_line", expected_edicao: 6, medicao_id: "safra_2026-10", request_id: "c9" });
+    expect(payload).toMatchObject({ action: "upsert_line", expected_edicao: 6, medicao_id: "demo-horizonte_2026-10", request_id: "c9" });
     expect(payload.linha).toMatchObject({
       id: "l3",
-      os: "OS 10038-01",
+      os: "OS 91003-01",
       solicitada_em: "2026-10-08",
       executada_em: "2026-10-12",
       dia_tipo: "domingo_feriado",
       janela: "diurna",
-      anexo: { nome: "OS 10038-01.pdf", referencia: "OneDrive/Safra/10038.pdf" },
+      anexo: { nome: "OS 91003-01.pdf", referencia: "exemplos/demo-horizonte/91003.pdf" },
     });
     expect(payload.linha.itens).toEqual([
-      { lpu_item_id: null, quantidade: "1", origem: "avulso", preco: "1350.00", motivo: "Rota fora da LPU", descricao: "Truck até Jundiaí" },
+      { lpu_item_id: null, quantidade: "1", origem: "avulso", preco: "1350.00", motivo: "Rota fora da LPU", descricao: "Truck até o arquivo DEMO" },
       { lpu_item_id: "ajud-dom", quantidade: "4", origem: "tabela" },
     ]);
   });
@@ -428,16 +445,16 @@ describe("tabela para escolher os itens da linha", () => {
 
 describe("erro da callable", () => {
   it("medição que mudou ou sumiu recarrega; as outras recusas só mostram a mensagem", () => {
-    const mudou = Object.assign(new Error("A medição safra_2026-10 mudou: está em rascunho, na edição 7. Abra de novo."), { codigo: "failed-precondition" });
+    const mudou = Object.assign(new Error("A medição demo-horizonte_2026-10 mudou: está em rascunho, na edição 7. Abra de novo."), { codigo: "failed-precondition" });
     expect(classificarErroDaMedicao(mudou)).toEqual({ mensagem: mudou.message, recarregar: true });
-    const edicao = Object.assign(new Error("A medição safra_2026-10 mudou desde que foi aberta (edição 7, não 6). Abra de novo para não perder a mudança."), { codigo: "failed-precondition" });
+    const edicao = Object.assign(new Error("A medição demo-horizonte_2026-10 mudou desde que foi aberta (edição 7, não 6). Abra de novo para não perder a mudança."), { codigo: "failed-precondition" });
     expect(classificarErroDaMedicao(edicao).recarregar).toBe(true);
     const situacao = Object.assign(new Error("A medição está enviada ao cliente: só dá para enviar ao cliente com ela em rascunho."), { codigo: "failed-precondition" });
     expect(classificarErroDaMedicao(situacao).recarregar).toBe(true);
-    const sumiu = Object.assign(new Error("Medição safra_2026-10 não encontrada."), { codigo: "not-found" });
+    const sumiu = Object.assign(new Error("Medição demo-horizonte_2026-10 não encontrada."), { codigo: "not-found" });
     expect(classificarErroDaMedicao(sumiu).recarregar).toBe(true);
-    const recusa = Object.assign(new Error("OS 10031-01: data inválida."), { codigo: "invalid-argument" });
-    expect(classificarErroDaMedicao(recusa)).toEqual({ mensagem: "OS 10031-01: data inválida.", recarregar: false });
+    const recusa = Object.assign(new Error("OS 91001-01: data inválida."), { codigo: "invalid-argument" });
+    expect(classificarErroDaMedicao(recusa)).toEqual({ mensagem: "OS 91001-01: data inválida.", recarregar: false });
     const preco = Object.assign(new Error("O preço de 2 linhas mudou desde a última gravação (tabela do contrato carregada depois). Grave a medição de novo e confira antes de enviar."), { codigo: "failed-precondition" });
     expect(classificarErroDaMedicao(preco).recarregar).toBe(false);
   });
@@ -445,68 +462,68 @@ describe("erro da callable", () => {
 
 describe("contratos por medição mensal", () => {
   const base = {
-    customer_code: "BANCO-SAFRA",
+    customer_code: "DEMO-BANCO-HORIZONTE",
     nome: "LPU de transporte",
     vigente_de: "2025-05-12",
     vigente_ate: null,
     regime_padrao: "medicao_mensal",
     regimes: [],
   };
-  const SAFRA = contratoDoRegistro("safra", base)!;
-  const ITAU = contratoDoRegistro("itau", { ...base, customer_code: "ITAU", nome: "Mudanças", regime_padrao: "por_demanda" })!;
+  const HORIZONTE = contratoDoRegistro("demo-horizonte", base)!;
+  const AURORA = contratoDoRegistro("demo-aurora", { ...base, customer_code: "DEMO-BANCO-AURORA", nome: "Mudanças", regime_padrao: "por_demanda" })!;
   const MISTO = contratoDoRegistro("misto", { ...base, customer_code: "MISTO", nome: "Misto", regime_padrao: "por_demanda", regimes: [{ servico: "Equipe fixa", regime: "medicao_mensal" }] })!;
-  const ENCERRADO = contratoDoRegistro("velho", { ...base, customer_code: "VELHO", status: "encerrado" })!;
+  const ENCERRADO = contratoDoRegistro("antigo", { ...base, customer_code: "VELHO", status: "encerrado" })!;
 
   it("só os que cobram por medição mensal (no padrão ou num serviço), vigentes primeiro", () => {
-    expect(contratosDeMedicao([ITAU, ENCERRADO, MISTO, SAFRA]).map((contrato) => contrato.id)).toEqual(["misto", "safra", "velho"]);
+    expect(contratosDeMedicao([AURORA, ENCERRADO, MISTO, HORIZONTE]).map((contrato) => contrato.id)).toEqual(["demo-horizonte", "misto", "antigo"]);
   });
 });
 
 describe("alerta da virada do mês", () => {
-  const SAFRA = {
-    id: "safra",
-    customer_code: "BANCO-SAFRA",
+  const HORIZONTE = {
+    id: "demo-horizonte",
+    customer_code: "DEMO-BANCO-HORIZONTE",
     status: "vigente",
     regime_padrao: "medicao_mensal",
     regimes: [],
     vigente_de: "2025-05-12",
     vigente_ate: null,
   };
-  const rascunhoDeSetembro = { id: "safra_2026-09", contrato_id: "safra", customer_code: "BANCO-SAFRA", competencia: "2026-09", status: "rascunho" };
+  const rascunhoDeSetembro = { id: "demo-horizonte_2026-09", contrato_id: "demo-horizonte", customer_code: "DEMO-BANCO-HORIZONTE", competencia: "2026-09", status: "rascunho" };
 
   it("antes da virada do mês, nada: o mês corrente em rascunho e o anterior já aprovado", () => {
-    const outubro = { ...rascunhoDeSetembro, id: "safra_2026-10", competencia: "2026-10" };
+    const outubro = { ...rascunhoDeSetembro, id: "demo-horizonte_2026-10", competencia: "2026-10" };
     const setembro = { ...rascunhoDeSetembro, status: "aprovada" };
-    expect(alertaMedicaoNaoEnviada("2026-10-31", [outubro, setembro], [SAFRA])).toEqual([]);
+    expect(alertaMedicaoNaoEnviada("2026-10-31", [outubro, setembro], [HORIZONTE])).toEqual([]);
   });
 
   it("no primeiro dia do mês seguinte, a medição do mês que passou em rascunho alerta (atraso 0) e depois conta os dias", () => {
-    expect(alertaMedicaoNaoEnviada("2026-10-01", [rascunhoDeSetembro], [SAFRA])).toEqual([
+    expect(alertaMedicaoNaoEnviada("2026-10-01", [rascunhoDeSetembro], [HORIZONTE])).toEqual([
       {
-        medicao_id: "safra_2026-09",
-        contrato_id: "safra",
-        customer_code: "BANCO-SAFRA",
+        medicao_id: "demo-horizonte_2026-09",
+        contrato_id: "demo-horizonte",
+        customer_code: "DEMO-BANCO-HORIZONTE",
         competencia: "2026-09",
         situacao: "rascunho",
         envio_ate: "2026-10-01",
         dias_de_atraso: 0,
       },
     ]);
-    expect(alertaMedicaoNaoEnviada("2026-10-04", [rascunhoDeSetembro], [SAFRA])[0].dias_de_atraso).toBe(3);
+    expect(alertaMedicaoNaoEnviada("2026-10-04", [rascunhoDeSetembro], [HORIZONTE])[0].dias_de_atraso).toBe(3);
   });
 
   it("enviada, aprovada ou contestada não alerta", () => {
     for (const status of ["enviada", "aprovada", "contestada"]) {
-      expect(alertaMedicaoNaoEnviada("2026-10-04", [{ ...rascunhoDeSetembro, status }], [SAFRA]), status).toEqual([]);
+      expect(alertaMedicaoNaoEnviada("2026-10-04", [{ ...rascunhoDeSetembro, status }], [HORIZONTE]), status).toEqual([]);
     }
   });
 
   it("contrato por medição mensal sem a medição do mês que passou: não aberta", () => {
-    expect(alertaMedicaoNaoEnviada("2026-10-02", [], [SAFRA])).toEqual([
+    expect(alertaMedicaoNaoEnviada("2026-10-02", [], [HORIZONTE])).toEqual([
       {
-        medicao_id: "safra_2026-09",
-        contrato_id: "safra",
-        customer_code: "BANCO-SAFRA",
+        medicao_id: "demo-horizonte_2026-09",
+        contrato_id: "demo-horizonte",
+        customer_code: "DEMO-BANCO-HORIZONTE",
         competencia: "2026-09",
         situacao: "nao_aberta",
         envio_ate: "2026-10-01",
@@ -516,14 +533,14 @@ describe("alerta da virada do mês", () => {
   });
 
   it("contrato de outro regime, encerrado ou fora da vigência não alerta", () => {
-    expect(alertaMedicaoNaoEnviada("2026-10-02", [], [{ ...SAFRA, regime_padrao: "por_demanda" }])).toEqual([]);
-    expect(alertaMedicaoNaoEnviada("2026-10-02", [], [{ ...SAFRA, status: "encerrado" }])).toEqual([]);
-    expect(alertaMedicaoNaoEnviada("2026-10-02", [], [{ ...SAFRA, vigente_de: "2026-10-01" }])).toEqual([]);
+    expect(alertaMedicaoNaoEnviada("2026-10-02", [], [{ ...HORIZONTE, regime_padrao: "por_demanda" }])).toEqual([]);
+    expect(alertaMedicaoNaoEnviada("2026-10-02", [], [{ ...HORIZONTE, status: "encerrado" }])).toEqual([]);
+    expect(alertaMedicaoNaoEnviada("2026-10-02", [], [{ ...HORIZONTE, vigente_de: "2026-10-01" }])).toEqual([]);
   });
 
   it("a prorrogação reescreve a vigência: o mês do período anterior ainda alerta", () => {
     const prorrogado = {
-      ...SAFRA,
+      ...HORIZONTE,
       vigente_de: "2026-10-01",
       vigente_ate: "2027-09-30",
       vigencias_anteriores: periodosDosAditivos([{ vigencia_anterior: { de: "2025-10-01", ate: "2026-09-30" } }]),
@@ -532,8 +549,8 @@ describe("alerta da virada do mês", () => {
   });
 
   it("medição de mês bem anterior em rascunho alerta com o atraso dela; o contrato sem medição só alerta o mês que passou", () => {
-    const velha = { ...rascunhoDeSetembro, id: "safra_2026-07", competencia: "2026-07" };
-    const alertas = alertaMedicaoNaoEnviada("2026-10-04", [velha], [SAFRA]);
+    const velha = { ...rascunhoDeSetembro, id: "demo-horizonte_2026-07", competencia: "2026-07" };
+    const alertas = alertaMedicaoNaoEnviada("2026-10-04", [velha], [HORIZONTE]);
     expect(alertas.map((alerta) => [alerta.competencia, alerta.situacao, alerta.dias_de_atraso])).toEqual([
       ["2026-07", "rascunho", 64],
       ["2026-09", "nao_aberta", 3],
@@ -543,8 +560,8 @@ describe("alerta da virada do mês", () => {
 
 describe("alerta: o app e o servidor alertam o mesmo", () => {
   const contrato = {
-    id: "safra",
-    customer_code: "BANCO-SAFRA",
+    id: "demo-horizonte",
+    customer_code: "DEMO-BANCO-HORIZONTE",
     status: "vigente",
     regime_padrao: "medicao_mensal",
     regimes: [],
@@ -552,9 +569,9 @@ describe("alerta: o app e o servidor alertam o mesmo", () => {
     vigente_ate: null,
   };
   const medicoes = [
-    { id: "safra_2026-07", contrato_id: "safra", customer_code: "BANCO-SAFRA", competencia: "2026-07", status: "rascunho" },
-    { id: "safra_2026-08", contrato_id: "safra", customer_code: "BANCO-SAFRA", competencia: "2026-08", status: "enviada" },
-    { id: "itau_2026-09", contrato_id: "itau", customer_code: "ITAU", competencia: "2026-09", status: "rascunho" },
+    { id: "demo-horizonte_2026-07", contrato_id: "demo-horizonte", customer_code: "DEMO-BANCO-HORIZONTE", competencia: "2026-07", status: "rascunho" },
+    { id: "demo-horizonte_2026-08", contrato_id: "demo-horizonte", customer_code: "DEMO-BANCO-HORIZONTE", competencia: "2026-08", status: "enviada" },
+    { id: "demo-aurora_2026-09", contrato_id: "demo-aurora", customer_code: "DEMO-BANCO-AURORA", competencia: "2026-09", status: "rascunho" },
   ];
   const cenarios: Array<[string, typeof medicoes, Array<typeof contrato & Record<string, unknown>>]> = [
     ["2026-09-30", medicoes, [contrato]],

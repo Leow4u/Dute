@@ -1,3 +1,4 @@
+import { inAgentStock } from "./agent-dute.js";
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
 
 /**
@@ -16,13 +17,13 @@ const MAX_SUMMARY = 2000;
 export type SummaryMessage = { role: "user" | "assistant"; content: string; created_at: string };
 export type Summarizer = (previous: string, messages: SummaryMessage[]) => Promise<string>;
 
-type Scope = { conversationId: string; customerCode: string; userId: string };
+type Scope = { conversationId: string; customerCode: string; userId: string; stockId?: string };
 
 /** Resumo atual da conversa, se houver (texto já limitado). */
 export async function conversationSummary(db: Firestore, input: Scope) {
   const snapshot = await db.collection("agent_conversations").doc(input.conversationId).get();
   const data = snapshot.data();
-  if (!data || data.user_id !== input.userId || data.customer_code !== input.customerCode) return "";
+  if (!data || data.user_id !== input.userId || data.customer_code !== input.customerCode || !inAgentStock(data, input.stockId)) return "";
   return typeof data.summary === "string" ? data.summary.slice(0, MAX_SUMMARY) : "";
 }
 
@@ -33,7 +34,7 @@ export async function conversationSummary(db: Firestore, input: Scope) {
 export async function refreshConversationSummary(db: Firestore, input: Scope, summarize: Summarizer) {
   const conversationRef = db.collection("agent_conversations").doc(input.conversationId);
   const conversation = (await conversationRef.get()).data();
-  if (!conversation || conversation.user_id !== input.userId || conversation.customer_code !== input.customerCode) return false;
+  if (!conversation || conversation.user_id !== input.userId || conversation.customer_code !== input.customerCode || !inAgentStock(conversation, input.stockId)) return false;
 
   const snapshot = await db
     .collection("agent_messages")
@@ -43,7 +44,7 @@ export async function refreshConversationSummary(db: Firestore, input: Scope, su
     .orderBy("created_at_iso", "desc")
     .limit(MAX_MESSAGES)
     .get();
-  const messages: SummaryMessage[] = snapshot.docs
+  const messages: SummaryMessage[] = snapshot.docs.filter(doc => inAgentStock(doc.data(), input.stockId))
     .map((doc) => {
       const data = doc.data();
       return {

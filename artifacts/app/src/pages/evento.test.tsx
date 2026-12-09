@@ -76,7 +76,8 @@ vi.mock("firebase/storage", () => ({
   ref: (_storage: unknown, caminho: string) => ({ fullPath: caminho }),
   getDownloadURL: estado.url,
 }));
-vi.mock("@/lib/envio-de-fotos", () => ({ compactarFoto: estado.compactar, enviarComProgresso: estado.enviar }));
+vi.mock("@/lib/foto-interna", () => ({ prepararFotoInterna: estado.compactar }));
+vi.mock("@/lib/envio-de-fotos", () => ({ enviarComProgresso: estado.enviar }));
 vi.mock("@/lib/wms/eventos", () => ({
   registrarMomento: estado.registrar,
   salvarEdicao: estado.salvarEdicao,
@@ -541,6 +542,16 @@ describe("a ficha da edição pela página", () => {
     expect(entrada).toEqual({ edition_id: NECTON_NO_EVENTO.id, arquivo: caminho.split("/").at(-1), nome: "Lista de produtos.xlsx", idempotency_key: expect.any(String) });
     expect(semUndefined(entrada)).toBe(true);
     expect(estado.toast).toHaveBeenLastCalledWith(expect.objectContaining({ title: "Documento anexado." }));
+  });
+
+  it("recusa o documento que ultrapassa 10 MiB após remover os metadados", async () => {
+    await montar(NECTON_NO_EVENTO);
+    estado.compactar.mockResolvedValueOnce(new File([new Uint8Array(10 * 1024 * 1024 + 1)], "teste.png", { type: "image/png" }));
+    await escolher("Anexar", [new File(["foto de teste"], "teste.png", { type: "image/png" })]);
+    expect(estado.enviar).not.toHaveBeenCalled();
+    expect(estado.anexarDocumento).not.toHaveBeenCalled();
+    expect(estado.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Documento não anexado", description: "O documento passa de 10 MB." }));
+    expect(botaoPeloRotulo(container, "Tentar de novo")).toBeUndefined();
   });
 
   it("'Editar' de 'Onde' manda salvarEdicao com id, expected_edicao, customer_code e patch.onde (local, endereço, contato e telefone), sem campo undefined", async () => {

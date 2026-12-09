@@ -1,4 +1,8 @@
+import { diaIsoValido, erroQuantidadeDeEnvio, hojeNoPortal, quantidadeDeEnvioValida } from "@workspace/dominio";
+import { problemaDaData } from "@/lib/portal/data-do-campo";
+import { CampoData } from "@/components/portal/campo-data";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { useLocation, useSearch } from "wouter";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ClipboardPaste, FileText, Paperclip, Plus, RotateCw, Sparkles, X } from "lucide-react";
@@ -16,7 +20,7 @@ import {
   SHIPMENT_STEPS,
   invoiceDraft,
   pendingCodeItem,
-  shipmentLineProblem,
+  shipmentNameProblem,
   fillIfEmpty,
   parsePastedItems,
   quantidadeEscrita,
@@ -27,9 +31,10 @@ import {
   type InvoiceReading,
   type ShipmentView,
 } from "@/lib/shipments";
-import { takeDraft, type ShipmentDraft } from "@/lib/agent-draft";
+import { draftScope, takeDraft, type ShipmentDraft } from "@/lib/agent-draft";
 import { envioDoPedido, type EnvioDoPedido } from "@/lib/client-cart";
 import { ATTACHMENT_LIMIT_HINT, isAcceptedAttachment, prepareAttachment, uploadAttachment } from "@/lib/shipment-files";
+import { usePortalStock, type PortalStock } from "@/lib/portal/stock-context";
 import { cn } from "@/lib/utils";
 
 import { ConfirmacaoNaLinha } from "./confirmacao-na-linha";
@@ -37,6 +42,7 @@ import {
   ClientDataBoundary,
   clientOverviewQueryKey,
   createClientRequest,
+  fetchJson,
   firstText,
   getInventoryItems,
   getRequests,
@@ -58,21 +64,32 @@ import {
 const integer = new Intl.NumberFormat("pt-BR");
 
 export function ClienteEnvios() {
+  const { stock, loading, error } = usePortalStock();
+  if (!stock) return (
+    <Page title="Envios para a Dutelog" subtitle={loading ? "Consultando os estoques liberados…" : error?.message || "Nenhum estoque liberado. Fale com o responsável pelo seu acesso."} action={null}>
+      {null}
+    </Page>
+  );
+  return <EnviosDoEstoque key={stock.id} stock={stock} />;
+}
+
+function EnviosDoEstoque({ stock }: { stock: PortalStock }) {
+  const { accessKey } = usePortalStock();
   const [, navigate] = useLocation();
   const wantsDraft = new URLSearchParams(useSearch()).get("rascunho") === "1";
   // Rascunho do Agent Dute: abre o aviso já preenchido; quem envia é a pessoa.
-  const [initial] = useState(() => (wantsDraft ? takeDraft("envio") : null));
+  const [initial] = useState(() => (wantsDraft ? takeDraft("envio", undefined, draftScope(accessKey, stock.id)) : null));
   const [creating, setCreating] = useState(Boolean(initial));
   useEffect(() => {
     if (wantsDraft) navigate("/portal/recebimentos", { replace: true });
   }, [wantsDraft, navigate]);
   return (
-    <ClientDataBoundary titulo={creating ? "Avisar um envio" : "Envios para a Dutelog"} largura="max-w-6xl">
+    <ClientDataBoundary stockId={stock.id} titulo={creating ? "Avisar um envio" : "Envios para a Dutelog"}>
       {(overview) =>
         creating ? (
-          <ShipmentForm overview={overview} initial={initial} onClose={() => setCreating(false)} />
+          <ShipmentForm stock={stock} overview={overview} initial={initial} onClose={() => setCreating(false)} />
         ) : (
-          <ShipmentList overview={overview} onCreate={() => setCreating(true)} />
+          <ShipmentList stock={stock} overview={overview} onCreate={() => setCreating(true)} />
         )
       }
     </ClientDataBoundary>
@@ -82,7 +99,7 @@ export function ClienteEnvios() {
 function Page({ title, subtitle, action, children }: { title: string; subtitle: string; action: ReactNode; children: ReactNode }) {
   return (
     <main className="h-full min-h-0 w-full overflow-y-auto px-4 py-5 sm:px-6 lg:px-8">
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 pb-8">
+      <div className="mx-auto flex w-full flex-col gap-4 pb-8">
         <PageHeader title={title} description={subtitle} actions={action} />
         {children}
       </div>
@@ -92,12 +109,12 @@ function Page({ title, subtitle, action, children }: { title: string; subtitle: 
 
 // ------------------------------------------------------------------ lista
 
-function ShipmentList({ overview, onCreate }: { overview: ClientOverview; onCreate: () => void }) {
+function ShipmentList({ stock, overview, onCreate }: { stock: PortalStock; overview: ClientOverview; onCreate: () => void }) {
   const { onTheWay, history } = splitShipments(getRequests(overview) as Record<string, unknown>[]);
   return (
     <Page
       title="Envios para a Dutelog"
-      subtitle="Mercadoria que o seu fornecedor vai entregar no armazém da Dutelog. Avise para a equipe se programar."
+      subtitle={`Estoque de destino: ${stock.name}`}
       action={
         <Button type="button" className="rounded-xl" onClick={onCreate}>
           <Plus className="h-4 w-4" />
@@ -168,17 +185,11 @@ function OnTheWayCard({ view }: { view: ShipmentView }) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const cancel = useMutation({
-    mutationFn: async () => {
-      const response = await fetch(`/api/client/shipments/${encodeURIComponent(view.id)}/cancel`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: "{}",
-      });
-      if (!response.ok) {
-        const payload = (await response.json().catch(() => null)) as { message?: string } | null;
-        throw new Error(payload?.message || "Não foi possível cancelar o aviso.");
-      }
-    },
+    mutationFn: () => fetchJson(`/api/client/shipments/${encodeURIComponent(view.id)}/cancel`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    }),
     onSuccess: () => {
       setConfirming(false);
       toast({ title: "Aviso cancelado", description: "A Dutelog não vai mais esperar este envio." });
@@ -296,17 +307,19 @@ function catalogIndex(items: InventoryItem[]) {
   return byCode;
 }
 
-function ShipmentForm({ overview, initial, onClose }: { overview: ClientOverview; initial?: ShipmentDraft | null; onClose: () => void }) {
+function ShipmentForm({ stock, overview, initial, onClose }: { stock: PortalStock; overview: ClientOverview; initial?: ShipmentDraft | null; onClose: () => void }) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [supplier, setSupplier] = useState(initial?.fornecedor ?? "");
   const [invoice, setInvoice] = useState(initial?.nota_fiscal ?? "");
   const [arrival, setArrival] = useState(initial?.chegada ?? "");
   const [notes, setNotes] = useState(initial?.observacoes ?? "");
+  const [tentouEnviar, setTentouEnviar] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
+  const [anexosDoCartao, setAnexosDoCartao] = useState(initial?.anexos ?? []);
   const [lines, setLines] = useState<Line[]>(() =>
     initial?.linhas.length
-      ? initial.linhas.map((line) => ({ ...newLine(line.codigo ?? "", quantidadeParaEscrever(line.quantidade)), name: line.nome ?? "" }))
+      ? initial.linhas.map((line) => ({ ...newLine(line.codigo ?? "", line.quantidadeDigitada ?? quantidadeParaEscrever(line.quantidade)), name: line.nome ?? "" }))
       : [newLine()],
   );
   const [pasting, setPasting] = useState(false);
@@ -342,7 +355,7 @@ function ShipmentForm({ overview, initial, onClose }: { overview: ClientOverview
     return { line, match, quantity: quantidadeEscrita(line.quantity) || 0 };
   });
   const filled = resolved.filter(({ line }) => line.code.trim() || line.name.trim() || line.quantity.trim());
-  const pieces = filled.reduce((sum, entry) => sum + Math.max(0, entry.quantity), 0);
+  const pieces = filled.reduce((sum, entry) => sum + (quantidadeDeEnvioValida(entry.quantity) ? entry.quantity : 0), 0);
   const newProducts = filled.filter((entry) => entry.line.code.trim() && !entry.match).length;
   const pendingCodes = filled.filter((entry) => !entry.line.code.trim() && !entry.match).length;
   const codes = filled.map(({ line, match }) => normalized(match ? inventoryItemClientCode(match) : line.code)).filter(Boolean);
@@ -352,24 +365,18 @@ function ShipmentForm({ overview, initial, onClose }: { overview: ClientOverview
     setLines((current) => current.map((line) => (line.id === id ? { ...line, ...patch } : line)));
   }
 
-  function problem() {
-    if (!supplier.trim()) return "Informe o fornecedor.";
-    if (!filled.length) return "Adicione ao menos um item.";
-    for (const [index, { line, match, quantity }] of filled.entries()) {
-      const issue = shipmentLineProblem(index, { code: line.code, name: line.name, quantity, inStock: Boolean(match) });
-      if (issue) return issue;
-    }
-    if (duplicates.size) return "Há códigos repetidos. Junte as quantidades numa linha só.";
-    return null;
+  const vazio = !supplier.trim() && !invoice.trim() && !arrival && !notes.trim() && !filled.length && !files.length && !anexosDoCartao.length;
+  function linhaInvalida({ line, match, quantity }: (typeof filled)[number]) {
+    return Boolean(shipmentNameProblem(line.code, line.name, Boolean(match))) || !quantidadeDeEnvioValida(quantity);
   }
 
   const send = useMutation({
     mutationFn: async () => {
       if (!customerCode) throw new Error("Conta do cliente não identificada.");
-      const attachments: ClientRequestAttachment[] = [];
+      const attachments: ClientRequestAttachment[] = [...anexosDoCartao];
       for (const [index, file] of files.entries()) {
         setProgress(`Enviando anexo ${index + 1} de ${files.length}…`);
-        const attachment = uploaded.current.get(file) ?? (await uploadAttachment(file, draftId));
+        const attachment = uploaded.current.get(file) ?? (await uploadAttachment(file, draftId, stock.id));
         uploaded.current.set(file, attachment);
         attachments.push(attachment);
       }
@@ -378,6 +385,7 @@ function ShipmentForm({ overview, initial, onClose }: { overview: ClientOverview
         // O aviso que saiu de um cartão do Agent Dute vai ligado a ele: uma vez só por mensagem.
         ...(initial?.mensagem ? { agent_message_id: initial.mensagem } : {}),
         type: "recebimento",
+        stock_id: stock.id,
         priority: "normal",
         title: `Envio de ${supplier.trim()}`,
         description: notes.trim() || "Envio de fornecedor avisado pelo cliente.",
@@ -419,21 +427,26 @@ function ShipmentForm({ overview, initial, onClose }: { overview: ClientOverview
     },
   });
 
+  const [indo, setIndo] = useState(false);
   function submit() {
     // A nota em leitura ainda vai preencher o aviso, e o arquivo dela ainda sobe: o aviso espera (parte 13f).
-    if (send.isPending || reading || preparing) return;
-    const issue = problem();
-    if (issue) {
-      toast({ title: "Falta pouco", description: issue, variant: "destructive" });
+    if (send.isPending || indo || reading || preparing) return;
+    setTentouEnviar(true);
+    if (!supplier.trim() || problemaDaData(arrival, hojeNoPortal()) || !filled.length || filled.some(linhaInvalida) || duplicates.size) {
+      const campo = document.querySelector<HTMLElement>('#aviso-fornecedor[aria-invalid="true"], #aviso-chegada[aria-invalid="true"], [data-linha-do-aviso] input[aria-invalid="true"]');
+      campo?.focus();
+      campo?.scrollIntoView?.({ block: "center" });
       return;
     }
-    send.mutate();
+    flushSync(() => setIndo(true));
+    send.mutate(undefined, { onSettled: () => setIndo(false) });
   }
 
   async function addFiles(list: FileList | null) {
     // O arquivo solto durante o envio, a leitura ou o preparo espera: ele entraria no meio deles (parte 13f).
     if (!list || send.isPending || reading || preparing) return;
-    const chosen = [...list].filter(isAcceptedAttachment);
+    const restantes = Math.max(0, 8 - anexosDoCartao.length - files.length);
+    const chosen = [...list].filter(isAcceptedAttachment).slice(0, restantes);
     let left = list.length - chosen.length;
     // Scan de celular passa de 9 MB; é reduzido aqui antes de subir, para
     // ninguém precisar reescanear a nota.
@@ -451,7 +464,7 @@ function ShipmentForm({ overview, initial, onClose }: { overview: ClientOverview
     } finally {
       setPreparing(false);
     }
-    setFiles((current) => [...current, ...accepted].slice(0, 8));
+    setFiles((current) => [...current, ...accepted].slice(0, Math.max(0, 8 - anexosDoCartao.length)));
     if (left > 0) {
       toast({
         title: "Alguns arquivos ficaram de fora",
@@ -471,8 +484,12 @@ function ShipmentForm({ overview, initial, onClose }: { overview: ClientOverview
       const next = kept.map((line) => ({ ...line }));
       for (const item of incoming) {
         const existing = item.code ? next.find((line) => normalized(line.code) === normalized(item.code)) : undefined;
-        if (existing) existing.quantity = quantidadeParaEscrever((quantidadeEscrita(existing.quantity) || 0) + item.quantity);
-        else next.push({ ...newLine(item.code, quantidadeParaEscrever(item.quantity)), name: item.name ?? "", supplierCode: item.supplierCode });
+        const anterior = existing ? quantidadeEscrita(existing.quantity) : 0;
+        if (existing && (!existing.quantity.trim() || quantidadeDeEnvioValida(anterior))) {
+          existing.quantity = quantidadeParaEscrever((anterior || 0) + item.quantity);
+        } else {
+          next.push({ ...newLine(item.code, quantidadeParaEscrever(item.quantity)), name: item.name ?? "", supplierCode: item.supplierCode });
+        }
       }
       return next.length ? next : [newLine()];
     });
@@ -489,12 +506,12 @@ function ShipmentForm({ overview, initial, onClose }: { overview: ClientOverview
     if (!customerCode) return;
     setReading(true);
     try {
-      const attachment = uploaded.current.get(file) ?? (await uploadAttachment(file, draftId));
+      const attachment = uploaded.current.get(file) ?? (await uploadAttachment(file, draftId, stock.id));
       uploaded.current.set(file, attachment);
       const response = await fetch("/api/client/shipments/read-invoice", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ storage_path: attachment.storage_path, content_type: file.type }),
+        body: JSON.stringify({ storage_path: attachment.storage_path, content_type: file.type, stock_id: stock.id }),
       });
       const payload = (await response.json().catch(() => null)) as (InvoiceReading & { message?: string }) | null;
       if (!response.ok || !payload) throw new Error(payload?.message || "Não consegui ler a nota agora.");
@@ -535,7 +552,7 @@ function ShipmentForm({ overview, initial, onClose }: { overview: ClientOverview
   return (
     <Page
       title="Avisar um envio"
-      subtitle="Preencha o que souber e envie. A Dutelog confirma e se programa para a chegada."
+      subtitle={`Estoque de destino: ${stock.name}`}
       action={
         // Com o aviso indo para a Dutelog, o Cancelar fica travado no código, nunca disabled (parte 13f).
         <DialogCancelar variant="outline" className="rounded-xl" ocupado={busy} onClick={onClose}>
@@ -547,7 +564,7 @@ function ShipmentForm({ overview, initial, onClose }: { overview: ClientOverview
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="flex min-w-0 flex-col gap-4">
           <InvoiceDrop
-            files={files}
+            nomesDosArquivos={[...anexosDoCartao.map((anexo) => anexo.file_name), ...files.map((file) => file.name)]}
             readableFile={readableFile}
             reading={reading}
             preparing={preparing}
@@ -556,7 +573,10 @@ function ShipmentForm({ overview, initial, onClose }: { overview: ClientOverview
             onPick={() => fileInput.current?.click()}
             onDrop={(list) => void addFiles(list)}
             onRead={() => readableFile && void readInvoice(readableFile)}
-            onRemove={(index) => setFiles((current) => current.filter((_, i) => i !== index))}
+            onRemove={(index) => {
+              if (index < anexosDoCartao.length) setAnexosDoCartao((atual) => atual.filter((_, i) => i !== index));
+              else setFiles((atual) => atual.filter((_, i) => i !== index - anexosDoCartao.length));
+            }}
           />
           <input
             ref={fileInput}
@@ -575,12 +595,17 @@ function ShipmentForm({ overview, initial, onClose }: { overview: ClientOverview
             <div className="grid gap-3 sm:grid-cols-[1.3fr_1fr_170px]">
               <Field label="Fornecedor">
                 <input
+                  id="aviso-fornecedor"
+                  aria-required="true"
+                  aria-invalid={tentouEnviar && !supplier.trim() || undefined}
+                  aria-describedby={tentouEnviar && !supplier.trim() ? "aviso-erro-fornecedor" : undefined}
                   className={inputClass}
                   value={supplier}
                   onChange={(event) => setSupplier(event.target.value)}
                   placeholder="Quem vai entregar"
                   list="envio-fornecedores"
                 />
+                {tentouEnviar && !supplier.trim() && <span id="aviso-erro-fornecedor" className="text-xs text-destructive">Informe o fornecedor.</span>}
                 <datalist id="envio-fornecedores">
                   {knownSuppliers.map((name) => (
                     <option key={name} value={name} />
@@ -590,8 +615,8 @@ function ShipmentForm({ overview, initial, onClose }: { overview: ClientOverview
               <Field label="NF ou pedido (opcional)">
                 <input className={inputClass} value={invoice} onChange={(event) => setInvoice(event.target.value)} />
               </Field>
-              <Field label="Chega em">
-                <input type="date" className={inputClass} value={arrival} onChange={(event) => setArrival(event.target.value)} />
+              <Field label="Chega em (opcional)">
+                <CampoData id="aviso-chegada" min={hojeNoPortal()} className={inputClass} value={arrival} onChange={setArrival} />
               </Field>
             </div>
             <div className="mt-3">
@@ -609,7 +634,7 @@ function ShipmentForm({ overview, initial, onClose }: { overview: ClientOverview
           <section className="rounded-lg border border-border bg-card p-5">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-semibold">Itens</h2>
-              <div className="flex gap-2">
+              <div className="flex min-w-0 flex-wrap gap-2">
                 <Button type="button" variant="outline" size="sm" className="rounded-lg" onClick={() => setPasting(true)}>
                   <ClipboardPaste className="h-4 w-4" />
                   Colar da planilha
@@ -634,40 +659,60 @@ function ShipmentForm({ overview, initial, onClose }: { overview: ClientOverview
               <span />
               <span />
             </div>
-            {resolved.map(({ line, match }) => {
+            {resolved.map(({ line, match, quantity }) => {
+              const ativa = Boolean(line.code.trim() || line.name.trim() || line.quantity.trim());
+              const validar = tentouEnviar && (ativa || !filled.length);
+              const erroNome = (validar || line.quantity.trim() || line.code.trim()) && shipmentNameProblem(line.code, line.name, Boolean(match));
+              const erroQuantidade = (validar || Boolean(line.quantity.trim())) && !quantidadeDeEnvioValida(quantity);
               const code = normalized(match ? inventoryItemClientCode(match) : line.code);
               return (
                 <div
                   key={line.id}
+                  data-linha-do-aviso
                   className="grid grid-cols-[1fr_96px_28px] items-center gap-2 border-b border-border/40 py-2 sm:grid-cols-[190px_minmax(0,1fr)_96px_118px_28px]"
                 >
-                  <input
-                    className={cn(inputClass, "py-1.5", duplicates.has(code) && "border-warning")}
-                    value={line.code}
-                    onChange={(event) => update(line.id, { code: event.target.value })}
-                    placeholder="Código (se souber)"
-                    list="envio-codigos"
-                    aria-label="Código do item"
-                  />
+                  <div>
+                    <input
+                      className={cn(inputClass, "py-1.5")}
+                      value={line.code}
+                      onChange={(event) => update(line.id, { code: event.target.value })}
+                      placeholder="Código (se souber)"
+                      list="envio-codigos"
+                      aria-label="Código do item"
+                      aria-invalid={duplicates.has(code) || undefined}
+                      aria-describedby={duplicates.has(code) ? line.id + "-codigo" : undefined}
+                    />
+                    {duplicates.has(code) && <span id={line.id + "-codigo"} className="text-xs text-destructive">Código repetido. Junte as quantidades.</span>}
+                  </div>
                   {match ? (
                     <span className="col-span-3 truncate text-sm sm:col-span-1">{inventoryItemName(match)}</span>
                   ) : (
-                    <input
-                      className={cn(inputClass, "col-span-3 py-1.5 sm:col-span-1")}
-                      value={line.name}
-                      onChange={(event) => update(line.id, { name: event.target.value })}
-                      placeholder={line.code.trim() ? "Nome do produto novo" : "Produto"}
-                      aria-label="Nome do produto"
-                    />
+                    <div className="col-span-3 sm:col-span-1">
+                      <input
+                        className={cn(inputClass, "py-1.5")}
+                        value={line.name}
+                        onChange={(event) => update(line.id, { name: event.target.value })}
+                        placeholder={line.code.trim() ? "Nome do produto novo" : "Produto"}
+                        aria-label="Nome do produto"
+                        aria-invalid={erroNome ? true : undefined}
+                        aria-describedby={erroNome ? line.id + "-nome" : undefined}
+                      />
+                      {erroNome && <span id={line.id + "-nome"} className="text-xs text-destructive">{erroNome}</span>}
+                    </div>
                   )}
-                  <input
-                    className={cn(inputClass, "py-1.5 text-right")}
-                    inputMode="numeric"
-                    value={line.quantity}
-                    onChange={(event) => update(line.id, { quantity: event.target.value.replace(/[^\d.,]/g, "") })}
-                    placeholder="0"
-                    aria-label="Peças"
-                  />
+                  <div>
+                    <input
+                      className={cn(inputClass, "py-1.5 text-right")}
+                      inputMode="numeric"
+                      value={line.quantity}
+                      onChange={(event) => update(line.id, { quantity: event.target.value })}
+                      placeholder="0"
+                      aria-label="Peças"
+                      aria-invalid={erroQuantidade || undefined}
+                      aria-describedby={erroQuantidade ? line.id + "-quantidade" : undefined}
+                    />
+                    {erroQuantidade && <span id={line.id + "-quantidade"} className="text-xs text-destructive">{erroQuantidadeDeEnvio}</span>}
+                  </div>
                   <span className="hidden sm:block">
                     {line.code.trim() ? (
                       match ? (
@@ -690,9 +735,6 @@ function ShipmentForm({ overview, initial, onClose }: { overview: ClientOverview
                 </div>
               );
             })}
-            {duplicates.size ? (
-              <p className="mt-2 text-xs text-warning-soft-foreground">Há códigos repetidos. Junte as quantidades numa linha só.</p>
-            ) : null}
           </section>
         </div>
 
@@ -700,19 +742,26 @@ function ShipmentForm({ overview, initial, onClose }: { overview: ClientOverview
           <h2 className="font-semibold">Resumo</h2>
           <dl className="mt-2 text-sm">
             <SummaryRow label="Fornecedor" value={supplier.trim() || "—"} />
-            <SummaryRow label="Chega em" value={arrival ? new Date(`${arrival}T12:00:00-03:00`).toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" }) : "—"} />
+            <SummaryRow label="Chega em" value={diaIsoValido(arrival) ? new Date(`${arrival}T12:00:00-03:00`).toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" }) : "—"} />
             <SummaryRow label="Itens" value={integer.format(filled.length)} />
             <SummaryRow label="Peças" value={integer.format(pieces)} />
             {newProducts ? <SummaryRow label="Produtos novos" value={integer.format(newProducts)} /> : null}
             {pendingCodes ? <SummaryRow label="Código a definir" value={integer.format(pendingCodes)} /> : null}
           </dl>
-          {/* O gerúndio de cada passo aos 300 ms, sem desabilitar; travado enquanto a nota é lida (parte 13f). */}
+          <div className="mt-3 min-h-5">
+            {send.isError ? (
+              <p role="alert" className="rounded-lg bg-destructive-soft px-3 py-2 text-sm text-destructive-soft-foreground">
+                {send.error.message || "Não foi possível enviar o aviso. Tente de novo."}
+              </p>
+            ) : null}
+          </div>
           <BotaoDeAcao
             className="mt-4 w-full rounded-xl"
-            estado={busy ? "andamento" : "repouso"}
+            naHora
+            estado={indo || busy ? "andamento" : "repouso"}
             rotulo="Enviar aviso"
-            andamento={progress ?? "Enviando o aviso…"}
-            bloqueado={!busy && (reading || preparing)}
+            andamento={progress ?? "Enviando…"}
+            bloqueado={!indo && !busy && (reading || preparing)}
             onClick={submit}
           />
           <p className="mt-3 text-xs leading-5 text-muted-foreground">
@@ -735,7 +784,7 @@ function ShipmentForm({ overview, initial, onClose }: { overview: ClientOverview
  * preenche fornecedor, NF, observações e itens; a pessoa só confere.
  */
 function InvoiceDrop({
-  files,
+  nomesDosArquivos,
   readableFile,
   reading,
   preparing,
@@ -746,7 +795,7 @@ function InvoiceDrop({
   onRead,
   onRemove,
 }: {
-  files: File[];
+  nomesDosArquivos: string[];
   readableFile: File | undefined;
   reading: boolean;
   preparing: boolean;
@@ -837,19 +886,19 @@ function InvoiceDrop({
             }}
           >
             <Paperclip className="h-4 w-4" />
-            {files.length ? "Anexar outro" : "Anexar nota"}
+            {nomesDosArquivos.length ? "Anexar outro" : "Anexar nota"}
           </Button>
         </div>
       </div>
-      {files.length ? (
+      {nomesDosArquivos.length ? (
         <div className="mt-3 flex flex-wrap gap-2">
-          {files.map((file, index) => (
-            <span key={`${file.name}-${index}`} className="inline-flex max-w-full items-center gap-1 rounded-lg bg-card px-2 py-1 text-xs text-foreground">
+          {nomesDosArquivos.map((nome, index) => (
+            <span key={`${nome}-${index}`} className="inline-flex max-w-full items-center gap-1 rounded-lg bg-card px-2 py-1 text-xs text-foreground">
               <FileText className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">{file.name}</span>
+              <span className="truncate">{nome}</span>
               <button
                 type="button"
-                aria-label={`Remover ${file.name}`}
+                aria-label={`Remover ${nome}`}
                 aria-disabled={travaDoAnexo || undefined}
                 // 24 px de alvo (44 no celular, pelo ::before) e o anel cheio do foco, com o recuo (3:1).
                 className={cn(
@@ -971,7 +1020,7 @@ function InvoiceReview({
   const title = [reading.supplier, reading.invoice_number && `NF ${reading.invoice_number}`].filter(Boolean).join(" · ");
   return (
     <Dialog open onOpenChange={(open) => (open ? null : onCancel())}>
-      <DialogContent className="max-h-[90vh] overflow-hidden sm:max-w-[860px]">
+      <DialogContent className="max-h-[90dvh] overflow-hidden sm:max-w-[860px]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Sparkles className="h-5 w-5 text-agent-accent" />
@@ -982,7 +1031,7 @@ function InvoiceReview({
             {draft.length} {draft.length === 1 ? "item" : "itens"}. Confira a quantidade e, se souber, o código do item. Sem código, a Dutelog define na conferência pela etiqueta. A leitura automática pode errar.
           </DialogDescription>
         </DialogHeader>
-        <div className="max-h-[52vh] overflow-y-auto rounded-xl border border-border">
+        <div className="max-h-[52dvh] overflow-y-auto rounded-xl border border-border">
           <table className="w-full text-sm">
             <thead className="sticky top-0 bg-muted/60 text-xs text-muted-foreground">
               <tr>
@@ -1029,8 +1078,12 @@ function InvoiceReview({
                         className={cn(inputClass, "py-1 text-right")}
                         inputMode="numeric"
                         value={line.quantity}
-                        onChange={(event) => update(line.key, { quantity: event.target.value.replace(/[^\d.,]/g, "") })}
+                        aria-label="Peças da nota"
+                        aria-invalid={!quantidadeDeEnvioValida(quantidadeEscrita(line.quantity)) || undefined}
+                        aria-describedby={!quantidadeDeEnvioValida(quantidadeEscrita(line.quantity)) ? line.key + "-quantidade" : undefined}
+                        onChange={(event) => update(line.key, { quantity: event.target.value })}
                       />
+                      {!quantidadeDeEnvioValida(quantidadeEscrita(line.quantity)) && <span id={line.key + "-quantidade"} className="text-xs text-destructive">{erroQuantidadeDeEnvio}</span>}
                     </td>
                   </tr>
                 );
@@ -1042,7 +1095,7 @@ function InvoiceReview({
           <Button type="button" variant="outline" onClick={onCancel}>
             Cancelar
           </Button>
-          <Button type="button" disabled={!selected.length} onClick={() => onUse(selected)}>
+          <Button type="button" disabled={!selected.length || selected.some((line) => !quantidadeDeEnvioValida(quantidadeEscrita(line.quantity)))} onClick={() => onUse(selected)}>
             Usar {selected.length} {selected.length === 1 ? "item" : "itens"}
           </Button>
         </DialogFooter>

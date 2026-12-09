@@ -233,6 +233,7 @@ export function ProductPhotoStudio({
           variant="outline"
           size="sm"
           disabled={disabled || !photos.length || !capacity}
+          className="h-auto max-w-full whitespace-normal px-3 py-2 text-left"
           title={
             !capacity ? "Limite de 8 fotos por produto atingido" : undefined
           }

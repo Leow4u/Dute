@@ -7,6 +7,7 @@ import {
   alertasDoPlano,
   dividir,
   igualarAoSaldo,
+  impedimentosDoPlano,
   papeisDaPessoa,
   papelInicial,
   pedidoDoPlano,
@@ -139,6 +140,13 @@ describe("o veículo no dia da revisão preventiva (parte 3.13b)", () => {
     const duas: FormularioDoPlano = { ...plano, ordens: [plano.ordens[0], { ...plano.ordens[0], data: "2026-10-28" }], veiculos: [{ veiculoId: "vei_van", ordens: [0, 1] }] };
     expect(revisoesNoPlano(duas, [naRevisao])).toEqual(["OS 1: DEF-4G56 está em revisão preventiva no dia."]);
   });
+
+  it("no rascunho com data, o veículo em revisão preventiva também impede", () => {
+    const naRevisao = { ...VAN, revisaoEm: HOJE } as VeiculoDaLista;
+    const plano: FormularioDoPlano = { ...planoInicial(SALDO, HOJE), veiculos: [{ veiculoId: "vei_van", ordens: [0] }] };
+    expect(impedimentosDoPlano(plano, SALDO, HOJE, false, [naRevisao])).toEqual(["A OS: DEF-4G56 está em revisão preventiva no dia."]);
+    expect(impedimentosDoPlano({ ...plano, ordens: [{ ...plano.ordens[0], data: "" }] }, SALDO, HOJE, false, [naRevisao])).toEqual([]);
+  });
 });
 
 describe("papéis", () => {
@@ -169,6 +177,7 @@ describe("pedido para a callable", () => {
   it("agendando, cada OS leva a janela, a fatia, a equipe com papel e os veículos", () => {
     expect(pedidoDoPlano(plano, "10045", SALDO, "k1", true)).toEqual({
       action: "plan",
+      agendar: true,
       idempotency_key: "k1",
       demanda: "10045",
       ordens: [
@@ -192,9 +201,16 @@ describe("pedido para a callable", () => {
     });
   });
 
-  it("no rascunho, a OS vai sem janela e fica Para agendar", () => {
-    const pedido = pedidoDoPlano(plano, "10045", SALDO, "k2", false) as { ordens: Array<Record<string, unknown>> };
-    expect(pedido.ordens.every((os) => !("janela" in os))).toBe(true);
+  it("no rascunho com data, a OS leva a janela e agendar false e fica Para agendar", () => {
+    const pedido = pedidoDoPlano(plano, "10045", SALDO, "k2", false) as {
+      agendar: boolean;
+      ordens: Array<{ janela?: { data: string; inicio: string | null; fim: string | null } }>;
+    };
+    expect(pedido.agendar).toBe(false);
+    expect(pedido.ordens.map((os) => os.janela)).toEqual([
+      { data: HOJE, inicio: "07:00", fim: "19:00" },
+      { data: "2026-10-28", inicio: "07:00", fim: null },
+    ]);
     expect(JSON.stringify(pedido)).not.toMatch(/preco|valor/);
   });
 });

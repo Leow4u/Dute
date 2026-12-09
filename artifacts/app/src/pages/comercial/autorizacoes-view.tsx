@@ -256,7 +256,7 @@ function Fila({ estado, linhas, filtro, busca, painel, acoes, marcando, leitura 
           {/* Sem a fila lida, nunca o zero: "—" na falha (a revisão da parte 13j achou o 0 no aviso da falta). */}
           <NumeroLido estado={estado}>{contagem.todas}</NumeroLido>
         </Contador>
-        <div role="group" aria-label="Dias desde a execução" className="inline-flex flex-wrap gap-0.5 rounded-lg bg-muted p-1 sm:ml-auto">
+        <div role="group" aria-label="Dias desde a execução" className="flex w-full gap-2 overflow-x-auto sm:ml-auto sm:w-auto">
           {FILTROS_DE_IDADE.map((opcao) => (
             <button
               key={opcao}
@@ -264,8 +264,8 @@ function Fila({ estado, linhas, filtro, busca, painel, acoes, marcando, leitura 
               aria-pressed={opcao === filtro}
               onClick={() => acoes.filtrar(opcao)}
               className={cn(
-                "inline-flex h-8 items-center gap-2 rounded-md border px-3 text-sm font-bold transition-colors",
-                opcao === filtro ? "border-border bg-card text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
+                "inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-3 text-sm font-bold transition-colors",
+                opcao === filtro ? "border-foreground bg-foreground text-background" : "border-border bg-card text-foreground hover:bg-surface-hover",
               )}
             >
               {ROTULO_DO_FILTRO[opcao]}
@@ -553,7 +553,8 @@ export function AutorizacoesView(props: AutorizacoesViewProps) {
       </div>
       {!painelAberto && painel.resultado ? <Caixa tom="ok">{painel.resultado}</Caixa> : null}
       <PrazoVencido {...props} />
-      <Autorizadas {...props} />
+      {/* Fila vazia e nenhuma autorização: um vazio só, o da fila. */}
+      {estado === "pronto" && linhas.length === 0 && Array.isArray(props.autorizadas) && props.autorizadas.length === 0 ? null : <Autorizadas {...props} />}
     </div>
   );
 }

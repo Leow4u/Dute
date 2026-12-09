@@ -29,7 +29,8 @@ import { leituraPendente } from "@/lib/carregando/leitura-pendente";
 import { avisoDoErroDaEscrita, useTentativaDaEscrita } from "@/lib/carregando/tentativa-da-escrita";
 import { desfechoDoErro } from "@/lib/carregando/use-acao-na-linha";
 import { useEnvioDeFotos } from "@/lib/carregando/use-envio-de-fotos";
-import { compactarFoto, enviarComProgresso } from "@/lib/envio-de-fotos";
+import { prepararFotoInterna } from "@/lib/foto-interna";
+import { enviarComProgresso } from "@/lib/envio-de-fotos";
 import { tipoDoArquivo } from "@/lib/eventos/anexos";
 import { caminhoDoArquivoDaEdicao, nomeDoArquivo, problemaDoArquivoDaEdicao } from "@/lib/eventos/arquivos";
 import {
@@ -56,7 +57,7 @@ import { nomeDaProposta, precoDosCampos, problemaDaProposta, propostaDoArquivo, 
 import type { EdicaoView, MomentoView, ReceberRetorno } from "@/lib/eventos/tipos";
 import { usePrecoView } from "@/lib/eventos/use-precos";
 import { useDevolucoesDisponiveis } from "@/lib/eventos/use-devolucoes-disponiveis";
-import { firebaseStorage } from "@/lib/firebase";
+import { obterStorage } from "@/lib/storage-do-app";
 import { novaChave } from "@/lib/operacao/api";
 import { novaTentativaDe, useDocumento, useLeitura } from "@/lib/operacao/leitura";
 import { canOperateWarehouse, canSeeCatalogPrice } from "@/lib/permissions";
@@ -201,22 +202,24 @@ export default function PaginaEvento() {
 
   // As fotos abrem pelo endereço do Storage; a que não abriu fica sem a miniatura.
   useEffect(() => {
-    if (!edicao || !firebaseStorage) return;
-    const storage = firebaseStorage;
+    if (!edicao) return undefined;
     const faltam = edicao.fotos.filter((foto) => foto.caminho && !urls[foto.caminho]);
-    if (!faltam.length) return;
+    if (!faltam.length) return undefined;
     let vivo = true;
-    void Promise.all(
-      faltam.map((foto) =>
-        getDownloadURL(ref(storage, foto.caminho)).then(
-          (url) => [foto.caminho, url] as const,
-          () => null,
+    void obterStorage().then((storage) => {
+      if (!vivo || !storage) return;
+      void Promise.all(
+        faltam.map((foto) =>
+          getDownloadURL(ref(storage, foto.caminho)).then(
+            (url) => [foto.caminho, url] as const,
+            () => null,
+          ),
         ),
-      ),
-    ).then((pares) => {
-      if (!vivo) return;
-      const novos = pares.filter((par): par is readonly [string, string] => par !== null);
-      if (novos.length) setUrls((atuais) => ({ ...atuais, ...Object.fromEntries(novos) }));
+      ).then((pares) => {
+        if (!vivo) return;
+        const novos = pares.filter((par): par is readonly [string, string] => par !== null);
+        if (novos.length) setUrls((atuais) => ({ ...atuais, ...Object.fromEntries(novos) }));
+      });
     });
     return () => {
       vivo = false;
@@ -226,19 +229,20 @@ export default function PaginaEvento() {
   const envioDasFotos = useEnvioDeFotos<void>({
     enviarUma: async (arquivo, aoProgredir, sinal) => {
       const atual = ultimaEdicao.current;
-      if (!atual || !firebaseStorage) throw new Error("Firebase não configurado.");
+      const storage = await obterStorage();
+      if (!atual || !storage) throw new Error("Firebase não configurado.");
       const guardado = arquivos.current.get(arquivo);
       if (!guardado?.momento_id) throw new Error("Escolha o momento das fotos.");
       if (!guardado.subiu) {
-        const pronta = await compactarFoto(arquivo);
+        const pronta = await prepararFotoInterna(arquivo);
         if (!guardado.nome) {
           const nome = nomeDoArquivo("ft", pronta.type);
           if (!nome) throw new Error("Use foto JPG, PNG ou WebP.");
           guardado.nome = nome;
         }
         const problema = problemaDoArquivoDaEdicao(pronta, "foto");
-        if (problema) throw new Error(problema);
-        await enviarComProgresso(ref(firebaseStorage, caminhoDoArquivoDaEdicao("foto", atual.customer_code, atual.id, guardado.nome)), pronta, { contentType: pronta.type }, aoProgredir, sinal).catch(
+        if (problema) throw Object.assign(new Error(problema), { code: "invalid-argument" });
+        await enviarComProgresso(ref(storage, caminhoDoArquivoDaEdicao("foto", atual.customer_code, atual.id, guardado.nome)), pronta, { contentType: pronta.type }, aoProgredir, sinal).catch(
           (falha: unknown) => {
             if (!jaSubiu(falha)) throw falha;
           },
@@ -258,7 +262,8 @@ export default function PaginaEvento() {
   const anexar = useMutation({
     mutationFn: async (arquivo: File) => {
       const atual = ultimaEdicao.current;
-      if (!atual || !firebaseStorage) throw new Error("Firebase não configurado.");
+      const storage = await obterStorage();
+      if (!atual || !storage) throw new Error("Firebase não configurado.");
       const tipo = tipoDoArquivo(arquivo);
       const problema = problemaDoArquivoDaEdicao({ type: tipo, size: arquivo.size }, "documento");
       if (problema) throw Object.assign(new Error(problema), { code: "invalid-argument" });
@@ -270,8 +275,10 @@ export default function PaginaEvento() {
         arquivos.current.set(arquivo, guardado);
       }
       if (!guardado.subiu) {
-        const pronto = await compactarFoto(arquivo, { manterTipo: true });
-        await enviarComProgresso(ref(firebaseStorage, caminhoDoArquivoDaEdicao("documento", atual.customer_code, atual.id, guardado.nome)), pronto, { contentType: tipo }).catch((falha: unknown) => {
+        const pronto = await prepararFotoInterna(arquivo, { manterTipo: true });
+        const problemaFinal = problemaDoArquivoDaEdicao({ type: tipo, size: pronto.size }, "documento");
+        if (problemaFinal) throw Object.assign(new Error(problemaFinal), { code: "invalid-argument" });
+        await enviarComProgresso(ref(storage, caminhoDoArquivoDaEdicao("documento", atual.customer_code, atual.id, guardado.nome)), pronto, { contentType: tipo }).catch((falha: unknown) => {
           if (!jaSubiu(falha)) throw falha;
         });
         guardado.subiu = true;
@@ -672,19 +679,24 @@ export default function PaginaEvento() {
       }}
       onAbrirDocumento={(documento) => {
         const falhou = () => toast({ title: "Não foi possível abrir o documento.", variant: "destructive" });
-        if (!firebaseStorage) {
-          falhou();
-          return;
-        }
         // A aba precisa abrir no clique para o navegador aceitar mesmo que o Storage demore.
         const aba = window.open("", "_blank");
         if (aba) aba.opener = null;
-        void getDownloadURL(ref(firebaseStorage, documento.caminho)).then((url) => {
-          if (aba) aba.location.href = url;
-          else window.location.assign(url);
-        }).catch(() => {
-          aba?.close();
-          falhou();
+        void obterStorage().then((storage) => {
+          if (!storage) {
+            aba?.close();
+            falhou();
+            return;
+          }
+          void getDownloadURL(ref(storage, documento.caminho))
+            .then((url) => {
+              if (aba) aba.location.href = url;
+              else window.location.assign(url);
+            })
+            .catch(() => {
+              aba?.close();
+              falhou();
+            });
         });
       }}
       retiraFoto={edicao ? podeRetirarFoto(papel, edicao.status) : false}

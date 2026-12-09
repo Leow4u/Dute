@@ -29,12 +29,12 @@ import { ProvedorDaConexao } from "@/lib/carregando/estado-da-conexao";
 const HOJE = "2026-10-21";
 
 const CLIENTES = [
-  cadastroDoDocumento("BANCO-SAFRA", { customer_code: "BANCO-SAFRA", name: "Banco Safra", legal_name: "Banco Safra S.A.", stage: "cliente" }),
-  cadastroDoDocumento("ITAU", { customer_code: "ITAU", name: "Itaú Unibanco", stage: "cliente" }),
+  cadastroDoDocumento("DEMO-BANCO-HORIZONTE", { customer_code: "DEMO-BANCO-HORIZONTE", name: "DEMO-Banco Horizonte", legal_name: "DEMO-Banco Horizonte S.A.", stage: "cliente" }),
+  cadastroDoDocumento("DEMO-BANCO-AURORA", { customer_code: "DEMO-BANCO-AURORA", name: "DEMO-Banco Aurora", stage: "cliente" }),
 ].filter((cadastro): cadastro is CadastroComercial => cadastro !== null);
 
 const BASE_CONTRATO = {
-  customer_code: "BANCO-SAFRA",
+  customer_code: "DEMO-BANCO-HORIZONTE",
   nome: "LPU de transporte",
   vigente_de: "2025-05-12",
   vigente_ate: null,
@@ -42,19 +42,19 @@ const BASE_CONTRATO = {
   regimes: [],
   status: "vigente",
 };
-const SAFRA = contratoDoRegistro("safra", BASE_CONTRATO)!;
-const ITAU = contratoDoRegistro("itau", { ...BASE_CONTRATO, customer_code: "ITAU", nome: "Mudanças" })!;
+const HORIZONTE = contratoDoRegistro("demo-horizonte", BASE_CONTRATO)!;
+const AURORA = contratoDoRegistro("demo-aurora", { ...BASE_CONTRATO, customer_code: "DEMO-BANCO-AURORA", nome: "Mudanças" })!;
 
 const TABELAS = [
-  tabelaDaLinhaDoRegistro("safra-2026", { nome: "LPU Safra 2026", variante: "Comercial", vigente_de: "2026-01-01", status: "ativa", precos: {} })!,
+  tabelaDaLinhaDoRegistro("demo-horizonte-2026", { nome: "LPU DEMO Horizonte 2026", variante: "Comercial", vigente_de: "2026-01-01", status: "ativa", precos: {} })!,
 ];
 
 function lida(sobrescrever: Record<string, unknown> = {}): Medicao {
-  return medicaoDoRegistro(String(sobrescrever.id ?? "safra_2026-10"), medicaoDoDoc(sobrescrever))!;
+  return medicaoDoRegistro(String(sobrescrever.id ?? "demo-horizonte_2026-10"), medicaoDoDoc(sobrescrever))!;
 }
 
-const AGOSTO = lida({ id: "safra_2026-08", competencia: "2026-08", status: "enviada", enviada_em: "2026-09-01T13:00:00.000Z", total_cents: 1694000 });
-const SETEMBRO = lida({ id: "safra_2026-09", competencia: "2026-09", status: "aprovada", aprovada_em: "2026-10-05T13:00:00.000Z", total_cents: 1521000 });
+const AGOSTO = lida({ id: "demo-horizonte_2026-08", competencia: "2026-08", status: "enviada", enviada_em: "2026-09-01T13:00:00.000Z", total_cents: 1694000 });
+const SETEMBRO = lida({ id: "demo-horizonte_2026-09", competencia: "2026-09", status: "aprovada", aprovada_em: "2026-10-05T13:00:00.000Z", total_cents: 1521000 });
 const OUTUBRO = lida();
 
 const noop = () => undefined;
@@ -63,9 +63,9 @@ function props(overrides: Partial<MedicoesViewProps> = {}): MedicoesViewProps {
   const medicao = overrides.medicao === undefined ? OUTUBRO : overrides.medicao;
   return {
     estado: "pronto",
-    contratos: [SAFRA],
+    contratos: [HORIZONTE],
     clientes: CLIENTES,
-    contrato: SAFRA,
+    contrato: HORIZONTE,
     onContrato: noop,
     hoje: HOJE,
     chips: competenciasDoContrato([AGOSTO, SETEMBRO, OUTUBRO], HOJE),
@@ -129,7 +129,7 @@ describe("tela de medições", () => {
     expect(texts(render())).toEqual([
       ...CABECALHO_E_COMPETENCIAS,
       // Cabeçalho da medição
-      "Banco Safra · Outubro/2026",
+      "DEMO-Banco Horizonte · Outubro/2026",
       "Rascunho",
       "Exportar Diário de Bordo",
       "Enviar ao cliente",
@@ -144,53 +144,53 @@ describe("tela de medições", () => {
       "01/10 a 18/10",
       "Total",
       "R$ 7.736,00",
-      "LPU Safra 2026",
+      "LPU DEMO Horizonte 2026",
       "Envio até",
       "01/11/2026",
       "em 11 dias",
       // Linhas
       "Demandas do mês",
-      "LPU Safra 2026",
+      "LPU DEMO Horizonte 2026",
       "Nova linha",
       "OS · solicitação",
       "Frete",
       "Veículo · ajudantes",
       "Origem → destino · mercadoria",
       "Valor",
-      "OS 10031-01",
+      "OS 91001-01",
       "29/09 · Infraestrutura",
       "01/10 · qui",
       "VUC × 1",
       "2 ajudantes · seg–sex",
-      "Sede Paulista → Agência Augusta",
+      "Sede DEMO Norte → Agência DEMO Centro",
       "18 caixas de arquivo",
       "R$ 1.180,00",
-      "OS 10034-01",
+      "OS 91002-01",
       "02/10 · Facilities",
       "03/10 · sáb",
       "Sábado na tarifa de dia útil",
       "Aplicar sábado",
       "3/4 × 1",
       "3 ajudantes · seg–sex",
-      "Agência Augusta → Sede Paulista",
+      "Agência DEMO Centro → Sede DEMO Norte",
       "14 cadeiras e 2 armários altos",
       "R$ 1.730,00",
-      "OS 10038-01",
+      "OS 91003-01",
       "08/10 · Arquivo",
       "12/10 · seg",
-      "Truck até Jundiaí × 1",
+      "Truck até o arquivo DEMO × 1",
       "4 ajudantes · dom/feriado",
-      "Sede Paulista → Arquivo Jundiaí",
+      "Sede DEMO Norte → Arquivo DEMO Oeste",
       "120 caixas de arquivo",
       "Rota fora da tabela",
       "R$ 3.254,00",
-      "OS 10043-01",
+      "OS 91004-01",
       "15/10 · Facilities",
       "Sem pedido anexo",
       "18/10 · dom",
       "VUC × 1",
       "2 ajudantes · dom/feriado",
-      "Sede Paulista → Agência Vila Olímpia",
+      "Sede DEMO Norte → Agência DEMO Sul",
       "40 caixas de material",
       "R$ 1.572,00",
       "Total · 4 demandas",
@@ -208,7 +208,7 @@ describe("tela de medições", () => {
       "3/4",
       "1 × 890,00",
       "R$ 890,00",
-      "Truck até Jundiaí",
+      "Truck até o arquivo DEMO",
       "1 × 1.350,00",
       "R$ 1.350,00",
       "VUC",
@@ -219,13 +219,13 @@ describe("tela de medições", () => {
       // Anexos
       "Pedidos anexados",
       "3 de 4",
-      "OS 10031-01.pdf",
+      "OS 91001-01.pdf",
       "29/09",
-      "OS 10034-01.pdf",
+      "OS 91002-01.pdf",
       "02/10",
-      "OS 10038-01.pdf",
+      "OS 91003-01.pdf",
       "08/10",
-      "OS 10043-01 · faltando",
+      "OS 91004-01 · faltando",
       "Anexar",
     ]);
   });
@@ -303,20 +303,20 @@ describe("tela de medições: cada situação tem uma ação principal", () => {
       status: "aprovada",
       enviada_em: "2026-10-20T13:15:00.000Z",
       aprovada_em: "2026-10-22T12:00:00.000Z",
-      aprovacao: { em: "2026-10-22T12:00:00.000Z", link: "https://mail/aprovou" },
+      aprovacao: { em: "2026-10-22T12:00:00.000Z", link: "https://example.invalid/medicao/aprovada" },
       demandas_pendentes: [{ numero: "10045", motivo: "proposta sem fechamento" }],
     });
     const html = render({ medicao: aprovada, chips: competenciasDoContrato([AGOSTO, SETEMBRO, aprovada], HOJE) });
     expect(principais(html)).toEqual([]);
     expect(texts(html)).toEqual(expect.arrayContaining(["Aprovada", "Aprovada 22/10 09:00", "Demandas pendentes", "10045", "proposta sem fechamento"]));
-    expect(html).toContain('href="https://mail/aprovou"');
+    expect(html).toContain('href="https://example.invalid/medicao/aprovada"');
   });
 
   it("competência sem medição: Abrir medição é a principal", () => {
     const html = render({ medicao: null, competencia: "2026-09", chips: competenciasDoContrato([AGOSTO], HOJE) });
     expect(principais(html)).toEqual(["Abrir medição"]);
     const t = texts(html);
-    expect(t).toEqual(expect.arrayContaining(["Banco Safra · Setembro/2026", "Não aberta", "Prazo de envio 01/10"]));
+    expect(t).toEqual(expect.arrayContaining(["DEMO-Banco Horizonte · Setembro/2026", "Atrasada", "Prazo de envio 01/10"]));
     expect(t).not.toContain("Resumo por item");
   });
 });
@@ -336,14 +336,14 @@ describe("tela de medições: marcas e estados", () => {
   });
 
   it("com mais de um contrato por medição mensal, o seletor de contrato aparece e marca o aberto", () => {
-    const html = render({ contratos: [SAFRA, ITAU] });
+    const html = render({ contratos: [HORIZONTE, AURORA] });
     const grupo = html.match(/<div role="group" aria-label="Contrato"[\s\S]*?<\/div><\/div>/)?.[0] ?? html.match(/aria-label="Contrato"[\s\S]{0,900}/)?.[0] ?? "";
-    expect(texts(grupo)).toEqual(expect.arrayContaining(["Banco Safra", "LPU de transporte", "Itaú Unibanco", "Mudanças"]));
+    expect(texts(grupo)).toEqual(expect.arrayContaining(["DEMO-Banco Horizonte", "LPU de transporte", "DEMO-Banco Aurora", "Mudanças"]));
     expect(render()).not.toContain('aria-label="Contrato"');
   });
 
   it("aviso de que a medição mudou fica no alto", () => {
-    const aviso = "A medição safra_2026-10 mudou: está enviada ao cliente, na edição 7. Abra de novo.";
+    const aviso = "A medição demo-horizonte_2026-10 mudou: está enviada ao cliente, na edição 7. Abra de novo.";
     expect(texts(render({ aviso }))).toContain(aviso);
     expect(render({ aviso })).toContain('role="alert"');
     expect(render()).not.toContain('role="alert"');
@@ -371,7 +371,7 @@ describe("tela de medições: marcas e estados", () => {
   it("resumo e anexos carregando por leitura de tabela não quebram: a tabela com erro só tira o nome", () => {
     const t = texts(render({ tabelas: "erro" }));
     expect(t).toEqual(expect.arrayContaining(["Demandas do mês", "Resumo por item"]));
-    expect(t).not.toContain("LPU Safra 2026");
+    expect(t).not.toContain("LPU DEMO Horizonte 2026");
   });
 });
 

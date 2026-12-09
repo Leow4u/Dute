@@ -112,7 +112,7 @@ export function DemandasView({
         </div>
       </header>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 [&>label]:max-w-full [&_select]:min-w-0 [&_select]:max-w-full [&_select]:text-ellipsis">
         <Filtro
           rotulo="Tipo"
           todos="Todos os tipos"

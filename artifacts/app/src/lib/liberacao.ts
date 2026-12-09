@@ -11,6 +11,7 @@
  * Configurações › Clientes e a tela de entrada por módulo (/).
  */
 
+import { EMULADORES_LIGADOS } from "./emuladores";
 import { SOMENTE_ARMAZENAGEM } from "./somente-armazenagem";
 
 export const AMBIENTES_LIBERADOS: readonly string[] = ["dute-homolog", "dute-prod"];
@@ -64,6 +65,9 @@ export function operacaoLiberada(projectId: string | null | undefined): boolean 
 
 /** Valor deste build, para as telas da Operação. */
 export const OPERACAO_LIBERADO = !SOMENTE_ARMAZENAGEM && operacaoLiberada(import.meta.env.VITE_FIREBASE_PROJECT_ID);
+
+/** Linha do tempo da OS e rastreamento interno em homologação. */
+export const OS_AO_VIVO_LIBERADA = !SOMENTE_ARMAZENAGEM && import.meta.env.VITE_FIREBASE_PROJECT_ID === "dute-homolog";
 
 /**
  * Liberação própria do Financeiro (docs/plataforma/fase-4-financeiro.md). As
@@ -183,7 +187,7 @@ export const RECEBIMENTO_POR_CAIXA_LIBERADO = recebimentoPorCaixaLiberado(import
 export const EVENTOS_AMBIENTES_LIBERADOS: readonly string[] = ["dute-homolog", "dute-prod"];
 
 export function eventosLiberado(projectId: string | null | undefined): boolean {
-  return EVENTOS_AMBIENTES_LIBERADOS.includes(String(projectId ?? "").trim());
+  return EVENTOS_AMBIENTES_LIBERADOS.includes(String(projectId ?? "").trim()) || (EMULADORES_LIGADOS && projectId === "demo-dute-homolog");
 }
 
 /** Liberação das edições no portal e na Armazenagem para este build. */

@@ -33,6 +33,10 @@ vi.mock("@/lib/active-customer-context", async () => {
   const options = activeCustomerOptions([{ customer_code: "BTG", name: "BTG Pactual", operation_template: "uniformes", sku_prefix: "BTG" }] as never);
   return { useActiveCustomer: () => ({ active: options[0], code: options[0].code, options, setCode: () => undefined, isLoading: false }) };
 });
+vi.mock("@/lib/wms/customer-stocks", async (original) => ({
+  ...(await original<typeof import("@/lib/wms/customer-stocks")>()),
+  useCustomerStocks: () => ({ data: { stocks: [{ stock_id: "store", name: "STORE" }] } }),
+}));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: () => undefined }) }));
 vi.mock("@/hooks/use-desktop", () => ({ useIsDesktop: () => true }));
 vi.mock("@/lib/liberacao", async (original) => ({ ...(await original<typeof import("@/lib/liberacao")>()), MEMORIA_LIBERADA: true }));
@@ -79,9 +83,9 @@ function dados(caminho: string): unknown {
         ],
       };
     case "/api/skus":
-      return { items: [{ sku_code: "BTG-000001", cod_cliente: "A.01.0806.005.GG", produto: "Polo Masculino Piquet Preto", tamanho: "GG", estoque_atual: 12, customer_code: "BTG" }] };
+      return { has_more: false, items: [{ sku_code: "BTG-000001", cod_cliente: "A.01.0806.005.GG", produto: "Polo Masculino Piquet Preto", tamanho: "GG", estoque_atual: 12, customer_code: "BTG" }] };
     case "/api/stock-balances":
-      return { items: [{ sku_code: "BTG-000001", location_id: "B-02", qty_on_hand: 12, customer_code: "BTG" }] };
+      return { has_more: false, items: [{ sku_code: "BTG-000001", location_id: "B-02", qty_on_hand: 12, customer_code: "BTG" }] };
     case "/api/stock-alerts":
       return {
         items: [
@@ -94,6 +98,7 @@ function dados(caminho: string): unknown {
           },
         ],
       };
+    case "/api/products":
     case "/api/warehouse/boxes":
       return { items: [], has_more: false };
     default:
@@ -103,9 +108,10 @@ function dados(caminho: string): unknown {
 
 async function servir(entrada: RequestInfo | URL) {
   const url = new URL(String(entrada), "http://localhost");
-  estado.leituras.push(url.pathname);
+  const caminho = url.pathname === "/api/warehouse/receber" ? "/api/warehouse/ops" : url.pathname;
+  estado.leituras.push(caminho);
   await new Promise((pronto) => setTimeout(pronto, estado.atrasoMs));
-  const corpo = estado.falha ? { message: "Sem resposta do servidor.", code: "sem_resposta" } : dados(url.pathname);
+  const corpo = estado.falha ? { message: "Sem resposta do servidor.", code: "sem_resposta" } : dados(caminho);
   const status = estado.falha ? 503 : 200;
   return { ok: status === 200, status, json: async () => corpo, text: async () => JSON.stringify(corpo) };
 }
@@ -132,7 +138,7 @@ const TELAS: Tela[] = [
     cabecalho: ["Receber", "Atualizado às 10:42", "Em aberto ·", "1", "Recebidos", "Cancelados", "Chegada avulsa", "Atualizar"],
     atualizar: true,
   },
-  { nome: "Estoque", Tela: Estoque, objeto: "estoque", intervaloMs: 120_000, cabecalho: ["Estoque · BTG Pactual", "Atualizado às 10:42", "Contagem", "Atualizar", "Itens · 1", "Histórico"], atualizar: true },
+  { nome: "Estoque", Tela: Estoque, objeto: "estoque", intervaloMs: 120_000, cabecalho: ["Estoque · BTG Pactual", "Atualizado às 10:42", "Contagem", "Atualizar", "Estoque", "STORE", "Itens · 1", "Histórico"], atualizar: true },
   { nome: "Estoque › Alertas", Tela: EstoqueAlertas, objeto: "alertas", intervaloMs: 120_000, cabecalho: ["Alertas de itens parados", "Atualizado às 10:42"], atualizar: false },
 ];
 

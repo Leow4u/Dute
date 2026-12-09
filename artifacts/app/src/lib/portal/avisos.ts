@@ -1,4 +1,4 @@
-import { MODELOS_DE_AVISO, type ModeloDeAviso } from "@workspace/dominio";
+import { MODELO_DE_AVISO_ROTULO, MODELOS_DE_AVISO, type ModeloDeAviso } from "@workspace/dominio";
 
 import { operacaoLiberada } from "../liberacao";
 import { rotaDisponivelNaArmazenagem } from "../somente-armazenagem";
@@ -12,6 +12,7 @@ import { rotaDisponivelNaArmazenagem } from "../somente-armazenagem";
  */
 
 export const AVISOS_NO_SINO = 20;
+export const MODELOS_GERAIS = ["os_agendada", "os_iniciada", "os_concluida", "nf_emitida", "pedido_do_portal"] as const;
 
 /** A rotina e a marcação de leitura continuam ativas quando a interface da Operação está pausada. */
 export function sinoDisponivelNoPortal(papel: string | null | undefined, projectId: string | null | undefined): boolean {
@@ -20,6 +21,7 @@ export function sinoDisponivelNoPortal(papel: string | null | undefined, project
 
 export type AvisoDoPortal = {
   id: string;
+  stockId?: string;
   modelo: ModeloDeAviso;
   titulo: string;
   texto: string;
@@ -44,9 +46,19 @@ export function instanteDe(valor: unknown): Date | null {
 
 export function avisoDoPortal(id: string, dados: Record<string, unknown>, somenteArmazenagem = false): AvisoDoPortal | null {
   const modelo = texto(dados.modelo) as ModeloDeAviso;
-  const titulo = texto(dados.titulo);
   const link = texto(dados.link);
-  if (!(MODELOS_DE_AVISO as readonly string[]).includes(modelo) || !titulo) return null;
+  if (!(MODELOS_DE_AVISO as readonly string[]).includes(modelo)) return null;
+  // Avisos antigos podem trazer a chave do modelo, o tipo do evento ou o ID no lugar da mensagem.
+  const codigos = [id, modelo, dados.evento_tipo, dados.evento_id, dados.entidade];
+  const mensagem = (valor: unknown) => {
+    const frase = texto(valor);
+    return codigos.includes(frase) || /^[a-z][a-z0-9]*(?:[_.:][a-z0-9-]+)+$/i.test(frase) ? "" : frase;
+  };
+  const titulo = mensagem(dados.titulo) || MODELO_DE_AVISO_ROTULO[modelo];
+  // As mensagens antigas de estoque terminam com a lista de SKUs após o separador.
+  const resumo = mensagem(dados.texto);
+  const ehEstoque = modelo === "estoque_disponivel" || modelo === "estoque_parado";
+  const detalhe = mensagem(dados.texto_portal) || (ehEstoque ? resumo.split(" · ")[0] : resumo);
   const linkDoPortal = /^\/portal(\/|\?|$)/.test(link) ? link : "/portal";
   if (somenteArmazenagem) {
     // Faturas seguem no portal da armazenagem; OS e solicitações de serviço estão pausadas.
@@ -56,9 +68,10 @@ export function avisoDoPortal(id: string, dados: Record<string, unknown>, soment
   }
   return {
     id,
+    ...(texto(dados.stock_id) ? { stockId: texto(dados.stock_id) } : {}),
     modelo,
     titulo,
-    texto: texto(dados.texto),
+    texto: detalhe === titulo ? "" : detalhe,
     link: linkDoPortal,
     criadoEm: instanteDe(dados.created_at) ?? instanteDe(dados.ocorrido_em),
   };

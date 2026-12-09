@@ -27,6 +27,10 @@ vi.mock("@/lib/active-customer-context", async () => {
   const options = activeCustomerOptions([{ customer_code: "BTG", name: "BTG Pactual", operation_template: "uniformes", sku_prefix: "BTG" }] as never);
   return { useActiveCustomer: () => ({ active: options[0], code: options[0].code, options, setCode: () => undefined, isLoading: false, codeProvavel: options[0].code }) };
 });
+vi.mock("@/lib/wms/customer-stocks", async (original) => ({
+  ...(await original<typeof import("@/lib/wms/customer-stocks")>()),
+  useCustomerStocks: () => ({ data: { stocks: [{ stock_id: "store", name: "STORE" }] } }),
+}));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: () => undefined }) }));
 vi.mock("@/hooks/use-desktop", () => ({ useIsDesktop: () => true }));
 vi.mock("@/lib/liberacao", async (original) => ({ ...(await original<typeof import("@/lib/liberacao")>()), MEMORIA_LIBERADA: true }));
@@ -73,9 +77,9 @@ function dados(caminho: string): unknown {
         ],
       };
     case "/api/skus":
-      return { items: [{ sku_code: "BTG-000001", cod_cliente: "A.01.0806.005.GG", produto: "Polo Masculino Piquet Preto", tamanho: "GG", estoque_atual: 12, customer_code: "BTG" }] };
+      return { has_more: false, items: [{ sku_code: "BTG-000001", cod_cliente: "A.01.0806.005.GG", produto: "Polo Masculino Piquet Preto", tamanho: "GG", estoque_atual: 12, customer_code: "BTG" }] };
     case "/api/stock-balances":
-      return { items: [{ sku_code: "BTG-000001", location_id: "B-02", qty_on_hand: 12, customer_code: "BTG" }] };
+      return { has_more: false, items: [{ sku_code: "BTG-000001", location_id: "B-02", qty_on_hand: 12, customer_code: "BTG" }] };
     case "/api/stock-alerts":
       return {
         items: [
@@ -88,6 +92,7 @@ function dados(caminho: string): unknown {
           },
         ],
       };
+    case "/api/products":
     case "/api/warehouse/boxes":
       return { items: [], has_more: false };
     default:
@@ -100,9 +105,10 @@ const DA_LISTA = new Set(["/api/warehouse/ops", "/api/customer-requests", "/api/
 
 async function servir(entrada: RequestInfo | URL) {
   const url = new URL(String(entrada), "http://localhost");
+  const caminho = url.pathname === "/api/warehouse/receber" ? "/api/warehouse/ops" : url.pathname;
   await new Promise((pronto) => setTimeout(pronto, 30));
-  const falhou = estado.falha && DA_LISTA.has(url.pathname);
-  const corpo = falhou ? { message: "Falha interna no servidor." } : dados(url.pathname);
+  const falhou = estado.falha && DA_LISTA.has(caminho);
+  const corpo = falhou ? { message: "Falha interna no servidor." } : dados(caminho);
   const status = falhou ? 500 : 200;
   return { ok: status === 200, status, json: async () => corpo, text: async () => JSON.stringify(corpo) };
 }

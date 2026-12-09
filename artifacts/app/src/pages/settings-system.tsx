@@ -88,6 +88,7 @@ function dateTime(value: string | null | undefined) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
   return date.toLocaleString("pt-BR", {
+    timeZone: "America/Sao_Paulo",
     day: "2-digit",
     month: "2-digit",
     hour: "2-digit",
@@ -310,7 +311,6 @@ export default function SettingsSystem() {
     <div className="space-y-4">
       <PageHeader
         title="Sistema"
-        description="O sistema está no ar e com a versão certa?"
         actions={
           <BotaoDeAcao
             variant="outline"

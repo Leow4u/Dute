@@ -109,6 +109,12 @@ function focarOCampo() {
   document.querySelector<HTMLTextAreaElement>("[data-agent-input]")?.focus();
 }
 
+/** No celular a conversa abre sem foco no campo, e o título fica abaixo do cabeçalho. */
+function abreComFocoNoCampo(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return true;
+  return !window.matchMedia("(max-width: 767px)").matches;
+}
+
 const conversationsKey = ["agent-dute-conversations"] as const;
 
 /** Nota anexada no campo do chat: sobe assim que é escolhida. */
@@ -157,6 +163,7 @@ function firstName(name: string | undefined) {
 export type AgentScreenProps = {
   /** Rota da tela: /portal/agente (cliente) ou /agente (equipe). */
   basePath: string;
+  stockId?: string;
   suggestions: Suggestion[];
   /** Frase sob o "Como posso ajudar?". A tela na v3 (parte 5.5j) não tem: sem legenda. */
   intro?: string;
@@ -169,7 +176,7 @@ export type AgentScreenProps = {
   actions?: ReactNode;
 };
 
-export function AgentScreen({ basePath, suggestions, intro, placeholder, actions, aviso = AVISO_DA_CONVERSA, whatsapp = true }: AgentScreenProps) {
+export function AgentScreen({ basePath, stockId, suggestions, intro, placeholder, actions, aviso = AVISO_DA_CONVERSA, whatsapp = true }: AgentScreenProps) {
   const { user } = useAppUser();
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -213,7 +220,7 @@ export function AgentScreen({ basePath, suggestions, intro, placeholder, actions
       setFiles((current) => [...current, { key, name: file.name, status: "uploading" }]);
       // Scan grande é reduzido no navegador antes de subir (attachment-compact.ts).
       prepareAttachment(file)
-        .then((ready) => uploadAttachment(ready, `chat_${conversationId ?? "novo"}`))
+        .then((ready) => uploadAttachment(ready, `chat_${conversationId ?? "novo"}`, stockId))
         .then((attachment) =>
           setFiles((current) => current.map((item) => (item.key === key ? { ...item, status: "ready", attachment } : item))),
         )
@@ -517,10 +524,10 @@ export function AgentScreen({ basePath, suggestions, intro, placeholder, actions
       </Sheet>
 
       <section className="relative flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border/60 px-4 md:px-7">
+        <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-3 border-b border-border/60 bg-card px-4 md:px-7">
           <button
             type="button"
-            className="grid h-9 w-9 place-items-center rounded-lg text-muted-foreground hover:bg-muted md:hidden"
+            className="grid h-9 w-9 place-items-center rounded-lg text-muted-foreground hover:bg-muted max-md:h-11 max-md:w-11 md:hidden"
             onClick={() => setMobileRail(true)}
             aria-label="Conversas"
           >
@@ -694,8 +701,9 @@ function AgentRail({
       </div>
       {nav}
       <label className="my-2 flex items-center gap-2 rounded-lg border border-border/70 bg-card px-2.5 py-1.5 text-sm text-muted-foreground focus-within:border-primary">
-        <Search className="h-4 w-4 shrink-0" />
+        <Search aria-hidden="true" className="h-4 w-4 shrink-0" />
         <input
+          aria-label="Buscar conversas"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder="Buscar conversas"
@@ -878,7 +886,7 @@ function Composer({
               disabled={disabled || files.length >= MAX_CHAT_FILES}
               aria-label="Anexar nota fiscal"
               title="Anexar nota fiscal (PDF ou foto)"
-              className="grid h-9 w-9 place-items-center rounded-xl text-muted-foreground hover:bg-muted disabled:opacity-40"
+              className="grid h-9 w-9 place-items-center rounded-xl text-muted-foreground hover:bg-muted disabled:opacity-40 max-md:h-11 max-md:w-11"
             >
               <Paperclip className="h-4 w-4" />
             </button>
@@ -893,7 +901,7 @@ function Composer({
           }}
           aria-label="Enviar"
           className={cn(
-            "grid h-9 w-9 place-items-center rounded-xl transition-colors",
+            "grid h-9 w-9 place-items-center rounded-xl transition-colors max-md:h-11 max-md:w-11",
             canSend ? "bg-foreground text-background hover:bg-foreground/85" : "bg-muted text-muted-foreground",
           )}
         >
@@ -926,7 +934,7 @@ function Welcome({
   attach?: AttachControls;
 }) {
   return (
-    <div data-boas-vindas="" className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 pb-10 pt-6">
+    <div data-boas-vindas="" className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 pb-10 pt-6 max-md:justify-start">
       <AgentMark size="lg" />
       <h2 className="mt-4 text-center text-2xl font-semibold tracking-tight md:text-3xl">
         {name ? `Olá, ${name}. Como posso ajudar?` : "Como posso ajudar?"}
@@ -938,7 +946,7 @@ function Welcome({
           onChange={onDraft}
           onSend={onSend}
           disabled={disabled}
-          autoFocus
+          autoFocus={abreComFocoNoCampo()}
           placeholder={placeholder}
           attach={attach}
         />

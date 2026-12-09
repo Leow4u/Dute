@@ -1,3 +1,4 @@
+import { formatarDataInterna } from "@/lib/data-interna";
 import { useEffect, useId, useMemo, useState } from "react";
 import { type Order, useListOrders, useUpdateOrder, getListOrdersQueryKey } from "@workspace/api-client-react";
 import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
@@ -9,11 +10,14 @@ import { ConteudoEmTroca, useListaComFiltro, useListaEmTroca } from "@/lib/carre
 import { useContagemLembrada } from "@/lib/carregando/contagem-lembrada";
 import { useEspera } from "@/lib/carregando/use-espera";
 import { cn } from "@/lib/utils";
+import { Link } from "wouter";
+import { useActiveCustomer } from "@/lib/active-customer-context";
 import { Badge } from "@/components/ui/badge";
 import { Boxes, CheckCircle2, ClipboardList, PackageCheck, Truck } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
+import { stockDisplayName, stockHref } from "@/lib/wms/stock-scope";
 import {
   formatStockNumber,
   StockFilterChip,
@@ -24,6 +28,12 @@ import {
   StockTablePagination,
   StockToolbar,
 } from "@/components/stock/stock-workbench";
+
+type WarehouseOrder = Order & {
+  customer_code?: string;
+  stock_id?: string;
+  stock_name?: string;
+};
 
 export default function Orders() {
   const [search, setSearch] = useState("");
@@ -51,7 +61,7 @@ export default function Orders() {
   const troca = useListaEmTroca(lista.trocando);
   const idDaLinha = useId();
 
-  const orders = data?.items ?? [];
+  const orders: WarehouseOrder[] = data?.items ?? [];
   // Antes da primeira leitura, o bloco no lugar de cada número; com ela falhando, "—": nunca zero antes de ler, e a
   // leitura não se confunde com a falha (carregamento v2, parte 13c; momento 2 e o diagnóstico, necessidade 3).
   const lido = data !== undefined && !lista.falhou;
@@ -83,7 +93,6 @@ export default function Orders() {
 
   return (
     <StockPageShell
-      eyebrow="Estoque"
       title="Pedidos"
       icon={<Truck className="h-6 w-6" />}
       // A casa do estado da lista, sob o título, sem empurrar a lista: "Carregando pedidos…" na primeira leitura, com as
@@ -149,6 +158,7 @@ export default function Orders() {
                   <th className="px-5 py-4 font-medium">Nº Pedido</th>
                   <th className="px-4 py-3 font-medium">Data</th>
                   <th className="px-4 py-3 font-medium">Cliente / Canal</th>
+                  <th className="px-4 py-3 font-medium">Estoque de origem</th>
                   <th className="px-4 py-3 font-medium">Produto</th>
                   <th className="px-4 py-3 font-medium text-center">Progresso</th>
                   <th className="px-4 py-3 font-medium text-center">Status</th>
@@ -172,6 +182,7 @@ export default function Orders() {
                             <Esqueleto forma="texto" className={cn("h-2.5 w-16", brilho)} />
                           </span>
                         </td>
+                        <td className="px-4 py-3"><span className={celula}><Esqueleto forma="texto" className={cn("w-20", brilho)} /></span></td>
                         <td className="px-4 py-3"><span className={celula}><Esqueleto forma="texto" className={cn("w-36", brilho)} /></span></td>
                         <td className="px-4 py-3"><span className={cn(celula, "justify-center")}><Esqueleto forma="texto" className={cn("w-24", brilho)} /></span></td>
                         <td className="px-4 py-3"><span className={cn(celula, "justify-center")}><Esqueleto forma="texto" className={cn("w-16", brilho)} /></span></td>
@@ -181,21 +192,22 @@ export default function Orders() {
                   })
                 ) : data?.items?.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">Nenhum pedido encontrado.</td>
+                    <td colSpan={8} className="px-4 py-8 text-center text-muted-foreground">Nenhum pedido encontrado.</td>
                   </tr>
                 ) : (
-                  orders.map((order: Order) => {
+                  orders.map((order) => {
                     const progress = order.qtd_solic > 0 ? ((order.qtd_sep || 0) / order.qtd_solic) * 100 : 0;
                     return (
                       <tr key={order.id} className="hover:bg-muted/80 transition-colors">
                         <td className="px-5 py-3 font-mono text-xs text-primary font-bold">#{order.num_pedido}</td>
                         <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">
-                          {order.data_solic ? new Date(order.data_solic).toLocaleDateString('pt-BR') : "-"}
+                          {formatarDataInterna(order.data_solic) ?? "—"}
                         </td>
                         <td className="px-4 py-3">
                           <div className="font-medium">{order.cod_cliente}</div>
                           <div className="text-xs text-muted-foreground">{order.canal || "Manual"}</div>
                         </td>
+                        <td className="px-4 py-3">{stockDisplayName(order)}</td>
                         <td className="px-4 py-3 max-w-[200px] truncate" title={order.produto}>{order.produto}</td>
                         <td className="px-4 py-3">
                           <div className="flex flex-col gap-1 w-full max-w-[120px] mx-auto">
@@ -248,6 +260,7 @@ export default function Orders() {
 }
 
 function OrderStatusUpdater({ order }: { order: any }) {
+  const { setCode } = useActiveCustomer();
   const updateOrder = useUpdateOrder();
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -271,6 +284,10 @@ function OrderStatusUpdater({ order }: { order: any }) {
       }
     );
   };
+
+  if (order.source === "furniture_shipment") {
+    return <Link href={stockHref("/pedidos", order.customer_code, order.stock_id ?? order.furniture_stock_id ?? "")} className="text-primary-texto underline" onClick={() => setCode(order.customer_code)}>Abrir retirada</Link>;
+  }
 
   return (
     <Select value={order.status} onValueChange={handleStatusChange}>

@@ -50,7 +50,18 @@ function passa(valor: unknown, operador: string, alvo: unknown): boolean {
   }
 }
 
-type Estado = { filtros: Array<[string, string, unknown]>; ordem: Array<[string, string]>; limite: number | null };
+type Filtro = { field: string; operator: string; value: unknown } | { operator: "OR" | "AND"; filters: Filtro[] };
+
+function corresponde(dados: DocumentoFalso, filtro: Filtro): boolean {
+  if ("filters" in filtro) {
+    return filtro.operator === "OR"
+      ? filtro.filters.some((parte) => corresponde(dados, parte))
+      : filtro.filters.every((parte) => corresponde(dados, parte));
+  }
+  return passa(campo(dados, filtro.field), filtro.operator, filtro.value);
+}
+
+type Estado = { filtros: Filtro[]; ordem: Array<[string, string]>; limite: number | null };
 
 export function bancoFalso(colecoes: ColecoesFalsas) {
   const consultas: Array<{ colecao: string } & Estado> = [];
@@ -61,12 +72,15 @@ export function bancoFalso(colecoes: ColecoesFalsas) {
 
   function consulta(colecao: string, estado: Estado): Record<string, unknown> {
     const query: Record<string, unknown> = {
-      where: (caminho: string, operador: string, valor: unknown) => consulta(colecao, { ...estado, filtros: [...estado.filtros, [caminho, operador, valor]] }),
+      where: (filtro: string | Filtro, operador: string, valor: unknown) => consulta(colecao, {
+        ...estado,
+        filtros: [...estado.filtros, typeof filtro === "string" ? { field: filtro, operator: operador, value: valor } : filtro],
+      }),
       orderBy: (caminho: string, direcao = "asc") => consulta(colecao, { ...estado, ordem: [...estado.ordem, [caminho, direcao]] }),
       limit: (limite: number) => consulta(colecao, { ...estado, limite }),
       async get() {
         consultas.push({ colecao, ...estado });
-        let docs = Object.entries(colecoes[colecao] ?? {}).filter(([, dados]) => estado.filtros.every(([caminho, operador, valor]) => passa(campo(dados, caminho), operador, valor)));
+        let docs = Object.entries(colecoes[colecao] ?? {}).filter(([, dados]) => estado.filtros.every((filtro) => corresponde(dados, filtro)));
         docs = docs.sort(([idA, a], [idB, b]) => {
           for (const [caminho, direcao] of estado.ordem) {
             const diferenca = comparar(campo(a, caminho), campo(b, caminho));

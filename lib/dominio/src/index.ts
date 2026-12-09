@@ -10,12 +10,15 @@
 
 export * from "./areas-de-passagem";
 export * from "./avisos";
+export * from "./aviso-de-envio";
+export * from "./billing-pallet-detail";
 export * from "./contratos-datas";
 export * from "./dinheiro";
 export * from "./eventos";
 export * from "./nome-do-produto";
 export * from "./parados";
 export * from "./saldo-da-caixa";
+export * from "./status-do-portal";
 
 export const MODULOS = ["wms", "operacao", "comercial", "financeiro", "rh"] as const;
 
@@ -119,3 +122,5 @@ export function estagioDoCadastro(value: unknown): EstagioCadastro {
 }
 
 export { API_PERMISSIONS, API_SCOPES, scopesNeedCustomers, type ApiScope, type WritePolicy } from "./api-permissions.js";
+
+export { BRAZIL_STATES, ORDER_PURPOSES, explicitDestination, isOrderPurpose, type OrderPurpose } from "./order-destination.js";

@@ -137,3 +137,46 @@ describe("as NFs dos serviços no portal", () => {
     expect(textoDaDemandaNaNf(lista[1], "10046", 484_500)).toBe(reais("10046 · R$ 4.845,00"));
   });
 });
+
+describe("previsão de chegada da OS em homologação", () => {
+  const semPrevisao: { previsao: string | null } = { previsao: null };
+  const saida = { etapa: "saida_patio", instante: "2026-10-24T12:35:00.000Z" };
+  const chegada = { etapa: "chegada_origem", instante: "2026-10-24T13:10:00.000Z" };
+  const prevista = { previsao: "2026-10-24T13:00:00.000Z" };
+  const os = (extra: Record<string, unknown>, rastreio = semPrevisao) =>
+    osDoPortal(ficha("11111-01", extra), HOJE, rastreio);
+
+  it("agendada, informa a janela, inclusive quando só há data; sem janela a previsão está a confirmar", () => {
+    expect(os({ status: "agendada" }, prevista).previsaoChegada).toBe("24/10/2026 09:30–12:00");
+    expect(os({ status: "agendada", janela: { data: "2026-10-24" } }).previsaoChegada).toBe("24/10/2026");
+    expect(os({ status: "agendada", janela: null }).previsaoChegada).toBe("A confirmar");
+    expect(os({ status: "agendada" }).andamento.find((marco) => marco.titulo === "A caminho")?.feito).toBe(false);
+  });
+
+  it("na saída do pátio, marca A caminho e usa o horário publicado ou a janela", () => {
+    const emViagem = { status: "em_execucao", etapas: [saida] };
+    const acompanhamento = os(emViagem);
+    expect(acompanhamento.andamento.find((marco) => marco.titulo === "A caminho")).toEqual({ titulo: "A caminho", detalhe: "09:35", feito: true });
+    expect(acompanhamento.previsaoChegada).toBe("A caminho · 24/10/2026 09:30–12:00");
+    expect(os(emViagem, prevista).previsaoChegada).toBe("24/10/2026 10:00");
+    expect(os(emViagem, { previsao: "texto do fornecedor" }).previsaoChegada).toBe(acompanhamento.previsaoChegada);
+    expect(os({ ...emViagem, janela: null }).previsaoChegada).toBe("A caminho");
+  });
+
+  it("a chegada registrada prevalece sobre a previsão anterior e uma nova saída inicia o trajeto ao destino", () => {
+    const emServico = { status: "em_execucao", etapas: [chegada, saida] };
+    expect(os(emServico, prevista).previsaoChegada).toBe("Chegada na origem · 10:10");
+    expect(os({ ...emServico, etapas: [chegada, { etapa: "saida_origem", instante: "2026-10-24T15:30:00Z" }] }).previsaoChegada).toBe("A caminho do destino");
+  });
+
+  it("concluída ou cancelada, a previsão deixa de aparecer mesmo com hora publicada", () => {
+    for (const status of ["em_revisao", "revisada", "cancelada"]) expect(os({ status, etapas: [saida] }, prevista).previsaoChegada).toBeNull();
+  });
+
+  it("OsDoPortal mantém o motorista e não contém latitude, longitude nem posição, inclusive em propriedades aninhadas", () => {
+    const privada = { latitude: 1, longitude: 2, posicao: { latitude: 1, longitude: 2 } };
+    const publica = os({ ...privada, status: "em_execucao", etapas: [{ ...saida, ...privada }], veiculos: [{ veiculo_id: "sintetico", placa: "TST0A00", ...privada }] }, prevista);
+    expect(publica.motorista).toBe("João Pereira · TST-0A00");
+    expect(JSON.stringify(publica)).not.toMatch(/"(?:lat|lng|latitude|longitude|posicao|posição|position)"\s*:/i);
+  });
+});

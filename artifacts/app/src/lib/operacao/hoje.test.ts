@@ -80,6 +80,13 @@ const agendada = (numero: string, data: string, hora: string | null, extra: Part
   });
 
 describe("leitura da demanda", () => {
+  it("projeta a referência do pedido apenas nas demandas abertas pelo WMS", () => {
+    const dados = {customer_code: "DEMO", pedido_wms: { order_id: "p-demo", order_number: "PED-DEMO", custo: 42 }};
+    expect(demandaDoHoje("1", {...dados, canal: "wms"})?.pedidoWms).toEqual({id: "p-demo", numero: "PED-DEMO"});
+    expect(demandaDoHoje("1", {...dados, canal: "portal"})?.pedidoWms).toBeUndefined();
+    expect(demandaDoHoje("1", {customer_code:"DEMO", canal:"wms", pedido_wms:{ order_number: "PED-DEMO" }})?.pedidoWms).toBeUndefined();
+  });
+
   it("lê tipo, entrada e o escopo fechado; na direta, os itens pedidos", () => {
     const comercial = demandaDoHoje("10045", {
       customer_code: "ITAU",

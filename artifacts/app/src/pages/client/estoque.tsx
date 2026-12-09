@@ -1,9 +1,13 @@
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
+import { ehFaltaDeConexao } from "@/lib/conexao";
+import { prazoDoPedidoEmIso, problemaDoPrazoDoPedido } from "@/lib/portal/data-do-campo";
+import { CampoData } from "@/components/portal/campo-data";
+import { ConexoesDaLoja, permiteConexaoDaLoja, useRetornoDaConexao } from "@/components/portal/conexoes-da-loja";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useSearch } from "wouter";
-import { LIMITES, ordemDoTamanho, tamanhoDoCodigo } from "@workspace/dominio";
+import { BRAZIL_STATES, explicitDestination, hojeNoPortal, isOrderPurpose, LIMITES, ordemDoTamanho, tamanhoDoCodigo, type OrderPurpose } from "@workspace/dominio";
 import {
   AlertTriangle,
   ArrowDownWideNarrow,
@@ -15,7 +19,6 @@ import {
   ChevronDown,
   ChevronRight,
   Grid2X2,
-  Info,
   List,
   Package,
   PackageCheck,
@@ -56,19 +59,27 @@ import { useAnuncio } from "@/lib/carregando/anunciador";
 import { relerDoZero } from "@/lib/carregando/reler-do-zero";
 import { useAcaoNaLinha, type AcaoNaLinha } from "@/lib/carregando/use-acao-na-linha";
 import { useLeituraComFalha } from "@/lib/carregando/use-leitura-com-falha";
-import { cartFromDraft, dueAtFromDraft, takeDraft } from "@/lib/agent-draft";
+import { cartFromDraft, draftScope, dueAtFromDraft, takeDraft } from "@/lib/agent-draft";
+import { PortalStoreEventBoundary, usePortalStock, type PortalStock } from "@/lib/portal/stock-context";
 import { useAppUser } from "@/lib/auth";
 import {
   browserCartStorage,
   cartStorageKey,
+  cartPurpose,
+  usesLegacyOrderFields,
+  type OrderCartFields,
+  consumirEnvioGuardado,
   envioDoPedido,
   isStoredCartSaved,
   patchStoredCart,
   readStoredCart,
+  subscribeCartWrites,
   watchStoredCart,
   type EnvioDoPedido,
   type StoredCart,
 } from "@/lib/client-cart";
+import { consultaDoRascunho, RESERVA_POR_PERIODO } from "@/lib/eventos/reserva";
+import { DisponibilidadeNoPeriodo, SaldoNoPeriodo } from "@/features/eventos/disponibilidade-no-periodo";
 import { comQuantidade, resumoDosItens } from "@/lib/eventos/itens";
 import { itensComProduto, limiteDosItensAtingido, quantidadesNoEvento } from "@/lib/eventos/itens-do-estoque";
 import { eventoDaBusca, hrefDaEdicao } from "@/lib/eventos/navegacao";
@@ -91,63 +102,37 @@ import { cn } from "@/lib/utils";
 import { displayName, groupFamilies, variantLabel, type Family } from "@/lib/stock-variants";
 import type { ErroDaCallable } from "@/lib/wms/erro-da-callable";
 
+import { atualizarHistorico, cancelarLeiturasDoPedido, confirmarEnvio, invalidarLeiturasDoPedido, pedidoEmEnvio } from "./cache-do-pedido";
 import { DatasDeEntrada, buscarDatasDeEntrada, type DataDeEntrada, type LeituraDasDatas } from "./datas-de-entrada";
 import { FaixaDoEvento, PainelDoEvento, useFecharTravado, useGravacaoDosItens } from "./estoque-evento";
 import { ItensDoEventoDialogo } from "./evento-itens-dialogo";
 import { QuantityStepper, clampQuantity } from "./quantity-stepper";
 import { StockTypeFilter } from "./stock-type-filter";
+import { groupInventoryProducts, type StockProduct } from "./produtos-do-estoque";
+
 import {
   ClientDataBoundary,
+  ClientModuleLoading,
+  ClientModuleError,
   useClientOverview,
   ClientModuleShell,
   EmptyModuleState,
-  clientOverviewQueryKey,
   createClientRequest,
   firstText,
   formatNumber,
   getInventoryItems,
   inventoryItemAvailable,
-  inventoryItemClientCode,
-  inventoryItemName,
-  inventoryItemReserved,
-  inventoryItemPhoto,
-  inventoryItemReceiving,
-  inventoryItemSku,
-  inventoryItemTotal,
-  inventoryItemValue,
   normalizeSlug,
   type CreateClientRequestItem,
   type CreateClientRequestPayload,
-  type InventoryItem,
 } from "./shared";
+
+export { groupInventoryProducts };
 
 type StockViewMode = "lista" | "cards";
 type StockFilter = "todos" | "disponiveis" | "baixo" | "zerado" | "arquivados" | "no_evento" | "fora_do_evento";
 type StockSort = "maior-saldo" | "menor-saldo" | "nome";
 type ProductAction = "restock" | "archive" | "restore";
-
-type StockProduct = {
-  key: string;
-  sku: string;
-  clientCode: string;
-  clientItemCode?: string | null;
-  name: string;
-  category: string;
-  /** O campo Tamanho da projeção (size); o nome e o tamanho saem do código do cliente quando ele diz. */
-  size: string | null;
-  available: number;
-  /** No RECEBIMENTO, ainda sem guarda: aparece, mas não entra no pedido (decisão 10). */
-  receiving: number;
-  reserved: number;
-  total: number;
-  value: number;
-  photoUrl: string | null;
-  /** Mínimo da ficha publicado no portal; sem ele, nunca é "baixo". */
-  minimum?: number;
-  /** Arquivado pela BTG e ainda sem saldo. */
-  archived: boolean;
-  sources: InventoryItem[];
-};
 
 type CartLine = {
   product: StockProduct;
@@ -241,9 +226,28 @@ const stockSortOptions: Array<{
 const AcoesDosProdutos = createContext<AcaoNaLinha<string> | null>(null);
 
 export function ClienteEstoque() {
-  const overviewQuery = useClientOverview();
+  const search = useSearch();
+  return <PortalStoreEventBoundary active={Boolean(EVENTOS_LIBERADO && eventoDaBusca(search))}><EstoqueSelecionado /></PortalStoreEventBoundary>;
+}
+
+function EstoqueSelecionado() {
+  const selection = usePortalStock();
   const { user } = useAppUser();
-  const cartKey = cartStorageKey(overviewQuery.data?.customer?.code || "", user?.uid || "");
+  const customer = user?.publicMetadata?.role === "cliente" ? user.publicMetadata.customer_code : undefined;
+  const connectionNotice = useRetornoDaConexao(user?.uid, customer, selection);
+  if (selection.loading) return <ClientModuleLoading titulo="Estoque" rotulo="Consultando os estoques liberados…" />;
+  if (selection.error) return <ClientModuleError semConexao={ehFaltaDeConexao(selection.error)} tentando={false} onTentar={selection.retry} />;
+  if (!selection.stock) return <ClientModuleShell title="Estoque" overview={{}} icon={Box}>
+    <EmptyModuleState icon={PackageOpen} title="Nenhum estoque liberado" description="Entre em contato com o responsável pelo seu acesso para solicitar a liberação de um estoque." />
+  </ClientModuleShell>;
+  return <CatalogoDoEstoque key={selection.stock.id} stock={selection.stock} connectionNotice={connectionNotice} />;
+}
+
+function CatalogoDoEstoque({ stock, connectionNotice }: { stock: PortalStock; connectionNotice: ReturnType<typeof useRetornoDaConexao> }) {
+  const { accessKey, managed } = usePortalStock();
+  const overviewQuery = useClientOverview(stock.id);
+  const { user } = useAppUser();
+  const cartKey = cartStorageKey(overviewQuery.data?.customer?.code || "", user?.uid || "", stock.id);
   const [searchTerm, setSearchTerm] = useState("");
   const [viewMode, setViewMode] = useState<StockViewMode>("cards");
   const [stockFilter, setStockFilter] = useState<StockFilter>("todos");
@@ -290,6 +294,7 @@ export function ClienteEstoque() {
   const [cartExpanded, setCartExpanded] = useState(false);
   // Sem storage, o envio em andamento vale enquanto a tela estiver aberta.
   const envioDaVisita = useRef<EnvioDoPedido | null>(null);
+  const linhasEmEnvio = useRef<CartLine[]>([]);
   // O aviso de reposição de cada produto que ainda não deu certo: a nova
   // tentativa repete a chave, e o servidor não abre um segundo aviso.
   const reposicoesNaVisita = useRef(new Map<string, EnvioDoPedido>());
@@ -319,31 +324,47 @@ export function ClienteEstoque() {
   const wantsDraft = new URLSearchParams(search).get("rascunho") === "1";
 
   // Antes do modo, que espera o envio a caminho (abaixo).
+  const chaveDoEnvio = ["envio-do-carrinho", cartKey];
+  const envioAtivo = useIsMutating({ mutationKey: chaveDoEnvio }) > 0;
+  const chaveDaTela = useRef(cartKey);
+  chaveDaTela.current = cartKey;
+  const estavaEnviando = useRef(false);
+  useEffect(() => {
+    // Se a pessoa saiu e voltou durante o POST, a instância anterior pode ter esvaziado o pedido.
+    if (estavaEnviando.current && !envioAtivo && cartKey) {
+      setCart(readStoredCart(browserCartStorage(), cartKey).cart);
+      setCartSeed((atual) => atual + 1);
+    }
+    estavaEnviando.current = envioAtivo;
+  }, [envioAtivo, cartKey]);
   const requestMutation = useMutation({
-    mutationFn: createClientRequest,
-    onSuccess: () => {
-      toast({
-        title: "Pedido enviado para a Dutelog",
-        description:
-          "Acompanhe a separação e a entrega em Pedidos.",
-      });
-      envioDaVisita.current = null;
-      setCart({});
-      setCartOpen(false);
-      if (cartKey) {
-        patchStoredCart(browserCartStorage(), cartKey, {
-          cart: {},
-          orderName: "",
-          destination: "",
-          dueAt: "",
-          notes: "",
-        });
-      }
-      setCartSeed((current) => current + 1);
-      void invalidateClientData(queryClient);
-      navigate("/portal/pedidos");
+    mutationKey: chaveDoEnvio,
+    mutationFn: ({ pedido }: { pedido: CreateClientRequestPayload; enviado: StoredCart }) => createClientRequest(pedido),
+    onMutate: async ({ pedido }) => {
+      const cliente = overviewQuery.data?.customer?.code;
+      const provisoria = pedidoEmEnvio(pedido);
+      await cancelarLeiturasDoPedido(queryClient);
+      atualizarHistorico(queryClient, cliente, (pedidos) => [provisoria, ...pedidos.filter((p) => p.id !== provisoria.id)], accessKey, stock.id);
+      return { provisoria, cliente };
     },
-    onError: (error) => {
+    onSuccess: (resposta, { enviado }, contexto) => {
+      if (contexto) atualizarHistorico(queryClient, contexto.cliente, (pedidos) => confirmarEnvio(pedidos, contexto.provisoria, resposta), accessKey, stock.id);
+      void invalidateClientData(queryClient);
+      const restante = consumirEnvioGuardado(browserCartStorage(), cartKey, enviado);
+      if (!montado.current || chaveDaTela.current !== cartKey) return;
+      toast({ title: "Pedido enviado para a Dutelog", description: "Acompanhe a separação e a entrega em Pedidos." });
+      envioDaVisita.current = null;
+      // Outra aba pode ter começado outro pedido enquanto este aguardava resposta.
+      setCart(restante.cart);
+      setCartSeed((atual) => atual + 1);
+      if (!Object.keys(restante.cart).length && !restante.orderName && !restante.destination && !restante.destinationState && !restante.destinationPostalCode && !restante.orderPurpose && !restante.dueAt && !restante.notes) {
+        setCartOpen(false);
+        navigate("/portal/pedidos");
+      }
+    },
+    onError: (error, _payload, contexto) => {
+      if (contexto) atualizarHistorico(queryClient, contexto.cliente, (pedidos) => pedidos.filter((p) => p.id !== contexto.provisoria.id), accessKey, stock.id);
+      void invalidarLeiturasDoPedido(queryClient);
       toast({
         title: "Não foi possível enviar o pedido",
         description:
@@ -557,13 +578,17 @@ export function ClienteEstoque() {
   /** Rascunho do Agent Dute: preenche o pedido; quem envia é a pessoa. */
   function applyDraft(products: StockProduct[]) {
     navigate("/portal/estoque", { replace: true });
-    const draft = takeDraft("pedido");
+    const draft = takeDraft("pedido", undefined, draftScope(accessKey, stock.id));
     if (!draft) return;
     const { cart: draftCart, missing } = cartFromDraft(products, draft);
     const next = {
       cart: draftCart,
       orderName: draft.nome ?? "",
       destination: draft.destino ?? "",
+      destinationState: undefined,
+      destinationPostalCode: undefined,
+      orderPurpose: undefined,
+      envio: undefined,
       dueAt: dueAtFromDraft(draft.prazo, draft.hora),
       notes: draft.observacoes ?? "",
       // O pedido fica ligado ao cartão de onde saiu: enviado aqui, o cartão mostra Enviado.
@@ -585,7 +610,7 @@ export function ClienteEstoque() {
   const productActionMutation = useMutation({
     mutationFn: async (command: ProductActionCommand) => {
       if (command.action === "restock") {
-        const aviso = buildReplenishmentRequest(command.product);
+        const aviso = { ...buildReplenishmentRequest(command.product), stock_id: stock.id };
         const envio = envioDoPedido(
           reposicoesNaVisita.current.get(command.product.key),
           JSON.stringify(aviso),
@@ -599,7 +624,7 @@ export function ClienteEstoque() {
       // Arquivar é do servidor (setClientItemArchived): valida saldo zero e
       // o cliente, grava quem arquivou e registra o evento.
       for (const id of archiveIds(command.product)) {
-        await setItemArchived(id, command.action === "archive");
+        await setItemArchived(id, command.action === "archive", stock.id);
       }
       return command;
     },
@@ -636,7 +661,7 @@ export function ClienteEstoque() {
 
   return (
     <AcoesDosProdutos.Provider value={acoesDosProdutos}>
-    <ClientDataBoundary titulo="Estoque" largura="max-w-[1720px]">
+    <ClientDataBoundary titulo="Estoque" stockId={stock.id}>
       {(overview) => {
         const rawItems = getInventoryItems(overview);
         const products = groupInventoryProducts(rawItems);
@@ -654,7 +679,7 @@ export function ClienteEstoque() {
         const modoDoEvento: ModoEvento | undefined = edicaoAberta
           ? { idDaEdicao: edicaoAberta.id, noEvento }
           : undefined;
-        const cartLines = getCartLines(cartDaTela, productByKey);
+        const cartLines = requestMutation.isPending && cartOpen ? linhasEmEnvio.current : getCartLines(cartDaTela, productByKey);
         const draftLoader = wantsDraft ? (
           <DraftLoader products={products} onLoad={applyDraft} />
         ) : null;
@@ -1016,7 +1041,8 @@ export function ClienteEstoque() {
           });
         }
 
-        function submitCart(fields: Pick<StoredCart, "orderName" | "destination" | "dueAt" | "notes">) {
+        function submitCart(fields: OrderCartFields) {
+          if (queryClient.isMutating({ mutationKey: chaveDoEnvio })) return;
           if (overview.inventory?.outbound_blocked === true) {
             toast({
               title: "Inventário inicial em andamento",
@@ -1028,7 +1054,7 @@ export function ClienteEstoque() {
           if (cartLines.length === 0) {
             toast({
               title: "Nenhum item selecionado",
-              description: "Selecione ao menos um item para montar o pedido de abastecimento.",
+              description: "Selecione ao menos um item para montar o pedido.",
               variant: "destructive",
             });
             return;
@@ -1036,7 +1062,7 @@ export function ClienteEstoque() {
 
           const prazo = problemaDoPrazoDoPedido(fields.dueAt, new Date());
           if (prazo) {
-            toast({ title: "Prazo no passado", description: prazo, variant: "destructive" });
+            toast({ title: "Confira o prazo do pedido", description: prazo, variant: "destructive" });
             return;
           }
 
@@ -1044,12 +1070,18 @@ export function ClienteEstoque() {
             toast({
               title: "Informe onde entregar",
               description:
-                "A Dutelog precisa saber para qual agência ou prédio o pedido vai.",
+                "Informe o local que deve receber o pedido.",
               variant: "destructive",
             });
             return;
           }
 
+          const postal = fields.destinationPostalCode?.trim();
+          if (postal && !/^\d{5}-?\d{3}$/.test(postal)) {
+            toast({ title: "Confira o CEP", description: "Informe os oito dígitos do CEP.", variant: "destructive" });
+            document.getElementById("cart-postal")?.focus();
+            return;
+          }
           const requestItems = buildCartRequestItems(cartLines);
           if (requestItems.length === 0) {
             toast({
@@ -1069,7 +1101,7 @@ export function ClienteEstoque() {
           // servidor o cria uma vez só por mensagem e marca o cartão enviado.
           const guardado = cartKey ? readStoredCart(browserCartStorage(), cartKey) : null;
           const mensagemDoAgente = guardado?.mensagemDoAgente;
-          const pedido: CreateClientRequestPayload = {
+          const original: CreateClientRequestPayload = {
             ...(mensagemDoAgente ? { agent_message_id: mensagemDoAgente } : {}),
             type: "retirada",
             priority: "normal",
@@ -1082,20 +1114,42 @@ export function ClienteEstoque() {
               .filter(Boolean)
               .join(" | "),
             destination: fields.destination.trim(),
-            due_at: fields.dueAt ? new Date(fields.dueAt).toISOString() : undefined,
+            due_at: prazoDoPedidoEmIso(fields.dueAt),
             items: requestItems,
           };
           // A nova tentativa do mesmo pedido, depois da resposta perdida ou de
           // recarregar a tela, repete a chave do envio: o servidor devolve o
           // pedido que já gravou em vez de criar outro e reservar de novo.
+          const anterior = guardado?.envio ?? envioDaVisita.current;
+          // Reenvios feitos antes de existir a finalidade ou o estoque preservam o pedido original.
+          const comEstoque = { ...original, stock_id: stock.id };
+          const purpose = fields.orderPurpose ?? (stock.id === "store" ? "store_replenishment" : "other_delivery");
+          const antigoComFinalidade: CreateClientRequestPayload = { ...comEstoque, order_purpose: "store_replenishment" };
+          let pedido: CreateClientRequestPayload = {
+            ...comEstoque, order_purpose: purpose,
+            ...(fields.destinationState ? { destination_state: fields.destinationState } : {}),
+            ...(postal ? { destination_postal_code: postal.replace("-", "") } : {}),
+          };
+          if (anterior && usesLegacyOrderFields(fields)) {
+            for (const legacy of [antigoComFinalidade, comEstoque, ...(stock.id === "store" ? [original] : [])]) {
+              if (anterior.conteudo === JSON.stringify(legacy)) { pedido = legacy; break; }
+            }
+          }
           const envio = envioDoPedido(
-            guardado?.envio ?? envioDaVisita.current,
+            anterior,
             JSON.stringify(pedido),
             () => crypto.randomUUID(),
           );
           envioDaVisita.current = envio;
           if (cartKey) patchStoredCart(browserCartStorage(), cartKey, { envio });
-          requestMutation.mutate({ ...pedido, idempotency_key: envio.chave });
+          linhasEmEnvio.current = cartLines;
+          requestMutation.mutate({
+            pedido: { ...pedido, idempotency_key: envio.chave },
+            enviado: {
+              ...fields, envio, mensagemDoAgente,
+              cart: Object.fromEntries(cartLines.map(({ product, quantity }) => [product.key, quantity])),
+            },
+          });
         }
 
         // A coluna "Itens do evento" fica ao lado do catálogo no xl só na Grade: a tabela da Lista precisa da largura
@@ -1216,7 +1270,9 @@ export function ClienteEstoque() {
                     />
                   )
                 ) : (
-                  <OpeningInventoryState
+                  <EmptyStockState
+                    opening={overview.inventory?.outbound_blocked === true}
+                    stockName={stock.name}
                     onNotifyDelivery={() => navigate("/portal/recebimentos")}
                   />
                 )}
@@ -1249,8 +1305,8 @@ export function ClienteEstoque() {
               cartQuantity > 0 && "border-primary/20 bg-info-soft text-primary-texto hover:bg-primary/10 active:bg-primary/15 dark:text-info-soft-foreground",
             )}
             aria-expanded={cartOpen}
-            aria-label={`Abrir pedido de abastecimento com ${formatNumber(cartQuantity)} ${cartQuantity === 1 ? "peça" : "peças"}`}
-            title={cartQuantity > 0 ? `${formatNumber(cartQuantity)} ${cartQuantity === 1 ? "peça" : "peças"} no pedido` : "Pedido vazio"}
+            aria-label={`Abrir pedido com ${formatNumber(cartQuantity)} ${cartQuantity === 1 ? "peça" : "peças"}`}
+            title={cartQuantity > 0 ? `${formatNumber(cartQuantity)} ${cartQuantity === 1 ? "peça" : "peças"} no carrinho` : "Pedido vazio"}
             onClick={() => {
               setCartOpen((current) => !current);
               closeDetails();
@@ -1276,7 +1332,7 @@ export function ClienteEstoque() {
             <button
               type="button"
               onClick={() => abrirAGaveta()}
-              className="fixed inset-x-4 bottom-4 z-40 flex items-center justify-between rounded-2xl bg-foreground px-4 py-3 text-sm font-semibold text-background shadow-lg md:hidden"
+              className="fixed inset-x-4 z-40 flex min-h-11 touch-manipulation items-center justify-between rounded-2xl bg-foreground px-4 py-3 text-sm font-semibold text-background shadow-lg active:brightness-90 md:hidden bottom-[calc(var(--altura-da-barra-de-baixo)+env(safe-area-inset-bottom)+0.5rem)]"
             >
               <span>{`Evento · ${resumoDosItens(itensDoEvento)}`}</span>
               <span>Ver ›</span>
@@ -1286,7 +1342,7 @@ export function ClienteEstoque() {
           <button
             type="button"
             onClick={openCart}
-            className="fixed inset-x-4 bottom-4 z-40 flex items-center justify-between rounded-2xl bg-foreground px-4 py-3 text-sm font-semibold text-background shadow-lg md:hidden"
+            className="fixed inset-x-4 z-40 flex min-h-11 touch-manipulation items-center justify-between rounded-2xl bg-foreground px-4 py-3 text-sm font-semibold text-background shadow-lg active:brightness-90 md:hidden bottom-[calc(var(--altura-da-barra-de-baixo)+env(safe-area-inset-bottom)+0.5rem)]"
           >
             <span>
               Pedido · {formatNumber(cartLines.length)} {cartLines.length === 1 ? "item" : "itens"} · {formatNumber(cartQuantity)}{" "}
@@ -1296,13 +1352,27 @@ export function ClienteEstoque() {
           </button>
         ) : null;
 
+        const produtosDoPeriodo = RESERVA_POR_PERIODO && modoDoEvento ? [
+          ...(viewMode === "cards" ? visibleFamilies.flatMap((familia) => familia.variants.map(({ item }) => item)) : visibleProducts),
+          ...(selectedFamily?.variants.map(({ item }) => item) ?? (selectedProduct ? [selectedProduct] : [])),
+        ].map((produto) => ({ sku_code: produto.sku, quantity: getDraftQuantity(produto) })) : [];
         return (
+          <DisponibilidadeNoPeriodo consulta={edicaoAberta && RESERVA_POR_PERIODO ? consultaDoRascunho(
+            edicaoAberta.cronograma.map((momento) => ({ tipo: momento.tipo, ...momento.previsto })),
+            produtosDoPeriodo, edicaoAberta.customer_code,
+          ) : undefined}>
           <ClientModuleShell
             overview={overview}
-            title="Estoque"
-            description={products.length ? overviewLine(summary) : undefined}
+            title={managed ? `Estoque · ${stock.name}` : "Estoque"}
+            titleAction={!modoEvento && user?.uid && user.publicMetadata?.role === "cliente" &&
+              overview.customer?.code === user.publicMetadata.customer_code && permiteConexaoDaLoja(overview.customer?.code, stock) && (
+                <ConexoesDaLoja key={JSON.stringify([user.uid, stock.id, accessKey])}
+                  uid={user.uid} customer={overview.customer!.code!} stockId={stock.id} accessKey={accessKey || ""}
+                  products={products.filter((p) => !p.archived).map((p) => ({ sku: p.sku, label: productTitleWithSize(p) + " · " + p.clientCode }))}
+                  notice={connectionNotice} />
+              )}
+            description={products.length ? overviewLine(summary, !modoEvento) : undefined}
             icon={Box}
-            className="max-w-[1720px]"
             headerAction={
               botoesDoEvento ? (
                 // O modo que fecha com o foco num dos "Itens do evento" o leva ao "Ver pedido" que entra no lugar deles.
@@ -1386,17 +1456,20 @@ export function ClienteEstoque() {
                 title="Seu pedido"
                 onClose={() => setCartOpen(false)}
                 wide={cartExpanded}
-                ocupado={requestMutation.isPending}
+                ocupado={envioAtivo}
                 // O pedido enviado esvazia o pedido, e o "Pedido ·" do celular sai da tela: o foco vai ao título.
                 focoAoFechar={() => document.querySelector<HTMLElement>("main h1")}
               >
                 <CartPanel
+                  stockId={stock.id}
+                  stockName={managed ? stock.name : undefined}
                   cartKey={cartKey}
                   seed={cartSeed}
                   expanded={cartExpanded}
                   onToggleExpanded={() => setCartExpanded((current) => !current)}
                   lines={cartLines}
-                  isSubmitting={requestMutation.isPending}
+                  isSubmitting={envioAtivo}
+                  submitError={requestMutation.error?.message}
                   outboundBlocked={overview.inventory?.outbound_blocked === true}
                   // Com os Eventos liberados, o pedido não vira evento: a edição se monta no Estoque, pelo ?evento=.
                   onClose={() => setCartOpen(false)}
@@ -1522,6 +1595,7 @@ export function ClienteEstoque() {
               />
             ) : null}
 
+            {barraDoCelular ? <div aria-hidden="true" className="h-24 shrink-0 md:hidden" /> : null}
             {EVENTOS_LIBERADO ? (
               // A barra que sai com o foco sem outra no lugar (o modo que fecha com o pedido vazio, ou que abre sem itens
               // no evento) leva o foco ao título da página. O invólucro fica enquanto há o que mostrar nela, também com
@@ -1533,6 +1607,7 @@ export function ClienteEstoque() {
               barraDoCelular
             )}
           </ClientModuleShell>
+          </DisponibilidadeNoPeriodo>
         );
       }}
     </ClientDataBoundary>
@@ -1610,9 +1685,13 @@ function ColunaDoEvento({
   );
 }
 
-function OpeningInventoryState({
+export function EmptyStockState({
+  opening,
+  stockName,
   onNotifyDelivery,
 }: {
+  opening: boolean;
+  stockName: string;
   onNotifyDelivery: () => void;
 }) {
   return (
@@ -1621,10 +1700,12 @@ function OpeningInventoryState({
         <Package className="h-6 w-6" aria-hidden="true" />
       </span>
       <h2 className="mt-5 text-lg font-semibold text-foreground">
-        Inventário inicial em andamento
+        {opening ? "Inventário inicial em andamento" : `O estoque ${stockName} ainda está vazio`}
       </h2>
       <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
-        A Dutelog está contando e cadastrando os produtos. Os saldos aparecerão aqui somente depois da conferência física.
+        {opening
+          ? "A Dutelog está contando e cadastrando os produtos. Os saldos aparecerão aqui somente depois da conferência física."
+          : "Os itens aparecerão aqui conforme a Dutelog confirmar os recebimentos deste estoque."}
       </p>
       <Button
         type="button"
@@ -1802,7 +1883,6 @@ export function MarketplaceToolbar({
                 <CatalogRefinements {...refinements} />
               </div>
               <div className="shrink-0 space-y-2 border-t border-border px-5 py-3">
-                <p className="flex items-center gap-2 text-xs text-muted-foreground"><Info className="h-4 w-4 shrink-0" aria-hidden="true" />Filtros aplicados automaticamente</p>
                 <Button type="button" variant="ghost" size="sm" className="-ml-3 text-primary-texto" disabled={!hasActiveFilters} onClick={onClearFilters}>
                   Limpar filtros
                 </Button>
@@ -1857,13 +1937,12 @@ function CatalogRefinements({ stockFilter, filterCounts, categoryFilters, catego
     <div className="space-y-4">
       <StockTypeFilter categories={categories} selectedValues={categoryFilters} onChange={onCategoryFiltersChange} resetKey={filterResetKey} />
       <fieldset className="border-t border-border pt-4">
-        <legend className="sr-only">Cadastro</legend>
-        <p aria-hidden="true" className="mb-2 text-sm font-semibold">Cadastro</p>
+        <legend className="mb-2 text-sm font-semibold">Cadastro</legend>
         <RadioGroup aria-label="Cadastro" value={stockFilter === "arquivados" ? "arquivados" : "ativos"} onValueChange={(value) => onStockFilterChange(value === "arquivados" ? "arquivados" : "todos")}>
-          <Label htmlFor={`${scopeId}-ativos`} className="flex min-h-10 cursor-pointer items-center gap-3 font-normal">
+          <Label htmlFor={`${scopeId}-ativos`} className="flex min-h-11 cursor-pointer items-center gap-3 font-normal">
             <RadioGroupItem id={`${scopeId}-ativos`} value="ativos" />Ativos
           </Label>
-          <Label htmlFor={`${scopeId}-arquivados`} className="flex min-h-10 cursor-pointer items-center gap-3 font-normal">
+          <Label htmlFor={`${scopeId}-arquivados`} className="flex min-h-11 cursor-pointer items-center gap-3 font-normal">
             <RadioGroupItem id={`${scopeId}-arquivados`} value="arquivados" />Arquivados
             <span className="rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground">{formatNumber(filterCounts.arquivados)}</span>
           </Label>
@@ -1950,7 +2029,7 @@ export function ActiveFilterChips({ filters, onRemove }: { filters: CatalogFilte
   return (
     <div className="flex flex-wrap gap-2">
       {filters.map((filter) => (
-        <Button key={filter.key} type="button" variant="outline" size="sm" aria-label={`Tirar o filtro ${filter.label}`} onClick={() => onRemove(filter.key)} className={cn("border-primary/25 bg-primary/10 text-primary-texto", filter.key === "situacao" && "md:hidden")}>
+        <Button key={filter.key} type="button" variant="outline" size="sm" aria-label={`Tirar o filtro ${filter.label}`} onClick={() => onRemove(filter.key)} className={cn("border-primary/25 bg-primary/10 text-primary-texto max-md:min-h-11", filter.key === "situacao" && "md:hidden")}>
           {filter.label}<X aria-hidden="true" />
         </Button>
       ))}
@@ -2132,7 +2211,7 @@ export function StockList({
             {/* No evento, 20 px a menos: com a pilha, a tabela cabe em 1366 px também com a barra de rolagem do
                 Windows e um código XGG. */}
             <TableHead className={evento ? "min-w-[280px]" : "min-w-[300px]"}>Produto</TableHead>
-            <TableHead className="text-right">Disponível</TableHead>
+            <TableHead className="text-right">{evento && RESERVA_POR_PERIODO ? "Disponível hoje" : "Disponível"}</TableHead>
             <TableHead className="text-right">Em recebimento</TableHead>
             <TableHead className="text-right">Reservado</TableHead>
             <TableHead className="w-[270px] text-right">{evento ? "Evento" : "Pedido"}</TableHead>
@@ -2177,16 +2256,16 @@ export function StockList({
                       </span>
                     ) : cart[product.key] ? (
                       <span className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-xs text-primary-texto">
-                        {formatNumber(cart[product.key])} no pedido
+                        {formatNumber(cart[product.key])} no carrinho
                       </span>
                     ) : null}
                   </div>
                 </TableCell>
                 <TableCell className="text-right">
                   <p className="font-semibold text-foreground">
-                    {formatNumber(liveAvailable)}
+                    {formatNumber(product.available)}
                   </p>
-
+                  {evento && <SaldoNoPeriodo sku={product.sku} />}
                 </TableCell>
                 <TableCell className="text-right">
                   <ReceivingQuantity quantity={product.receiving} />
@@ -2197,7 +2276,7 @@ export function StockList({
                 <TableCell>
                   <div className={cn("flex justify-end gap-2", evento && "items-center")}>
                     {/* O zerado que está no evento muda no evento como os outros; o zerado fora dele, a reposição. */}
-                    {product.available > 0 || noEvento > 0 ? (
+                    {product.available > 0 || noEvento > 0 || (evento && RESERVA_POR_PERIODO && !product.archived) ? (
                       <AcoesDaLinhaDaLista empilhadas={Boolean(evento)}>
                         <QuantityStepper
                           // No evento, o compacto, em cima da ação.
@@ -2555,7 +2634,7 @@ export function FamilyCard({
           <button
             type="button"
             onClick={() => onDetails(product)}
-            className="mt-0.5 line-clamp-2 w-full cursor-pointer text-left text-sm font-semibold leading-5 hover:text-primary"
+            className="mt-0.5 line-clamp-2 w-full cursor-pointer text-left text-sm font-semibold leading-5 hover:text-primary max-md:min-h-11"
           >
             {title}
           </button>
@@ -2564,7 +2643,7 @@ export function FamilyCard({
         {showVariants ? (
           <VariantButtons
             variants={family.variants}
-            cart={cart}
+            noPeriodo={Boolean(evento && RESERVA_POR_PERIODO)}
             selectedKey={product.key}
             onSelect={(variant) => setSelectedKey(variant.key)}
           />
@@ -2573,13 +2652,14 @@ export function FamilyCard({
         <p className="text-xs text-muted-foreground">
           {product.available > 0 ? (
             <>
-              <span className="text-base font-semibold text-foreground">{formatNumber(liveAvailable)}</span>
-              {` ${textoDoDisponivelNoCartao(liveAvailable, showVariants)}${quantosNoEvento(noEventoDoTamanho)}`}
+              <span className="text-base font-semibold text-foreground">{formatNumber(product.available)}</span>
+              {` ${textoDoDisponivelNoCartao(product.available, showVariants)}${evento && RESERVA_POR_PERIODO ? " hoje" : ""}${quantosNoEvento(noEventoDoTamanho)}`}
             </>
           ) : (
             `Sem saldo no momento${quantosNoEvento(noEventoDoTamanho)}`
           )}
         </p>
+        {evento && <SaldoNoPeriodo sku={product.sku} />}
         {product.receiving > 0 ? (
           <p className="-mt-1.5 text-xs text-muted-foreground">
             <span className="font-semibold text-info-soft-foreground">{formatNumber(product.receiving)}</span>{" "}
@@ -2594,7 +2674,7 @@ export function FamilyCard({
             evento…" (~190px): lado a lado a partir de 330px. O zerado que está no
             evento muda no evento como os outros; o zerado fora dele, a reposição. */}
         <div className="@container mt-auto pt-1">
-          {product.available > 0 || noEventoDoTamanho > 0 ? (
+          {product.available > 0 || noEventoDoTamanho > 0 || (evento && RESERVA_POR_PERIODO && !product.archived) ? (
             evento ? (
               <div className="flex flex-col items-start gap-2 @min-[330px]:flex-row @min-[330px]:items-center">
                 <QuantityStepper
@@ -2658,16 +2738,16 @@ export function FamilyCard({
  */
 function VariantButtons({
   variants,
-  cart,
   selectedKey,
   onSelect,
+  noPeriodo = false,
   labelledBy,
   large = false,
 }: {
   variants: Family<StockProduct>["variants"];
-  cart: Record<string, number>;
   selectedKey: string;
   onSelect: (product: StockProduct) => void;
+  noPeriodo?: boolean;
   /** O id do rótulo à vista; sem ele, o grupo se chama "Tamanho" só para o leitor de tela. */
   labelledBy?: string;
   large?: boolean;
@@ -2679,9 +2759,9 @@ function VariantButtons({
       className="flex flex-wrap gap-1.5"
     >
       {variants.map((entry) => {
-        const available = liveAvailableForProduct(entry.item, cart);
+        const available = entry.item.available;
         const active = entry.item.key === selectedKey;
-        const semPeca = entry.item.available <= 0 && entry.item.receiving <= 0;
+        const semPeca = !noPeriodo && entry.item.available <= 0 && entry.item.receiving <= 0;
         return (
           <button
             key={entry.item.key}
@@ -2690,18 +2770,18 @@ function VariantButtons({
             onClick={() => onSelect(entry.item)}
             className={cn(
               "flex cursor-pointer flex-col items-center rounded-md border leading-tight transition",
-              large ? "min-h-11 min-w-[52px] justify-center px-2.5 py-1" : "min-w-[44px] px-2 py-1",
+              large ? "min-h-11 min-w-[52px] justify-center px-2.5 py-1" : "min-h-11 min-w-11 justify-center px-2 py-1 md:min-h-0",
               active
                 ? "border-primary bg-primary/10 text-primary-texto"
                 : "border-border text-foreground hover:border-primary/40",
-              semPeca && !active && "text-muted-foreground/60",
+              semPeca && !active && "text-muted-foreground",
             )}
           >
             <span className={cn("text-xs font-semibold", semPeca && "line-through")}>
               {variantLabel(entry.variant ?? entry.item.clientCode)}
             </span>
             <span className="text-xs text-muted-foreground">
-              {entry.item.available > 0
+              {noPeriodo ? <SaldoNoPeriodo sku={entry.item.sku} compacto /> : entry.item.available > 0
                 ? `${formatNumber(available)} disp.`
                 : entry.item.receiving > 0
                   ? "em recebimento"
@@ -2722,20 +2802,7 @@ const CART_SEARCH_FROM = 8;
  */
 export const MAX_ITENS_DO_PEDIDO = 100;
 
-/** O agora no formato do campo datetime-local (hora local, sem segundos): o menor prazo que o campo oferece. */
-function inicioDoPrazo(agora: Date): string {
-  const local = new Date(agora.getTime() - agora.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 16);
-}
-
-/** O aviso do carrinho quando o prazo ("Para quando", hora local) já passou; sem prazo, nada. */
-export function problemaDoPrazoDoPedido(dueAt: string, agora: Date): string | null {
-  if (!dueAt) return null;
-  const prazo = new Date(dueAt).getTime();
-  return Number.isFinite(prazo) && prazo < agora.getTime()
-    ? "O prazo já passou. Escolha quando o pedido precisa chegar, de agora em diante."
-    : null;
-}
+export { problemaDoPrazoDoPedido };
 
 /** O aviso do carrinho quando o pedido passa do limite, antes de enviar; ou null. */
 export function problemaDoTamanhoDoPedido(itens: number): string | null {
@@ -2750,10 +2817,13 @@ export function problemaDoTamanhoDoPedido(itens: number): string | null {
  * duas colunas, itens à esquerda e dados do pedido à direita.
  */
 export function CartPanel({
+  stockId = "store",
+  stockName,
   cartKey,
   seed,
   lines,
   isSubmitting,
+  submitError,
   outboundBlocked = false,
   expanded,
   onToggleExpanded,
@@ -2764,10 +2834,13 @@ export function CartPanel({
   onRemove,
   onSubmit,
 }: {
+  stockId?: string;
+  stockName?: string;
   cartKey: string;
   seed: number;
   lines: CartLine[];
   isSubmitting: boolean;
+  submitError?: string;
   outboundBlocked?: boolean;
   expanded: boolean;
   onToggleExpanded: () => void;
@@ -2776,30 +2849,63 @@ export function CartPanel({
   onDecrement: (product: StockProduct) => void;
   onQuantityChange: (product: StockProduct, quantity: number) => void;
   onRemove: (product: StockProduct) => void;
-  onSubmit: (fields: Pick<StoredCart, "orderName" | "destination" | "dueAt" | "notes">) => void;
+  onSubmit: (fields: OrderCartFields) => void;
 }) {
   const [orderName, setOrderName] = useState("");
   const [destination, setDestination] = useState("");
+  const [orderPurpose, setOrderPurpose] = useState<OrderPurpose>(stockId === "store" ? "store_replenishment" : "other_delivery");
+  const [destinationState, setDestinationState] = useState("");
+  const [destinationPostalCode, setDestinationPostalCode] = useState("");
   const [dueAt, setDueAt] = useState("");
   const [notes, setNotes] = useState("");
+  const [tentouEnvio, setTentouEnvio] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const erroDoPrazo = tentouEnvio ? problemaDoPrazoDoPedido(dueAt, new Date()) : null;
+  const destinoRef = useRef<HTMLInputElement>(null);
   const [hydratedKey, setHydratedKey] = useState("");
-  const [savedKey, setSavedKey] = useState("");
+  // O "Enviando…" entra no mesmo quadro do toque. Se a mutação ainda corre, ela segura o texto;
+  // se já terminou neste turno (a resposta que o teste devolve na hora), o botão solta no próximo.
+  useEffect(() => {
+    if (!enviando || isSubmitting) return undefined;
+    const soltar = setTimeout(() => setEnviando(false), 0);
+    return () => clearTimeout(soltar);
+  }, [enviando, isSubmitting]);
+  const tituloDoPedido = useRef<HTMLHeadingElement>(null);
+  const anunciar = useAnuncio();
+  const savedOnDevice = useSyncExternalStore(
+    subscribeCartWrites,
+    () => isStoredCartSaved(browserCartStorage(), cartKey),
+    () => false,
+  );
   const [query, setQuery] = useState("");
   useEffect(() => {
     if (!cartKey) return;
     const stored = readStoredCart(browserCartStorage(), cartKey);
     setOrderName(stored.orderName);
     setDestination(stored.destination);
+    const inferred = explicitDestination(stored.destination);
+    setDestinationState(stored.destinationState || inferred.state || "");
+    setDestinationPostalCode(stored.destinationPostalCode || inferred.postal || "");
+    setOrderPurpose(cartPurpose(stored, stockId));
     setDueAt(stored.dueAt);
     setNotes(stored.notes);
     setHydratedKey(cartKey);
-  }, [cartKey, seed]);
+  }, [cartKey, seed, stockId]);
   useEffect(() => {
     if (!cartKey || hydratedKey !== cartKey) return;
     const storage = browserCartStorage();
-    patchStoredCart(storage, cartKey, { orderName, destination, dueAt, notes });
-    setSavedKey(isStoredCartSaved(storage, cartKey) ? cartKey : "");
-  }, [hydratedKey, cartKey, orderName, destination, dueAt, notes]);
+    patchStoredCart(storage, cartKey, { orderName, destination, orderPurpose, destinationState, destinationPostalCode, dueAt, notes });
+  }, [hydratedKey, cartKey, orderName, destination, orderPurpose, destinationState, destinationPostalCode, dueAt, notes]);
+  function changeDestination(next: string) {
+    const previous = explicitDestination(destination);
+    const inferred = explicitDestination(next);
+    const sameAddress = Boolean(next && (next.startsWith(destination) || destination.startsWith(next)));
+    if (inferred.state || !sameAddress || destinationState === previous.state) setDestinationState(inferred.state ?? "");
+    if (inferred.postal || !sameAddress || destinationPostalCode.replace("-", "") === previous.postal) {
+      setDestinationPostalCode(inferred.postal ?? "");
+    }
+    setDestination(next);
+  }
   const totalQuantity = lines.reduce((sum, line) => sum + line.quantity, 0);
   const needle = normalizeSlug(query);
   const shownLines = needle
@@ -2842,23 +2948,26 @@ export function CartPanel({
                 <span className="block truncate text-sm font-medium">
                   {title}
                 </span>
-                <span className="block truncate text-xs text-muted-foreground">
-                  {line.product.clientCode} · {formatNumber(liveAvailableForLine(line.product, line))} disponíveis
+                <span className="block break-words text-xs text-muted-foreground">
+                  {line.product.clientCode} · {formatNumber(line.quantity)} no carrinho · {formatNumber(line.product.available)} {line.product.available === 1 ? "disponível" : "disponíveis"}
                 </span>
               </span>
-              <QuantityStepper
-                compact
-                label={title}
-                value={line.quantity}
-                max={line.product.available}
-                onChange={(quantity) => onQuantityChange(line.product, quantity)}
-                onIncrement={() => onIncrement(line.product)}
-                onDecrement={() => onDecrement(line.product)}
-              />
+              <div inert={isSubmitting} aria-disabled={isSubmitting || undefined} className="min-w-0">
+                <QuantityStepper
+                  compact
+                  label={title}
+                  value={line.quantity}
+                  max={line.product.available}
+                  onChange={(quantity) => onQuantityChange(line.product, quantity)}
+                  onIncrement={() => onIncrement(line.product)}
+                  onDecrement={() => onDecrement(line.product)}
+                />
+              </div>
               <button
                 type="button"
-                className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-destructive"
-                onClick={() => onRemove(line.product)}
+                className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-destructive"
+                aria-disabled={isSubmitting || undefined}
+                onClick={() => { if (!isSubmitting) onRemove(line.product); }}
                 aria-label={`Remover ${title}`}
               >
                 <X className="h-4 w-4" aria-hidden="true" />
@@ -2885,6 +2994,7 @@ export function CartPanel({
         <Label htmlFor="cart-name">Nome do pedido (opcional)</Label>
         <Input
           id="cart-name"
+          readOnly={isSubmitting}
           value={orderName}
           onChange={(event) => setOrderName(event.target.value)}
           placeholder="Ex.: Abastecimento loja Faria Lima"
@@ -2892,31 +3002,80 @@ export function CartPanel({
         />
       </div>
       <div className="space-y-1.5">
+        <Label htmlFor="cart-purpose">Finalidade do pedido</Label>
+        <select id="cart-purpose" aria-disabled={isSubmitting || undefined} value={orderPurpose}
+          className="h-11 w-full rounded-md border border-input bg-card px-3 text-sm"
+          onChange={event => { if (!isSubmitting && isOrderPurpose(event.target.value)) setOrderPurpose(event.target.value); }}>
+          <option value="store_replenishment">Abastecimento</option>
+          <option value="online_sale">Venda online</option>
+          <option value="other_delivery">Outra entrega</option>
+        </select>
+      </div>
+      <div className="space-y-1.5">
         <Label htmlFor="cart-destination">
           Entregar em <span className="text-destructive" aria-hidden="true">*</span>
         </Label>
         <Input
           id="cart-destination"
+          ref={destinoRef}
+          readOnly={isSubmitting || enviando}
           value={destination}
-          onChange={(event) => setDestination(event.target.value)}
-          placeholder="Agência, prédio ou centro de custo"
+          onChange={(event) => changeDestination(event.target.value)}
+          placeholder="Local ou endereço de entrega"
           aria-required="true"
+          aria-invalid={tentouEnvio && !destination.trim() ? true : undefined}
+          aria-describedby={tentouEnvio && !destination.trim() ? "cart-destination-erro" : undefined}
         />
+        <p id="cart-destination-erro" className="min-h-5 text-xs text-destructive" role={tentouEnvio && !destination.trim() ? "alert" : undefined}>
+          {tentouEnvio && !destination.trim() ? "Informe onde entregar." : null}
+        </p>
+      </div>
+      <div className="grid grid-cols-[minmax(5rem,1fr)_minmax(0,2fr)] gap-3">
+        <div className="space-y-1.5">
+          <Label htmlFor="cart-state">UF</Label>
+          <select id="cart-state" aria-disabled={isSubmitting || undefined} value={destinationState}
+            className="h-11 w-full rounded-md border border-input bg-card px-3 text-sm"
+            onChange={event => { if (!isSubmitting) setDestinationState(event.target.value); }}>
+            <option value="">Selecione</option>
+            {BRAZIL_STATES.map(uf => <option key={uf} value={uf}>{uf}</option>)}
+          </select>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="cart-postal">CEP</Label>
+          <Input id="cart-postal" className="h-11" inputMode="numeric" maxLength={9} readOnly={isSubmitting}
+            value={destinationPostalCode} placeholder="00000-000"
+            onChange={event => setDestinationPostalCode(event.target.value)} />
+        </div>
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="cart-due-at">Para quando</Label>
-        <Input
-          id="cart-due-at"
-          type="datetime-local"
-          min={inicioDoPrazo(new Date())}
-          value={dueAt}
-          onChange={(event) => setDueAt(event.target.value)}
-        />
+        <div inert={isSubmitting} aria-disabled={isSubmitting || undefined} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+          <div className="space-y-1">
+            <CampoData
+              id="cart-due-at"
+              aria-invalid={erroDoPrazo ? true : undefined}
+              aria-describedby={erroDoPrazo ? "cart-due-at-erro" : undefined}
+              min={hojeNoPortal()}
+              value={dueAt.split("T")[0] ?? ""}
+              onChange={(dia) => setDueAt(dia ? `${dia}T${dueAt.split("T")[1] ?? ""}` : "")}
+            />
+          </div>
+          <Input
+            type="time"
+            aria-label="Horário de entrega"
+            aria-describedby={erroDoPrazo ? "cart-due-at-erro" : undefined}
+            disabled={!dueAt}
+            value={dueAt.split("T")[1] ?? ""}
+            onChange={(evento) => setDueAt(`${dueAt.split("T")[0]}T${evento.target.value}`)}
+          />
+        </div>
+        {erroDoPrazo && <p id="cart-due-at-erro" role="alert" className="text-xs text-destructive">{erroDoPrazo}</p>}
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="cart-notes">Observações</Label>
         <Textarea
           id="cart-notes"
+          readOnly={isSubmitting}
           value={notes}
           onChange={(event) => setNotes(event.target.value)}
           placeholder="Contato, janela de entrega ou restrições"
@@ -2937,14 +3096,35 @@ export function CartPanel({
           </p>
         </div>
       ) : null}
+      {submitError ? (
+        <p role="alert" className="rounded-lg bg-destructive-soft px-3 py-2 text-sm text-destructive-soft-foreground">
+          {submitError}
+        </p>
+      ) : null}
       <BotaoDeAcao
         className="w-full cursor-pointer"
-        estado={isSubmitting ? "andamento" : "repouso"}
+        estado={enviando || isSubmitting ? "andamento" : "repouso"}
+        naHora
         icone={<CheckCircle2 className="h-4 w-4" aria-hidden="true" />}
         rotulo="Enviar pedido para a Dutelog"
-        andamento="Enviando o pedido…"
-        bloqueado={!isSubmitting && (lines.length === 0 || outboundBlocked)}
-        onClick={() => onSubmit({ orderName, destination, dueAt, notes })}
+        andamento="Enviando…"
+        bloqueado={!enviando && !isSubmitting && (lines.length === 0 || outboundBlocked)}
+        onClick={() => {
+          const prazo = problemaDoPrazoDoPedido(dueAt, new Date());
+          setTentouEnvio(true);
+          if (!destination.trim()) {
+            destinoRef.current?.focus();
+            destinoRef.current?.scrollIntoView?.({ block: "center" });
+            return;
+          }
+          if (prazo) {
+            document.getElementById("cart-due-at")?.focus();
+            document.getElementById("cart-due-at")?.scrollIntoView?.({ block: "center" });
+            return;
+          }
+          flushSync(() => setEnviando(true));
+          onSubmit({ orderName, destination, orderPurpose, destinationState, destinationPostalCode, dueAt, notes });
+        }}
       />
     </div>
   );
@@ -2953,9 +3133,28 @@ export function CartPanel({
     <div className="flex h-full flex-col overflow-hidden rounded-lg bg-card">
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-4 py-3">
         <div>
-          <h2 className="font-semibold">Seu pedido</h2>
-          {cartKey && savedKey === cartKey ? (
-            <p className="text-xs font-semibold text-success-soft-foreground">Salvo neste aparelho</p>
+          <h2 ref={tituloDoPedido} tabIndex={-1} className="font-semibold">Seu pedido</h2>
+          {stockName && <p className="text-xs text-muted-foreground">Estoque de origem · <b>{stockName}</b></p>}
+          {cartKey && hydratedKey === cartKey && !isSubmitting && !submitError ? (
+            savedOnDevice ? (
+              <p className="text-xs font-semibold text-success-soft-foreground">Salvo neste aparelho</p>
+            ) : (
+              <div className="text-sm text-warning-soft-foreground">
+                <p role="alert">Não foi possível salvar neste aparelho. Seu pedido está disponível nesta visita.</p>
+                <Button type="button" size="sm" variant="outline" onClick={() => {
+                  const storage = browserCartStorage();
+                  patchStoredCart(storage, cartKey, {});
+                  if (isStoredCartSaved(storage, cartKey)) {
+                    tituloDoPedido.current?.focus();
+                    anunciar("Salvo neste aparelho");
+                  } else {
+                    anunciar("Não foi possível salvar neste aparelho");
+                  }
+                }}>
+                  Tentar salvar de novo
+                </Button>
+              </div>
+            )
           ) : null}
           <p className="text-xs text-muted-foreground">
             {formatNumber(lines.length)} {lines.length === 1 ? "item" : "itens"} · {formatNumber(totalQuantity)} peças
@@ -3032,10 +3231,12 @@ type ProductDetailProps = {
  */
 function ProductDetailWithDates(props: ProductDetailProps) {
   const queryClient = useQueryClient();
-  const chave = ["client-stock-dates", props.product.sku] as const;
+  const { stock, accessKey } = usePortalStock();
+  const chave = accessKey ? ["client-stock-dates", accessKey, stock?.id, props.product.sku] as const : ["client-stock-dates", props.product.sku] as const;
   const leitura = useQuery({
     queryKey: chave,
-    queryFn: () => buscarDatasDeEntrada(props.product.sku),
+    enabled: Boolean(stock),
+    queryFn: () => buscarDatasDeEntrada(props.product.sku, stock!.id),
     staleTime: 60_000,
   });
   // A nova tentativa sem dado fica na falha, com "Tentando de novo…" e o foco no botão.
@@ -3104,11 +3305,11 @@ export function ProductDetailPanel({
   const noEventoDoTamanho = evento?.noEvento[product.sku] ?? 0;
   const liveAvailable = liveAvailableForProduct(product, cart);
   const status = productStatus(product, liveAvailable);
-  const showPhysicalTotal = product.total > liveAvailable;
+  const showPhysicalTotal = product.total > product.available;
   // Montando o evento, o zerado que está no evento muda no evento, sem a reposição nem o arquivar no rodapé: o aviso
   // de sem saldo, que manda usar os dois, não aparece. O de "em recebimento" fica.
   const avisoDoProduto = avisoDoDetalhe(product, liveAvailable);
-  const aviso = evento && noEventoDoTamanho > 0 && avisoDoProduto?.tom === "semSaldo" ? null : avisoDoProduto;
+  const aviso = evento && (noEventoDoTamanho > 0 || RESERVA_POR_PERIODO) && avisoDoProduto?.tom === "semSaldo" ? null : avisoDoProduto;
   const variants = family && family.variants.length > 1 ? family.variants : null;
   // Com os botões de tamanho, o nome da família (o escolhido está nos botões); senão, o da variação escolhida.
   const title = tituloDaFamilia(product, variants);
@@ -3160,7 +3361,7 @@ export function ProductDetailPanel({
             </p>
             <VariantButtons
               variants={variants}
-              cart={cart}
+              noPeriodo={Boolean(evento && RESERVA_POR_PERIODO)}
               selectedKey={product.key}
               onSelect={(variant) => onSelectVariant?.(variant)}
               labelledBy={tamanhoId}
@@ -3171,11 +3372,12 @@ export function ProductDetailPanel({
 
         <div className="grid grid-cols-2 gap-3">
           <StockFact
-            label="Disponível para pedido"
-            value={formatNumber(liveAvailable)}
+            label={evento ? (RESERVA_POR_PERIODO ? "Disponível hoje" : "Disponível para pedido") : "Disponível em estoque"}
+            value={formatNumber(product.available)}
           />
+          {evento && <SaldoNoPeriodo sku={product.sku} />}
           <StockFact
-            label={evento ? "No evento" : "No pedido"}
+            label={evento ? "No evento" : "No carrinho"}
             value={formatNumber(evento ? noEventoDoTamanho : (cart[product.key] ?? 0))}
           />
           {product.receiving > 0 ? (
@@ -3242,7 +3444,7 @@ export function ProductDetailPanel({
           ) : null}
         </div>
         {/* O zerado que está no evento muda no evento como os outros; o zerado fora dele, a reposição. */}
-        {product.available > 0 || noEventoDoTamanho > 0 ? (
+        {product.available > 0 || noEventoDoTamanho > 0 || (evento && RESERVA_POR_PERIODO && !product.archived) ? (
           <div className="flex items-center gap-3">
             <QuantityStepper
               label={productTitleWithSize(product)}
@@ -3357,19 +3559,22 @@ function ProductVisual({
   noEvento?: number;
   gender?: ProductGender | null;
 }) {
+  const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
+  const photoUrl = product.photoUrl && product.photoUrl !== brokenUrl ? product.photoUrl : null;
   const initials = product.category.slice(0, 2).toUpperCase();
 
   // No detalhe: a foto inteira num quadro mais baixo, sem selo por cima (o
   // selo da situação fica uma vez, na linha do tipo). Sem foto, o quadro menor
   // com a sigla e o tipo (docs/mockups/PortalDetalheSemSaldo.dc.html).
   if (large) {
-    return product.photoUrl ? (
+    return photoUrl ? (
       <div
         data-testid="detalhe-foto"
         className="flex h-[200px] items-center justify-center overflow-hidden rounded-lg border border-border bg-card p-3"
       >
         <img
-          src={product.photoUrl}
+          src={photoUrl}
+          onError={() => setBrokenUrl(photoUrl)}
           alt={productTitle(product)}
           loading="lazy"
           className="h-full w-full object-contain"
@@ -3378,6 +3583,7 @@ function ProductVisual({
     ) : (
       <div
         data-testid="detalhe-foto"
+        role="img" aria-label={`${productTitle(product)} sem foto disponível`}
         className="flex h-[132px] flex-col items-center justify-center gap-1.5 rounded-lg border border-border bg-muted text-muted-foreground"
       >
         <span className="flex h-12 w-12 items-center justify-center rounded-lg border border-border bg-card text-sm font-extrabold text-foreground">
@@ -3404,11 +3610,12 @@ function ProductVisual({
 
   // Foto real tirada pelo operador na entrada; sem foto, mantém o
   // placeholder atual.
-  if (product.photoUrl) {
+  if (photoUrl) {
     return (
       <div className="relative overflow-hidden border-b border-border bg-muted">
         <img
-          src={product.photoUrl}
+          src={photoUrl}
+          onError={() => setBrokenUrl(photoUrl)}
           alt={productTitle(product)}
           loading="lazy"
           className={cn("w-full object-cover", compact ? "h-[104px]" : "h-[170px]")}
@@ -3426,7 +3633,7 @@ function ProductVisual({
           "bg-[radial-gradient(circle_at_top_left,#EDF5F2_0%,transparent_36%),radial-gradient(circle_at_bottom_left,#F5F2E9_0%,transparent_42%),radial-gradient(circle_at_top_right,#EEF4F8_0%,transparent_34%)]",
         )}
       />
-      <div
+      <div role="img" aria-label={`${productTitle(product)} sem foto disponível`}
         className={cn(
           "relative flex flex-col items-center justify-center gap-3 p-6 text-center",
           compact ? "min-h-[104px] p-4" : "min-h-[170px]",
@@ -3570,7 +3777,7 @@ function FilterChip({
   onClick: () => void;
 }) {
   return (
-    <UiChip selected={active} onClick={onClick} className="shrink-0">
+    <UiChip selected={active} onClick={onClick} className="shrink-0 max-md:min-h-11">
       {label}
     </UiChip>
   );
@@ -3623,7 +3830,7 @@ function StockBadge({
     return (
       <span className={cn("inline-flex items-center gap-1 rounded-md bg-primary font-semibold text-white shadow-sm", size)}>
         <ShoppingCart className="h-3.5 w-3.5" />
-        {formatNumber(inCart)} no pedido
+        {formatNumber(inCart)} no carrinho
       </span>
     );
   }
@@ -3708,69 +3915,6 @@ function DraftLoader({ products, onLoad }: { products: StockProduct[]; onLoad: (
     onLoad(products);
   }, [products, onLoad]);
   return null;
-}
-
-/** Produtos da vitrine (o Início usa para contar os abaixo do mínimo como o Estoque). */
-export function groupInventoryProducts(items: InventoryItem[]) {
-  const grouped = new Map<string, StockProduct>();
-
-  for (const item of items) {
-    if (inventoryItemSku(item) === "SKU") continue;
-    const sku = inventoryItemSku(item);
-    const name = inventoryItemName(item);
-    const category = firstText(item.category, item.categoria, "Sem categoria")!;
-    const clientCode = inventoryItemClientCode(item);
-    const clientItemCode = firstText(item.client_item_code, item.cod_cliente) ?? null;
-    const size = firstText((item as { size?: unknown }).size) ?? null;
-    const key = [sku, clientItemCode ?? "", name, category].join("::");
-    const current = grouped.get(key) ?? {
-      key,
-      sku,
-      clientCode,
-      clientItemCode,
-      name,
-      category,
-      size,
-      available: 0,
-      receiving: 0,
-      reserved: 0,
-      total: 0,
-      value: 0,
-      photoUrl: null,
-      minimum: undefined,
-      archived: false,
-      sources: [],
-    };
-
-    current.available += inventoryItemAvailable(item);
-    current.receiving += inventoryItemReceiving(item);
-    current.reserved += inventoryItemReserved(item);
-    current.total += inventoryItemTotal(item);
-    current.value += inventoryItemValue(item);
-    current.photoUrl = current.photoUrl ?? inventoryItemPhoto(item);
-    current.size = current.size ?? size;
-    current.sources.push(item);
-    grouped.set(key, current);
-  }
-
-  for (const product of grouped.values()) {
-    const minimums = product.sources
-      .map((source) => (source as { estoque_minimo?: unknown }).estoque_minimo)
-      .filter((value): value is number => typeof value === "number" && Number.isFinite(value));
-    product.minimum = minimums.length ? Math.max(...minimums) : undefined;
-    // Arquivado só enquanto zerado: se o saldo voltar, reaparece na vitrine.
-    product.archived =
-      product.total <= 0 &&
-      product.sources.length > 0 &&
-      product.sources.every((source) => (source as { client_archived?: unknown }).client_archived === true);
-  }
-
-  return [...grouped.values()].sort((left, right) => {
-    if (right.available !== left.available)
-      return right.available - left.available;
-    if (right.value !== left.value) return right.value - left.value;
-    return left.name.localeCompare(right.name, "pt-BR");
-  });
 }
 
 function filterProducts({
@@ -3975,11 +4119,11 @@ function archiveIds(product: StockProduct) {
   return [...new Set(product.sources.map((source) => String(source.id ?? "")).filter(Boolean))];
 }
 
-async function setItemArchived(inventoryId: string, archived: boolean) {
+async function setItemArchived(inventoryId: string, archived: boolean, stockId: string) {
   const response = await fetch(`/api/client/inventory/${encodeURIComponent(inventoryId)}/archive`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ archived }),
+    body: JSON.stringify({ archived, stock_id: stockId }),
   });
   if (!response.ok) {
     const payload = (await response.json().catch(() => ({}))) as { message?: string };
@@ -3992,10 +4136,6 @@ function liveAvailableForProduct(
   cart: Record<string, number>,
 ) {
   return Math.max(0, product.available - (cart[product.key] ?? 0));
-}
-
-function liveAvailableForLine(product: StockProduct, line: CartLine) {
-  return Math.max(0, product.available - line.quantity);
 }
 
 /**
@@ -4090,7 +4230,7 @@ function avisoDoDetalhe(product: StockProduct, liveAvailable: number): AvisoDoDe
     return {
       tom: "noPedido",
       icone: ShoppingCart,
-      texto: "Todo o saldo disponível já está no seu pedido. Ao enviar, a Dutelog separa, confere e entrega.",
+      texto: "Todo o saldo disponível já está no carrinho. Ao enviar, a Dutelog separa, confere e entrega.",
     };
   }
 
@@ -4107,7 +4247,7 @@ function avisoDoDetalhe(product: StockProduct, liveAvailable: number): AvisoDoDe
 
 function invalidateClientData(queryClient: ReturnType<typeof useQueryClient>) {
   return Promise.all([
-    queryClient.invalidateQueries({ queryKey: clientOverviewQueryKey }),
+    invalidarLeiturasDoPedido(queryClient),
     queryClient.invalidateQueries({ queryKey: ["warehouse-ops"] }),
     queryClient.invalidateQueries({ queryKey: ["ai-overview"] }),
   ]);

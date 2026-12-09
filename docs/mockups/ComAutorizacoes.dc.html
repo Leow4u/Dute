@@ -104,8 +104,8 @@ textarea.inp{height:auto;padding:10px 12px;resize:vertical;line-height:1.5}
     <a class="nav" href="ComClientes.dc.html"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>Clientes</a>
     <a class="nav agent" href="ComFila.dc.html"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 17l.8 2.2L22 20l-2.2.8L19 23l-.8-2.2L16 20l2.2-.8z"/></svg>Agent Dute</a>
     <div style="margin-top: auto; padding: 14px 10px 0; border-top: 1px solid rgba(255,255,255,.1); display: flex; align-items: center; gap: 12px">
-      <span class="av">G</span>
-      <div style="min-width: 0"><div style="font-weight: 700; font-size: 14.5px">Guilherme</div><div style="font-size: 12.5px; color: rgba(255,255,255,.55)">Comercial</div></div>
+      <span class="av">T</span>
+      <div style="min-width: 0"><div style="font-weight: 700; font-size: 14.5px">Téo Exemplo</div><div style="font-size: 12.5px; color: rgba(255,255,255,.55)">Comercial</div></div>
     </div>
   </aside>
   <div class="main">
@@ -155,15 +155,15 @@ textarea.inp{height:auto;padding:10px 12px;resize:vertical;line-height:1.5}
           </div>
 
           <sc-if value="{{ done }}" hint-placeholder-val="{{ false }}">
-            <div class="okbox"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Pedido 4500000412 registrado · {{ nPicked }} demandas · {{ sumTxt }}</div>
+            <div class="okbox"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Pedido 9900000103 registrado · {{ nPicked }} demandas · {{ sumTxt }}</div>
           </sc-if>
 
           <sc-if value="{{ editing }}" hint-placeholder-val="{{ true }}">
             <div style="display: flex; flex-direction: column; gap: 14px">
-            <div class="fld"><span class="lbl">Cliente</span><div class="ro">Itaú Unibanco<span>Contrato até 30/06/2027</span></div></div>
+            <div class="fld"><span class="lbl">Cliente</span><div class="ro">DEMO-Banco Aurora<span>Contrato até 30/06/2027</span></div></div>
             <div class="g2">
-              <div class="fld"><label class="lbl" for="ped">Pedido</label><input class="inp" id="ped" value="4500000412"></div>
-              <div class="fld"><label class="lbl" for="ace">Aceite</label><input class="inp" id="ace" value="1000000877"></div>
+              <div class="fld"><label class="lbl" for="ped">Pedido</label><input class="inp" id="ped" value="9900000103"></div>
+              <div class="fld"><label class="lbl" for="ace">Aceite</label><input class="inp" id="ace" value="9900000203"></div>
             </div>
             <div class="g2">
               <div class="fld"><label class="lbl" for="rec">Recebida em</label><input class="inp" id="rec" value="20/10/2026"></div>
@@ -171,11 +171,11 @@ textarea.inp{height:auto;padding:10px 12px;resize:vertical;line-height:1.5}
             </div>
             <div class="g2">
               <div class="fld"><label class="lbl" for="tom">Tomador · CNPJ</label><input class="inp" id="tom" placeholder="00.000.000/0000-00"></div>
-              <div class="fld"><label class="lbl" for="cc">Centro de custo</label><input class="inp" id="cc" value="41220 · Facilities SP"></div>
+              <div class="fld"><label class="lbl" for="cc">Centro de custo</label><input class="inp" id="cc" value="99001 · Facilities SP"></div>
             </div>
             <div class="fld"><span class="lbl">Código de serviço</span><div class="ro">1602 – Outros serviços de transporte de natureza municipal</div></div>
-            <div class="fld"><label class="lbl" for="esc">Escopo</label><textarea class="inp" id="esc" rows="2">Desmontagem, transporte e arquivo deslizante · Faria Lima 3400 · out/2026</textarea></div>
-            <div class="file"><svg class="ic-s" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>Pedido_4500000412.pdf<span>214 KB</span><a href="ComAutorizacoes.dc.html" style="margin-left: auto; font-size: 13px">Trocar</a></div>
+            <div class="fld"><label class="lbl" for="esc">Escopo</label><textarea class="inp" id="esc" rows="2">Desmontagem, transporte e arquivo deslizante · Polo Oeste · out/2026</textarea></div>
+            <div class="file"><svg class="ic-s" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>Pedido_9900000103.pdf<span>214 KB</span><a href="ComAutorizacoes.dc.html" style="margin-left: auto; font-size: 13px">Trocar</a></div>
             <div class="sep"></div>
             <div class="h4">Demandas<span class="pill">{{ nPicked }}</span></div>
             <sc-for list="{{ picked }}" as="p" hint-placeholder-count="2">
@@ -232,13 +232,13 @@ class Component extends DCLogic {
       return isNaN(n) ? 0 : n;
     };
     const base = [
-      { id: '10029', grp: 'itau', n: '10029 – RV02', leg: 'nº legado 9898', title: 'Montagem de sala de treinamento · CEIC – Torre Conceição', ref: 'CE8841', ger: 'Cushman & Wakefield', ex: '12/08', days: 70, v: 22310.00 },
-      { id: '10031', grp: 'itau', n: '10031 – RV02', title: 'Mudança do 7º andar · CEIC – Torre Olavo Setubal', ref: 'CE8977', ger: 'Souza & Lopes', ex: '02/09', days: 49, v: 18420.50 },
-      { id: '10036', grp: 'itau', n: '10036 – RV02', title: 'Retirada de 22 cadeiras giratórias · CAT', ref: 'SL.260', ger: 'Souza & Lopes', ex: '15/09', days: 36, v: 3946.40 },
-      { id: '10042', grp: 'itau', n: '10042 – RV02', title: 'Remanejamento de 36 estações · CEA', ref: 'CE9006', ger: 'MGE', ex: '22/09', days: 29, v: 9874.00 },
-      { id: '10045', grp: 'itau', n: '10045 – RV03', title: 'Desmontagem e transporte de mobiliário · Faria Lima 3400', ref: 'FL9464', ger: 'Hass & Megale', ex: '06/10', days: 15, v: 14236.80 },
-      { id: '10047', grp: 'itau', n: '10047 – RV02', title: 'Transporte de arquivo deslizante · Faria Lima 3400', ref: 'FL9471', ger: 'Hass & Megale', ex: '09/10', days: 12, v: 6512.00 },
-      { id: '10044', grp: 'btg', n: '10044 – RV02', title: 'Desmontagem de estande · Faria Lima 3477', ref: 'REQ 88213', ger: 'Direto', ex: '25/09', days: 26, v: 5480.00 }
+      { id: '10029', grp: 'aurora', n: '10029 – RV02', leg: 'nº legado 9898', title: 'Montagem de sala de treinamento · Parque Aurora – Torre B', ref: 'REF-D02', ger: 'DEMO-Gestão Cedro', ex: '12/08', days: 70, v: 22310.00 },
+      { id: '10031', grp: 'aurora', n: '10031 – RV02', title: 'Mudança do 7º andar · Parque Aurora – Torre A', ref: 'REF-D04', ger: 'DEMO-Gestão Brisa', ex: '02/09', days: 49, v: 18420.50 },
+      { id: '10036', grp: 'aurora', n: '10036 – RV02', title: 'Retirada de 22 cadeiras giratórias · CAL', ref: 'REF-D13', ger: 'DEMO-Gestão Brisa', ex: '15/09', days: 36, v: 3946.40 },
+      { id: '10042', grp: 'aurora', n: '10042 – RV02', title: 'Remanejamento de 36 estações · PSU', ref: 'REF-D06', ger: 'DEMO-Gestão Girassol', ex: '22/09', days: 29, v: 9874.00 },
+      { id: '10045', grp: 'aurora', n: '10045 – RV03', title: 'Desmontagem e transporte de mobiliário · Polo Oeste', ref: 'REF-D10', ger: 'DEMO-Gestão Nuvem', ex: '06/10', days: 15, v: 14236.80 },
+      { id: '10047', grp: 'aurora', n: '10047 – RV02', title: 'Transporte de arquivo deslizante · Polo Oeste', ref: 'REF-D11', ger: 'DEMO-Gestão Nuvem', ex: '09/10', days: 12, v: 6512.00 },
+      { id: '10044', grp: 'vale', n: '10044 – RV02', title: 'Desmontagem de estande · Polo Vale', ref: 'REQ 99001', ger: 'Direto', ex: '25/09', days: 26, v: 5480.00 }
     ];
     const pickedIds = Object.keys(s.picked).filter((k) => s.picked[k]);
     const live = base.filter((r) => !(s.done && pickedIds.indexOf(r.id) >= 0));
@@ -252,7 +252,7 @@ class Component extends DCLogic {
     const pickable = s.open && !s.done;
     const mk = (r) => {
       const sel = pickable && !!s.picked[r.id];
-      const can = pickable && r.grp === 'itau';
+      const can = pickable && r.grp === 'aurora';
       return {
         n: r.n, leg: r.leg || '', hasLeg: !!r.leg, title: r.title, ref: r.ref, ger: r.ger, ex: r.ex,
         val: fmt(r.v), dtxt: r.days + ' dias', dcls: r.days > 30 ? 'badge d-late' : 'badge d-wait',
@@ -260,7 +260,7 @@ class Component extends DCLogic {
         toggle: () => this.setState({ picked: Object.assign({}, this.state.picked, { [r.id]: !this.state.picked[r.id] }) })
       };
     };
-    const groups = [{ key: 'itau', name: 'Itaú Unibanco' }, { key: 'btg', name: 'BTG Pactual' }].map((g) => {
+    const groups = [{ key: 'aurora', name: 'DEMO-Banco Aurora' }, { key: 'vale', name: 'DEMO-Banco Vale' }].map((g) => {
       const src = live.filter((r) => r.grp === g.key && age.test(r.days));
       return { name: g.name, cnt: src.length, total: fmt(src.reduce((a, r) => a + r.v, 0)), rows: src.map(mk) };
     }).filter((g) => g.cnt > 0);
@@ -275,12 +275,12 @@ class Component extends DCLogic {
     const diff = parse(s.aceite) - sum;
     const ok = Math.abs(diff) < 0.005;
     const fat = [
-      { ped: '4500000398', sub: 'Aceite 1000000861', cli: 'Itaú Unibanco', dem: [{ n: '10033 – RV02' }, { n: '10035 – RV02' }], info: 'CC 41220', v: 31204.60, when: 'autorizada 14/10' },
-      { ped: '4500000405', sub: 'Aceite 1000000870', cli: 'Itaú Unibanco', dem: [{ n: '10039 – RV02' }], info: 'CC 41305', v: 12880.00, when: 'autorizada 17/10' },
-      { ped: 'PO 7781204', sub: 'Portal do fornecedor', cli: 'BTG Pactual', dem: [{ n: '10040 – RV02' }], info: 'prazo do pedido 17/01/2027', v: 7950.00, when: 'autorizada 19/10' }
+      { ped: '9900000101', sub: 'Aceite 9900000201', cli: 'DEMO-Banco Aurora', dem: [{ n: '10033 – RV02' }, { n: '10035 – RV02' }], info: 'CC 99001', v: 31204.60, when: 'autorizada 14/10' },
+      { ped: '9900000102', sub: 'Aceite 9900000202', cli: 'DEMO-Banco Aurora', dem: [{ n: '10039 – RV02' }], info: 'CC 99002', v: 12880.00, when: 'autorizada 17/10' },
+      { ped: 'PO 9900301', sub: 'Portal do fornecedor', cli: 'DEMO-Banco Vale', dem: [{ n: '10040 – RV02' }], info: 'prazo do pedido 17/01/2027', v: 7950.00, when: 'autorizada 19/10' }
     ];
     if (s.done) {
-      fat.unshift({ ped: '4500000412', sub: 'Aceite 1000000877', cli: 'Itaú Unibanco', dem: pickedRows.map((r) => ({ n: r.n })), info: 'CC 41220', v: sum, when: 'autorizada 21/10' });
+      fat.unshift({ ped: '9900000103', sub: 'Aceite 9900000203', cli: 'DEMO-Banco Aurora', dem: pickedRows.map((r) => ({ n: r.n })), info: 'CC 99001', v: sum, when: 'autorizada 21/10' });
     }
     return {
       nLive: live.length,

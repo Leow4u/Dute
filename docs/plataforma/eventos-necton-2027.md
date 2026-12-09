@@ -44,6 +44,16 @@ fictícios. [Capturas da agenda, retorno e portal](../mockups/eventos-adocao/REA
    voltou**. Os momentos, fotos, equipe, preço e fechamento seguem as etapas
    da ficha à medida que a operação tem os respectivos registros.
 
-Os Eventos estão em produção desde 03/12/2026. O vínculo da Necton
-continua pendente até a identificação do pedido de 24/11 e do recebimento
-correspondente em Devoluções. [Registro da publicação](../deploy-functions-manual.md#publicação-dos-eventos-em-03122026)
+## Registro em produção
+
+Os Eventos entraram em produção em 03/12/2026. [Registro da publicação](../deploy-functions-manual.md#publicação-dos-eventos-em-03122026)
+
+Na consulta de 06/12/2026, a solicitação da BTG enviada em 24/11 gerou o
+**PED-0003 · Evento Necton Conference**, aprovado em 04/12. O pedido
+reservava a única unidade do **MAT-014 · Espelho** na posição **A-04**. A
+separação estava planejada, com zero unidades separadas, sem volumes e sem
+edição vinculada. A consulta preservou o pedido e o estoque.
+
+O vínculo depende da conferência das datas e da edição que deve receber o
+pedido e de autorização para a alteração em produção. O registro de um retorno
+depende da identificação do recebimento correspondente em Devoluções.

@@ -12,6 +12,9 @@ import { useEffect, useId, useReducer, useRef, useState, type Ref } from "react"
 import { LIMITES, nomeComTamanho, nomeSemTamanho } from "@workspace/dominio";
 import { CalendarDays, Check, Package, Search, X } from "lucide-react";
 
+import { AvisoDaReserva } from "@/features/eventos/aviso-da-reserva";
+import { DisponibilidadeNoPeriodo, SaldoNoPeriodo } from "@/features/eventos/disponibilidade-no-periodo";
+import { consultaDoRascunho, RESERVA_POR_PERIODO } from "@/lib/eventos/reserva";
 import { BotaoDeAcao, type EstadoDaAcao } from "@/components/ui/botao-de-acao";
 import { Button } from "@/components/ui/button";
 import { AvisoDaAcaoDoDialogo, CLASSE_DO_ESMAECIDO, CLASSE_DO_TRAVADO, useDialogoEmAcao } from "@/components/ui/dialog";
@@ -502,8 +505,9 @@ function LinhaDoPainel({
           )}
         </span>
         <span className="block truncate text-xs text-muted-foreground">
-          {produto ? `${codigo} · ${textoDoDisponivel(Math.max(0, produto.available))}` : codigo}
+          {produto ? `${codigo} · ${textoDoDisponivel(Math.max(0, produto.available))}${RESERVA_POR_PERIODO ? " hoje" : ""}` : codigo}
         </span>
+        <SaldoNoPeriodo sku={item.sku_code} />
       </span>
       <QuantityStepper
         compact
@@ -589,7 +593,8 @@ export function PainelDoEvento({
   if (!comBusca && busca) setBusca("");
   const encontrados = itensDoPainel(itens, comBusca ? busca : "");
   const vistos = expanded ? encontrados : encontrados.slice(0, ITENS_A_VISTA_NO_PAINEL);
-  const falta = textoDasFaltas(faltasDeSaldo(itens, produtos));
+  const falta = RESERVA_POR_PERIODO ? null : textoDasFaltas(faltasDeSaldo(itens, produtos));
+  const consulta = consultaDoRascunho(edicao.cronograma.map((m) => ({ tipo: m.tipo, ...m.previsto })), itens, edicao.customer_code);
   const pecas = itens.reduce((soma, item) => soma + item.quantity, 0);
   const buscaDoEvento = `Buscar entre os ${itens.length.toLocaleString("pt-BR")} itens do evento`;
   // Na coluna, o painel é a região complementar do catálogo, com o nome do título; na gaveta, o diálogo já tem o nome.
@@ -621,6 +626,7 @@ export function PainelDoEvento({
             Itens do evento
           </h2>
           <p className="text-xs text-muted-foreground">{`${edicao.event_name} · ${resumoDosItens(itens)}`}</p>
+          <AvisoDaReserva consulta={consulta} />
           {falta ? <p className="mt-1 text-xs font-semibold text-warning-soft-foreground">{falta}</p> : null}
         </div>
         <div className="flex shrink-0 items-center gap-1">
@@ -654,9 +660,11 @@ export function PainelDoEvento({
             </div>
           ) : null}
           <ul className="mt-1 min-h-0 flex-1 overflow-y-auto">
+            <DisponibilidadeNoPeriodo consulta={consulta}>
             {vistos.map((item) => (
               <LinhaDoPainel key={item.sku_code} item={item} produtos={produtos} onQuantidade={onQuantidade} onTirar={tirarDaLinha} />
             ))}
+            </DisponibilidadeNoPeriodo>
             {encontrados.length ? null : <li className="px-4 py-6 text-center text-sm text-muted-foreground">Nenhum item do evento com esse nome.</li>}
           </ul>
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm">

@@ -86,6 +86,22 @@ function LinhaCurta({ cartao, data }: { cartao: CartaoDoCampo; data: string }) {
   );
 }
 
+/** Feito cabe em 360 px: o título da OS inteiro, e a hora da conclusão ao lado. */
+function LinhaFeito({ cartao }: { cartao: CartaoDoCampo }) {
+  return (
+    <Link
+      href={hrefDaOsNoCampo(cartao.numero)}
+      className="flex flex-col gap-1 rounded-lg border border-border bg-card px-4 py-3 hover:bg-muted/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-foco"
+    >
+      <span className="break-words text-sm font-semibold text-foreground">{cartao.titulo}</span>
+      <span className="break-words text-sm text-muted-foreground">
+        {cartao.cliente} · OS {cartao.numero}
+        {cartao.hora ? <span className="font-semibold tabular-nums text-foreground"> · {cartao.hora}</span> : null}
+      </span>
+    </Link>
+  );
+}
+
 export function CampoHojeView({
   estado,
   dia,
@@ -128,7 +144,7 @@ export function CampoHojeView({
       {estado === "pronto" && lista.feito.length ? (
         <Secao titulo="Feito">
           {lista.feito.map((cartao) => (
-            <LinhaCurta key={cartao.numero} cartao={{ ...cartao, hora: null }} data={cartao.quando} />
+            <LinhaFeito key={cartao.numero} cartao={cartao} />
           ))}
         </Secao>
       ) : null}

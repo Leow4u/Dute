@@ -100,7 +100,11 @@ function digitar(campo: HTMLInputElement | HTMLTextAreaElement, valor: string) {
 }
 
 function botao(raizDaTela: HTMLElement, texto: string): HTMLButtonElement {
-  const achado = [...raizDaTela.querySelectorAll("button")].find((elemento) => elemento.textContent?.trim() === texto);
+  const achado = [...raizDaTela.querySelectorAll("button")].find((elemento) => {
+    const camada = elemento.querySelector("[data-atual]");
+    const visivel = (camada?.textContent ?? elemento.textContent ?? "").replace(/\s+/g, " ").trim();
+    return visivel === texto;
+  });
   if (!achado) throw new Error(`Botão ${texto} não encontrado`);
   return achado;
 }
@@ -153,7 +157,7 @@ describe("Concluir OS no celular", () => {
         /^(OS 10211-01|Concluir OS 10211-01|Itaú Unibanco · Demanda 10211|Destino|Torre B · 12º andar|Montagem|13:00)$/,
         /^(Itens executados|Corrigir|Cadeira Flexform|Mesa de trabalho|\d\.\d{2} · un|\d+|de \d+|−2|completo|\+10 incluídas em campo · Carlos Silva · 09:32|Motivo da diferença)$/,
         /^(Fotos do final · 1|1 na OS|17:46|Tirar foto)$/,
-        /^(Responsável do cliente|Sem responsável no local|Nome|Cargo|Aceite dos itens executados|Limpar|Assinar aqui|Concluir com assinatura)$/,
+        /^(Responsável do cliente|Sem responsável no local|Nome|Cargo|Aceite dos itens executados|Limpar|Assinar aqui|Concluir com assinatura|Enviando…|Conferir)$/,
       ]),
     ).toEqual([]);
   });
@@ -172,7 +176,7 @@ describe("Concluir OS no celular", () => {
     expect(render({ estado: "carregando", ficha: null })).toContain("data-carregando-na-regiao");
   });
 
-  it("sem o motivo nada vai; sem responsável no local, vai a conclusão com o nome de quem recebeu", () => {
+  it("sem o motivo nada vai; sem responsável no local, vai a conclusão com o nome de quem recebeu", async () => {
     const enviados: NovoRegistro[] = [];
     const tela = montar((novo) => enviados.push(novo));
     act(() => botao(tela, "Concluir com assinatura").click());
@@ -183,7 +187,13 @@ describe("Concluir OS no celular", () => {
     act(() => (tela.querySelector('input[type="checkbox"]') as HTMLInputElement).click());
     digitar(tela.querySelector("textarea")!, "2 mesas com pé quebrado");
     digitar([...tela.querySelectorAll("input")].find((campo) => campo.value === "Renata Campos")!, "Sr. Almeida (portaria)");
-    act(() => botao(tela, "Concluir sem aceite no local").click());
+    await act(async () => {
+      botao(tela, "Concluir sem aceite no local").click();
+    });
+    expect(tela.textContent).toContain("Enviando…");
+    await act(async () => {
+      await new Promise((resolver) => requestAnimationFrame(() => resolver(undefined)));
+    });
 
     expect(enviados).toHaveLength(1);
     expect(enviados[0]).toEqual({
@@ -199,6 +209,42 @@ describe("Concluir OS no celular", () => {
     });
     // Confirma ali mesmo: a fila guarda antes de a pessoa sair da tela.
     expect(tela.textContent).toContain("OS 10211-01 concluída");
+  });
+
+  it("sem foto do final, a pendência fica junto das fotos e Concluir com assinatura não envia", async () => {
+    const enviados: NovoRegistro[] = [];
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    raiz = createRoot(container);
+    act(() => {
+      raiz!.render(
+        <Router ssrPath="/campo/concluir">
+          <CampoConcluirView
+            estado="pronto"
+            numero="10211-01"
+            ficha={{ ...FICHA, fotos: [] }}
+            uid="uid-carlos"
+            pendentes={[]}
+            urls={{}}
+            erroDasFotos={null}
+            agora={() => AGORA}
+            onConcluir={(novo) => enviados.push(novo)}
+            onFotos={noop}
+          />
+        </Router>,
+      );
+    });
+    expect(container.textContent).toContain("1 foto do final");
+    const fotos = container.querySelector('[aria-label="Fotos do final · 0"]');
+    expect(fotos?.textContent).toContain("1 foto do final");
+    const concluir = botao(container, "Concluir com assinatura");
+    expect(concluir.getAttribute("aria-disabled")).toBe("true");
+    const barra = container.querySelector("[data-barra-da-conclusao]");
+    expect(barra?.className).toContain("fixed");
+    expect(barra?.contains(concluir)).toBe(true);
+    expect(barra?.textContent).not.toContain("1 foto do final");
+    await act(async () => concluir.click());
+    expect(enviados).toEqual([]);
   });
 });
 

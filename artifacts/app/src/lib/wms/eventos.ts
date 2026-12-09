@@ -1,5 +1,8 @@
 import { httpsCallable } from "firebase/functions";
 
+import type { ConsultaDaReserva, PreviaDaReserva } from "../eventos/reserva";
+import type { AgendamentoDoEstoque } from "./agendamentos-do-estoque";
+
 import type {
   AdotarPedido,
   AnexarDocumento,
@@ -61,6 +64,8 @@ export const CALLABLES_DOS_EVENTOS = [
   "attachEventPhoto",
   "removeEventPhoto",
   "confirmEventEdition",
+  "previewEventReservation",
+  "listScheduledStockEvents",
   "adoptOrderIntoEdition",
   "registerEventMoment",
   "saveEventEditionTeam",
@@ -68,6 +73,14 @@ export const CALLABLES_DOS_EVENTOS = [
   "setEventEditionPrice",
   "closeEventEdition",
 ] as const;
+export function preverReserva(entrada: ConsultaDaReserva): Promise<PreviaDaReserva> {
+  return chamarEventos("previewEventReservation", entrada);
+}
+
+export function listarAgendamentosDoEstoque(entrada: { customer_code: string; stock_id: "store" }): Promise<{ items: AgendamentoDoEstoque[] }> {
+  return chamarEventos("listScheduledStockEvents", entrada);
+}
+
 export type CallableDosEventos = (typeof CALLABLES_DOS_EVENTOS)[number];
 
 async function chamarEventos<T>(nome: CallableDosEventos, dados: object): Promise<T> {

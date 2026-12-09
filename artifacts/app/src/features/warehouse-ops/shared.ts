@@ -1,8 +1,9 @@
 /** Shared catalog/photo helpers for warehouse-ops features. */
 
 import { getDownloadURL, ref } from "firebase/storage";
-import { compactarFoto, enviarComProgresso } from "@/lib/envio-de-fotos";
-import { firebaseStorage } from "@/lib/firebase";
+import { enviarComProgresso } from "@/lib/envio-de-fotos";
+import { prepararFotoInterna } from "@/lib/foto-interna";
+import { obterStorage } from "@/lib/storage-do-app";
 import {
   type AnyRecord,
   coerceText,
@@ -18,9 +19,9 @@ export type ProductPhoto = {
 };
 
 export type ProductPhotoUploadTarget = {
-  upload_url: string;
+  upload_url?: string;
   upload_headers?: Record<string, string>;
-  file_url: string;
+  file_url?: string;
   storage_path: string;
   file_name?: string;
 };
@@ -73,15 +74,16 @@ export async function uploadProductPhoto(
   aoProgredir?: (fracao: number) => void,
   sinal?: AbortSignal,
 ) {
-  if (!firebaseStorage) {
+  const storage = await obterStorage();
+  if (!storage) {
     throw new Error("Firebase Storage não está configurado neste ambiente.");
   }
   if (!original.size) {
     throw new Error("Arquivo de foto vazio.");
   }
-  const file = await compactarFoto(original);
+  const file = await prepararFotoInterna(original);
 
-  const contentType = file.type || "image/jpeg";
+  const contentType = file.type;
   if (!contentType.startsWith("image/")) {
     throw new Error("Somente imagens podem ser anexadas ao produto.");
   }
@@ -94,6 +96,7 @@ export async function uploadProductPhoto(
       body: JSON.stringify({
         customer_code: customerCode,
         client_item_code: clientItemCode,
+        sdk_upload: true,
         file_name: file.name,
         content_type: contentType,
         size_bytes: file.size,
@@ -105,7 +108,7 @@ export async function uploadProductPhoto(
     throw new Error("Servidor não retornou destino de upload da foto.");
   }
 
-  const objectRef = ref(firebaseStorage, target.storage_path);
+  const objectRef = ref(storage, target.storage_path);
 
   // Não enviar firebaseStorageDownloadTokens como customMetadata: a chave é
   // reservada e o Storage de produção rejeita o upload com 400

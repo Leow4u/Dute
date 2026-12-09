@@ -30,7 +30,11 @@ export interface Guardavel {
   arquivo: string;
 }
 
-export type TelaSobDemanda<T extends ComponentType<any>> = LazyExoticComponent<T> & Guardavel;
+export type TelaSobDemanda<T extends ComponentType<any>> = LazyExoticComponent<T> &
+  Guardavel & {
+    /** Começa o download sem montar a tela. A porta de autorização continua na frente. */
+    precarregar: () => void;
+  };
 
 /** A guarda que está baixando agora: sai da frente quando uma tela abre. */
 let baixandoAgora: AbortController | null = null;
@@ -64,15 +68,36 @@ export function telaSobDemanda<T extends ComponentType<any>>(
   arquivo: string,
   carregar: () => Promise<Modulo<T>>,
 ): TelaSobDemanda<T> {
-  const tela = lazy(() => {
+  let pedido: Promise<Modulo<T>> | undefined;
+  const pedir = () => {
+    if (pedido) return pedido;
     abrindoUmaTela();
     const inicio = performance.now();
-    return carregar().catch((erro: unknown) => {
-      if (typeof erro === "object" && erro !== null) inicioDaFalha.set(erro, inicio);
-      throw erro;
-    });
+    pedido = carregar().then(
+      (modulo) => modulo,
+      (erro: unknown) => {
+        // A tentativa seguinte pede de novo: o arquivo que falhou não fica preso.
+        pedido = undefined;
+        if (typeof erro === "object" && erro !== null) inicioDaFalha.set(erro, inicio);
+        throw erro;
+      },
+    );
+    return pedido;
+  };
+  const tela = lazy(pedir);
+  return Object.assign(tela, {
+    arquivo,
+    precarregar() {
+      // Se a antecipação falhar, a tela pode tentar de novo ao montar.
+      void pedir().catch(() => undefined);
+    },
   });
-  return Object.assign(tela, { arquivo });
+}
+
+/** Começa o download de uma tela sob demanda. Componente comum (redirect) não tem o quê baixar. */
+export function precarregarTela(tela: unknown): void {
+  const precarregar = (tela as { precarregar?: unknown } | null)?.precarregar;
+  if (typeof precarregar === "function") precarregar();
 }
 
 /** A rota que mostra uma tela sob demanda por um componente próprio (a Qualidade na bancada). */
@@ -92,6 +117,7 @@ export function guardavel(componente: unknown): componente is Guardavel {
 export interface RotaGuardavel {
   path: string;
   component: unknown;
+  layout?: Guardavel;
   appRoles: readonly AppRole[];
   profileRoles: readonly ProfileRole[];
 }
@@ -111,6 +137,7 @@ export function telasDoPapel(
   for (const rota of rotas) {
     if (!rota.appRoles.includes("interno")) continue;
     if (!canAccessModule(papel, [...rota.profileRoles])) continue;
+    if (rota.layout) telas.add(rota.layout.arquivo);
     if (guardavel(rota.component)) telas.add(rota.component.arquivo);
   }
   for (const extra of extras) telas.add(extra.arquivo);

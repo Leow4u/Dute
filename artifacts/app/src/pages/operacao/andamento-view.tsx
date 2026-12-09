@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { FileSignature, ImagePlus, Plus, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -173,7 +173,7 @@ function Conclusao({ ficha, form, onForm, anexos, prefixo }: { ficha: FichaDaOs;
           <Input id={`${prefixo}-data`} type="date" value={form.data} onChange={(event) => onForm({ ...form, data: event.target.value })} />
         </Campo>
         <Campo id={`${prefixo}-hora`} rotulo="Hora do fim">
-          <Input id={`${prefixo}-hora`} type="time" value={form.hora} onChange={(event) => onForm({ ...form, hora: event.target.value })} />
+          <Input id={`${prefixo}-hora`} type="time" lang="pt-BR" value={form.hora} onChange={(event) => onForm({ ...form, hora: event.target.value })} />
         </Campo>
         <Origem ficha={ficha} form={form} onForm={onForm} prefixo={prefixo} />
       </div>
@@ -282,6 +282,12 @@ export function AndamentoView({
   onRegistrar: () => void;
 }) {
   const id = useId();
+  const alerta = useRef<HTMLDivElement>(null);
+  const textoDosProblemas = problemas.join("\n");
+  useEffect(() => {
+    if (!textoDosProblemas && !erro) return;
+    alerta.current?.scrollIntoView?.({ block: "nearest" });
+  }, [textoDosProblemas, erro]);
   const etapas = etapasPossiveis(ficha);
   const previstos = new Map(itensDaFicha(ficha).map((item) => [item.id, item.previsto]));
   return (
@@ -293,7 +299,7 @@ export function AndamentoView({
           </h2>
           <span className="text-sm text-muted-foreground">escritório</span>
         </div>
-        <div role="group" aria-label="O que registrar" className="inline-flex rounded-md bg-muted p-1">
+        <div role="group" aria-label="O que registrar" className="flex max-w-full gap-1 overflow-x-auto overscroll-contain rounded-md bg-muted p-1">
           {tiposDeAndamento(ficha).map((tipo) => (
             <button
               key={tipo}
@@ -301,7 +307,7 @@ export function AndamentoView({
               aria-pressed={form.tipo === tipo}
               onClick={() => onForm({ ...form, tipo })}
               className={cn(
-                "h-8 rounded px-3 text-sm font-semibold focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-foco",
+                "h-11 shrink-0 rounded px-3 text-sm font-semibold focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-foco",
                 form.tipo === tipo ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
               )}
             >
@@ -327,7 +333,7 @@ export function AndamentoView({
             <Input id={`${id}-data`} type="date" value={form.data} onChange={(event) => onForm({ ...form, data: event.target.value })} />
           </Campo>
           <Campo id={`${id}-hora`} rotulo="Hora">
-            <Input id={`${id}-hora`} type="time" value={form.hora} onChange={(event) => onForm({ ...form, hora: event.target.value })} />
+            <Input id={`${id}-hora`} type="time" lang="pt-BR" value={form.hora} onChange={(event) => onForm({ ...form, hora: event.target.value })} />
           </Campo>
           <Origem ficha={ficha} form={form} onForm={onForm} prefixo={`${id}-etapa`} />
         </div>
@@ -391,19 +397,23 @@ export function AndamentoView({
 
       {form.tipo === "conclusao" ? <Conclusao ficha={ficha} form={form} onForm={onForm} anexos={anexos} prefixo={`${id}-conclusao`} /> : null}
 
-      {problemas.length ? (
-        <div role="alert">
-          <ul className="flex flex-col gap-1 text-sm text-destructive">
-            {problemas.map((problema) => (
-              <li key={problema}>{problema}</li>
-            ))}
-          </ul>
+      {problemas.length || erro ? (
+        <div ref={alerta} className="flex flex-col gap-2">
+          {problemas.length ? (
+            <div role="alert">
+              <ul className="flex flex-col gap-1 text-sm text-destructive">
+                {problemas.map((problema) => (
+                  <li key={problema}>{problema}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {erro ? (
+            <p role="alert" className="text-sm text-destructive">
+              {erro}
+            </p>
+          ) : null}
         </div>
-      ) : null}
-      {erro ? (
-        <p role="alert" className="text-sm text-destructive">
-          {erro}
-        </p>
       ) : null}
 
       <div className="flex flex-wrap justify-end gap-2">

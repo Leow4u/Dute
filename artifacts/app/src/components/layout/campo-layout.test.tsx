@@ -14,19 +14,23 @@ import { Router } from "wouter";
  * fila sem sinal (lib/campo) não muda. Dados sintéticos.
  */
 
-const rede = vi.hoisted(() => ({ chamadas: 0, demora: 20 }));
+const rede = vi.hoisted(() => ({ chamadas: 0, demora: 20, recusaDaFoto: "" }));
 vi.mock("@/lib/auth", () => ({
   useAppUser: () => ({ user: { uid: "uid-carlos", fullName: "Carlos Silva", email: "carlos@dutelog.com.br", role: "interno", platformRole: "campo" }, isLoaded: true }),
   useAppAuth: () => ({ signOut: async () => undefined }),
 }));
 vi.mock("@/components/layout/account-menu", () => ({ AccountMenu: () => null }));
-vi.mock("@/lib/firebase", () => ({ firebaseStorage: {} }));
-vi.mock("@/lib/operacao/api", async (original) => ({
-  ...(await original<typeof import("@/lib/operacao/api")>()),
-  chamarOperacao: async () => {
+vi.mock("@/lib/firebase", () => ({ firebaseApp: {}, firebaseStorage: {} }));
+vi.mock("firebase/storage", () => ({ ref: vi.fn() }));
+vi.mock("@/lib/foto-interna", () => ({ prepararFotoInterna: async (arquivo: File) => arquivo }));
+vi.mock("@/lib/envio-de-fotos", () => ({ enviarComProgresso: vi.fn().mockResolvedValue(undefined) }));
+vi.mock("firebase/functions", () => ({
+  getFunctions: vi.fn(),
+  httpsCallable: (_functions: unknown, nome: string) => async () => {
     rede.chamadas += 1;
     await new Promise((fim) => setTimeout(fim, rede.demora));
-    return {};
+    if (nome === "attachPhoto" && rede.recusaDaFoto) throw { code: "functions/failed-precondition", message: rede.recusaDaFoto };
+    return { data: {} };
   },
 }));
 
@@ -34,7 +38,7 @@ import CampoLayout from "@/components/layout/campo-layout";
 import { Anunciador } from "@/lib/carregando/anunciador";
 import { CARREGANDO } from "@/lib/carregando/tempo";
 import { useFilaDoCampo } from "@/lib/campo/fila-do-campo";
-import { registroDeEtapa } from "@/lib/campo/os-no-campo";
+import { registroDeEtapa, registroDeFoto } from "@/lib/campo/os-no-campo";
 
 let raiz: Root | null = null;
 let container: HTMLDivElement;
@@ -48,6 +52,8 @@ beforeEach(() => {
   raiz = createRoot(container);
   rede.chamadas = 0;
   rede.demora = 20;
+  rede.recusaDaFoto = "";
+  window.localStorage.clear();
 });
 
 afterEach(() => {
@@ -86,6 +92,20 @@ async function montar() {
 }
 
 describe("o aviso da fila do campo", () => {
+  it.each(["A OS está cancelada.", "A OS já foi concluída.", "A OS já tem 200 fotos."])("exibe no alerta o motivo de attachPhoto: %s", async (motivo) => {
+    rede.recusaDaFoto = motivo;
+    await montar();
+    const foto = {
+      arquivo: new Blob(["foto de teste"], { type: "image/png" }),
+      nome: "ft_0000000000000001.png",
+      contentType: "image/png",
+      instante: "2026-12-01T12:00:00.000Z",
+    };
+    await act(async () => enviar!(registroDeFoto({ numero: "90001-01" }, foto)));
+    await act(async () => vi.advanceTimersByTime(rede.demora));
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(`Foto · ${motivo}`);
+  });
+
   it("com sinal, o registro que vai na hora não mostra a faixa nem fala", async () => {
     await montar();
     await act(async () => enviar!(registroDeEtapa({ numero: "10211-01" }, "saida_patio", new Date("2026-10-23T12:00:00.000Z"))));
@@ -107,6 +127,7 @@ describe("o aviso da fila do campo", () => {
     expect(faixa()).toBeNull();
     await act(async () => vi.advanceTimersByTime(40));
     expect(faixa()).toBe("Enviando · 1 registro guardado");
+    expect(document.querySelector("[data-aviso-da-fila]")?.className).toContain("fixed");
     expect(gira()).toBe(true);
     expect(fala()).toBe("Enviando os registros guardados");
     await act(async () => vi.advanceTimersByTime(2_000));

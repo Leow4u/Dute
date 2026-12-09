@@ -93,6 +93,71 @@ describe("código operacional único entre cadastros", () => {
   });
 });
 
+describe("cliente sem wms não disputa sigla vazia", () => {
+  type Callable = { run: (request: never) => Promise<unknown> };
+  let mutate: Callable;
+
+  before(async () => {
+    const index = (await import("../index.js")) as unknown as { mutateManagedEntity: Callable };
+    mutate = index.mutateManagedEntity;
+  });
+
+  function comoAdmin(data: Record<string, unknown>) {
+    return mutate.run({
+      auth: { uid: "admin-sigla", token: { email: "admin-sigla@dutelog.com.br" } },
+      data,
+      rawRequest: { headers: {} },
+    } as never);
+  }
+
+  async function criar(code: string, data: Record<string, unknown>, chave: string) {
+    await comoAdmin({
+      resource: "customers",
+      action: "create",
+      data: { code, name: code, ...data },
+      idempotency_key: chave,
+    });
+  }
+
+  it("dois clientes sem wms nascem sem sigla e o cliente com wms continua exigindo sigla única", async () => {
+    await db.collection("users").doc("admin-sigla").set({ role: "admin", nome: "Admin", email: "admin-sigla@dutelog.com.br" });
+    await criar("ALFA", { modules: ["operacao"] }, "alfa-sem-sigla");
+    await criar("BETA", { modules: ["financeiro"] }, "beta-sem-sigla");
+    const alfa = (await db.collection("customers").doc("ALFA").get()).data() ?? {};
+    const beta = (await db.collection("customers").doc("BETA").get()).data() ?? {};
+    assert.equal(Object.prototype.hasOwnProperty.call(alfa, "sku_prefix"), false);
+    assert.equal(Object.prototype.hasOwnProperty.call(beta, "sku_prefix"), false);
+    await assert.rejects(criar("GAMA", { modules: ["wms"] }, "gama-sem-sigla"), /Informe a sigla/);
+    await criar("GAMA", { modules: ["wms"], sku_prefix: "GAMA" }, "gama-com-sigla");
+    await assert.rejects(criar("DELTA", { modules: ["wms"], sku_prefix: "GAMA" }, "delta-sigla-repetida"), /já é do cliente/);
+  });
+
+  it("editar cliente sem wms apaga a sigla do cadastro e mantém a da projeção", async () => {
+    await db.collection("users").doc("admin-sigla").set({ role: "admin", nome: "Admin", email: "admin-sigla@dutelog.com.br" });
+    await db.collection("customers").doc("NUBL").set({
+      code: "NUBL",
+      customer_code: "NUBL",
+      name: "Nubl",
+      sku_prefix: "NUBL",
+      status: "active",
+      operation_template: "uniformes",
+      modules: ["operacao"],
+      archived: false,
+    });
+    await db.collection("client_profiles").doc("NUBL").set({ id: "NUBL", customer_code: "NUBL", name: "Nubl", sku_prefix: "NUBL" });
+    await comoAdmin({
+      resource: "customers",
+      action: "update",
+      id: "NUBL",
+      data: { sku_prefix: "" },
+      idempotency_key: "nubl-sem-sigla",
+    });
+    const cadastro = (await db.collection("customers").doc("NUBL").get()).data() ?? {};
+    assert.equal(Object.prototype.hasOwnProperty.call(cadastro, "sku_prefix"), false);
+    assert.equal((await db.collection("client_profiles").doc("NUBL").get()).get("sku_prefix"), "NUBL");
+  });
+});
+
 describe("módulos contratados pelo código (client_access)", () => {
   it("sem o documento vale armazenagem e faturas, o que a BTG tem hoje", async () => {
     assert.deepEqual(await readContractedModules(db, "BTG Pactual"), ["wms", "financeiro"]);

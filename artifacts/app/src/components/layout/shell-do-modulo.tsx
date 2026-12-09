@@ -214,6 +214,7 @@ export function ShellDoModulo({
     <div
       data-ambiente={ambiente}
       className={cn("flex h-[100dvh] min-h-0 w-full overflow-hidden bg-background font-sans text-foreground", conteudoV3 && "v3")}
+      data-interface-interna="equipe"
     >
       <aside
         aria-label={atual.label}
@@ -264,7 +265,7 @@ export function ShellDoModulo({
             <SeletorDeModulo atual={atual} opcoes={opcoes} variante="v3-cabecalho" />
             {conta(true)}
           </div>
-          {abaixoDoSeletor ? <div className="flex h-11 items-center border-t border-v3-header-foreground/10 px-3">{abaixoDoSeletor(true)}</div> : null}
+          {abaixoDoSeletor ? <div className="relative z-30 flex min-h-14 w-full items-center border-t border-v3-header-foreground/10 px-3">{abaixoDoSeletor(true)}</div> : null}
         </header>
         <FaixaDoAparelhoSemRede />
         <main className="min-h-0 flex-1 overflow-auto overscroll-contain">

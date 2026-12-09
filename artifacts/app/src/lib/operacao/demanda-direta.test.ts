@@ -71,6 +71,13 @@ describe("instantes e quantidades", () => {
     expect(instanteDeSaoPaulo("2026-10-23", "13:05:30")).toBe("2026-10-23T13:05-03:00");
     expect(instanteDeSaoPaulo("2026-10-23", "")).toBeNull();
     expect(instanteDeSaoPaulo("23/10/2026", "13:05")).toBeNull();
+    expect(instanteDeSaoPaulo("2026-12-04", "9:00")).toBe("2026-12-04T09:00-03:00");
+    expect(instanteDeSaoPaulo("2026-12-04", "09:00")).toBe("2026-12-04T09:00-03:00");
+    expect(instanteDeSaoPaulo("2026-12-04", "9:00 AM")).toBe("2026-12-04T09:00-03:00");
+    expect(instanteDeSaoPaulo("2026-12-04", "09:00 AM")).toBe("2026-12-04T09:00-03:00");
+    expect(instanteDeSaoPaulo("2026-12-04", "9:00\u202fPM")).toBe("2026-12-04T21:00-03:00");
+    expect(instanteDeSaoPaulo("2026-12-04", "12:00 AM")).toBe("2026-12-04T00:00-03:00");
+    expect(instanteDeSaoPaulo("2026-12-04", "12:00 PM")).toBe("2026-12-04T12:00-03:00");
     expect(quantidadeDigitada(" 12,5 ")).toBe("12.5");
   });
 

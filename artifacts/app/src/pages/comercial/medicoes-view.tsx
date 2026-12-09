@@ -20,6 +20,7 @@ import {
   rotuloDaCompetencia,
   rotuloDoAplicar,
   rotuloDoFrete,
+  seloDaCompetencia,
   seloDaMedicao,
   veiculoEAjudantes,
   type ChipDeCompetencia,
@@ -99,8 +100,8 @@ const TOM: Record<TomDaMedicao, string> = {
   neutro: "border-border bg-muted text-muted-foreground",
 };
 
-function Selo({ situacao }: { situacao: SituacaoDaCompetencia }) {
-  const selo = seloDaMedicao(situacao);
+function Selo({ situacao, competencia, hoje }: { situacao: SituacaoDaCompetencia; competencia?: string; hoje?: string }) {
+  const selo = competencia && hoje ? seloDaCompetencia(situacao, competencia, hoje) : seloDaMedicao(situacao);
   return (
     <span className={cn("inline-flex h-6 items-center whitespace-nowrap rounded-md border px-2 text-xs font-bold", TOM[selo.tom])}>
       {selo.rotulo}
@@ -166,7 +167,7 @@ function SeletorDeContrato({ contratos, contrato, clientes, onContrato }: Pick<M
   );
 }
 
-function Competencias({ chips, competencia, onCompetencia }: Pick<MedicoesViewProps, "chips" | "competencia" | "onCompetencia">) {
+function Competencias({ chips, competencia, hoje, onCompetencia }: Pick<MedicoesViewProps, "chips" | "competencia" | "hoje" | "onCompetencia">) {
   return (
     <div role="group" aria-label="Competência" className="flex flex-wrap gap-2.5">
       {chips.map((chip) => {
@@ -183,7 +184,7 @@ function Competencias({ chips, competencia, onCompetencia }: Pick<MedicoesViewPr
             )}
           >
             <b className="text-sm font-extrabold">{chip.rotulo}</b>
-            <Selo situacao={chip.situacao} />
+            <Selo situacao={chip.situacao} competencia={chip.competencia} hoje={hoje} />
             <span className="text-xs font-semibold tabular-nums text-muted-foreground">{chip.resumo}</span>
           </button>
         );
@@ -277,7 +278,7 @@ function Cabecalho(props: MedicoesViewProps & { medicao: Medicao | null; cliente
           <h2 className="text-2xl font-extrabold tracking-tight">
             {cliente} · {rotuloDaCompetencia(competencia)}
           </h2>
-          <Selo situacao={status ?? "nao_aberta"} />
+          <Selo situacao={status ?? "nao_aberta"} competencia={competencia} hoje={hoje} />
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           {permitidas ? (
@@ -287,6 +288,9 @@ function Cabecalho(props: MedicoesViewProps & { medicao: Medicao | null; cliente
             </Button>
           ) : null}
           {status === "rascunho" ? principal("Enviar ao cliente", acoes.enviar, { desabilitado: !permitidas?.podeEnviar, icone: <Send aria-hidden="true" />, acao: "enviar", andamento: "Enviando ao cliente…" }) : null}
+          {status === "rascunho" && !permitidas?.podeEnviar ? (
+            <p className="w-full text-sm font-semibold text-muted-foreground">Inclua ao menos uma OS para enviar ao cliente.</p>
+          ) : null}
           {status === "enviada" ? (
             <>
               <Marcador>Enviada {dataHoraCurta(medicao?.enviada_em ?? null) ?? ""}</Marcador>
@@ -614,7 +618,7 @@ export function MedicoesView(props: MedicoesViewProps) {
   if (estado === "carregando") conteudo = <CarregandoNaRegiao rotulo="Carregando os contratos…" continuaARota onTentar={leitura.tentar} className="px-5 py-7" />;
   else if (estado === "erro")
     conteudo = <FalhaAoVivo leitura={leitura} mensagem="Não foi possível carregar os contratos." className="px-5 py-7" />;
-  else if (contratos.length === 0 || !contrato)
+  else if (contratos.length === 0)
     conteudo = (
       <>
         {/* A lista lida e vazia, sem conexão: o vazio pode ser velho, e a faixa diz de quando ele é. */}
@@ -622,12 +626,19 @@ export function MedicoesView(props: MedicoesViewProps) {
         <Vazio>Nenhum contrato cobra por medição mensal</Vazio>
       </>
     );
+  else if (!contrato)
+    conteudo = (
+      <>
+        <FaixaAoVivo leitura={leitura} />
+        <SeletorDeContrato contratos={contratos} contrato={null} clientes={clientes} onContrato={props.onContrato} />
+      </>
+    );
   else {
     conteudo = (
       <>
         <FaixaAoVivo leitura={leitura} />
         {contratos.length > 1 ? <SeletorDeContrato contratos={contratos} contrato={contrato} clientes={clientes} onContrato={props.onContrato} /> : null}
-        <Competencias chips={props.chips} competencia={props.competencia} onCompetencia={props.onCompetencia} />
+        <Competencias chips={props.chips} competencia={props.competencia} hoje={props.hoje} onCompetencia={props.onCompetencia} />
         {aviso ? (
           <div role="alert" className={cn("rounded-lg border px-4 py-3 text-sm font-bold", TOM.atencao)}>
             {aviso}

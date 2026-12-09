@@ -187,7 +187,7 @@ describe("Documentos, antes de ler", () => {
     expect(container.querySelector('tbody[aria-busy="true"]')?.getAttribute("aria-describedby")).toBe(linha()?.id);
     expect(
       textosForaDaLista(semAnunciador(), [
-        "Documentos", "NFs, comprovantes e contratos do cliente ativo", "Adicionar documento", "Carregando documentos…", "Filtros",
+        "Documentos", "Adicionar documento", "Carregando documentos…", "Filtros",
         "Tipo de documento", "Todos", "NF", "Comprovante", "Contrato", "Outros", "Quem vê", "Cliente vê", "Só Dutelog", "Arquivados",
         "Documento", "Tipo", "Vinculado a", "Data", "Buscar por nome, NF ou pedido",
       ]),
@@ -295,7 +295,7 @@ const TEXTOS_DA_LINHA = [
   "NF 48213", "nf-48213.pdf", "Contrato de armazenagem", "contrato.pdf", "NF 4521", "nf-4521.pdf", "Anexado ao aviso de chegada",
   "Arquivando…", "Arquivando NF 48213…", "Ocultando do cliente…", "Enviando para o Conhecimento…", "Demorando mais que o normal", "·",
   /^\d+:\d{2}$/, "Sem confirmação do servidor", "Conferir", "Conferindo…", "Arquivado", "Oculto do cliente", "Enviado para o Conhecimento",
-  "Falha interna no servidor.", "NF de entrada", "Contrato", "NF", "Só Dutelog", "Cliente vê", "Enviado pelo cliente", /^\d{2}\/\d{2}\/\d{2}$/, "—",
+  "Falha interna no servidor.", "NF de entrada", "Contrato", "NF", "Só Dutelog", "Cliente vê", "Enviado pelo cliente", /^\d{2}\/\d{2}\/\d{4}$/, "—",
   /^(NF )?4521/, /Malharia Sul/, /Ana/,
 ];
 const textosDasLinhas = () =>

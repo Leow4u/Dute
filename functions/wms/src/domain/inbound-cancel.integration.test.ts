@@ -126,6 +126,7 @@ async function confer(r: Receipt) {
   }, operacao);
 }
 async function linkedNotice(r: Receipt) {
+  await db.doc("users/cliente-alfa").set({ role: "cliente", customer_code: r.customer });
   const prefix = PREFIX[r.customer]!;
   const result = await createCustomerRequestTransaction(db, {
     type: "recebimento", priority: "normal", title: "Entrega de polos", customer_code: r.customer,

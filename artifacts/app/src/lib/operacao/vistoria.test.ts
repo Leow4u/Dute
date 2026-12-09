@@ -119,6 +119,7 @@ describe("planejar a vistoria", () => {
     const pedido = pedidoDaVistoria(form, "10045", "k-1", true);
     expect(pedido).toEqual({
       action: "survey",
+      agendar: true,
       idempotency_key: "k-1",
       demanda: "10045",
       janela: { data: "2026-10-28", inicio: "09:00", fim: null },
@@ -127,11 +128,14 @@ describe("planejar a vistoria", () => {
       instrucoes: "Levantar o 12º andar inteiro.",
       contatos: { origem: { nome: "Renata", telefone: "11 98888-7777" } },
     });
-    expect(pedidoDaVistoria(form, "10045", "k-2", false)).not.toHaveProperty("janela");
+    expect(pedidoDaVistoria(form, "10045", "k-2", false)).toMatchObject({
+      agendar: false,
+      janela: { data: "2026-10-28", inicio: "09:00", fim: null },
+    });
     // O schema do servidor (AbrirVistoria, .strict()).
     const bloco = OS_DO_SERVIDOR.slice(OS_DO_SERVIDOR.indexOf("const AbrirVistoria = z"), OS_DO_SERVIDOR.indexOf(".strict();", OS_DO_SERVIDOR.indexOf("const AbrirVistoria = z")));
     const aceitos = Array.from(bloco.matchAll(/^ {4}(\w+)(?::|,$)/gm), ([, chave]) => chave);
-    expect(aceitos).toEqual(["action", "idempotency_key", "demanda", "janela", "equipe", "veiculos", "instrucoes", "contatos"]);
+    expect(aceitos).toEqual(["action", "idempotency_key", "demanda", "agendar", "janela", "equipe", "veiculos", "instrucoes", "contatos"]);
     expect(Object.keys(pedido).every((chave) => aceitos.includes(chave))).toBe(true);
   });
 });

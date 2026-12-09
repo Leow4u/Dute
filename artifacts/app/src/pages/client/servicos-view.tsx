@@ -1,3 +1,4 @@
+import { CampoData } from "@/components/portal/campo-data";
 import { useEffect, type FormEvent, type ReactNode } from "react";
 import { formatarReais } from "@workspace/dominio";
 import { Check, FileText, Paperclip, Plus, Search, X } from "lucide-react";
@@ -11,7 +12,7 @@ import { BlocoSemConexao, ErroNaLeitura, FaixaAoVivo, FalhaAoVivo, useTentandoNo
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { useAnuncio } from "@/lib/carregando/anunciador";
+import { useAnunciarAoMudar, useAnuncio } from "@/lib/carregando/anunciador";
 import type { SituacaoDaCobranca } from "@/lib/financeiro/faturas";
 import { hrefDoComprovante } from "@/lib/portal/comprovante";
 import { SITUACAO_NO_PORTAL_ROTULO, type CobrancaDaOs, type NumerosDoPortal, type OsDoPortal, type SituacaoNoPortal } from "@/lib/portal/servicos";
@@ -197,6 +198,7 @@ function Andamento({ os }: { os: OsDoPortal }) {
 }
 
 function Painel({ os, cobranca, onFechar }: { os: OsDoPortal; cobranca: CobrancaDaOs | null; onFechar: () => void }) {
+  useAnunciarAoMudar(os.previsaoChegada ? `Previsão de chegada: ${os.previsaoChegada}` : null);
   return (
     <section aria-label={`OS ${os.numero}`} className="flex min-w-0 flex-col gap-4 rounded-lg border border-border bg-card p-5 xl:w-96 xl:shrink-0">
       <div className="flex items-start gap-2.5">
@@ -211,6 +213,7 @@ function Painel({ os, cobranca, onFechar }: { os: OsDoPortal; cobranca: Cobranca
       <Pill className={cn("self-start", TOM_DA_SITUACAO[os.situacao])}>{SITUACAO_NO_PORTAL_ROTULO[os.situacao]}</Pill>
       {os.andamento.length ? <Andamento os={os} /> : null}
       <dl className="flex flex-col gap-3">
+        {os.previsaoChegada ? <Par rotulo="Previsão de chegada" valor={os.previsaoChegada} /> : null}
         {os.janela ? <Par rotulo="Data" valor={os.janela} /> : null}
         {os.origem ? <Par rotulo="Origem" valor={os.origem} /> : null}
         {os.destino ? <Par rotulo="Destino" valor={os.destino} /> : null}
@@ -314,7 +317,7 @@ function Formulario({ pedido, acoes }: { pedido: PedidoNaTela; acoes: ServicosVi
       <div className="flex flex-col gap-2">
         <div className="grid grid-cols-2 gap-3">
           <Campo id="solicitar-data" rotulo="Data">
-            <Input id="solicitar-data" type="date" min={pedido.hoje} value={form.data} onChange={(evento) => set("data", evento.target.value)} {...invalido("quando", "solicitar-quando")} />
+            <CampoData id="solicitar-data" min={pedido.hoje} value={form.data} onChange={(data) => set("data", data)} {...invalido("quando", "solicitar-quando")} />
           </Campo>
           <Campo id="solicitar-horario" rotulo="Horário">
             <Input id="solicitar-horario" type="time" value={form.horario} onChange={(evento) => set("horario", evento.target.value)} {...invalido("quando", "solicitar-quando")} />
@@ -401,7 +404,7 @@ export function ServicosView({ estado, leitura, falhas = [], os, numeros, aPagar
   else if (!lista.length) conteudo = <p className="px-5 py-7 text-center text-sm font-bold text-muted-foreground">Nenhuma OS encontrada</p>;
   else conteudo = lista.map((item, indice) => <Linha key={item.numero} os={item} cobranca={cobrancas.get(item.demanda) ?? null} aberta={aberta?.numero === item.numero} primeira={indice === 0} onAbrir={acoes.abrir} />);
   return (
-    <div className="v3 mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-5 text-foreground sm:px-6 lg:px-8">
+    <div className="v3 mx-auto flex w-full flex-col gap-5 px-4 py-5 text-foreground sm:px-6 lg:px-8">
       <header className="flex flex-wrap items-center gap-4">
         <h1 className="mr-2 text-3xl font-extrabold tracking-tight">Minhas OS</h1>
         <label className="relative block w-full min-w-0 md:ml-auto md:w-72">

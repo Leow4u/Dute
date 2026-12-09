@@ -124,7 +124,7 @@ describe("Nova demanda direta", () => {
 
   it("depois de tentar abrir, mostra o que falta; o erro da callable também", () => {
     const vazio = formularioVazio(AGORA);
-    const textos = textosDaTela(render({ form: vazio, problemas: ["Escolha o cliente.", "Inclua ao menos um item."], erro: "O cadastro VELHO está arquivado." }));
+    const textos = textosDaTela(render({ form: vazio, problemas: [{ campo: "demanda-cliente", mensagem: "Escolha o cliente." }, { campo: "demanda-busca", mensagem: "Inclua ao menos um item." }], erro: "O cadastro VELHO está arquivado." }));
     for (const texto of ["Escolha o cliente.", "Inclua ao menos um item.", "O cadastro VELHO está arquivado.", "Escolha o cliente"]) expect(textos, texto).toContain(texto);
   });
 

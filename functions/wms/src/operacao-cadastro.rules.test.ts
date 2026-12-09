@@ -152,8 +152,8 @@ describe("OS: leitura", () => {
   it("o cliente com a Operação contratada lê só as próprias OS, e só com ela no contrato (parte 2.7)", async () => {
     await testEnvironment.withSecurityRulesDisabled(async (context) => {
       const database = context.firestore();
-      await setDoc(doc(database, "service_orders", "10046-01"), { numero: "10046-01", customer_code: "BTG Pactual", status: "aberta", itens: [] });
-      await setDoc(doc(database, "service_orders", "10047-01"), { numero: "10047-01", customer_code: "ITAU", status: "aberta", itens: [] });
+      await setDoc(doc(database, "service_orders", "10046-01"), { numero: "10046-01", portal_origin: "operacao", customer_code: "BTG Pactual", status: "aberta", itens: [] });
+      await setDoc(doc(database, "service_orders", "10047-01"), { numero: "10047-01", portal_origin: "operacao", customer_code: "ITAU", status: "aberta", itens: [] });
       await setDoc(doc(database, "users", "client-op"), { nome: "client-op", email: "op@example.com", role: "cliente", customer_code: "BTG Pactual" });
     });
     // Sem client_access vale o padrão (armazenagem e faturas): a OS não abre.
@@ -164,8 +164,14 @@ describe("OS: leitura", () => {
     const cliente = signedAs("client-op");
     await assertSucceeds(getDoc(doc(cliente, "service_orders", "10046-01")));
     await assertFails(getDoc(doc(cliente, "service_orders", "10047-01")));
-    await assertSucceeds(getDocs(query(collection(cliente, "service_orders"), where("customer_code", "==", "BTG Pactual"))));
+    await assertFails(getDocs(query(collection(cliente, "service_orders"), where("customer_code", "==", "BTG Pactual"))));
     await assertFails(getDocs(collection(cliente, "service_orders")));
+    await testEnvironment.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), "service_orders", "10046-02"), {customer_code:"BTG Pactual", portal_origin:"wms", stock_id:"institucional", demanda:"10046"});
+      await setDoc(doc(context.firestore(), "service_orders", "10046-03"), {customer_code:"BTG Pactual", demanda:"10046"});
+    });
+    await assertFails(getDoc(doc(cliente, "service_orders", "10046-02")));
+    await assertFails(getDoc(doc(cliente, "service_orders", "10046-03")));
     await assertFails(setDoc(doc(cliente, "service_orders", "10046-02"), { numero: "10046-02", customer_code: "BTG Pactual" }));
     // Tirar a Operação do contrato tira a leitura.
     await testEnvironment.withSecurityRulesDisabled(async (context) => {
@@ -224,6 +230,103 @@ describe("OS: leitura", () => {
     const database = signedAs("owner-a");
     await assertFails(setDoc(doc(database, "service_orders", "10045-02"), { numero: "10045-02" }));
     await assertFails(getDoc(doc(database, "service_order_counters", "10045")));
+  });
+});
+
+describe("rastreamento da OS em homologação", () => {
+  const codigo = "DEMO-A";
+  const outraEmpresa = "DEMO-B";
+  const propria = "99000-01";
+  const outraOs = "99001-01";
+  const previsao = "client_os_previsao";
+  const rastreio = "os_rastreio";
+  const instante = "2027-01-05T15:40:00.000Z";
+  // O emulador usa o projeto demo; o token sintético exercita o gate de homologação.
+  const homolog = (uid = "cliente-teste") => testEnvironment.authenticatedContext(uid, { aud: "dute-homolog" }).firestore();
+
+  beforeEach(async () => {
+    await testEnvironment.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, "users", "cliente-teste"), { role: "cliente", customer_code: codigo });
+      await setDoc(doc(db, "client_access", codigo), { modules: ["operacao"] });
+      for (const [numero, customer_code] of [[propria, codigo], [outraOs, outraEmpresa]]) {
+        await setDoc(doc(db, "service_orders", numero), { portal_origin: "operacao", customer_code, status: "em_execucao" });
+        await setDoc(doc(db, previsao, numero), { customer_code, previsao_chegada: instante });
+        await setDoc(doc(db, rastreio, numero), { customer_code, posicao: { latitude: 0, longitude: 0 } });
+      }
+    });
+  });
+
+  it("reserva posições à coordenação interna e proíbe gravação no navegador", async () => {
+    for (const uid of ["owner-a", "admin-a", "ops-a"]) {
+      const db = homolog(uid);
+      await assertSucceeds(getDoc(doc(db, rastreio, propria)));
+      await assertSucceeds(getDocs(collection(db, rastreio)));
+      await assertFails(setDoc(doc(db, rastreio, propria), { estado: "simulado" }));
+      await assertFails(deleteDoc(doc(db, previsao, propria)));
+    }
+    const semLogin = testEnvironment.unauthenticatedContext().firestore();
+    for (const db of [homolog(), homolog("campo-a"), homolog("support-a"), homolog("ops-off"), semLogin, signedAs("ops-a")]) {
+      await assertFails(getDoc(doc(db, rastreio, propria)));
+      await assertFails(getDocs(query(collection(db, rastreio), where("customer_code", "==", codigo))));
+    }
+    await assertFails(setDoc(doc(homolog(), previsao, propria), { customer_code: codigo, previsao_chegada: null }));
+  });
+
+  it("permite ler a própria OS e escutar somente sua previsão inclusive antes da primeira leitura", async () => {
+    const db = homolog();
+    await assertSucceeds(getDoc(doc(db, "service_orders", propria)));
+    await assertFails(getDocs(query(collection(db, "service_orders"), where("customer_code", "==", codigo))));
+    assert.deepEqual((await assertSucceeds(getDoc(doc(db, previsao, propria)))).data(), { customer_code: codigo, previsao_chegada: instante });
+    await assertFails(getDoc(doc(db, previsao, outraOs)));
+    await assertFails(getDocs(collection(db, previsao)));
+    await testEnvironment.withSecurityRulesDisabled(async (context) => {
+      await deleteDoc(doc(context.firestore(), previsao, propria));
+      await deleteDoc(doc(context.firestore(), previsao, outraOs));
+    });
+    assert.equal((await assertSucceeds(getDoc(doc(db, previsao, propria)))).exists(), false);
+    await assertFails(getDoc(doc(db, previsao, outraOs)));
+  });
+
+  it("nega projeção de outra empresa, encerrada ou com informações além da previsão", async () => {
+    const db = homolog();
+    for (const projecao of [
+      { customer_code: outraEmpresa, previsao_chegada: instante },
+      { customer_code: codigo, previsao_chegada: instante, latitude: 0 },
+      { customer_code: codigo, previsao_chegada: { latitude: 0 } },
+      { customer_code: codigo, previsao_chegada: "0.000, 0.000" },
+    ]) {
+      await testEnvironment.withSecurityRulesDisabled(async (context) => {
+        await setDoc(doc(context.firestore(), previsao, propria), projecao);
+      });
+      await assertFails(getDoc(doc(db, previsao, propria)));
+    }
+    await testEnvironment.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), previsao, propria), { customer_code: codigo, previsao_chegada: null });
+      await updateDoc(doc(context.firestore(), "service_orders", propria), { status: "revisada" });
+    });
+    await assertFails(getDoc(doc(db, previsao, propria)));
+    await testEnvironment.withSecurityRulesDisabled(async (context) => {
+      await updateDoc(doc(context.firestore(), "service_orders", propria), { status: "em_execucao", customer_code: outraEmpresa });
+    });
+    await assertFails(getDoc(doc(db, previsao, propria)));
+  });
+
+  it("exige homologação, login ativo, Operação contratada e portal ligado", async () => {
+    const leitura = (db: ReturnType<typeof homolog>) => getDoc(doc(db, previsao, propria));
+    await assertFails(leitura(testEnvironment.unauthenticatedContext().firestore()));
+    await assertFails(leitura(signedAs("cliente-teste")));
+    for (const acesso of [{ modules: [] }, { modules: ["operacao"], portal_ativo: false }]) {
+      await testEnvironment.withSecurityRulesDisabled(async (context) => {
+        await setDoc(doc(context.firestore(), "client_access", codigo), acesso);
+      });
+      await assertFails(leitura(homolog()));
+    }
+    await testEnvironment.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "client_access", codigo), { modules: ["operacao"] });
+      await updateDoc(doc(context.firestore(), "users", "cliente-teste"), { access_disabled: true });
+    });
+    await assertFails(leitura(homolog()));
   });
 });
 

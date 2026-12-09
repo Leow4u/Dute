@@ -36,8 +36,8 @@ vi.mock("@/lib/warehouse-ops/model", async (importOriginal) => {
           total_cost: 0,
         };
       }
-      if (pathname === "/api/skus") return { items: [] };
-      if (pathname === "/api/products") return { items: [] };
+      if (pathname === "/api/skus") return { items: [], has_more: false };
+      if (pathname === "/api/products") return { items: [], has_more: false };
       if (pathname === "/api/warehouse/boxes" || pathname === "/api/warehouse/positions") return { items: [], has_more: false };
       throw new Error(`Chamada inesperada: ${init?.method ?? "GET"} ${url}`);
     },

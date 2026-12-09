@@ -210,7 +210,7 @@ export function LinhaDialog({
 
   return (
     <Dialog open={aberto} ocupado={ocupado} onOpenChange={(open) => (!open ? onCancelar() : undefined)}>
-      <DialogContent className="v3 max-h-[90vh] max-w-3xl overflow-y-auto">
+      <DialogContent className="v3 max-h-[90dvh] max-w-3xl overflow-y-auto">
         <form
           className="grid gap-4"
           onSubmit={(event) => {
@@ -547,6 +547,34 @@ export function ContestarDialog({ aberto, ocupado, erro, onCancelar, onConfirmar
             <BotaoDeAcao type="submit" estado={ocupado ? "andamento" : "repouso"} bloqueado={!nota.trim()} rotulo="Registrar contestação" andamento="Registrando a contestação…" />
           </DialogFooter>
         </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Confirma a abertura no contrato que a pessoa escolheu, com o nome no título. */
+export function AbrirMedicaoDialog({
+  nome,
+  ocupado,
+  onVoltar,
+  onConfirmar,
+}: {
+  nome: string | null;
+  ocupado: boolean;
+  onVoltar: () => void;
+  onConfirmar: () => void;
+}) {
+  return (
+    <Dialog open={nome !== null} ocupado={ocupado} onOpenChange={(aberto) => { if (!aberto) onVoltar(); }}>
+      <DialogContent className="v3 max-w-md">
+        <DialogHeader>
+          <DialogTitle>{nome ? `Abrir medição ${nome}` : "Abrir medição"}</DialogTitle>
+        </DialogHeader>
+        <p className="text-sm font-semibold">{nome ? `A medição abre para ${nome}.` : "Escolha o contrato."}</p>
+        <DialogFooter className="gap-2">
+          <DialogCancelar onClick={onVoltar}>Voltar</DialogCancelar>
+          <BotaoDeAcao estado={ocupado ? "andamento" : "repouso"} bloqueado={ocupado || !nome} rotulo="Abrir medição" andamento="Abrindo a medição…" onClick={onConfirmar} />
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

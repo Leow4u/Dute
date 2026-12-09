@@ -131,5 +131,63 @@ class WmsIntegrationEmulatorsTest(unittest.TestCase):
         self.assertIn("auth", emuladores.group(1).split(","))
 
 
+class NoindexHomologTest(unittest.TestCase):
+    """O script marca um artefato. A origem da produção fica indexável."""
+
+    def test_a_origem_continua_indexavel(self) -> None:
+        raiz = WORKFLOWS.parent.parent
+        self.assertIn('content="index, follow"', (raiz / "artifacts/app/index.html").read_text(encoding="utf-8"))
+        self.assertNotIn("X-Robots-Tag", (raiz / "deploy/cloud-run/nginx.conf").read_text(encoding="utf-8"))
+        self.assertIn("Allow: /", (raiz / "artifacts/app/public/robots.txt").read_text(encoding="utf-8"))
+
+    def test_publicacao_aplica_noindex_apenas_na_homologacao(self) -> None:
+        workflow = (WORKFLOWS / "publicar.yml").read_text(encoding="utf-8")
+        condicional = r'(?ms)^          if \[ "\$AMBIENTE" = "homologacao" \]; then\n(.*?)^          fi$'
+        guardas = re.findall(condicional, workflow)
+        marca = "python3 tools/noindex_homolog.py"
+        self.assertEqual(workflow.count(marca), 1)
+        marcacao = [bloco for bloco in guardas if marca in bloco]
+        self.assertEqual(len(marcacao), 1)
+        self.assertNotIn("          else", marcacao[0])
+        nginx_marcado = 'cp "$RUNNER_TEMP/nginx-homolog.conf" "${STAGE_DIR}/deploy/cloud-run/nginx.conf"'
+        nginx_padrao = 'cp deploy/cloud-run/nginx.conf "${STAGE_DIR}/deploy/cloud-run/"'
+        self.assertEqual(workflow.count(nginx_marcado), 1)
+        copias = [bloco for bloco in guardas if nginx_marcado in bloco]
+        self.assertEqual(len(copias), 1)
+        homologacao, _, producao = copias[0].partition("          else\n")
+        self.assertIn(nginx_marcado, homologacao)
+        self.assertIn(nginx_padrao, producao)
+
+    def test_o_script_marca_o_artefato_e_nao_a_producao(self) -> None:
+        import tempfile
+        from pathlib import Path
+        import importlib.util
+
+        raiz = WORKFLOWS.parent.parent
+        spec = importlib.util.spec_from_file_location("noindex_homolog", raiz / "tools/noindex_homolog.py")
+        assert spec and spec.loader
+        modulo = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(modulo)
+        with tempfile.TemporaryDirectory() as pasta:
+            base = Path(pasta)
+            html = base / "index.html"
+            html.write_text((raiz / "artifacts/app/index.html").read_text(encoding="utf-8"), encoding="utf-8")
+            robots = base / "robots.txt"
+            robots.write_text((raiz / "artifacts/app/public/robots.txt").read_text(encoding="utf-8"), encoding="utf-8")
+            nginx = raiz / "deploy/cloud-run/nginx.conf"
+            saida = base / "nginx.conf"
+            modulo.aplicar(html, robots, nginx, saida)
+            marcado = html.read_text(encoding="utf-8")
+            self.assertIn('content="noindex, nofollow"', marcado)
+            self.assertNotIn('content="index, follow"', marcado)
+            self.assertEqual(robots.read_text(encoding="utf-8"), "User-agent: *\nDisallow: /\n")
+            conf = saida.read_text(encoding="utf-8")
+            locais = len(re.findall(r"^\s*location\s+", nginx.read_text(encoding="utf-8"), re.M))
+            self.assertEqual(conf.count('X-Robots-Tag "noindex, nofollow"'), locais)
+            self.assertGreater(locais, 0)
+        self.assertIn('content="index, follow"', (raiz / "artifacts/app/index.html").read_text(encoding="utf-8"))
+        self.assertNotIn("X-Robots-Tag", (raiz / "deploy/cloud-run/nginx.conf").read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()

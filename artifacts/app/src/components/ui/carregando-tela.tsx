@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { ErroNaLeitura } from "@/components/ui/erro-na-leitura";
+import { EsqueletoDoConteudo } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { useAberturaNaTela } from "@/lib/abertura";
 import { useAnuncio } from "@/lib/carregando/anunciador";
@@ -40,7 +41,7 @@ function recarregar() {
  * A tela que ainda abre (carregamento v2, seção 9): o arquivo da tela que
  * chega pela rede, o perfil que ainda não veio, a rota que espera o cliente.
  * No relógio da leitura (seção 3): antes de 300 ms nada aparece; depois, a
- * caixa de 40 px e "Abrindo Faturamento…", com o anúncio na região do
+ * caixa de 40 px e "Abrindo Faturamento…", com o esqueleto da primeira leitura e o anúncio na região do
  * `Anunciador`; aos 10 s, a volta calma, "Demorando mais que o normal" e
  * "Tentar de novo"; aos 70 s, "Sem resposta do servidor." com "Tentar de
  * novo". Tentar de novo recarrega o app: o arquivo que não veio não se pede de
@@ -104,8 +105,8 @@ export function CarregandoTela({
 
   if (marco === "sem-resposta") {
     return (
-      // "Tentar de novo" com 44 px, como os outros avisos da tela que não abre.
-      <div data-carregando-tela="" className={cn("flex min-h-[40vh] items-center justify-center p-4 [&_button]:min-h-11", className)}>
+      // "Tentar de novo" com 56 px na tela que demora a abrir.
+      <div data-carregando-tela="" className={cn("flex min-h-[40vh] items-center justify-center p-4 [&_button]:min-h-14", className)}>
         <ErroNaLeitura mensagem={SEM_RESPOSTA} tentando={false} onTentar={onTentar} className="w-full max-w-xl" />
       </div>
     );
@@ -114,24 +115,27 @@ export function CarregandoTela({
   return (
     <div
       data-carregando-tela=""
-      className={cn("flex min-h-[40vh] flex-col items-center justify-center gap-4 px-4 text-center", className)}
+      className={cn("mx-auto flex h-full min-h-[40vh] w-full max-w-7xl flex-col gap-5 overflow-hidden px-4 py-5 sm:px-6 lg:px-8", className)}
     >
       {visivel ? (
         <>
-          <Spinner tamanho={40} calmo={espera.calmo} className="text-foreground" />
-          <p className="text-base font-bold text-foreground">{rotulo}</p>
-          {marco === "demorando" ? (
-            <div className="flex flex-col items-center gap-3">
-              <span className="inline-flex h-6 items-center gap-1.5 rounded-full bg-warning-soft px-2.5 text-sm font-bold text-amber-soft-foreground">
-                <Clock3 className="size-3.5" aria-hidden="true" />
-                {DEMORANDO}
-              </span>
-              <Button type="button" variant="outline" className="min-h-11" onClick={onTentar}>
-                <RefreshCw className="size-4" aria-hidden="true" />
-                Tentar de novo
-              </Button>
-            </div>
-          ) : null}
+          <div className="flex shrink-0 flex-wrap items-center gap-3">
+            <Spinner tamanho={40} calmo={espera.calmo} className="text-foreground" />
+            <p className="text-base font-bold text-foreground">{rotulo}</p>
+            {marco === "demorando" ? (
+              <>
+                <span className="inline-flex h-6 items-center gap-1.5 rounded-full bg-warning-soft px-2.5 text-sm font-bold text-amber-soft-foreground">
+                  <Clock3 className="size-3.5" aria-hidden="true" />
+                  {DEMORANDO}
+                </span>
+                <Button type="button" variant="outline" className="min-h-14" onClick={onTentar}>
+                  <RefreshCw className="size-4" aria-hidden="true" />
+                  Tentar de novo
+                </Button>
+              </>
+            ) : null}
+          </div>
+          <EsqueletoDoConteudo aria-hidden="true" />
         </>
       ) : null}
     </div>

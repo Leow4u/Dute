@@ -17,11 +17,14 @@ const COL = "col_aaaaaaaaaaaaaaaa";
 
 const estado = vi.hoisted(() => ({
   chamadas: [] as Array<{ nome: string; dados: Record<string, unknown> }>,
+  preparar: vi.fn<(arquivo: File) => Promise<File>>(),
   leiturasDaFicha: 0,
   edicao: 1,
   falhar: false,
   datas: null as null | { admissao: string; desligamento: string | null; edicao: number },
 }));
+
+vi.mock("@/lib/foto-interna", () => ({ prepararFotoInterna: estado.preparar }));
 
 vi.mock("@/lib/liberacao", async (original) => ({
   ...(await original<typeof import("@/lib/liberacao")>()),
@@ -65,6 +68,9 @@ vi.mock("@/lib/rh/api", () => ({
         datas_do_vinculo: estado.datas,
       };
     }
+    if (nome === "requestRhUpload") {
+      return { arquivo_id: "foto-1", upload_url: "https://example.invalid/envio", upload_headers: { "Content-Type": dados.content_type } };
+    }
     if (nome === "saveRhVinculo") {
       const edicao = (estado.datas?.edicao ?? 0) + 1;
       estado.datas = { admissao: String(dados.admissao), desligamento: (dados.desligamento as string | null) ?? null, edicao };
@@ -87,6 +93,7 @@ let container: HTMLDivElement | null = null;
 
 beforeEach(() => {
   estado.chamadas.length = 0;
+  estado.preparar.mockReset();
   estado.leiturasDaFicha = 0;
   estado.edicao = 1;
   estado.falhar = false;
@@ -99,6 +106,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => raiz?.unmount());
   container?.remove();
+  vi.unstubAllGlobals();
 });
 
 async function esperar() {
@@ -174,6 +182,32 @@ describe("a ficha do RH com as callables", () => {
     expect([...container!.querySelectorAll("button")].filter((item) => item.textContent === "Alterar").every((item) => item.disabled)).toBe(true);
     expect(container!.querySelector<HTMLInputElement>("#registro-data")?.min).toBe("1900-01-01");
     expect(container!.querySelector<HTMLInputElement>("#registro-vencimento")?.max).toBe("2100-12-31");
+  });
+
+  it("assina, envia e vincula a foto preparada com o tipo e tamanho finais", async () => {
+    const original = new File(["metadados e pixels"], "foto.png", { type: "image/png" });
+    const pronta = new File(["pixels"], "foto.jpg", { type: "image/jpeg" });
+    estado.preparar.mockResolvedValue(pronta);
+    const put = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+    vi.stubGlobal("fetch", put);
+    await montar();
+    const seletor = container!.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(seletor, "files", { value: [original] });
+    await act(async () => {
+      seletor.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await esperar();
+    expect(estado.preparar).toHaveBeenCalledWith(original, { documento: true });
+    expect(estado.chamadas).toContainEqual({
+      nome: "requestRhUpload",
+      dados: { registro_id: "reg_aaaaaaaaaaaaaaaa", content_type: pronta.type, tamanho: pronta.size },
+    });
+    expect(put).toHaveBeenCalledWith("https://example.invalid/envio", {
+      method: "PUT",
+      headers: { "Content-Type": pronta.type },
+      body: pronta,
+    });
+    expect(estado.chamadas).toContainEqual({ nome: "attachRhFile", dados: expect.objectContaining({ content_type: pronta.type, arquivo_id: "foto-1" }) });
   });
 
   it("as datas do vínculo: a primeira gravação vai sem edição, a seguinte com a lida, e o formulário fecha", async () => {

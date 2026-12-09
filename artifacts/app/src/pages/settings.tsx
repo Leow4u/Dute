@@ -24,18 +24,12 @@ import { canChooseTheme } from "@/lib/theme";
 import { ThemeSelector } from "@/components/theme/theme-selector";
 import { usePwaInstall } from "@/lib/pwa-install";
 
-function SectionTitle({ title, subtitle }: { title: string; subtitle: string }) {
-  return (
-    <PageHeader title={title} description={subtitle} className="mb-5" />
-  );
-}
-
-function Row({ label, value, aside }: { label: string; value: ReactNode; aside?: ReactNode }) {
+function Row({ label, value, aside }: { label: string; value?: ReactNode; aside?: ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-4 border-b border-border/50 px-5 py-4 last:border-0">
       <div className="min-w-0">
         <div className="text-sm font-medium">{label}</div>
-        <div className="mt-0.5 text-sm text-muted-foreground">{value}</div>
+        {value != null ? <div className="mt-0.5 text-sm text-muted-foreground">{value}</div> : null}
       </div>
       {aside}
     </div>
@@ -47,13 +41,14 @@ export function SettingsAccount() {
   const { user } = useAppUser();
   const { signOut } = useAppAuth();
   const role = user?.publicMetadata.role;
+  const cliente = role === "cliente";
   const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
   // Sair espera a sessão encerrar: o botão diz "Saindo…" e não sai duas vezes (carregamento v2, parte 13e).
   const [saindo, setSaindo] = useState(false);
 
   return (
     <div>
-      <SectionTitle title="Minha conta" subtitle="Seus dados e o que seu perfil pode fazer" />
+      <PageHeader title="Minha conta" description={cliente ? "Seus dados e o que seu perfil pode fazer" : undefined} className="mb-5" />
       <div className="space-y-4">
         <section className="overflow-hidden rounded-lg border border-border bg-card">
           <Row label="Nome" value={user?.fullName || "Usuário"} />
@@ -75,9 +70,11 @@ export function SettingsAccount() {
           <section className="overflow-hidden rounded-lg border border-border bg-card">
             <div className="border-b border-border/50 px-5 py-4">
               <div className="text-sm font-medium">Aparência</div>
-              <div className="mt-0.5 text-sm text-muted-foreground">
-                Tema deste aparelho. Sistema acompanha o claro ou escuro do aparelho.
-              </div>
+              {cliente ? (
+                <div className="mt-0.5 text-sm text-muted-foreground">
+                  Tema deste aparelho. Sistema acompanha o claro ou escuro do aparelho.
+                </div>
+              ) : null}
             </div>
             <div className="px-5 py-4">
               <ThemeSelector />
@@ -87,7 +84,7 @@ export function SettingsAccount() {
         <section className="overflow-hidden rounded-lg border border-border bg-card">
           <Row
             label="Sair da conta"
-            value="Encerra a sessão neste dispositivo"
+            value={cliente ? "Encerra a sessão neste dispositivo" : undefined}
             aside={
               <BotaoDeAcao
                 variant="outline"
@@ -121,6 +118,8 @@ export default function SettingsHome() {
 }
 
 export function SettingsApp() {
+  const { user } = useAppUser();
+  const cliente = user?.publicMetadata.role === "cliente";
   const {
     canInstall,
     isAppleMobile,
@@ -147,10 +146,7 @@ export function SettingsApp() {
 
   return (
     <div>
-      <SectionTitle
-        title="Aplicativo no celular"
-        subtitle="Abra a Dutelog pelo ícone, em tela cheia"
-      />
+      <PageHeader title="Aplicativo no celular" description={cliente ? "Abra a Dutelog pelo ícone, em tela cheia" : undefined} className="mb-5" />
       <Card className="overflow-hidden">
         <CardHeader className="border-b border-border/60 bg-card">
           <div className="flex flex-wrap items-center justify-between gap-4">
@@ -201,10 +197,12 @@ export function SettingsApp() {
               </div>
             ) : (
               <div className="space-y-4">
-                <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-                  Instale para abrir em tela cheia, acessar pelo ícone da Dutelog
-                  e usar a câmera traseira durante o cadastro dos produtos.
-                </p>
+                {cliente ? (
+                  <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                    Instale para abrir em tela cheia, acessar pelo ícone da Dutelog
+                    e usar a câmera traseira durante o cadastro dos produtos.
+                  </p>
+                ) : null}
                 <Button
                   type="button"
                   onClick={installApplication}

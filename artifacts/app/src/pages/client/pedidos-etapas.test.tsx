@@ -39,7 +39,7 @@ afterEach(async () => {
   container.remove();
 });
 
-async function montar(status: string, operationalStatus?: string) {
+async function montar(status: string, operationalStatus?: string, due_at?: string) {
   dados.overview = {
     request_history: [
       {
@@ -48,6 +48,7 @@ async function montar(status: string, operationalStatus?: string) {
         request_number: "PED-0001",
         title: "Uniformes",
         status,
+        due_at,
         created_at: "2026-11-04T12:00:00Z",
         updated_at: "2026-11-05T12:00:00Z",
         items: [
@@ -172,6 +173,26 @@ describe("as etapas do pedido do portal", () => {
       expect(etapas().textContent).toContain("04/11, 09:00");
     },
   );
+
+  it("informa o atraso com a etapa na lista e no detalhe", async () => {
+    await montar("approved", "dispatched", "2000-01-01");
+    expect(container.textContent).toContain("Saiu para entrega · Em atraso");
+    await abrirDetalhe();
+    expect(container.textContent).toContain("Saiu para entrega · Em atraso");
+  });
+
+  it("atualiza o atraso sem recarregar quando o prazo passa com Pedidos aberto", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-04T10:00:00Z"));
+      await montar("approved", "dispatched", "2026-12-04T10:00:45Z");
+      expect(container.textContent).not.toContain("Em atraso");
+      await act(async () => { vi.advanceTimersByTime(60_000); });
+      expect(container.textContent).toContain("Saiu para entrega · Em atraso");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("entregue mostra as quatro etapas concluídas no detalhe, sem etapa atual", async () => {
     await montar("closed", "delivered");

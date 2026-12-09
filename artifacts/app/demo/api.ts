@@ -1,5 +1,6 @@
 /* Responde as chamadas /api do app com os dados da demo, sem rede. */
-import { resolve } from "./data";
+import { DemoBillingError, resolve } from "./data";
+import { readSession } from "./session";
 
 const EMPTY = { items: [], total: 0, has_more: false, ok: true };
 
@@ -23,7 +24,15 @@ export function installDemoApi() {
       body = null;
     }
     await new Promise((done) => setTimeout(done, 120));
-    const payload = resolve(url.pathname, method, url.searchParams, body);
-    return json(payload ?? EMPTY, method === "POST" && url.pathname === "/api/client/requests" ? 201 : 200);
+    if (/^\/api\/billing\/periods(?:\/|$)/.test(url.pathname) && readSession()?.role !== "owner") {
+      return json({ message: "Esta área é da administração." }, 403);
+    }
+    try {
+      const payload = resolve(url.pathname, method, url.searchParams, body);
+      return json(payload ?? EMPTY, method === "POST" && url.pathname === "/api/client/requests" ? 201 : 200);
+    } catch (error) {
+      if (error instanceof DemoBillingError) return json({ message: error.message }, error.status);
+      throw error;
+    }
   };
 }

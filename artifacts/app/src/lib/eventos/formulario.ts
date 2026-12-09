@@ -1,6 +1,8 @@
-import { LIMITES, formatarReais, problemaDoCronograma } from "@workspace/dominio";
+import { LIMITES, dataValida, formatarReais, problemaDoCronograma } from "@workspace/dominio";
 
 import { cronogramaDasLinhas, formatarDia, linhasDoFormulario, periodoDaEdicao, type LinhaDoCronograma } from "./cronograma";
+import { tituloDoMomento } from "./ficha";
+import { RESERVA_POR_PERIODO } from "./reserva";
 import { faltasDeSaldo, itemDeEntrada, resumoDosItens, textoDasFaltas, type ItemDeEntrada, type ItemLido, type ProdutoDoEstoque } from "./itens";
 import type { EventoView, PrecoDaEdicao } from "./leitura";
 import type { ConteudoDaEdicao, CriarEdicao, EdicaoView, MomentoView } from "./tipos";
@@ -23,6 +25,8 @@ export type FormularioDaEdicao = {
   descricao: string;
   onde: { local: string; endereco: string; contatoNome: string; contatoTelefone: string };
   cronograma: LinhaDoCronograma[];
+  /** Etapa em preenchimento durante a troca de rota do primeiro salvamento. */
+  etapaEmCriacao?: LinhaDoCronograma | null;
   itens: ItemLido[];
   coleta: { onde: string; quantidade: string; valorDeclarado: string };
   observacoes: string;
@@ -36,7 +40,7 @@ export type GravadoDaEdicao = {
   itens: ItemDeEntrada[];
 };
 
-export type CampoDoFormulario = "nome" | "onde.local" | "cronograma" | "itens" | "coleta" | "observacoes";
+export type CampoDoFormulario = `data.${number}` | "rascunho" | "nome" | "onde.local" | "cronograma" | "itens" | "coleta" | "observacoes";
 
 /** O salvamento automático espera um segundo sem mudança. */
 export const ATRASO_DO_AUTOSAVE_MS = 1000;
@@ -197,7 +201,7 @@ export function problemasDoFormulario(form: FormularioDaEdicao, produtos: readon
   if (!comItensDoEstoque && !comColeta && !problemas.coleta) problemas.itens = "Escolha ao menos um item ou informe a coleta no cliente";
   const cronograma = problemaDoCronograma(cronogramaDasLinhas(form.cronograma), { comItensDoEstoque, comColeta });
   if (cronograma) problemas.cronograma = cronograma;
-  if (comItensDoEstoque) {
+  if (comItensDoEstoque && !RESERVA_POR_PERIODO) {
     const falta = textoDasFaltas(faltasDeSaldo(form.itens, produtos));
     if (falta) problemas.itens = falta;
   }
@@ -234,20 +238,13 @@ function comoMomento(linha: LinhaDoCronograma): MomentoView {
   };
 }
 
-function diaEHora(linhas: readonly LinhaDoCronograma[], tipo: LinhaDoCronograma["tipo"]): string | null {
-  const linha = linhas.find((item) => item.tipo === tipo && item.data);
-  if (!linha) return null;
-  return linha.hora ? `${formatarDia(linha.data)} ${linha.hora}` : formatarDia(linha.data);
-}
-
 export type ResumoDaEdicao = {
   nome: string;
   dias: string | null;
   local: string | null;
   estoque: string;
   coleta: string | null;
-  entrega: string | null;
-  retorno: string | null;
+  cronograma: { chave: string; nome: string; quando: string }[];
   pedido: string | null;
 };
 
@@ -255,14 +252,18 @@ export type ResumoDaEdicao = {
 export function resumoDaEdicao(form: FormularioDaEdicao, _produtos: readonly ProdutoDoEstoque[], _hoje: string): ResumoDaEdicao {
   const quantidade = quantidadeDaColeta(form.coleta.quantidade) ?? 0;
   const itens = form.itens.length;
+  const agendadas = form.cronograma.filter((linha) => dataValida(linha.data));
   return {
     nome: form.nome.trim(),
-    dias: periodoDaEdicao(form.cronograma.filter((linha) => linha.data).map(comoMomento)),
+    dias: periodoDaEdicao(agendadas.map(comoMomento)),
     local: texto(form.onde.local),
     estoque: resumoDosItens(form.itens),
     coleta: quantidade > 0 ? `${NUMERO.format(quantidade)} ${quantidade === 1 ? "produto" : "produtos"}` : null,
-    entrega: diaEHora(form.cronograma, "entrega_no_local"),
-    retorno: diaEHora(form.cronograma, "retorno_ao_estoque"),
+    cronograma: agendadas.map((linha) => ({
+      chave: linha.chave,
+      nome: tituloDoMomento(linha),
+      quando: [formatarDia(linha.data), linha.hora, linha.ate && `${linha.hora ? "às" : "até"} ${linha.ate}`].filter(Boolean).join(" "),
+    })),
     pedido: itens ? (itens === 1 ? "Pedido PED com 1 item" : `Pedido PED com os ${NUMERO.format(itens)} itens`) : null,
   };
 }

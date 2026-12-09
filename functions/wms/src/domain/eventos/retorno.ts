@@ -1,3 +1,5 @@
+import { DEFAULT_STOCK_ID, readCustomerStock, type StockSummary } from "../customer-stocks.js";
+import { itemDoEstoqueDeEventos } from "./estoque.js";
 import { createHash } from "node:crypto";
 
 import { FieldValue, type DocumentReference, type Firestore, type Transaction } from "firebase-admin/firestore";
@@ -22,6 +24,8 @@ import {
   type Row,
 } from "../operations.js";
 import { LOCAL_DO_CANCELADO } from "../order-cancel.js";
+import { eventPeriodsEnabled, eventToday } from "../event-periods.js";
+import { eventReservationRef, touchEventCalendar } from "../event-calendar.js";
 import { resolveGuardDestination } from "../warehouse-positions.js";
 
 import { LIMITES, naoVoltaram, podeTransitar, referenciaDaDevolucaoConfere } from "./dominio.js";
@@ -259,6 +263,7 @@ async function conferirDevolucao(
   const fonte = original.data();
   const recusar = (motivo: string): never => { throw new HttpsError("failed-precondition", motivo); };
   if (!fonte) throw new HttpsError("failed-precondition", "A devolução não foi encontrada em Devoluções.");
+  if (!itemDoEstoqueDeEventos(fonte)) recusar("A devolução é de outro estoque.");
   if (fonte.customer_code !== edicao.customer_code) recusar("A devolução é de outro cliente.");
   const recebido = iso(fonte.received_at);
   const recebidoEm = recebido && emInstante(recebido) ? new Date(recebido).toISOString() : null;
@@ -279,6 +284,7 @@ async function conferirDevolucao(
   const quantidades = new Map<string, QuantidadesRecebidas>();
   for (const doc of recebidas.docs) {
     const item = doc.data();
+    if (!itemDoEstoqueDeEventos(item)) recusar("A devolução contém uma linha de outro estoque.");
     if (item.customer_code && item.customer_code !== edicao.customer_code) recusar("A devolução é de outro cliente.");
     const sku = texto(item.sku_code);
     if (!sku || !Number.isSafeInteger(item.quantity) || item.quantity <= 0) recusar("Confira as quantidades registradas em Devoluções.");
@@ -350,18 +356,20 @@ export function returnIdDoEvento(customerCode: string, editionId: string): strin
 export function devolucaoDasAvariadas(
   transaction: Transaction,
   db: Firestore,
-  dados: { customerCode: string; edicao: EdicaoView; linhas: readonly LinhaDoRetorno[]; chegouEm: string; observacao: string | null; operationId: string },
+  dados: { customerCode: string; stock: StockSummary; edicao: EdicaoView; linhas: readonly LinhaDoRetorno[]; chegouEm: string; observacao: string | null; operationId: string; periodRequestId?: string },
   actor: OperationalActor,
 ): { return_id: string; event: OperationalEventSummary } | null {
   const avariadas = dados.linhas.filter((linha) => linha.avariadas > 0);
   if (!avariadas.length) return null;
-  const { customerCode, edicao, chegouEm, observacao } = dados;
+  const { customerCode, stock, edicao, chegouEm, observacao } = dados;
+  const stockFields = { stock_id: stock.stock_id, stock_name: stock.name };
   const returnId = returnIdDoEvento(customerCode, edicao.id);
   const reference = [`Evento ${descricaoDaEdicao(edicao.event_name, edicao.label)}`, edicao.pedido?.order_number].filter(Boolean).join(" · ");
   const qtyTotal = avariadas.reduce((soma, linha) => soma + linha.avariadas, 0);
   transaction.create(db.collection(RETURNS_COLLECTION).doc(returnId), {
     id: returnId,
     customer_code: customerCode,
+    ...stockFields,
     source: RETORNO_DO_EVENTO_FONTE,
     reference,
     notes: observacao,
@@ -387,9 +395,11 @@ export function devolucaoDasAvariadas(
       id: itemId,
       return_id: returnId,
       customer_code: customerCode,
+      ...stockFields,
       line_number: lineNumber,
       ...item,
       condition: "damaged_return",
+      ...(dados.periodRequestId ? { event_period_request_id: dados.periodRequestId } : {}),
       notes: linha.observacao,
       status: "pending_disposition",
       disposition: "pending",
@@ -412,6 +422,7 @@ export function devolucaoDasAvariadas(
       entity_type: "return",
       entity_id: returnId,
       customer_code: customerCode,
+      ...stockFields,
       payload: { return_id: returnId, reference, source: RETORNO_DO_EVENTO_FONTE, item_count: avariadas.length, qty_total: qtyTotal, items: itens },
     },
     actor,
@@ -464,9 +475,12 @@ export async function receiveEventReturnTransaction(db: Firestore, input: Recebe
     const { ref, data } = await lerEdicao(transaction, db, input.edition_id);
     const edicao = viewDaEdicao(ref.id, data);
     const customerCode = edicao.customer_code;
+    const stock = await readCustomerStock(transaction, db, customerCode, DEFAULT_STOCK_ID);
+    const stockFields = { stock_id: stock.stock_id, stock_name: stock.name };
     const orderId = edicao.pedido?.order_id ?? null;
     if (orderId && !input.sem_estoque) await assertInventoryOperationsEnabled(transaction, db);
     const pedidoLido = orderId ? await transaction.get(db.collection(ORDERS_COLLECTION).doc(orderId)) : null;
+    if (pedidoLido?.exists && !itemDoEstoqueDeEventos(pedidoLido.data())) throw new HttpsError("failed-precondition", "O pedido é de outro estoque.");
     const pedido = pedidoLido ? { status: texto(pedidoLido.get("status")) } : null;
     const problema = problemaDoRetorno(edicao, pedido, input);
     if (problema) throw new HttpsError("failed-precondition", problema);
@@ -479,19 +493,40 @@ export async function receiveEventReturnTransaction(db: Firestore, input: Recebe
       orderId && voltaram.length
         ? (await readRows(transaction, db.collection(RESERVATIONS_COLLECTION).where("order_id", "==", orderId)))
             .map((row) => row.data)
-            .filter((reserva) => texto(reserva.status) === "consumed")
+            .filter((reserva) => itemDoEstoqueDeEventos(reserva) && texto(reserva.status) === "consumed")
         : [];
     const positions = voltaram.length ? (await transaction.get(db.collection(POSITIONS_COLLECTION))).docs.map((documento) => documento.data()) : [];
     const leituras: LeituraDoSku[] = [];
     for (const linha of voltaram) {
-      const rows = await readRows(transaction, skuBalancesQuery(db, customerCode, linha.sku_code));
-      const alvo = await resolveCatalogAggregateTargets(transaction, db, linha.sku_code, linha.client_item_code ?? undefined);
+      const rows = (await readRows(transaction, skuBalancesQuery(db, customerCode, linha.sku_code))).filter(row => itemDoEstoqueDeEventos(row.data));
+      const alvo = await resolveCatalogAggregateTargets(transaction, db, linha.sku_code, linha.client_item_code ?? undefined, { customerCode, stockId: DEFAULT_STOCK_ID });
       const reserva = reservas.find((candidata) => texto(candidata.sku_code) === linha.sku_code) ?? null;
       leituras.push({ linha, rows, alvo, reserva });
     }
 
     // ------------------------------------------------ as escritas do estoque
     const chegouEm = vinculo?.recebidoEm ?? new Date(input.chegou_em).toISOString();
+    const periodRequestId = eventPeriodsEnabled() && pedidoLido?.get("event_period_dispatched") === true
+      ? edicao.pedido?.request_id ?? undefined
+      : undefined;
+    if (periodRequestId) {
+      const date = eventToday(new Date(chegouEm));
+      for (const linha of linhas) {
+        transaction.update(eventReservationRef(db, periodRequestId, linha.sku_code), {
+          status: "returned",
+          outstanding_qty: 0,
+          pending_putaway_qty: vinculo ? 0 : linha.voltou,
+          pending_disposition_qty: vinculo ? 0 : linha.avariadas,
+          written_off_qty: linha.nao_voltaram,
+          returns: linha.voltou ? [{ date, quantity: linha.voltou }] : [],
+          updated_at: FieldValue.serverTimestamp(),
+        });
+        touchEventCalendar(transaction, db, customerCode, linha.sku_code);
+      }
+      const status = { stock_reservation_status: "returned", updated_at: FieldValue.serverTimestamp() };
+      transaction.update(db.collection("customer_requests").doc(periodRequestId), status);
+      transaction.set(db.collection("client_request_status").doc(periodRequestId), status, { merge: true });
+    }
     const orderNumber = edicao.pedido?.order_number ?? null;
     const guardas: GuardaDoRetorno[] = [];
     leituras.forEach(({ linha, rows, alvo, reserva }, indice) => {
@@ -512,6 +547,7 @@ export async function receiveEventReturnTransaction(db: Firestore, input: Recebe
         transaction.create(saldoRef, {
           id: saldoRef.id,
           customer_code: customerCode,
+          ...stockFields,
           sku_code: skuCode,
           client_item_code: clientItemCode ?? null,
           product_name: productName ?? skuCode,
@@ -535,6 +571,7 @@ export async function receiveEventReturnTransaction(db: Firestore, input: Recebe
           type: "ENTRADA",
           quantity: voltou,
           customerCode,
+          stockId: stock.stock_id,
           skuCode,
           clientItemCode,
           productName,
@@ -557,7 +594,9 @@ export async function receiveEventReturnTransaction(db: Firestore, input: Recebe
       transaction.create(db.collection(PUTAWAY_COLLECTION).doc(putawayTaskId), {
         id: putawayTaskId,
         customer_code: customerCode,
+        ...stockFields,
         event_edition_id: ref.id,
+        ...(periodRequestId ? { event_period_request_id: periodRequestId } : {}),
         order_id: orderId,
         order_number: orderNumber,
         sku_code: skuCode,
@@ -581,6 +620,7 @@ export async function receiveEventReturnTransaction(db: Firestore, input: Recebe
       // O portal: o total sobe; a EXPEDICAO não entra no disponível nem no em recebimento.
       updateClientInventory(transaction, db, {
         customerCode,
+        stockId: stock.stock_id,
         skuCode,
         clientItemCode,
         productName,
@@ -596,7 +636,7 @@ export async function receiveEventReturnTransaction(db: Firestore, input: Recebe
     const devolucao = vinculo ? null : devolucaoDasAvariadas(
       transaction,
       db,
-      { customerCode, edicao, linhas, chegouEm, observacao: input.observacao?.trim() || null, operationId },
+      { customerCode, stock, edicao, linhas, chegouEm, observacao: input.observacao?.trim() || null, operationId, periodRequestId },
       actor,
     );
     const returnId = returnIdRecebido ?? devolucao?.return_id ?? null;

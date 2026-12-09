@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Plus, Search } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import {
   contratoVigente,
   filtrarCadastros,
   formatarCnpj,
+  mascaraCnpj,
   type CadastroComercial,
   type ContratoResumo,
 } from "@/lib/comercial/clientes";
@@ -85,6 +86,7 @@ export function NovoOrcamentoDialog({
   onCriar,
   onCriarProspect,
 }: NovoOrcamentoDialogProps) {
+  const novoProspect = useRef<HTMLButtonElement>(null);
   const [estado, setEstado] = useState(ESTADO_INICIAL);
   useEffect(() => {
     if (aberto) setEstado(ESTADO_INICIAL);
@@ -181,6 +183,7 @@ export function NovoOrcamentoDialog({
                 type="button"
                 variant="outline"
                 size="sm"
+                ref={novoProspect}
                 onClick={() => setEstado((atual) => ({ ...atual, prospect: { nome: atual.busca.trim(), cnpj: "" } }))}
                 disabled={ocupado}
               >
@@ -206,8 +209,8 @@ export function NovoOrcamentoDialog({
                   <Input
                     id="prospect-cnpj"
                     value={prospect.cnpj}
-                    onChange={(evento) => setEstado((atual) => ({ ...atual, prospect: { ...prospect, cnpj: evento.target.value } }))}
-                    maxLength={20}
+                    onChange={(evento) => setEstado((atual) => ({ ...atual, prospect: { ...prospect, cnpj: mascaraCnpj(evento.target.value) } }))}
+                    maxLength={18}
                     autoComplete="off"
                   />
                 </Campo>
@@ -217,10 +220,13 @@ export function NovoOrcamentoDialog({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  onClick={() => setEstado((atual) => ({ ...atual, prospect: null }))}
+                  onClick={() => {
+                    setEstado((atual) => ({ ...atual, prospect: null }));
+                    requestAnimationFrame(() => novoProspect.current?.focus());
+                  }}
                   disabled={ocupado}
                 >
-                  Cancelar
+                  {execucao ? "Voltar à execução" : "Voltar ao orçamento"}
                 </Button>
                 <Button
                   type="button"

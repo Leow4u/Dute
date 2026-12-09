@@ -1,8 +1,7 @@
-import { createHash } from "node:crypto";
-
 import type { Firestore, QueryDocumentSnapshot } from "firebase-admin/firestore";
 
 import { LOTE_DE_MOVIMENTOS, lerLoteDeMovimentos, marcarCursor } from "./cursor.js";
+import { ESTOQUE_ORIGINAL, hashPorEstoque } from "./estoque-identidade.js";
 import { semInstante } from "./estavel.js";
 import {
   instanteValido,
@@ -28,7 +27,7 @@ import {
  *   da ordem dos movimentos nem de ler um deles duas vezes.
  * - Todo movimento relê o saldo, até o que não conta no relógio (a guarda, a
  *   contagem cíclica, o estorno da abertura).
- * - O item é o par cliente e SKU: o mesmo código em dois clientes são dois itens.
+ * - O relógio e o saldo pertencem ao SKU dentro do estoque do cliente.
  * - Na primeira vez, ou quando VERSAO_DOS_PARADOS sobe, lê o razão do começo.
  */
 
@@ -36,8 +35,8 @@ export const AI_STOCK_AGE_COLLECTION = "ai_stock_age";
 export const STOCK_BALANCES_COLLECTION = "stock_balances";
 export const CURSOR_DOS_PARADOS = "parados";
 
-/** Sobe quando o que o item guarda muda: a rotina relê o razão inteiro. A 2 trouxe a saída por posição. */
-export const VERSAO_DOS_PARADOS = 2;
+/** A versão 3 refaz o histórico por estoque a partir dos movimentos originais. */
+export const VERSAO_DOS_PARADOS = 3;
 
 /** Os lotes de cada vez da rotina: até 3.000 movimentos a cada 15 minutos. */
 const LOTES_POR_VEZ = 10;
@@ -46,6 +45,7 @@ const ITENS_POR_VEZ = 25;
 
 const CAMPOS_DO_MOVIMENTO = [
   "customer_code",
+  "stock_id",
   "cod_cliente",
   "sku_code",
   "cod_sku",
@@ -61,6 +61,7 @@ const CAMPOS_DO_MOVIMENTO = [
 export type ItemParado = {
   tipo: "item";
   customer_code: string;
+  stock_id: string;
   sku_code: string;
   client_item_code: string | null;
   product_name: string | null;
@@ -76,6 +77,7 @@ export type ResultadoDosParados = { movimentos: number; itens: number; gravados:
 
 export type MovimentoLido = {
   customer_code: string;
+  stock_id: string;
   sku_code: string;
   client_item_code: string | null;
   product_name: string | null;
@@ -91,8 +93,8 @@ function texto(valor: unknown): string {
   return typeof valor === "string" ? valor.trim() : "";
 }
 
-export function idDoItemParado(customerCode: string, skuCode: string): string {
-  return `item_${createHash("sha256").update(JSON.stringify([customerCode, skuCode])).digest("hex").slice(0, 24)}`;
+export function idDoItemParado(customerCode: string, skuCode: string, stockId = ESTOQUE_ORIGINAL): string {
+  return `item_${hashPorEstoque(customerCode, stockId, skuCode)}`;
 }
 
 /** O movimento do razão; null sem cliente ou sem SKU. Lê também os nomes antigos dos campos. */
@@ -102,6 +104,7 @@ export function movimentoLido(dados: Registro): MovimentoLido | null {
   if (!customerCode || !skuCode) return null;
   return {
     customer_code: customerCode,
+    stock_id: texto(dados.stock_id) || ESTOQUE_ORIGINAL,
     sku_code: skuCode,
     client_item_code: texto(dados.client_item_code) || null,
     product_name: texto(dados.product_name) || null,
@@ -144,6 +147,7 @@ export function itemDepoisDosMovimentos(atual: Registro | null, movimentos: read
   return {
     tipo: "item",
     customer_code: primeiro.customer_code,
+    stock_id: primeiro.stock_id,
     sku_code: primeiro.sku_code,
     client_item_code: maisNovo("client_item_code"),
     product_name: maisNovo("product_name"),
@@ -160,16 +164,17 @@ function movimentosPorItem(docs: readonly QueryDocumentSnapshot[]): Map<string, 
   for (const doc of docs) {
     const movimento = movimentoLido(doc.data());
     if (!movimento) continue;
-    const id = idDoItemParado(movimento.customer_code, movimento.sku_code);
+    const id = idDoItemParado(movimento.customer_code, movimento.sku_code, movimento.stock_id);
     porItem.set(id, [...(porItem.get(id) ?? []), movimento]);
   }
   return porItem;
 }
 
-/** O saldo do item: a soma das posições dele, só do mesmo cliente. */
-async function saldoDoItem(db: Firestore, customerCode: string, skuCode: string): Promise<number> {
-  const saldos = await db.collection(STOCK_BALANCES_COLLECTION).where("customer_code", "==", customerCode).where("sku_code", "==", skuCode).select("qty_on_hand").get();
+/** As posições antigas, sem stock_id, pertencem ao estoque original. */
+async function saldoDoItem(db: Firestore, { customer_code, stock_id, sku_code }: MovimentoLido): Promise<number> {
+  const saldos = await db.collection(STOCK_BALANCES_COLLECTION).where("customer_code", "==", customer_code).where("sku_code", "==", sku_code).select("stock_id", "qty_on_hand").get();
   return saldos.docs.reduce((total, doc) => {
+    if ((texto(doc.get("stock_id")) || ESTOQUE_ORIGINAL) !== stock_id) return total;
     const quantidade = Number(doc.get("qty_on_hand"));
     return Number.isFinite(quantidade) && quantidade > 0 ? total + quantidade : total;
   }, 0);
@@ -183,14 +188,16 @@ async function refazerItens(db: Firestore, porItem: Map<string, MovimentoLido[]>
     const alvos = itens.slice(inicio, inicio + ITENS_POR_VEZ).map(([id, movimentos]) => ({ ref: db.collection(AI_STOCK_AGE_COLLECTION).doc(id), movimentos }));
     const [atuais, saldos] = await Promise.all([
       db.getAll(...alvos.map(({ ref }) => ref)),
-      Promise.all(alvos.map(({ movimentos: [primeiro] }) => (primeiro ? saldoDoItem(db, primeiro.customer_code, primeiro.sku_code) : 0))),
+      Promise.all(alvos.map(({ movimentos: [primeiro] }) => (primeiro ? saldoDoItem(db, primeiro) : 0))),
     ]);
     const batch = db.batch();
     let mudaram = 0;
     alvos.forEach(({ ref, movimentos }, indice) => {
       const snapshot = atuais[indice];
       const atual = snapshot?.exists ? (snapshot.data() ?? null) : null;
-      const item = itemDepoisDosMovimentos(atual, movimentos, saldos[indice] ?? 0, calculadaEm);
+      // Os relógios sem estoque podem conter movimentos de mais de um estoque.
+      const anterior = atual?.stock_id === movimentos[0]?.stock_id ? atual : null;
+      const item = itemDepoisDosMovimentos(anterior, movimentos, saldos[indice] ?? 0, calculadaEm);
       if (!item || (atual && semInstante(atual) === semInstante(item))) return;
       batch.set(ref, item);
       mudaram += 1;

@@ -21,6 +21,8 @@ describe("como o envio aparece", () => {
     const view = shipmentView({ ...base, id: "r1", status: "open", due_at: "2026-10-02T12:00:00Z", attachment_count: 1, requested_by_name: "Cristiane Souza", created_at: "2026-09-29T13:00:00Z" });
     expect(view).toMatchObject({ title: "Gráfica Alfa · NF 48213", summary: "4 itens · 1.200 peças", attachments: 1, detail: "avisado por Cristiane em 29/09", canCancel: true });
     expect(view.arrival).toBe("sex, 02/10");
+    expect(shipmentView({ due_at: "2026-10-02" }).arrival).toBe("sex, 02/10");
+    expect(shipmentView({ due_at: "2026-10-02T01:00:00Z" }).arrival).toBe("qui, 01/10");
     expect(shipmentView({ ...base, item_count: 1, quantity_total: 1 }).summary).toBe("1 item · 1 peça");
     expect(shipmentView({ ...base, status: "approved" }).canCancel).toBe(false);
     expect(view.number).toBe("");
@@ -129,12 +131,11 @@ describe("itens lidos da nota", () => {
 
 describe("código a definir", () => {
   it("item sem código passa com o nome; sem código e sem nome, não", async () => {
-    const { shipmentLineProblem } = await import("./shipments");
-    expect(shipmentLineProblem(0, { code: "", name: "BLUSA MOLETOM", quantity: 8, inStock: false })).toBeNull();
-    expect(shipmentLineProblem(1, { code: " ", name: "", quantity: 8, inStock: false })).toBe("Item 2: informe o código ou o nome do produto.");
-    expect(shipmentLineProblem(0, { code: "NOVO-1", name: "", quantity: 8, inStock: false })).toBe("Item 1: produto novo, informe o nome.");
-    expect(shipmentLineProblem(0, { code: "A.01", name: "", quantity: 8, inStock: true })).toBeNull();
-    expect(shipmentLineProblem(2, { code: "", name: "CALÇA", quantity: 0, inStock: false })).toBe("Item 3: informe quantas peças vêm.");
+    const { shipmentNameProblem } = await import("./shipments");
+    expect(shipmentNameProblem("", "Produto", false)).toBeNull();
+    expect(shipmentNameProblem(" ", "", false)).toBe("Informe o código ou o nome do produto.");
+    expect(shipmentNameProblem("NOVO-1", "", false)).toBe("Informe o nome do produto novo.");
+    expect(shipmentNameProblem("A.01", "", true)).toBeNull();
   });
 
   it("vai para a Dutelog como código a definir, com o código do fornecedor anotado", async () => {

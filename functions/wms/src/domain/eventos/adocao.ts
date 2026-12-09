@@ -1,9 +1,12 @@
+import { itemDoEstoqueDeEventos } from "./estoque.js";
 import { createHash } from "node:crypto";
 
 import { FieldValue, type DocumentSnapshot, type Firestore, type Transaction } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/https";
 import { z } from "genkit";
 
+import { eventPeriodsEnabled } from "../event-periods.js";
+import { prepareLegacyEventConversion } from "../event-reservation-migration.js";
 import { pedidoJaCancelado } from "../order-cancel.js";
 import { readRows, type OperationalActor, type OperationalEventSummary, type Row } from "../operations.js";
 import { separarAtePadrao, volumesDaEdicao, type VolumeDaEdicao } from "./confirmacao.js";
@@ -277,9 +280,11 @@ export async function adoptOrderIntoEditionTransaction(db: Firestore, input: Ado
     const req = await transaction.get(db.collection("customer_requests").doc(request_id));
     if (!req.exists) throw new HttpsError("not-found", "Solicitação não encontrada.");
     const solicitacao = linha(req);
+    if (!itemDoEstoqueDeEventos(solicitacao.data)) recusar("A solicitação é de outro estoque.");
     const pedidos = await readRows(transaction, db.collection("orders").where("customer_request_id", "==", request_id));
     if (pedidos.length > 1) recusar("A solicitação tem mais de um pedido.");
     const pedido = pedidos[0] ?? null;
+    if (pedido && !itemDoEstoqueDeEventos(pedido.data)) recusar("O pedido é de outro estoque.");
     const { remessa, linhas, pacotes } = await lerRemessa(transaction, db, pedido);
     const projecoes = await transaction.getAll(
       db.collection("client_request_status").doc(request_id),
@@ -297,7 +302,9 @@ export async function adoptOrderIntoEditionTransaction(db: Firestore, input: Ado
     if (problema) recusar(problema);
     const vinculados = [...(pedido ? [pedido] : []), ...projecoes.filter((p) => p.exists).map(linha)];
     if (vinculados.some((r) => texto(r.data.event_edition_id))) recusar("O pedido ou a solicitação já pertence a uma edição.");
-    if ([...vinculados, ...(remessa ? [remessa] : []), ...linhas, ...pacotes].some((r) => r.data.customer_code !== view.customer_code))
+    const documentosDoPedido = [...vinculados, ...(remessa ? [remessa] : []), ...linhas, ...pacotes];
+    if (documentosDoPedido.some((r) => !itemDoEstoqueDeEventos(r.data))) recusar("Os registros do pedido são de outro estoque.");
+    if (documentosDoPedido.some((r) => r.data.customer_code !== view.customer_code))
       recusar("Os registros do pedido são de outro cliente.");
     const pedidosIndicados = [req.get("order_id"), req.get("created_entities.order_id"), projecoes[0].get("order_id")];
     const solicitacaoDoRastreio = projecoes[1]?.get("customer_request_id");
@@ -318,6 +325,12 @@ export async function adoptOrderIntoEditionTransaction(db: Firestore, input: Ado
     const itens = itensAdotados(fatos, tamanhos);
     const copia = pedidoAdotado(fatos, status, agora, por);
     const separarAte = status === "confirmado" || status === "separado" ? separarAtePadrao(view) : null;
+    if (eventPeriodsEnabled() && (status === "enviado" || status === "confirmado")) {
+      const plan = await prepareLegacyEventConversion(transaction, db, {
+        ...view, pedido: copia, status, itens, separar_ate: separarAte,
+      }, data.return_buffer_days, "adocao");
+      if ("commit" in plan) plan.commit();
+    }
     const vinculo = { event_edition_id: edition_id, updated_at: FieldValue.serverTimestamp() };
     transaction.update(req.ref, vinculo);
     if (pedido) transaction.update(pedido.ref, vinculo);

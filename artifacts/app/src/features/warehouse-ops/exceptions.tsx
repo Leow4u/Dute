@@ -74,8 +74,12 @@ import { avisoDoErroDaEscrita, useTentativaDaEscrita } from "@/lib/carregando/te
 import { useEspera } from "@/lib/carregando/use-espera";
 import { humanApiError } from "@/lib/permissions";
 import { SaiComOFoco } from "@/lib/carregando/use-foco-que-segue";
-import { LEGACY_CUSTOMER_CODE, customerRows, recordCustomerCode } from "@/lib/active-customer";
+import { LEGACY_CUSTOMER_CODE, recordCustomerCode } from "@/lib/active-customer";
+import { StockSelect } from "@/components/estoques/stock-select";
 import { useActiveCustomer } from "@/lib/active-customer-context";
+import { fetchWarehouseRows } from "@/lib/warehouse-rows";
+import { useCustomerStocks } from "@/lib/wms/customer-stocks";
+import { ORIGINAL_STOCK_ID, rowsInStock } from "@/lib/wms/stock-scope";
 
 export type ReturnReceiptResult = {
   ok?: boolean;
@@ -568,11 +572,36 @@ function returnLineFromRecord(
 }
 
 export function ReturnWorkspace() {
+  const { code, active } = useActiveCustomer();
+  return <CustomerReturns key={code} customerCode={code} customerName={active.name} />;
+}
+
+function CustomerReturns({ customerCode, customerName }: { customerCode: string; customerName: string }) {
+  const registry = useCustomerStocks(customerCode);
+  const stocks = registry.data?.stocks ?? [];
+  const [selection, setSelection] = useState(ORIGINAL_STOCK_ID);
+  const stock = stocks.find((entry) => entry.stock_id === selection) ?? (stocks.length === 1 ? stocks[0] : undefined);
+  return (
+    <div className="space-y-4">
+      <StockSelect label="Estoque da devolução" stocks={stocks} stockId={stock?.stock_id ?? ""} onChange={setSelection} />
+      {registry.isError ? (
+        <div role="alert" className="space-y-2">
+          <p>{getErrorMessage(registry.error)}</p>
+          <Button variant="outline" onClick={() => void registry.refetch()}>Tentar novamente</Button>
+        </div>
+      ) : stock ? (
+        <StockReturns key={stock.stock_id} customerCode={customerCode} customerName={customerName} stockId={stock.stock_id} />
+      ) : (
+        <p className="text-sm text-muted-foreground">{registry.isLoading ? "Carregando estoques…" : "Selecione um estoque para registrar e conferir as devoluções."}</p>
+      )}
+    </div>
+  );
+}
+
+function StockReturns({ customerCode, customerName, stockId }: { customerCode: string; customerName: string; stockId: string }) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
-  // A devolução é do cliente ativo: produtos, pendências e o registro são dele.
-  const { code: customerCode, active: activeCustomer } = useActiveCustomer();
-  const defaultSource = customerCode === LEGACY_CUSTOMER_CODE ? "Loja BTG" : activeCustomer.name;
+  const defaultSource = customerCode === LEGACY_CUSTOMER_CODE && stockId === ORIGINAL_STOCK_ID ? "Loja BTG" : customerName;
   const [source, setSource] = useState(defaultSource);
   const [reference, setReference] = useState("");
   const [notes, setNotes] = useState("");
@@ -585,15 +614,15 @@ export function ReturnWorkspace() {
   >({});
 
   const lookupQuery = useQuery({
-    queryKey: ["returns-product-lookup", customerCode],
+    queryKey: ["returns-product-lookup", customerCode, stockId],
     staleTime: 60_000,
     queryFn: async () => {
-      const [skusPayload, productsPayload] = await Promise.all([
-        fetchJson<unknown>("/api/skus?limit=5000"),
-        fetchJson<unknown>("/api/products?limit=5000"),
+      const [skuRows, productRows] = await Promise.all([
+        fetchWarehouseRows<AnyRecord>("/api/skus?limit=2000"),
+        fetchWarehouseRows<AnyRecord>("/api/products?limit=2000"),
       ]);
-      const skus = customerRows(normalizeApiRows(skusPayload), customerCode).map(productLookupFromRecord);
-      const products = customerRows(normalizeApiRows(productsPayload), customerCode).map(productLookupFromRecord);
+      const skus = rowsInStock(skuRows, customerCode, stockId).map(productLookupFromRecord);
+      const products = rowsInStock(productRows, customerCode, stockId).map(productLookupFromRecord);
       return mergeProductLookup(skus, products);
     },
   });
@@ -609,20 +638,20 @@ export function ReturnWorkspace() {
   const linhaDoCatalogo = lines.findIndex((line) => Boolean(line.clientCode.trim() || line.sku.trim()));
   const catalogoFalhou = useFalhaDoCatalogo(!catalogoLido && catalogoNaTela.isError, !catalogoLido && linhaDoCatalogo >= 0);
   const pendingReturnLinesQuery = useQuery({
-    queryKey: ["returns-pending", customerCode],
+    queryKey: ["returns-pending", customerCode, stockId],
     staleTime: 20_000,
     queryFn: async () => {
-      const [itemsPayload, headersPayload] = await Promise.all([
-        fetchJson<unknown>("/api/return-items?status=pending_disposition&limit=500"),
-        fetchJson<unknown>("/api/returns?limit=500"),
+      const [items, headers] = await Promise.all([
+        fetchWarehouseRows<AnyRecord>("/api/return-items?status=pending_disposition&limit=500"),
+        fetchWarehouseRows<AnyRecord>("/api/returns?limit=500"),
       ]);
       const headersById = new Map(
-        normalizeApiRows(headersPayload).map((header) => [
+        rowsInStock(headers, customerCode, stockId).map((header) => [
           coerceText(header.id, header._docId),
           header,
         ]),
       );
-      return customerRows(normalizeApiRows(itemsPayload), customerCode)
+      return rowsInStock(items, customerCode, stockId)
         .map((record) => returnLineFromRecord(record, headersById))
         .filter((line) => line.itemId && line.status === "pending_disposition")
         .sort((a, b) => (b.receivedAt ?? "").localeCompare(a.receivedAt ?? ""));
@@ -688,13 +717,14 @@ export function ReturnWorkspace() {
   // `received_at` dela) até o servidor responder ou recusar, ou até a pessoa mudar o formulário (carregamento v2,
   // parte 13k). Depois do resultado incerto, o botão diz "Tentar de novo" enquanto o pedido é o mesmo.
   const tentativaDaDevolucao = useTentativaDaEscrita();
-  const pedidoDaDevolucao = { customerCode, source, reference, notes, lines };
+  const pedidoDaDevolucao = { customerCode, stockId, source, reference, notes, lines };
   const createReturn = useMutation<ReturnReceiptResult, Error>({
     mutationFn: () =>
       tentativaDaDevolucao.enviar(
         pedidoDaDevolucao,
         () => ({
           customer_code: customerCode,
+          stock_id: stockId,
           source: source.trim() || defaultSource,
           reference: reference.trim() || undefined,
           notes: notes.trim() || undefined,

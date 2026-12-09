@@ -166,7 +166,7 @@ describe("CarregandoTela", () => {
     expect(tela().textContent).toBe("Abrindo Estoque…Demorando mais que o normalTentar de novo");
     expect(anuncio()).toBe("Demorando mais que o normal");
     const botao = tela().querySelector("button")!;
-    expect(botao.className).toContain("min-h-11");
+    expect(botao.className).toContain("min-h-14");
     act(() => botao.click());
     expect(tentar).toHaveBeenCalledTimes(1);
   });
@@ -181,7 +181,7 @@ describe("CarregandoTela", () => {
     expect(alerta.textContent).toBe("Sem resposta do servidor.Tentar de novo");
     expect(indicador()).toBeNull();
     // O alvo de 44 px no "Tentar de novo".
-    expect(tela().className).toContain("[&_button]:min-h-11");
+    expect(tela().className).toContain("[&_button]:min-h-14");
     act(() => alerta.querySelector("button")!.click());
     expect(tentar).toHaveBeenCalledTimes(1);
   });
@@ -228,10 +228,12 @@ describe("CarregandoTela", () => {
     );
     passar(CARREGANDO.atrasoMs);
     expect(tela().textContent).toBe("Abrindo Faturamento…");
+    expect(tela().querySelectorAll("[data-esqueleto]")).toHaveLength(5);
     await act(async () => {
       chegar({ default: () => <p>Fechamento do mês</p> });
     });
     expect(container!.textContent).toBe("Fechamento do mês");
+    expect(container!.querySelector("[data-esqueleto]")).toBeNull();
   });
 
   it("os textos da lista e o axe, em cada estado", async () => {
@@ -271,11 +273,11 @@ function corpoDaFuncao(codigo: string, nome: string): string {
 describe("a CarregandoTela no lugar do branco", () => {
   const APP = fonte("App.tsx");
 
-  it("os dois Suspense do App esperam com a CarregandoTela, sem o \"Carregando...\" solto", () => {
+  it("os Suspense do App esperam com a CarregandoTela, sem o \"Carregando...\" solto", () => {
     expect(APP).not.toMatch(/Carregando\.\.\./);
     const fallbacks = [...APP.matchAll(/<Suspense\s+fallback=\{([\s\S]*?)\}\s*>/g)].map(([, fallback]) => fallback.trim());
-    // A da rota, com o nome da tela; a de fora das rotas, na altura da tela inteira.
-    expect(fallbacks).toEqual(["<CarregandoTela titulo={titulo} />", '<CarregandoTela className="min-h-dvh" />']);
+    // Layout e conteúdo usam o nome da rota. A espera fora das rotas ocupa a tela inteira.
+    expect(fallbacks).toEqual(["<CarregandoTela titulo={titulo} />", "<CarregandoTela titulo={titulo} />", '<CarregandoTela className="min-h-dvh" />']);
     expect(corpoDaFuncao(APP, "ProtectedRoute")).toMatch(/const titulo = nomeDaTela\(rest\.path\)/);
   });
 

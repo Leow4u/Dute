@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { releituraDePainel } from "../carregando/releitura-de-painel";
 import { relerDoZero } from "../carregando/reler-do-zero";
 import { useLeituraComFalha } from "../carregando/use-leitura-com-falha";
 
@@ -42,9 +43,6 @@ export type InicioDoComercial = {
   falhaSoNaReleitura?: boolean;
 };
 
-const CINCO_MINUTOS = 5 * 60_000;
-const UM_MINUTO = 60_000;
-
 /**
  * As consultas do Início do Comercial, cada uma só para quem a vê. A mesma
  * chave serve à entrada por cards e aos contadores do menu (parte 2.4): a
@@ -72,9 +70,7 @@ export function useInicioDoComercial(
     queryKey: ["comercial", "orcamentos", "para-aprovar"],
     queryFn: () => lerOrcamentosParaAprovar(),
     enabled: veAprovacoes,
-    refetchInterval: 60_000,
-    refetchOnWindowFocus: false,
-    staleTime: UM_MINUTO,
+    ...releituraDePainel,
     }),
   );
   // A fonte que falhou sem nada lido fica na falha enquanto é relida: o aviso e o botão não saem da tela.
@@ -83,9 +79,7 @@ export function useInicioDoComercial(
     queryKey: ["comercial", "orcamentos", "devolvidos", uid],
     queryFn: () => lerDevolvidos(uid!),
     enabled: veDevolvidos,
-    refetchInterval: 60_000,
-    refetchOnWindowFocus: false,
-    staleTime: UM_MINUTO,
+    ...releituraDePainel,
     }),
   );
   // A fonte que falhou sem nada lido fica na falha enquanto é relida: o aviso e o botão não saem da tela.
@@ -94,9 +88,7 @@ export function useInicioDoComercial(
     queryKey: ["comercial", "contratos", "inicio"],
     queryFn: () => lerAlertasDosContratos(),
     enabled: veContratos,
-    refetchInterval: CINCO_MINUTOS,
-    refetchOnWindowFocus: false,
-    staleTime: UM_MINUTO,
+    ...releituraDePainel,
     }),
   );
   // A fonte que falhou sem nada lido fica na falha enquanto é relida: o aviso e o botão não saem da tela.
@@ -105,9 +97,7 @@ export function useInicioDoComercial(
     queryKey: ["comercial", "autorizacoes", "inicio"],
     queryFn: () => lerAutorizacoesDoInicio(),
     enabled: veAutorizacoes,
-    refetchInterval: CINCO_MINUTOS,
-    refetchOnWindowFocus: false,
-    staleTime: UM_MINUTO,
+    ...releituraDePainel,
     }),
   );
   // A fonte que falhou sem nada lido fica na falha enquanto é relida: o aviso e o botão não saem da tela.
@@ -116,9 +106,7 @@ export function useInicioDoComercial(
     queryKey: ["comercial", "medicoes", "inicio"],
     queryFn: () => lerAlertasDeMedicao(),
     enabled: veMedicoes,
-    refetchInterval: CINCO_MINUTOS,
-    refetchOnWindowFocus: false,
-    staleTime: UM_MINUTO,
+    ...releituraDePainel,
     }),
   );
   // A fonte que falhou sem nada lido fica na falha enquanto é relida: o aviso e o botão não saem da tela.
@@ -127,9 +115,7 @@ export function useInicioDoComercial(
     queryKey: ["comercial", "resumo", "inicio"],
     queryFn: () => lerResumoDoComercial(),
     enabled: veResumo,
-    refetchInterval: CINCO_MINUTOS,
-    refetchOnWindowFocus: false,
-    staleTime: UM_MINUTO,
+    ...releituraDePainel,
     }),
   );
 
@@ -139,9 +125,7 @@ export function useInicioDoComercial(
     queryKey: ["comercial", "aditivos-da-operacao", "inicio"],
     queryFn: () => lerAditivosAFazer(),
     enabled: veAditivos,
-    refetchInterval: CINCO_MINUTOS,
-    refetchOnWindowFocus: false,
-    staleTime: UM_MINUTO,
+    ...releituraDePainel,
     }),
   );
 
@@ -151,9 +135,7 @@ export function useInicioDoComercial(
     queryKey: ["comercial", "vistorias-da-operacao", "inicio"],
     queryFn: () => lerVistoriasAUsar(),
     enabled: veVistorias,
-    refetchInterval: CINCO_MINUTOS,
-    refetchOnWindowFocus: false,
-    staleTime: UM_MINUTO,
+    ...releituraDePainel,
     }),
   );
 

@@ -1,0 +1,41 @@
+name: Entregar parâmetros cifrados de recebimento
+run-name: Recebimento ${{ inputs.execucao }}-${{ inputs.tentativa }}
+on:
+  workflow_dispatch:
+    inputs:
+      execucao:
+        description: Execução de homologação que publicou a chave
+        required: true
+        type: string
+      tentativa:
+        description: Tentativa da execução de homologação
+        required: true
+        type: string
+      envelope:
+        description: JWE cifrado para a execução
+        required: true
+        type: string
+permissions: {}
+jobs:
+  entregar:
+    if: github.repository == 'Leow4u/Dute' && github.ref == 'refs/heads/main'
+    runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-latest' }}
+    timeout-minutes: 3
+    steps:
+      - name: Receber o envelope
+        shell: bash
+        env:
+          EXECUCAO: ${{ inputs.execucao }}
+          TENTATIVA: ${{ inputs.tentativa }}
+          ENVELOPE: ${{ inputs.envelope }}
+        run: |
+          set -euo pipefail
+          [[ "$EXECUCAO" =~ ^[0-9]+$ && "$TENTATIVA" =~ ^[0-9]+$ ]]
+          [[ ${#ENVELOPE} -lt 4096 && "$ENVELOPE" =~ ^[A-Za-z0-9_-]+\.\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$ ]]
+          printf '%s' "$ENVELOPE" > "$RUNNER_TEMP/envelope.jwe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parametros-cifrados
+          path: ${{ runner.temp }}/envelope.jwe
+          if-no-files-found: error
+          retention-days: 1

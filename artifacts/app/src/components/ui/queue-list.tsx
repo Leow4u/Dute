@@ -552,7 +552,7 @@ export function QueueRow({
     <div
       aria-busy={ocupada || undefined}
       className={cn(
-        "flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:gap-4 md:px-5",
+        "flex flex-col gap-3 px-4 py-4 active:bg-muted/50 sm:flex-row sm:items-center sm:gap-4 md:px-5",
         className,
       )}
     >
