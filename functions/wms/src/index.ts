@@ -3793,6 +3793,8 @@ const SKU_WRITE_FIELDS = [
   "tamanho",
   "estado",
   "estoque_minimo",
+  // Não vai para o cadastro: vira catalog_prices, só para quem vê preço.
+  "preco_unit",
 ] as const;
 const BILLING_PRICE_WRITE_FIELDS = [
   "grupo",
@@ -4349,6 +4351,7 @@ function managedWritePayload(
 
   if (input.resource === "skus") {
     const data = allowedFields(input.data, SKU_WRITE_FIELDS);
+    delete data.preco_unit;
     if (input.action !== "archive" && catalogIdentity) nomeDoCatalogo(data, before, catalogIdentity.clientCode);
     if (Object.prototype.hasOwnProperty.call(data, "estoque_minimo")) {
       try {
@@ -5135,6 +5138,28 @@ export const mutateManagedEntity = onCall(async (request) => {
         itemCode: String(written.cod_cliente ?? documentId),
         unitCost: requested,
       });
+    }
+    // O custo unitário do SKU mora em catalog_prices (base do ad valorem), não
+    // no cadastro. Só quem vê preço grava; vazio ou zero deixa como está.
+    if (
+      input.resource === "skus" &&
+      input.action === "update" &&
+      canSeeCatalogPrice(profile.role)
+    ) {
+      const raw = (input.data as Record<string, unknown> | undefined)?.preco_unit;
+      if (raw !== undefined && raw !== null && raw !== "") {
+        const requested = Number(raw);
+        if (!Number.isFinite(requested) || requested < 0) {
+          throw new HttpsError("invalid-argument", "Custo unitário inválido.");
+        }
+        const written = payload as Record<string, unknown>;
+        rememberCatalogPrice(transaction, db, {
+          customerCode: String(before.customer_code ?? DEFAULT_CUSTOMER),
+          skuCode: String(written.cod_btg ?? before.cod_btg ?? documentId),
+          itemCode: String(written.cod_cliente ?? before.cod_cliente ?? documentId),
+          unitCost: requested,
+        });
+      }
     }
     // O portal não lê `customers` (observações e contrato são internos);
     // lê a projeção client_profiles, gravada na mesma transação. Os módulos

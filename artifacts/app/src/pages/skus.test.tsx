@@ -14,4 +14,10 @@ describe("editar o cadastro do item", () => {
     expect(TELA).toMatch(/<Input id="cod_btg" readOnly=\{isEdit\}/);
     expect(TELA).toMatch(/<Input id="cod_cliente" readOnly=\{isEdit\}/);
   });
+
+  it("o custo unitário é editável só na edição e só para quem vê preço", () => {
+    expect(TELA).toMatch(/isEdit && showPrice \?/);
+    expect(TELA).toMatch(/id="preco_unit"/);
+    expect(TELA).toMatch(/showPrice \? formData : \{ \.\.\.formData, preco_unit: undefined \}/);
+  });
 });

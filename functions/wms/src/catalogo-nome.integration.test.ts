@@ -19,10 +19,10 @@ type Callable = { run: (request: never) => Promise<unknown> };
 let mutate: Callable;
 let serial = 0;
 
-function salvar(resource: "products" | "skus", id: string, data: Record<string, unknown>) {
+function salvar(resource: "products" | "skus", id: string, data: Record<string, unknown>, uid = "coordenacao-1") {
   serial += 1;
   return mutate.run({
-    auth: { uid: "coordenacao-1", token: { email: "coordenacao@dutelog.com.br" } },
+    auth: { uid, token: { email: `${uid}@dutelog.com.br` } },
     data: { resource, action: "update", id, data, idempotency_key: `catalogo-nome-${serial}` },
     rawRequest: { headers: {} },
   } as never);
@@ -81,5 +81,30 @@ describe("o Catálogo grava o nome no padrão (passo 2 da padronização)", () =
     const sku = (await db().collection("skus").doc("BTG-000126").get()).data();
     assert.equal(sku?.produto, "Polo masculino piquet preto - XG");
     assert.equal(sku?.cor, "Grafite");
+  });
+});
+
+describe("o custo unitário do SKU (Editar cadastro mestre)", () => {
+  const sku = { cod_btg: "BTG-000126", cod_cliente: "A.01.0806.005.XG" };
+  const preco = async () => (await db().collection("catalog_prices").doc("cprice_BTG_Pactual__BTG-000126").get()).data();
+
+  it("quem vê preço grava em catalog_prices e o cadastro do SKU não guarda valor", async () => {
+    await salvar("skus", "BTG-000126", { ...sku, preco_unit: 179 });
+    assert.equal((await preco())?.preco_unit, 179);
+    assert.equal((await preco())?.item_code, "A.01.0806.005.XG");
+    const doc = (await db().collection("skus").doc("BTG-000126").get()).data();
+    assert.equal(doc?.preco_unit, undefined);
+    assert.equal(doc?.unit_cost, undefined);
+  });
+
+  it("papel sem preço não grava, vazio ou zero não mudam, negativo é recusado", async () => {
+    await db().collection("users").doc("operador-1").set({ role: "interno", nome: "Operação" });
+    await salvar("skus", "BTG-000126", { ...sku, preco_unit: 50 }, "operador-1");
+    assert.equal(await preco(), undefined);
+    await salvar("skus", "BTG-000126", { ...sku, preco_unit: 100 });
+    await salvar("skus", "BTG-000126", { ...sku, preco_unit: 0 });
+    await salvar("skus", "BTG-000126", { ...sku, preco_unit: "" });
+    assert.equal((await preco())?.preco_unit, 100);
+    await assert.rejects(salvar("skus", "BTG-000126", { ...sku, preco_unit: -1 }), /Custo unitário inválido/);
   });
 });

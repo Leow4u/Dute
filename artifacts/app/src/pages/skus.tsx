@@ -20,7 +20,7 @@ import { Dialog, DialogCancelar, DialogContent, DialogHeader, DialogTitle, Dialo
 import { Label } from "@/components/ui/label";
 import { useForm } from "react-hook-form";
 import { useAppUser } from "@/lib/auth";
-import { canWriteCatalog, humanApiError } from "@/lib/permissions";
+import { canSeeCatalogPrice, canWriteCatalog, humanApiError } from "@/lib/permissions";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { useToast } from "@/hooks/use-toast";
@@ -53,6 +53,8 @@ const skuSchema = z.object({
   cor: z.string().optional(),
   tamanho: z.string().optional(),
   estado: z.string().optional(),
+  // Só quem vê preço envia (o servidor também confere); 0 ou vazio não muda o custo.
+  preco_unit: z.coerce.number().min(0, "Use um valor igual ou maior que zero").optional(),
   // Vazio = sem mínimo (o item nunca aparece como "Baixo").
   estoque_minimo: z
     .union([z.string(), z.number(), z.null()])
@@ -439,6 +441,8 @@ export function SkuModal({ sku, trigger }: { sku?: any; trigger?: ReactNode }) {
   const updateSku = useUpdateSku();
 
   const isEdit = !!sku;
+  const { user: usuario } = useAppUser();
+  const showPrice = canSeeCatalogPrice(usuario?.publicMetadata.role);
   // Depois da abertura concluída, saldo novo só entra por recebimento; o
   // atalho para a abertura some para não levar a um beco sem saída.
   const openingSession = useOpeningInventorySession();
@@ -460,6 +464,7 @@ export function SkuModal({ sku, trigger }: { sku?: any; trigger?: ReactNode }) {
       tamanho: sku.tamanho ?? "",
       estado: sku.estado ?? "",
       estoque_minimo: sku.estoque_minimo ?? "",
+      preco_unit: sku.preco_unit ?? sku.unit_cost ?? undefined,
     } : {
       cod_btg: "",
       cod_cliente: "",
@@ -488,7 +493,8 @@ export function SkuModal({ sku, trigger }: { sku?: any; trigger?: ReactNode }) {
     },
   });
 
-  const onSubmit = (data: SkuFormValues) => {
+  const onSubmit = (formData: SkuFormValues) => {
+    const data = showPrice ? formData : { ...formData, preco_unit: undefined };
     if (isEdit) {
       updateSku.mutate(
         { id: sku.id, data },
@@ -621,6 +627,26 @@ export function SkuModal({ sku, trigger }: { sku?: any; trigger?: ReactNode }) {
             </div>
             {errors.estoque_minimo && <span className="text-xs text-destructive">{errors.estoque_minimo.message}</span>}
           </div>
+
+          {isEdit && showPrice ? (
+            <div className="space-y-2">
+              <h3 className="text-sm font-semibold text-primary uppercase tracking-wider">Custo</h3>
+              <div className="grid grid-cols-3 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="preco_unit">Custo unitário (R$)</Label>
+                  <Input
+                    id="preco_unit"
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    inputMode="decimal"
+                    {...register("preco_unit")}
+                  />
+                </div>
+              </div>
+              {errors.preco_unit && <span className="text-xs text-destructive">{errors.preco_unit.message}</span>}
+            </div>
+          ) : null}
 
           <div className="rounded-2xl border border-info-soft-border bg-info-soft/55 p-4">
             <div className="flex items-start gap-3">
