@@ -3295,6 +3295,21 @@ async function route(
         }
         if (!showPrice) {
           items = items.map(stripPublishedMoney);
+        } else if (routeConfig.name === collectionNames.skus) {
+          // O custo unitário do SKU vem de catalog_prices (a edição do cadastro mestre o mostra).
+          const prices = await readCatalogPriceIndex();
+          items = items.map((sku) => {
+            const unit = unitFromPriceIndex(
+              prices,
+              sku.cod_btg ?? sku.sku_code,
+              sku.cod_cliente,
+              sku.customer_code,
+              sku.stock_id,
+            );
+            return unit !== undefined && Number.isFinite(unit)
+              ? { ...sku, preco_unit: unit }
+              : sku;
+          });
         } else if (routeConfig.name === collectionNames.products) {
           const prices = await readCatalogPriceIndex(
             stockItems && customerCode !== LEGACY_CUSTOMER_CODE ? customerCode : undefined,
