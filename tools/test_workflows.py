@@ -189,5 +189,21 @@ class NoindexHomologTest(unittest.TestCase):
         self.assertNotIn("X-Robots-Tag", (raiz / "deploy/cloud-run/nginx.conf").read_text(encoding="utf-8"))
 
 
+class PublicacaoDasFunctionsTest(unittest.TestCase):
+    """Uma codebase por vez: o lote único bateu na cota da API do Cloud Functions."""
+
+    def test_publica_uma_codebase_por_vez_com_a_lista_do_firebase_json(self) -> None:
+        workflow = (WORKFLOWS / "publicar.yml").read_text(encoding="utf-8")
+        self.assertNotIn("firebase deploy --only functions --project", workflow)
+        self.assertIn('--only "functions:${codebase}"', workflow)
+        self.assertIn("require('./firebase.json').functions.map", workflow)
+        self.assertIn("for tentativa in 1 2 3", workflow)
+        # A conferência do invoker vem depois de todas as codebases.
+        self.assertLess(
+            workflow.index('--only "functions:${codebase}"'),
+            workflow.index("check_functions_invoker.ps1"),
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
