@@ -230,19 +230,52 @@ jobs:
         continue-on-error: true
         run: gcloud services enable cloudscheduler.googleapis.com --project "${PROJECT_ID}"
 
-      # Sempre o lote inteiro (todas as codebases do firebase.json: "default", o
-      # WMS, "comercial", "operacao", "financeiro", "core", "rh" e "zap"), nunca "firebase deploy --only functions:nome": foi
-      # deploy parcial que causou o incidente de 03/09/2026 (8 callables sem
-      # invoker, um mês sem ninguém perceber). Timeout de descoberta já subido de
-      # cara — na máquina do Leonardo precisou de 60-180s dependendo do dia (ver
-      # docs/deploy-functions-manual.md); o runner do CI é uma máquina
-      # desconhecida, sem alguém olhando pra tentar de novo com um valor maior.
-      # firebase.json fica na raiz do repo (não em functions/wms/) — é de lá que o
+      # Sempre as codebases inteiras (todas as do firebase.json), nunca
+      # "firebase deploy --only functions:nome": foi deploy parcial que causou o
+      # incidente de 03/09/2026 (8 callables sem invoker, um mês sem ninguém
+      # perceber). "functions:<codebase>" seleciona a codebase toda; a conferência
+      # do invoker abaixo roda depois de todas.
+      #
+      # Uma codebase por vez, com pausa, e não tudo numa tacada: mexer em
+      # functions/wms atualiza as ~130 functions dele, e junto com as outras
+      # codebases a publicação de produção de 09/12/2026 chegou a 207 e bateu na
+      # cota de gravações da API do Cloud Functions ("Quota Exceeded", 29
+      # functions sem atualizar; a de 12/11/2026 tinha batido igual). Cada
+      # codebase repete até 3 vezes (o que já subiu é pulado como "sem mudança").
+      # A lista sai do firebase.json: codebase nova entra sozinha.
+      # Timeout de descoberta já subido de cara: na máquina do Leonardo precisou
+      # de 60-180s dependendo do dia (ver docs/deploy-functions-manual.md); o
+      # runner do CI é uma máquina desconhecida, sem alguém olhando pra tentar de
+      # novo com um valor maior. firebase.json fica na raiz do repo, de onde o
       # firebase deploy precisa rodar, igual no roteiro manual.
-      - name: Publicar todas as functions
+      - name: Publicar as functions, uma codebase por vez
         env:
           FUNCTIONS_DISCOVERY_TIMEOUT: "180"
-        run: firebase deploy --only functions --project "${PROJECT_ID}" --non-interactive
+          PAUSA_ENTRE_CODEBASES: "45"
+          PAUSA_ENTRE_TENTATIVAS: "90"
+        run: |
+          set -u
+          codebases=$(node -e "console.log(require('./firebase.json').functions.map((f) => f.codebase).join(' '))")
+          echo "Codebases: ${codebases}"
+          primeira=1
+          for codebase in ${codebases}; do
+            if [ "${primeira}" = "0" ]; then sleep "${PAUSA_ENTRE_CODEBASES}"; fi
+            primeira=0
+            ok=0
+            for tentativa in 1 2 3; do
+              echo "::group::${codebase}, tentativa ${tentativa}"
+              if firebase deploy --only "functions:${codebase}" --project "${PROJECT_ID}" --non-interactive; then
+                ok=1
+              fi
+              echo "::endgroup::"
+              if [ "${ok}" = "1" ]; then break; fi
+              if [ "${tentativa}" != "3" ]; then sleep "${PAUSA_ENTRE_TENTATIVAS}"; fi
+            done
+            if [ "${ok}" != "1" ]; then
+              echo "::error::A codebase ${codebase} não publicou depois de 3 tentativas."
+              exit 1
+            fi
+          done
 
       # Não autocorrige — só falha e avisa. O incidente de 03/09/2026 ficou um mês
       # sem ninguém perceber justamente porque nada conferia isso depois do

@@ -352,6 +352,26 @@ também pegou o limite (29 respostas 429, de leitura do Cloud Run e de
 alteração do Cloud Functions), mas o Firebase repetiu e publicou tudo, com
 o invoker.
 
+## 09/12/2026 — a cota de novo, e a publicação por codebase
+
+A publicação de produção do PR 737 (execução 48427368791) atualizou 207
+functions de uma vez (o PR mexe em `functions/wms`, e a produção também
+levava o que entrou na `main` nas outras codebases) e o Google respondeu
+"Quota Exceeded" 39 vezes ao Cloud Functions. O Firebase repetiu e subiu 178;
+29 (`financeiro`, `core`, `operacao`, `rh`, `comercial`) ficaram sem atualizar,
+o job falhou e o frontend não subiu. O log não nomeia a métrica da cota; o
+padrão é o limite de gravações por minuto da API do Cloud Functions (conferir
+no Console: IAM e administrador, Cotas, "Cloud Functions API").
+
+O job `Cloud Functions` agora publica **uma codebase por vez**
+(`firebase deploy --only functions:<codebase>`, a lista sai do `firebase.json`),
+com 45 s de pausa entre elas e até 3 tentativas por codebase (90 s entre as
+tentativas; o que já subiu é pulado como "sem mudança"). Continua sendo a
+codebase inteira, nunca função solta, e a conferência do invoker roda depois
+de todas. Se mesmo assim uma codebase não publicar, o job falha com o nome
+dela; "Re-run failed jobs" retoma sem refazer o que já subiu. O aumento da
+cota no Console é gratuito e é a correção da causa.
+
 ## Deploy automático pelo GitHub Actions
 
 O job `Cloud Functions` em `.github/workflows/publicar.yml` publica
