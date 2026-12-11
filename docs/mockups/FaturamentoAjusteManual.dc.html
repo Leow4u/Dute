@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Faturamento · Ajuste manual</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#E9E9E5;color:#161616;font-family:Manrope,system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-size:14px;line-height:1.5;padding:32px 0 64px}
+h1,h2,h3,p,ul{margin:0}ul{padding:0;list-style:none}
+button{font:inherit;color:inherit}
+.rot{width:1440px;margin:40px auto 10px;font-size:12px;letter-spacing:.1em;text-transform:uppercase;font-weight:800;color:#5F6368}
+.tela{width:1440px;margin:0 auto;background:#F5F5F3;display:flex;position:relative;overflow:hidden;border:1px solid #D4D4CF}
+.sb{flex:0 0 248px;background:#161616;color:#fff;display:flex;flex-direction:column;padding:26px 14px 18px;gap:2px}
+.sbt{font-size:22px;font-weight:800;letter-spacing:-.02em;padding:4px 14px 6px}
+.grp{display:block;font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;font-weight:800;color:rgba(255,255,255,.45);padding:16px 14px 6px}
+.nav{display:flex;align-items:center;gap:12px;height:46px;padding:0 14px;border-radius:10px;color:rgba(255,255,255,.72);font-weight:600;font-size:15px;position:relative}
+.nav.on{background:rgba(255,255,255,.12);color:#fff}
+.nav.on::before{content:"";position:absolute;left:0;top:13px;bottom:13px;width:3px;border-radius:3px;background:#E71C23}
+.sbf{margin-top:auto;padding:14px 10px 0;border-top:1px solid rgba(255,255,255,.1);display:flex;align-items:center;gap:12px;font-size:13px}
+.av2{width:36px;height:36px;border-radius:50%;background:#E71C23;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:13px}
+.main{flex:1;min-width:0;padding:34px 44px 40px;display:flex;flex-direction:column;gap:20px}
+.tit{font-size:26px;font-weight:800;letter-spacing:-.02em}
+.abas{display:flex;gap:8px}
+.aba{height:36px;padding:0 14px;border-radius:8px;border:1px solid #D4D4CF;background:#fff;display:inline-flex;align-items:center;font-weight:700;font-size:13px;color:#5F6368}
+.aba.on{background:#161616;color:#fff;border-color:#161616}
+.meses{display:flex;gap:8px}
+.mes{background:#fff;border:1px solid #E5E5E1;border-radius:10px;padding:8px 14px;min-width:150px}
+.mes.on{border-color:#161616;box-shadow:inset 0 0 0 1px #161616}
+.mes b{display:block;font-size:14px}.mes span{font-size:12px;color:#5F6368}
+.grade{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
+.card{background:#fff;border:1px solid #E5E5E1;border-radius:12px}
+.lin{display:grid;grid-template-columns:minmax(0,1fr) 90px 110px 120px;gap:12px;padding:12px 18px;border-top:1px solid #EFEFEB;align-items:center}
+.lin.cab{border-top:0;font-size:12px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:#5F6368;background:#FAFAF8;border-radius:12px 12px 0 0}
+.lin .n{font-weight:700}.lin .s{font-size:12.5px;color:#5F6368}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.grpt{padding:10px 18px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;font-weight:800;color:#5F6368;background:#F0F0ED;border-top:1px solid #E5E5E1}
+.ajuste{background:#FFF6F6}
+.ajuste .v{color:#AD0015;font-weight:800}
+.tag{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:6px;background:#FDE4E5;color:#AD0015;font-size:12px;font-weight:800}
+.tag.mais{background:#DDF5E4;color:#14602F}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 16px;border-radius:8px;font:700 14px Manrope,sans-serif;border:1px solid transparent;white-space:nowrap}
+.btn-p{background:#E71C23;color:#fff}
+.btn-s{background:#fff;color:#161616;border-color:#D4D4CF}
+.btn-sm{height:32px;padding:0 12px;font-size:13px}
+.btn-l{background:#161616;color:#fff}
+.stat{display:inline-flex;align-items:center;height:24px;padding:0 10px;border-radius:999px;font-size:12.5px;font-weight:700;background:#FDF0D5;border:1px solid #F3D78F;color:#7A5200}
+.tot{font-size:28px;font-weight:800;font-variant-numeric:tabular-nums}
+.pad{padding:16px}
+.col{display:flex;flex-direction:column;gap:8px}
+.sec{font-size:14px;font-weight:700}
+.muted{color:#5F6368}
+.dest{outline:3px solid #0054CE;outline-offset:3px;border-radius:12px}
+.veu{position:absolute;inset:0;background:rgba(22,22,22,.5);display:flex;align-items:center;justify-content:center}
+.dlg{width:620px;background:#fff;border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.35);padding:26px 28px;display:flex;flex-direction:column;gap:18px}
+.dlg h2{font-size:20px;font-weight:800}
+.campo{display:flex;flex-direction:column;gap:6px}
+.campo label{font-weight:700;font-size:13px}
+.in{height:44px;border:1px solid #BDBDB6;border-radius:8px;padding:0 12px;display:flex;align-items:center;background:#fff;font-size:14px}
+.in.foco{border-color:#0054CE;box-shadow:0 0 0 3px rgba(0,84,206,.2)}
+.seg{display:inline-flex;border:1px solid #BDBDB6;border-radius:8px;overflow:hidden;height:44px}
+.seg span{padding:0 18px;display:inline-flex;align-items:center;font-weight:700;font-size:14px;background:#fff}
+.seg span.on{background:#161616;color:#fff}
+.par{display:grid;grid-template-columns:200px 1fr;gap:14px}
+.ex{display:flex;align-items:center;gap:12px;border:1px solid #E5E5E1;border-radius:10px;padding:10px 14px}
+.ex .d{flex:1;min-width:0}
+.rod{display:flex;justify-content:space-between;align-items:center;border-top:1px solid #EFEFEB;padding-top:16px}
+.erro{color:#AD0015;font-weight:600;font-size:13px}
+.a4{width:794px;min-height:1000px;margin:24px auto;background:#fff;border:1px solid #D4D4CF;box-shadow:0 8px 30px rgba(0,0,0,.12);padding:56px 60px;display:flex;flex-direction:column;gap:22px}
+.a4 h1{font-size:22px;font-weight:800}
+.a4 .lin{grid-template-columns:minmax(0,1fr) 70px 100px 110px;padding:9px 0;font-size:13px}
+.a4 .lin.cab{background:none;padding-left:0}
+.a4 .ajuste{background:#FFF6F6;padding-left:10px;padding-right:10px;margin:0 -10px;border-radius:6px}
+.a4 .tt{display:flex;justify-content:space-between;align-items:baseline;border-top:2px solid #161616;padding-top:14px;font-weight:800;font-size:18px}
+.nota{width:1440px;margin:18px auto 0;font-size:13px;color:#3A3A3A;display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.nota div{background:#fff;border:1px solid #E5E5E1;border-radius:10px;padding:14px 16px}
+.nota b{display:block;margin-bottom:4px}
+</style>
+</head>
+<body>
+
+<div class="rot">1 · Fechamento do mês, competência em aberto</div>
+<div class="tela">
+  <aside class="sb">
+    <div class="sbt">Armazenagem</div>
+    <span class="grp">Operação</span>
+    <div class="nav">Início</div><div class="nav">Pedidos</div><div class="nav">Estoque</div>
+    <span class="grp">Gestão</span>
+    <div class="nav on">Faturamento</div><div class="nav">Eventos</div>
+    <div class="sbf"><span class="av2">LE</span><div><b>Leonardo</b><br><span style="color:rgba(255,255,255,.5)">Administração (owner)</span></div></div>
+  </aside>
+  <section class="main">
+    <h1 class="tit">Faturamento</h1>
+    <div class="abas"><span class="aba on">Fechamento do mês</span><span class="aba">Tabela de preços</span><span class="aba">Relatórios</span></div>
+    <div class="meses">
+      <div class="mes"><b>Setembro de 2026</b><span>Paga · R$ 4.871,10</span></div>
+      <div class="mes"><b>Outubro de 2026</b><span>Emitida · R$ 5.012,36</span></div>
+      <div class="mes on"><b>Novembro de 2026</b><span>● Em aberto</span></div>
+    </div>
+    <div class="grade">
+      <div class="card" style="overflow:hidden">
+        <div class="lin cab"><span>Serviço</span><span class="num">Qtde</span><span class="num">Tarifa</span><span class="num">Total</span></div>
+        <div class="grpt">Armazenagem</div>
+        <div class="lin"><div><div class="n">Posição de pallet</div></div><span class="num">52</span><span class="num">R$ 28,00</span><span class="num n">R$ 1.456,00</span></div>
+        <div class="lin"><div><div class="n">Ad valorem</div><div class="s">0,12% sobre R$ 1.800.000,00</div></div><span class="num">1</span><span class="num">R$ 2.160,00</span><span class="num n">R$ 2.160,00</span></div>
+        <div class="grpt">Movimentação</div>
+        <div class="lin"><div><div class="n">Separação de pedidos</div></div><span class="num">118</span><span class="num">R$ 6,50</span><span class="num n">R$ 767,00</span></div>
+        <div class="lin"><div><div class="n">Recebimento</div></div><span class="num">24</span><span class="num">R$ 18,00</span><span class="num n">R$ 432,00</span></div>
+        <div class="lin"><div><div class="n">Frete de pedido</div></div><span class="num">1</span><span class="num">R$ 244,48</span><span class="num n">R$ 244,48</span></div>
+        <div class="grpt dest" style="margin:6px 0 0;border-radius:0">Ajustes</div>
+        <div class="lin ajuste"><div><div class="n">Crédito ref. outubro/2026 · atualização dos custos unitários</div><div class="s"><span class="tag">Desconto</span></div></div><span class="num">1</span><span class="num v">− R$ 345,23</span><span class="num v">− R$ 345,23</span></div>
+      </div>
+      <div class="col">
+        <div class="card pad col">
+          <div style="display:flex;justify-content:space-between;align-items:center"><h2 class="sec">BTG Pactual · novembro de 2026</h2><span class="stat">Em aberto</span></div>
+          <div style="display:flex;justify-content:space-between;align-items:baseline"><span class="muted">Total previsto salvo</span><strong class="tot">R$ 4.714,25</strong></div>
+          <p>0 pendências · 1 ajuste</p>
+        </div>
+        <div class="card pad col">
+          <h2 class="sec">Ações do fechamento</h2>
+          <button class="btn btn-s dest">Ajuste manual</button>
+          <button class="btn btn-s">Ver prévia da fatura (PDF)</button>
+          <button class="btn btn-p">Validar e publicar</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="rot">2 · Diálogo "Ajuste manual"</div>
+<div class="tela" style="height:760px">
+  <aside class="sb"><div class="sbt">Armazenagem</div><div class="nav on" style="margin-top:20px">Faturamento</div></aside>
+  <section class="main" style="opacity:.55"><h1 class="tit">Faturamento</h1></section>
+  <div class="veu">
+    <div class="dlg" role="dialog" aria-label="Ajuste manual">
+      <h2>Ajuste manual</h2>
+      <div class="col">
+        <div class="ex">
+          <span class="tag">Desconto</span>
+          <div class="d"><b>Crédito ref. outubro/2026 · atualização dos custos unitários</b></div>
+          <b class="num" style="color:#AD0015">− R$ 345,23</b>
+          <button class="btn btn-s btn-sm">Editar</button>
+          <button class="btn btn-s btn-sm">Remover</button>
+        </div>
+      </div>
+      <div class="campo"><label>Tipo</label><div class="seg"><span class="on">Desconto</span><span>Acréscimo</span></div></div>
+      <div class="par">
+        <div class="campo"><label>Valor (R$)</label><div class="in foco">150,00</div></div>
+        <div class="campo"><label>Descrição</label><div class="in">Taxa de reentrega, pedido 4821</div></div>
+      </div>
+      <div class="erro" style="display:none">O ajuste deixa o total da fatura negativo.</div>
+      <div class="rod">
+        <div><span class="muted">Total da fatura</span><br><strong style="font-size:20px">R$ 4.564,25</strong></div>
+        <div style="display:flex;gap:10px"><button class="btn btn-s">Cancelar</button><button class="btn btn-p">Salvar ajuste</button></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="rot">3 · Prévia da fatura (PDF), com o ajuste destacado</div>
+<div class="a4">
+  <div style="display:flex;justify-content:space-between;align-items:flex-start">
+    <div><h1>Fatura de armazenagem</h1><p class="muted">BTG Pactual · novembro de 2026</p></div>
+    <span class="stat">Prévia</span>
+  </div>
+  <div>
+    <div class="lin cab"><span>Descrição</span><span class="num">Qtde</span><span class="num">Tarifa</span><span class="num">Total</span></div>
+    <div class="lin"><span>Posição de pallet</span><span class="num">52</span><span class="num">R$ 28,00</span><span class="num">R$ 1.456,00</span></div>
+    <div class="lin"><span>Ad valorem · 0,12% sobre R$ 1.800.000,00</span><span class="num">1</span><span class="num">R$ 2.160,00</span><span class="num">R$ 2.160,00</span></div>
+    <div class="lin"><span>Separação de pedidos</span><span class="num">118</span><span class="num">R$ 6,50</span><span class="num">R$ 767,00</span></div>
+    <div class="lin"><span>Recebimento</span><span class="num">24</span><span class="num">R$ 18,00</span><span class="num">R$ 432,00</span></div>
+    <div class="lin"><span>Frete de pedido</span><span class="num">1</span><span class="num">R$ 244,48</span><span class="num">R$ 244,48</span></div>
+    <div class="lin ajuste dest"><span><b>Crédito ref. outubro/2026 · atualização dos custos unitários</b></span><span class="num">1</span><span class="num v">− R$ 345,23</span><span class="num v">− R$ 345,23</span></div>
+  </div>
+  <div class="tt"><span>Total</span><span>R$ 4.714,25</span></div>
+</div>
+
+<div class="nota">
+  <div><b>Onde fica</b>O botão "Ajuste manual" entra em "Ações do fechamento", acima da prévia. Só aparece com a competência em aberto; depois de "Validar e publicar" some, e o ajuste fica congelado na fatura.</div>
+  <div><b>Valor e tipo</b>A pessoa escolhe Desconto ou Acréscimo e digita o valor sem sinal; o sistema grava com sinal. O total é recalculado no diálogo. Se o desconto deixar o total negativo, o botão fica desabilitado e aparece o aviso.</div>
+  <div><b>Fatura e histórico</b>O ajuste entra no total, na prévia, no PDF e na fatura do portal, como grupo "Ajustes" destacado. Quem lançou, quando, valor e descrição ficam no histórico do fechamento, como os outros ajustes.</div>
+</div>
+
+</body>
+</html>

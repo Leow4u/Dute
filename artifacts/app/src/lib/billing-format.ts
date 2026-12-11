@@ -7,6 +7,7 @@ export const GRUPOS: Record<string, { label: string; emoji: string }> = {
   expedicao: { label: "Expedição", emoji: "📤" },
   servicos: { label: "Serviços de Valor Agregado", emoji: "⚙️" },
   transporte: { label: "Abastecimento / Transporte", emoji: "🚚" },
+  ajustes: { label: "Ajustes", emoji: "±" },
 };
 
 export const AUTO_LABELS: Record<string, string> = {

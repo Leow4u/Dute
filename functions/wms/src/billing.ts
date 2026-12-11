@@ -40,6 +40,7 @@ export type BillingErrorCode =
   | "PERIOD_NOT_OPEN"
   | "PERIOD_INVOICED"
   | "PAID_IN_FINANCEIRO"
+  | "NEGATIVE_TOTAL"
   | "PRICE_NOT_IN_TABLE"
   | "PRICE_TABLE_AMBIGUOUS"
   | "PERIOD_COMPETENCIA_MISMATCH"
@@ -130,8 +131,15 @@ export interface BillingMetricEvent {
 
 export type BillingOrderFreight = { orderId: string; orderNumber: string; stockId: string; cents: number };
 
+/** Linha avulsa da fatura (ajuste manual): valor com sinal em centavos, positivo cobra e negativo abate. */
+export type BillingManualAdjustment = { id: string; description: string; cents: number };
+export const BILLING_ADJUSTMENT_GROUP = "ajustes" as const;
+export const BILLING_ADJUSTMENT_SOURCE = "manual_adjustment" as const;
+export const BILLING_ADJUSTMENT_LIMIT = 20;
+
 export interface BillingCalculationInput {
   orderFreights?: readonly BillingOrderFreight[];
+  manualAdjustments?: readonly BillingManualAdjustment[];
   competencia: string;
   priceList: readonly LpuItem[];
   manualQuantities?: readonly BillingManualQuantity[];
@@ -928,6 +936,13 @@ export function assertPalletReviewForSave(
   if (error) throw new BillingDomainError("INVALID_REVIEW", error);
 }
 
+/** O ajuste não pode levar a fatura abaixo de zero: o A faturar e o recebimento não têm valor negativo. */
+export function assertBillingTotalNotNegative(totalCents: number) {
+  if (totalCents < 0) {
+    throw new BillingDomainError("NEGATIVE_TOTAL", "O ajuste deixa o total da fatura negativo.");
+  }
+}
+
 export function calculateBillingTotal(
   lines: readonly Pick<BillingLine, "total_cents">[],
 ): number {
@@ -951,7 +966,12 @@ export function calculateBillingPeriod(
     qtde: 1, valor_unit: freight.cents / 100, total_cents: freight.cents, total: freight.cents / 100,
     auto: true, auto_source: "order_freight", observacao: null, ordem: Number.MAX_SAFE_INTEGER,
   }));
-  const lines = [...calculateLpuLines(input), ...freightLines];
+  const adjustmentLines = (input.manualAdjustments ?? []).map((adjustment): BillingLine => ({
+    price_list_id: `ajuste:${adjustment.id}`, grupo: BILLING_ADJUSTMENT_GROUP, item: adjustment.description, unidade: "ajuste",
+    qtde: 1, valor_unit: adjustment.cents / 100, total_cents: adjustment.cents, total: adjustment.cents / 100,
+    auto: false, auto_source: BILLING_ADJUSTMENT_SOURCE, observacao: null, ordem: Number.MAX_SAFE_INTEGER,
+  }));
+  const lines = [...calculateLpuLines(input), ...freightLines, ...adjustmentLines];
   const totalCents = lines.reduce(
     (total, line) => total + BigInt(line.total_cents),
     0n,
@@ -1103,6 +1123,7 @@ export function prepareInvoiceEmission(
     throw new BillingDomainError("INCOMPLETE_REVIEW", `${name ?? pending.price_list_id}: ${pending.pending_reason}`);
   }
   const snapshot = buildInvoiceSnapshot(input, options);
+  assertBillingTotalNotNegative(snapshot.total_cents);
   const timestamp = options.firestoreTimestamp ?? options.issuedAt;
   const periodUpdate = Object.freeze({
     competencia: input.competencia,

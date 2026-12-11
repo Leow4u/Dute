@@ -313,6 +313,7 @@ const MATRIZ: Record<string, Linha> = {
     entrada: { name: "Resumo", prompt: "Resumo do dia do estoque", frequency: "daily", time: "08:00" },
   },
   saveBillingManual: { passam: FATURA, recusa: SO_FATURA },
+  saveBillingAdjustments: { passam: FATURA, recusa: SO_FATURA },
   saveEventEdition: { passam: [...COORDENACAO, "cliente"], recusa: SO_EVENTOS_DO_CLIENTE },
   saveInboundBoxLine: { passam: ARMAZEM, recusa: SO_ARMAZEM },
   scanInboundBoxPiece: { passam: ARMAZEM, recusa: SO_ARMAZEM },

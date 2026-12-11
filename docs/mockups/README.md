@@ -930,3 +930,11 @@ parte em `…-eventos-parte-NN.md`).
 | Portal · o anel do foco do contador | `eventos-portal-estoque/08-foco-no-contador.png` | O campo do contador com o anel do foco (`ring-2 ring-inset ring-foco`). Vale para todo contador, também na produção; a foto mostra o "Seu pedido" como ele é hoje. Aprovado com a anterior em 30/11/2026. |
 | Portal · Estoque, o foco no nome da linha depois do X | `eventos-portal-estoque/09-foco-no-nome-da-linha.png` | Na coluna, depois do X, o foco vai ao nome da linha que ficou no lugar, com o anel do foco. Aprovado com a anterior em 30/11/2026. |
 | Portal · Estoque, o 101º item recusado | `eventos-portal-estoque/10-limite-de-100-itens.png` | O botão do cartão fica em erro, e o aviso diz "A edição leva até 100 itens". Nada é gravado. Aprovado com a anterior em 30/11/2026. |
+
+O ajuste manual da fatura (linha avulsa de cobrança, desconto ou crédito no
+Fechamento do mês), aprovado em 10/12/2026; só na homologação até o OK do
+Leonardo.
+
+| Tela | Arquivo |
+|---|---|
+| Faturamento · Ajuste manual (Fechamento, diálogo e fatura A4) | `FaturamentoAjusteManual.dc.html` |
