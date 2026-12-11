@@ -18,7 +18,7 @@
  * gerenciadora.
  */
 
-import { avisoEstoqueHtml, fraseDaDivergencia, fotoHttpsDoAviso, itemComDiferenca, justificativasDoEmail, type ItemDoEmailDeEstoque } from "./aviso-estoque-email.js";
+import { avisoEstoqueHtml, fotoHttpsDoAviso, frasesDoTopo, justificativasDoEmail, type ItemDoEmailDeEstoque } from "./aviso-estoque-email.js";
 
 export const MODELOS_DE_AVISO = ["os_agendada", "os_iniciada", "os_concluida", "nf_emitida", "pedido_do_portal", "estoque_parado", "estoque_disponivel"] as const;
 export type ModeloDeAviso = (typeof MODELOS_DE_AVISO)[number];
@@ -308,10 +308,9 @@ export function avisoDoEvento(evento: EventoLido, documento: Record<string, unkn
       const nota = texto(evento.payload.operation_note);
       const previsto = typeof evento.payload.qty_expected === "number" && Number.isFinite(evento.payload.qty_expected) ? evento.payload.qty_expected : null;
       const montados = itens.map((item) => itemDoEstoque(item));
-      const diferenca = montados.filter(itemComDiferenca).length;
       const notas = justificativasDoEmail(montados, nota || undefined);
       const extras = [
-        diferenca ? fraseDaDivergencia(diferenca) : "",
+        ...frasesDoTopo(montados),
         notas.topo ? `Justificativa da Dutelog: ${notas.topo}` : "",
         ...montados.flatMap((item, indice) => notas.porItem[indice] ? [`${item.codigo}: Justificativa da Dutelog: ${notas.porItem[indice]}`] : []),
       ].filter(Boolean);

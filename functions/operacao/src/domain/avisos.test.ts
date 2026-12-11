@@ -286,15 +286,18 @@ describe("o e-mail HTML de produtos disponíveis", () => {
       itemDivergente("TESTE.SOBRA", 185, 180, { product_name: "TESTE Jaqueta" }),
       itemDivergente("TESTE.ZERO", 0, 8, { product_name: "TESTE Luva" }),
     ], { operation_note: "TESTE nota que não se repete", qty_expected: 428 })!;
-    assert.match(aviso.texto, /1 produto chegou com quantidade diferente da NF\.|3 produtos chegaram com quantidade diferente da NF\./);
+    assert.match(aviso.texto, /2 produtos chegaram com quantidade diferente da NF\./);
+    assert.match(aviso.texto, /1 produto da NF não chegou\./);
+    assert.doesNotMatch(aviso.texto, /3 produtos chegaram/);
     assert.match(aviso.texto, /417 un\. recebidas e guardadas/);
-    assert.doesNotMatch(aviso.texto_portal ?? "", /quantidade diferente|TESTE Luva|\(0 un\)/);
+    assert.doesNotMatch(aviso.texto_portal ?? "", /quantidade diferente|não chegou|TESTE Luva|\(0 un\)/);
     const html = emailDoAviso(aviso, ["contato@example.com"], "https://app.dutelog.com.br")!.html ?? "";
     assert.match(html, /172 de 180 da NF/);
     assert.match(html, /185 de 180 da NF \(sobra\)/);
     assert.match(html, /0 de 8 da NF/);
     assert.match(html, /60 recebidas/);
-    assert.match(html, /3 produtos chegaram com quantidade diferente da NF\./);
+    assert.match(html, /2 produtos chegaram com quantidade diferente da NF\./);
+    assert.match(html, /1 produto da NF não chegou\./);
     assert.match(html, /417 de 428 unidades da NF/);
     assert.match(html, /3 produtos com diferença/);
     assert.match(html, /Justificativa da Dutelog:<\/strong> <em>TESTE: 8 unidades não vieram na carga<\/em>/);
@@ -308,6 +311,18 @@ describe("o e-mail HTML de produtos disponíveis", () => {
     assert.doesNotMatch(htmlAntigo, /quantidade diferente|da NF|#fff1e6/);
     assert.match(htmlAntigo, /4 unidades recebidas/);
     assert.match(htmlAntigo, /4 recebidas/);
+
+    const soZerado = avisoDe([
+      item("TESTE.JAQUETA", { quantity: 500, expected_qty: 500, received_qty: 500, difference_qty: 0, conference_status: "ok", photo_url: "" }),
+      item("TESTE.POLO", { quantity: 180, expected_qty: 180, received_qty: 180, difference_qty: 0, conference_status: "ok", photo_url: "" }),
+      itemDivergente("TESTE.BONE", 0, 12, { product_name: "TESTE Boné" }),
+    ], { receipt_number: "TESTE-0001", invoice_number: "TESTE-1234", qty_expected: 692 })!;
+    const htmlZerado = emailDoAviso(soZerado, ["contato@example.com"], "https://app.dutelog.com.br")!.html ?? "";
+    assert.match(htmlZerado, /São 680 unidades de 2 produtos, já disponíveis para pedido\. 1 produto da NF não chegou\./);
+    assert.doesNotMatch(htmlZerado, /chegou com quantidade diferente/);
+    assert.match(htmlZerado, /1 produto com diferença/);
+    assert.match(soZerado.texto, /1 produto da NF não chegou\./);
+    assert.doesNotMatch(soZerado.texto, /chegou com quantidade diferente/);
   });
 
   it("a justificativa da linha prevalece, e a nota do recebimento cai no item ou no topo", () => {

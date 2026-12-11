@@ -64,10 +64,36 @@ export function itemComDiferenca(item: ItemDoEmailDeEstoque): boolean {
   return typeof item.esperado === "number" && item.quantidade !== item.esperado;
 }
 
+/** Falta parcial ou sobra: o produto chegou, mas não na quantidade da NF. O zerado fica de fora. */
+export function itemChegouDiferente(item: ItemDoEmailDeEstoque): boolean {
+  return item.quantidade > 0 && itemComDiferenca(item);
+}
+
+/** Nada do item chegou. Continua divergente na pílula, mas não é produto disponível. */
+export function itemNaoChegou(item: ItemDoEmailDeEstoque): boolean {
+  return item.quantidade === 0 && itemComDiferenca(item);
+}
+
 export function fraseDaDivergencia(quantidade: number): string {
   return quantidade === 1
     ? "1 produto chegou com quantidade diferente da NF."
     : `${quantidade} produtos chegaram com quantidade diferente da NF.`;
+}
+
+export function fraseQueNaoChegou(quantidade: number): string {
+  return quantidade === 1
+    ? "1 produto da NF não chegou."
+    : `${quantidade} produtos da NF não chegaram.`;
+}
+
+/** Frases do topo, na ordem: o que não chegou, depois o que chegou em quantidade diferente. */
+export function frasesDoTopo(itens: readonly ItemDoEmailDeEstoque[]): string[] {
+  const ausentes = itens.filter(itemNaoChegou).length;
+  const diferentes = itens.filter(itemChegouDiferente).length;
+  return [
+    ...(ausentes ? [fraseQueNaoChegou(ausentes)] : []),
+    ...(diferentes ? [fraseDaDivergencia(diferentes)] : []),
+  ];
 }
 
 /** Com uma diferença, a nota do recebimento fica no item. Com duas ou mais, fica uma vez no topo. */
@@ -93,11 +119,10 @@ export function justificativasDoEmail(itens: readonly ItemDoEmailDeEstoque[], no
 /** O preheader e a linha da chegada. Os números concordam com "unidade". */
 export function textoDoEstoque(dados: DadosDoEmailDeEstoque): { preheader: string; contexto: string } {
   const total = dados.itens.reduce((soma, item) => soma + item.quantidade, 0);
-  const diferenca = dados.itens.filter(itemComDiferenca).length;
   const { frase, uma } = unidades(total);
   const lista = produtos(dados.itens.filter((item) => item.quantidade > 0).length);
   const guardadas = uma ? "está guardada e disponível" : "estão guardadas e disponíveis";
-  const aviso = diferenca ? ` ${fraseDaDivergencia(diferenca)}` : "";
+  const aviso = frasesDoTopo(dados.itens).map((linha) => ` ${linha}`).join("");
   const preheader = `${frase} de ${lista} já ${guardadas} para pedido.${aviso}`;
   const verbo = uma ? "É" : "São";
   const disponiveis = uma ? "já disponível" : "já disponíveis";
