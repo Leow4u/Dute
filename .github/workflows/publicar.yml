@@ -251,11 +251,14 @@ jobs:
       - name: Publicar as functions, uma codebase por vez
         env:
           FUNCTIONS_DISCOVERY_TIMEOUT: "180"
-          PAUSA_ENTRE_CODEBASES: "45"
-          PAUSA_ENTRE_TENTATIVAS: "90"
+          PAUSA_ENTRE_CODEBASES: "120"
+          PAUSA_ENTRE_TENTATIVAS: "180"
         run: |
           set -u
-          codebases=$(node -e "console.log(require('./firebase.json').functions.map((f) => f.codebase).join(' '))")
+          # A default (WMS, ~200 funções) vai por último: cada função sobe uma instância de
+          # 1 vCPU para o teste de saúde, e as ociosas dela comem a cota de CPU do Cloud Run
+          # da região quando as outras codebases entram depois.
+          codebases=$(node -e "const c = require('./firebase.json').functions.map((f) => f.codebase); console.log([...c.filter((x) => x !== 'default'), ...c.filter((x) => x === 'default')].join(' '))")
           echo "Codebases: ${codebases}"
           primeira=1
           for codebase in ${codebases}; do
