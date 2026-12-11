@@ -198,6 +198,8 @@ class PublicacaoDasFunctionsTest(unittest.TestCase):
         self.assertIn('--only "functions:${codebase}"', workflow)
         self.assertIn("require('./firebase.json').functions.map", workflow)
         self.assertIn("for tentativa in 1 2 3", workflow)
+        # A default, a maior, é a última: as instâncias ociosas dela esgotaram a cota de CPU do Cloud Run.
+        self.assertIn("filter((x) => x !== 'default'), ...c.filter((x) => x === 'default')", workflow)
         # A conferência do invoker vem depois de todas as codebases.
         self.assertLess(
             workflow.index('--only "functions:${codebase}"'),
