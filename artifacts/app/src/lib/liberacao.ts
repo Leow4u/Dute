@@ -197,10 +197,10 @@ export const EVENTOS_LIBERADO = eventosLiberado(import.meta.env.VITE_FIREBASE_PR
  * O ajuste manual da fatura (linha avulsa de cobrança, desconto ou crédito no
  * Fechamento do mês). A callable saveBillingAdjustments recusa fora de
  * AJUSTE_MANUAL_PROJECTS (functions/wms/src/domain/ajuste-manual.ts, travada
- * igual a esta por platform-lists.test.ts). Só a homologação até o OK do
- * Leonardo para a produção.
+ * igual a esta por platform-lists.test.ts). Homologação e, com o OK do
+ * Leonardo em 11/12/2026, produção.
  */
-export const AJUSTE_MANUAL_AMBIENTES_LIBERADOS: readonly string[] = ["dute-homolog"];
+export const AJUSTE_MANUAL_AMBIENTES_LIBERADOS: readonly string[] = ["dute-homolog", "dute-prod"];
 
 export function ajusteManualLiberado(projectId: string | null | undefined): boolean {
   return AJUSTE_MANUAL_AMBIENTES_LIBERADOS.includes(String(projectId ?? "").trim()) || (EMULADORES_LIGADOS && projectId === "demo-dute-homolog");
