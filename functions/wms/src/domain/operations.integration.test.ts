@@ -4066,15 +4066,46 @@ describe("aviso de produtos disponíveis no recebimento por linha", () => {
       receipt_id: arrival.receiptId,
       receipt_number: arrival.receiptNumber,
       invoice_number: "NF-DISPONIVEL-1",
+      operation_note: "Conferência física: quantidade efetivamente recebida.",
+      qty_expected: 6,
+      divergence_count: 2,
       items: [{
         sku_code: String(arrival.items[0]!.get("sku_code")),
         client_item_code: "DISPONIVEL-1",
         product_name: "Produto Disponível 1",
         size: "M",
+        category: "VESTUARIO",
+        photo_url: "https://storage.googleapis.com/demo-dute-operations/product-photos/disponivel.jpg",
         quantity: 3,
+        received_qty: 3,
+        expected_qty: 4,
+        difference_qty: -1,
+        conference_status: "short",
+      }, {
+        sku_code: String(arrival.items[1]!.get("sku_code")),
+        client_item_code: "DISPONIVEL-2",
+        product_name: "Produto Disponível 2",
+        size: "G",
+        category: "VESTUARIO",
+        photo_url: "https://storage.googleapis.com/demo-dute-operations/product-photos/disponivel.jpg",
+        quantity: 0,
+        received_qty: 0,
+        expected_qty: 2,
+        difference_qty: -2,
+        conference_status: "short",
       }],
     });
     assert.doesNotMatch(JSON.stringify(event.get("payload")), /unit_cost|valor|preco|location|CX-/);
+    const zeroSku = String(arrival.items[1]!.get("sku_code"));
+    const movimentos = (await db.collection("movements").get()).docs.map((row) => row.data());
+    assert.deepEqual(movimentos.map((row) => row.sku_code), [String(arrival.items[0]!.get("sku_code"))]);
+    const saldoZero = (await db.collection("stock_balances").get()).docs
+      .map((row) => row.data())
+      .filter((row) => row.sku_code === zeroSku)
+      .reduce((total, row) => total + Number(row.qty_on_hand || 0), 0);
+    assert.equal(saldoZero, 0, "a linha zerada não entra no saldo");
+    const guardasZero = (await db.collection("putaway_tasks").get()).docs.filter((row) => row.get("sku_code") === zeroSku);
+    assert.equal(guardasZero.length, 0, "a linha zerada não abre guarda");
     const receipt = await db.collection("inbound_receipts").doc(arrival.receiptId).get();
     assert.equal(receipt.get("putaway_status"), "completed");
     assert.ok(receipt.get("putaway_completed_at"));

@@ -24,7 +24,8 @@ export async function emailDeEstoquePendente(db: Firestore, ref: DocumentReferen
         ? (await tx.get(db.collection("service_orders").doc(numero))).data() : null;
       const origem = os ? await origemDoAvisoDaOs(tx,db,cliente,numero,os) : null;
       if (origem && !origem.estoque && fila.stock_id == null) {
-        return {to: (Array.isArray(fila.to) ? fila.to : []).filter((item): item is string => typeof item === "string"), subject:String(fila.subject ?? ""), text:String(fila.text ?? "")};
+        const para = (Array.isArray(fila.to) ? fila.to : []).filter((item): item is string => typeof item === "string");
+        return corpoDoEmailEnfileirado(fila, para);
       }
       estoque = origem && (fila.stock_id == null || fila.stock_id === origem.estoque) ? origem.estoque : null;
     } else if (modeloDeEstoque(modelo) && idDocumento(cliente) && fila.stock_id == null && idDocumento(fila.aviso_id)) {
@@ -52,6 +53,17 @@ export async function emailDeEstoquePendente(db: Firestore, ref: DocumentReferen
       return null;
     }
     tx.update(ref, { stock_id: estoque, to: permitidos, updated_at: FieldValue.serverTimestamp() });
-    return { to: permitidos, subject: String(fila.subject ?? ""), text: String(fila.text ?? "") };
+    return corpoDoEmailEnfileirado(fila, permitidos);
   });
+}
+
+/** O corpo que sai da fila. O HTML gravado na criação segue junto; sem ele, o texto puro continua. */
+export function corpoDoEmailEnfileirado(fila: Record<string, unknown>, to: string[]): { to: string[]; subject: string; text: string; html?: string } {
+  const html = typeof fila.html === "string" && fila.html.trim() ? fila.html : "";
+  return {
+    to,
+    subject: typeof fila.subject === "string" ? fila.subject : "",
+    text: typeof fila.text === "string" ? fila.text : "",
+    ...(html ? { html } : {}),
+  };
 }

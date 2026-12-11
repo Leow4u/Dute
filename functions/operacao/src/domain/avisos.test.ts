@@ -26,6 +26,7 @@ import {
   soDaDutelog,
   type EventoLido,
 } from "./avisos.js";
+import { corpoDoEmailEnfileirado } from "./aviso-estoque-pendente.js";
 import { enviarPeloResend, soParaADutelog, type EnviarEmail } from "./avisos-gravacao.js";
 import { conviteHtml } from "./convite-email-template.js";
 import { OPERACAO_EVENT_TYPES } from "./events.js";
@@ -86,6 +87,10 @@ describe("os produtos recebidos e guardados", () => {
         texto: "71 un. recebidas e guardadas · POLO-XG (41 un.) e ITAU-000002 (30 un.). Consulte o saldo atual no estoque.",
         texto_portal: "71 unidades recebidas e guardadas · Polo XG (41 un.)",
         link: "/portal/estoque", entidade: "inb_itau",
+        itens: [
+          { codigo: "POLO-XG", nome: "Polo", atributos: ["XG"], quantidade: 41 },
+          { codigo: "ITAU-000002", nome: "", atributos: [], quantidade: 30 },
+        ],
       });
       assert.doesNotMatch(JSON.stringify(aviso), /CX-001|A-01|55555|location|box_code|valor/);
     }
@@ -160,6 +165,187 @@ describe("os produtos recebidos e guardados", () => {
     assert.deepEqual(destinatariosDoModelo(modelo, contatos), ["financeiro@exemplo.com", "gerenciadora@exemplo.com", "gestor_cliente@exemplo.com", "outro@exemplo.com"]);
     assert.deepEqual(destinatariosDoModelo(modelo, [...contatos.map((contato) => ({ ...contato, avisos: [] })),
       { ...contatos[0], ativo: false }, { ...contatos[1], email: "inválido" }]), []);
+  });
+});
+
+describe("o e-mail HTML de produtos disponíveis", () => {
+  const foto = "https://storage.googleapis.com/demo-dute-operations/product-photos/teste-jaqueta.jpg?alt=media&demo=1";
+  const documento = { id: "inb_teste", customer_code: "TESTE", status: "received", putaway_status: "completed" };
+
+  function avisoDe(items: Array<Record<string, unknown>>, extra: Record<string, unknown> = {}) {
+    const lido = evento("inventory.arrival_stored", {
+      id: "inb_teste",
+      receipt_id: "inb_teste",
+      notification_model: "estoque_disponivel",
+      receipt_number: "TESTE-0001",
+      invoice_number: "TESTE-1234",
+      items,
+      ...extra,
+    }, { source: "functions", customer_code: "TESTE" });
+    return avisoDoEvento(lido, documento);
+  }
+
+  const item = (codigo: string, extra: Record<string, unknown> = {}) => ({
+    sku_code: `TESTE-${codigo}`,
+    client_item_code: codigo,
+    product_name: "TESTE Polo",
+    category: "POLO",
+    color: "AZUL",
+    size: "M",
+    quantity: 2,
+    photo_url: foto,
+    ...extra,
+  });
+
+  it("mostra título, código, nome, selo e o botão do estoque, e o sino não muda", () => {
+    const aviso = avisoDe([item("TESTE.0655.005.GG", { quantity: 500, product_name: "TESTE Jaqueta", size: "GG" })])!;
+    assert.equal(aviso.titulo, "Produtos disponíveis em estoque");
+    assert.equal(aviso.texto_portal, "500 unidades recebidas e guardadas · TESTE Jaqueta GG (500 un.)");
+    assert.equal(aviso.chegada, "TESTE-0001");
+    assert.equal(aviso.nf, "TESTE-1234");
+    assert.deepEqual(aviso.itens, [{
+      codigo: "TESTE.0655.005.GG", nome: "TESTE Jaqueta", atributos: ["POLO", "AZUL", "GG"], foto_url: foto, quantidade: 500,
+    }]);
+    const email = emailDoAviso(aviso, ["contato@example.com"], "https://app.dutelog.com.br/")!;
+    const html = email.html ?? "";
+    assert.match(email.text, /500 un\. recebidas e guardadas/);
+    assert.match(email.text, /Consulte o saldo atual no estoque\./);
+    assert.match(html, /<h1[^>]*>Produtos novos disponíveis no estoque<\/h1>/);
+    assert.match(html, /TESTE\.0655\.005\.GG/);
+    assert.match(html, /TESTE Jaqueta/);
+    assert.match(html, /POLO &middot; AZUL &middot; GG/);
+    assert.match(html, /500 recebidas/);
+    assert.match(html, />Ver estoque<\/a>/);
+    assert.match(html, /A chegada <strong style="color:#161616;">TESTE-0001<\/strong> \(NF TESTE-1234\) foi guardada\./);
+    assert.match(html, /São 500 unidades de 1 produto, já disponíveis para pedido\./);
+    assert.equal(html.match(/href="https:\/\/app\.dutelog\.com\.br\/portal\/estoque"/g)?.length, 2);
+    assert.match(html, /src="https:\/\/app\.dutelog\.com\.br\/dutelog-logo\.png"/);
+    assert.match(html, /src="https:\/\/storage\.googleapis\.com\/demo-dute-operations\/product-photos\/teste-jaqueta\.jpg\?alt=media&amp;demo=1"/);
+    assert.doesNotMatch(html, /—/);
+    const os = emailDoAviso(avisoDoEvento(evento("os.scheduled", { id: "10050-01" }), OS)!, ["contato@example.com"], "https://app.dutelog.com.br");
+    assert.equal(os?.html, undefined);
+  });
+
+  it("escapa texto e URL e recusa foto que não é https", () => {
+    const aviso = avisoDe([
+      item("TESTE<001>", { product_name: "TESTE <Polo>", category: "POLO<x>", quantity: 1, photo_url: foto }),
+      item("TESTE.SEM.FOTO", { product_name: "TESTE Sem Foto", photo_url: "http://insegura.example/teste.jpg", quantity: 1 }),
+      item("TESTE.SCRIPT", { product_name: "TESTE Script", photo_url: "javascript:alert(1)", quantity: 1 }),
+    ], { invoice_number: "TESTE<1234>" });
+    const html = emailDoAviso(aviso!, ["contato@example.com"], "https://app.dutelog.com.br")!.html ?? "";
+    assert.match(html, /TESTE&lt;001&gt;/);
+    assert.match(html, /TESTE &lt;Polo&gt;/);
+    assert.match(html, /POLO&lt;x&gt;/);
+    assert.match(html, /NF TESTE&lt;1234&gt;/);
+    assert.doesNotMatch(html, /TESTE <Polo>|TESTE<001>|<script>|javascript:alert/);
+    assert.doesNotMatch(html, /src="http:|src="javascript:/);
+    assert.equal(html.match(/<img\b/g)?.length, 2, "logo e a única foto https");
+    assert.match(html, /bgcolor="#f5f5f3"/);
+    assert.equal(aviso!.itens?.[1]?.foto_url, undefined);
+    assert.equal(aviso!.itens?.[2]?.foto_url, undefined);
+  });
+
+  it("sem foto mostra o quadrado cinza e não uma imagem", () => {
+    const aviso = avisoDe([item("TESTE.0087.001.U", { product_name: "TESTE Boné", photo_url: "", quantity: 60 })])!;
+    const html = emailDoAviso(aviso, ["contato@example.com"], "https://app.dutelog.com.br")!.html ?? "";
+    assert.equal(html.match(/<img\b/g)?.length, 1);
+    assert.match(html, /bgcolor="#f5f5f3"/);
+    assert.match(html, /60 recebidas/);
+    assert.doesNotMatch(html, /src=""/);
+  });
+
+  it("mostra no máximo 10 itens e fecha com os que ficaram de fora", () => {
+    const itens = Array.from({ length: 12 }, (_, indice) => item(`TESTE.${String(indice + 1).padStart(4, "0")}`, { quantity: 1, photo_url: "" }));
+    const htmlDoze = emailDoAviso(avisoDe(itens)!, ["contato@example.com"], "https://app.dutelog.com.br")!.html ?? "";
+    assert.match(htmlDoze, /TESTE\.0010/);
+    assert.doesNotMatch(htmlDoze, /TESTE\.0011|TESTE\.0012/);
+    assert.match(htmlDoze, /E mais 2 produtos\./);
+    assert.match(htmlDoze, /São 12 unidades de 12 produtos/);
+    const htmlOnze = emailDoAviso(avisoDe(itens.slice(0, 11))!, ["contato@example.com"], "https://app.dutelog.com.br")!.html ?? "";
+    assert.match(htmlOnze, /E mais 1 produto\./);
+    assert.doesNotMatch(htmlOnze, /E mais 1 produtos/);
+  });
+
+  function itemDivergente(codigo: string, quantidade: number, esperado: number, extra: Record<string, unknown> = {}) {
+    const diferenca = quantidade - esperado;
+    return item(codigo, {
+      quantity: quantidade,
+      expected_qty: esperado,
+      received_qty: quantidade,
+      difference_qty: diferenca,
+      conference_status: diferenca === 0 ? "ok" : diferenca < 0 ? "short" : "over",
+      photo_url: "",
+      ...extra,
+    });
+  }
+
+  it("mostra falta, sobra e item zerado, e o aviso antigo sem esses campos continua igual", () => {
+    const aviso = avisoDe([
+      itemDivergente("TESTE.OK", 60, 60, { product_name: "TESTE Boné" }),
+      itemDivergente("TESTE.FALTA", 172, 180, { product_name: "TESTE Polo", justification: "TESTE: 8 unidades não vieram na carga" }),
+      itemDivergente("TESTE.SOBRA", 185, 180, { product_name: "TESTE Jaqueta" }),
+      itemDivergente("TESTE.ZERO", 0, 8, { product_name: "TESTE Luva" }),
+    ], { operation_note: "TESTE nota que não se repete", qty_expected: 428 })!;
+    assert.match(aviso.texto, /1 produto chegou com quantidade diferente da NF\.|3 produtos chegaram com quantidade diferente da NF\./);
+    assert.match(aviso.texto, /417 un\. recebidas e guardadas/);
+    assert.doesNotMatch(aviso.texto_portal ?? "", /quantidade diferente|TESTE Luva|\(0 un\)/);
+    const html = emailDoAviso(aviso, ["contato@example.com"], "https://app.dutelog.com.br")!.html ?? "";
+    assert.match(html, /172 de 180 da NF/);
+    assert.match(html, /185 de 180 da NF \(sobra\)/);
+    assert.match(html, /0 de 8 da NF/);
+    assert.match(html, /60 recebidas/);
+    assert.match(html, /3 produtos chegaram com quantidade diferente da NF\./);
+    assert.match(html, /417 de 428 unidades da NF/);
+    assert.match(html, /3 produtos com diferença/);
+    assert.match(html, /Justificativa da Dutelog:<\/strong> <em>TESTE: 8 unidades não vieram na carga<\/em>/);
+    assert.match(html, /Justificativa da Dutelog:<\/strong> <em>TESTE nota que não se repete<\/em>/);
+    assert.match(html, /#fff1e6/);
+    assert.doesNotMatch(html, /—/);
+
+    const antigo = avisoDe([item("TESTE.ANTIGO", { quantity: 4, photo_url: "" })], { operation_note: undefined, qty_expected: undefined, invoice_number: undefined, receipt_number: undefined })!;
+    const htmlAntigo = emailDoAviso(antigo, ["contato@example.com"], "https://app.dutelog.com.br")!.html ?? "";
+    assert.equal(antigo.texto, "4 un. recebidas e guardadas · TESTE.ANTIGO (4 un.). Consulte o saldo atual no estoque.");
+    assert.doesNotMatch(htmlAntigo, /quantidade diferente|da NF|#fff1e6/);
+    assert.match(htmlAntigo, /4 unidades recebidas/);
+    assert.match(htmlAntigo, /4 recebidas/);
+  });
+
+  it("a justificativa da linha prevalece, e a nota do recebimento cai no item ou no topo", () => {
+    const um = avisoDe([
+      itemDivergente("TESTE.UM", 2, 5),
+    ], { operation_note: "TESTE nota única" })!;
+    assert.match(um.texto, /1 produto chegou com quantidade diferente da NF\./);
+    assert.match(um.texto, /TESTE\.UM: Justificativa da Dutelog: TESTE nota única/);
+    const htmlUm = emailDoAviso(um, ["contato@example.com"], "https://app.dutelog.com.br")!.html ?? "";
+    assert.equal(htmlUm.match(/TESTE nota única/g)?.length, 1);
+    assert.doesNotMatch(htmlUm, /margin:0 0 14px;font-size:12px/);
+
+    const comLinha = avisoDe([
+      itemDivergente("TESTE.LINHA", 2, 5, { justification: "TESTE nota da linha" }),
+    ], { operation_note: "TESTE nota do recebimento" })!;
+    const htmlLinha = emailDoAviso(comLinha, ["contato@example.com"], "https://app.dutelog.com.br")!.html ?? "";
+    assert.match(htmlLinha, /TESTE nota da linha/);
+    assert.doesNotMatch(htmlLinha, /TESTE nota do recebimento/);
+
+    const dois = avisoDe([
+      itemDivergente("TESTE.A", 1, 2, { justification: "TESTE falta da linha" }),
+      itemDivergente("TESTE.B", 3, 1),
+    ], { operation_note: "TESTE nota do topo" })!;
+    assert.match(dois.texto, /2 produtos chegaram com quantidade diferente da NF\./);
+    assert.match(dois.texto, /Justificativa da Dutelog: TESTE nota do topo/);
+    assert.doesNotMatch(dois.texto, /TESTE\.B: Justificativa/);
+    const htmlDois = emailDoAviso(dois, ["contato@example.com"], "https://app.dutelog.com.br")!.html ?? "";
+    assert.match(htmlDois, /margin:0 0 14px;font-size:12px;[^>]*>[\s\S]*?TESTE nota do topo/);
+    assert.match(htmlDois, /TESTE falta da linha/);
+    assert.match(htmlDois, /2 produtos com diferença/);
+  });
+
+  it("o HTML gravado na fila segue no envio, e o texto puro continua sem ele", () => {
+    const comHtml = corpoDoEmailEnfileirado({ subject: "Produtos disponíveis em estoque · Dutelog", text: "texto", html: "<h1>TESTE</h1>" }, ["contato@example.com"]);
+    assert.equal(comHtml.html, "<h1>TESTE</h1>");
+    assert.equal(corpoDoEmailEnfileirado({ subject: "s", text: "t" }, ["contato@example.com"]).html, undefined);
+    const html = emailDoAviso(avisoDe([item("TESTE.0001", { quantity: 1 })])!, ["contato@example.com"], "javascript:alert(1)")!.html ?? "";
+    assert.doesNotMatch(html, /href="javascript:|src="javascript:/);
   });
 });
 

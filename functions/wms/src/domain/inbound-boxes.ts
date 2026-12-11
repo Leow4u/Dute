@@ -1,3 +1,4 @@
+import { complementoDaChegada, itensDaChegadaPorCaixa } from "./arrival-stored.js";
 import { normalizeBarcode, scanCodeCandidates } from "./catalog-codes.js";
 import { stockIdOf } from "./customer-stocks.js";
 import { assertLegacyStockWritable } from "./furniture-legacy.js";
@@ -1690,21 +1691,13 @@ export async function storeInboundBox(db: Firestore, raw: unknown, actor: Operat
 
     if (lastPutaway) {
       // O que chegou, sem valor, caixa nem posição: o aviso de produto novo (parte 8) parte daqui.
-      const items = inboundItems
-        .filter((item) => (Number(item.received_qty) || 0) > 0)
-        .sort((left, right) => (Number(left.line_number) || 0) - (Number(right.line_number) || 0))
-        .map((item) => clean({
-          sku_code: text(item.sku_code) || undefined,
-          client_item_code: text(item.client_item_code) || undefined,
-          product_name: text(item.product_name) || undefined,
-          size: text(item.size) || undefined,
-          quantity: Number(item.received_qty) || 0,
-        }));
+      const items = itensDaChegadaPorCaixa(inboundItems);
+      const disponiveis = items.filter((item) => item.quantity > 0);
       events.push(
         boxEvent(transaction, db, opRef.id, "arrival_stored", {
           type: "inventory.arrival_stored",
           title: `Chegada ${receiptNumber} guardada`,
-          description: `${items.reduce((sum, item) => sum + item.quantity, 0)} un. de ${items.length} produto(s) disponíveis para pedido.`,
+          description: `${disponiveis.reduce((sum, item) => sum + item.quantity, 0)} un. de ${disponiveis.length} produto(s) disponíveis para pedido.`,
           entity_type: "recebimento",
           entity_id: input.receipt_id,
           customer_code: owner,
@@ -1714,6 +1707,7 @@ export async function storeInboundBox(db: Firestore, raw: unknown, actor: Operat
             receipt_id: input.receipt_id,
             receipt_number: receiptNumber,
             invoice_number: text(receipt.invoice_number) || undefined,
+            ...complementoDaChegada(receipt, items),
             items,
           }),
         }, actor),
