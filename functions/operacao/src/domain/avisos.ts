@@ -18,6 +18,8 @@
  * gerenciadora.
  */
 
+import { avisoEstoqueHtml, fotoHttpsDoAviso, frasesDoTopo, justificativasDoEmail, type ItemDoEmailDeEstoque } from "./aviso-estoque-email.js";
+
 export const MODELOS_DE_AVISO = ["os_agendada", "os_iniciada", "os_concluida", "nf_emitida", "pedido_do_portal", "estoque_parado", "estoque_disponivel"] as const;
 export type ModeloDeAviso = (typeof MODELOS_DE_AVISO)[number];
 
@@ -173,6 +175,16 @@ export type Aviso = {
   link: string;
   /** A entidade do aviso: a OS, a NF ou a solicitação. */
   entidade: string;
+  /** Itens do e-mail de produtos disponíveis. O sino continua em titulo e texto_portal. */
+  itens?: ItemDoEmailDeEstoque[];
+  /** Número da chegada, como o cliente a conhece. */
+  chegada?: string;
+  /** Número da nota, quando a chegada tem NF. */
+  nf?: string;
+  /** Nota do recebimento. O e-mail mostra no item, ou no topo quando há mais de uma diferença. */
+  nota?: string;
+  /** Total previsto na NF. */
+  previsto?: number;
 };
 
 /**
@@ -277,29 +289,83 @@ export function avisoDoEvento(evento: EventoLido, documento: Record<string, unkn
         || (texto(documento.id) && texto(documento.id) !== id)
         || documento.status !== "received" || documento.putaway_status !== "completed") return null;
       const itens = (Array.isArray(evento.payload.items) ? evento.payload.items : []).map(registro);
-      if (!itens.length || itens.some((item) => !texto(item.sku_code)
-        || typeof item.quantity !== "number" || !Number.isFinite(item.quantity) || item.quantity <= 0)) return null;
-      const total = itens.reduce((soma, item) => soma + (item.quantity as number), 0);
-      if (!Number.isFinite(total)) return null;
+      if (!itens.length || itens.some((item) => !texto(item.sku_code) || !quantidadeDeAviso(item))) return null;
+      const recebidos = itens.filter((item) => (item.quantity as number) > 0);
+      if (!recebidos.length) return null;
+      const total = recebidos.reduce((soma, item) => soma + (item.quantity as number), 0);
+      if (!Number.isFinite(total) || !(total > 0)) return null;
       // O evento descreve o que entrou; reservas ou saídas posteriores podem mudar o saldo.
+      // O item zerado fica no e-mail como falta e não entra no sino nem na conta do disponível.
       const quantidade = (valor: number) => valor.toLocaleString("pt-BR", { maximumSignificantDigits: 15 });
-      const resumo = itens.map((item) => `${texto(item.client_item_code) || texto(item.sku_code)} (${quantidade(item.quantity as number)} un.)`);
-      const nomes = itens.flatMap((item) => {
+      const resumo = recebidos.map((item) => `${texto(item.client_item_code) || texto(item.sku_code)} (${quantidade(item.quantity as number)} un.)`);
+      const nomes = recebidos.flatMap((item) => {
         const nome = nomeDoItem(item);
         return nome ? [`${nome} (${quantidade(item.quantity as number)} un.)`] : [];
       });
       const recebidas = total === 1 ? "1 unidade recebida e guardada" : `${quantidade(total)} unidades recebidas e guardadas`;
+      const chegada = texto(evento.payload.receipt_number);
+      const nf = texto(evento.payload.invoice_number);
+      const nota = texto(evento.payload.operation_note);
+      const previsto = typeof evento.payload.qty_expected === "number" && Number.isFinite(evento.payload.qty_expected) ? evento.payload.qty_expected : null;
+      const montados = itens.map((item) => itemDoEstoque(item));
+      const notas = justificativasDoEmail(montados, nota || undefined);
+      const extras = [
+        ...frasesDoTopo(montados),
+        notas.topo ? `Justificativa da Dutelog: ${notas.topo}` : "",
+        ...montados.flatMap((item, indice) => notas.porItem[indice] ? [`${item.codigo}: Justificativa da Dutelog: ${notas.porItem[indice]}`] : []),
+      ].filter(Boolean);
+      const base = `${quantidade(total)} un. recebidas e guardadas · ${listaEmTexto(resumo)}. Consulte o saldo atual no estoque.`;
       return {
         modelo,
         customer_code: customerCode,
         titulo: "Produtos disponíveis em estoque",
-        texto: `${quantidade(total)} un. recebidas e guardadas · ${listaEmTexto(resumo)}. Consulte o saldo atual no estoque.`,
+        texto: extras.length ? `${base} ${extras.join(" ")}` : base,
         texto_portal: [recebidas, listaEmTexto(nomes)].filter(Boolean).join(" · "),
         link: "/portal/estoque",
         entidade: id,
+        itens: montados,
+        ...(chegada ? { chegada } : {}),
+        ...(nf ? { nf } : {}),
+        ...(nota ? { nota } : {}),
+        ...(previsto != null ? { previsto } : {}),
       };
     }
   }
+}
+
+function quantidadeDeAviso(item: Record<string, unknown>): boolean {
+  const quantidade = item.quantity;
+  if (typeof quantidade !== "number" || !Number.isFinite(quantidade) || quantidade < 0) return false;
+  if (quantidade > 0) return true;
+  return typeof item.expected_qty === "number" && Number.isFinite(item.expected_qty) && item.expected_qty > 0;
+}
+
+function numeroFinito(valor: unknown): number | null {
+  return typeof valor === "number" && Number.isFinite(valor) ? valor : null;
+}
+
+function itemDoEstoque(item: Record<string, unknown>): ItemDoEmailDeEstoque {
+  const foto = fotoHttpsDoAviso(item.photo_url);
+  const nome = texto(item.product_name);
+  const codigo = texto(item.client_item_code) || texto(item.sku_code);
+  const nomeUtil = nome && nome !== texto(item.sku_code) && nome !== texto(item.client_item_code) ? nome : "";
+  const esperado = numeroFinito(item.expected_qty);
+  const diferenca = numeroFinito(item.difference_qty);
+  const conferencia = item.conference_status === "ok" || item.conference_status === "short" || item.conference_status === "over"
+    ? item.conference_status
+    : undefined;
+  const justificativa = texto(item.justification);
+  return {
+    codigo,
+    nome: nomeUtil,
+    atributos: [texto(item.category), texto(item.color), texto(item.size)].filter(Boolean),
+    ...(foto ? { foto_url: foto } : {}),
+    quantidade: item.quantity as number,
+    ...(esperado != null ? { esperado } : {}),
+    ...(diferenca != null ? { diferenca } : {}),
+    ...(conferencia ? { conferencia } : {}),
+    ...(justificativa ? { justificativa } : {}),
+  };
 }
 
 function nomeDoItem(item: Record<string, unknown>): string {
@@ -348,6 +414,9 @@ export function emailDoAviso(aviso: Aviso, destinatarios: readonly string[], ori
   if (!destinatarios.length) return null;
   const endereco = origem.replace(/\/$/, "");
   const chamada = CHAMADA_DO_LINK[aviso.modelo] ?? null;
+  const html = aviso.modelo === "estoque_disponivel"
+    ? avisoEstoqueHtml({ itens: aviso.itens ?? [], chegada: aviso.chegada, nf: aviso.nf, link: aviso.link, nota: aviso.nota, previsto: aviso.previsto }, endereco)
+    : undefined;
   return {
     to: [...destinatarios],
     subject: `${aviso.titulo} · Dutelog`,
@@ -355,6 +424,7 @@ export function emailDoAviso(aviso: Aviso, destinatarios: readonly string[], ori
       .filter((linha): linha is string => linha !== null)
       .filter((linha, indice, linhas) => linha || linhas[indice - 1])
       .join("\n"),
+    ...(html ? { html } : {}),
   };
 }
 

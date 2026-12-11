@@ -9298,7 +9298,8 @@ export async function advanceWarehouseTaskTransaction(
       if (!boxEntryPlan && !task.arrival_stored_event_id) {
         const payload = lineArrivalStored(
           id,
-          { ...task, status: "received" },
+          // A nota ainda não foi gravada no recebimento: esta transação a aplica depois.
+          { ...task, status: "received", operation_note: text(input.note) || text(task.operation_note) },
           inboundItems.map((row) => ({ ...row.data, id: row.id, location_id: receivingLocationOf(row) })),
           [],
         );
@@ -10364,7 +10365,7 @@ export async function advanceWarehouseTaskTransaction(
       events.push(createEvent(transaction, db, eventId, {
         type: "inventory.arrival_stored",
         title: `Chegada ${payload.receipt_number} guardada`,
-        description: `${payload.items.reduce((sum, item) => sum + item.quantity, 0)} un. de ${payload.items.length} produto(s) disponíveis para pedido.`,
+        description: `${payload.items.reduce((sum, item) => sum + item.quantity, 0)} un. de ${payload.items.filter((item) => item.quantity > 0).length} produto(s) disponíveis para pedido.`,
         severity: "info",
         inbox: false,
         entity_type: "recebimento",

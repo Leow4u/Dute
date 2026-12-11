@@ -5,7 +5,7 @@
  * https://drive.google.com/file/d/1JZ1s_MSFK-isP18Uzm3ud_wD5eac0brg/view
  * Neutros de superfície: docs/mockups/README.md (identidade v3).
  */
-function escapar(value: string): string {
+export function escapar(value: string): string {
   return value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
 }
 
