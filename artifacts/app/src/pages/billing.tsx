@@ -21,6 +21,9 @@ import { Button } from "@/components/ui/button";
 import { Esqueleto } from "@/components/ui/esqueleto";
 import { edicaoSalva, revisarLinha, RevisaoDosServicos, type EdicaoDeLinha } from "@/components/billing/revisao-dos-servicos";
 import { Confirmacao } from "@/components/ui/confirmacao";
+import { AjusteManual } from "@/components/billing/ajuste-manual";
+import { AJUSTE_MANUAL_LIBERADO } from "@/lib/liberacao";
+import type { AjusteManual as LinhaDeAjuste } from "@/lib/wms/ajuste-manual";
 import { FalhaDoClienteAtivo } from "@/components/layout/falha-do-cliente-ativo";
 import { FalhaNaLeitura } from "@/components/ui/erro-na-leitura";
 import { LinhaDeEstado } from "@/components/ui/linha-de-estado";
@@ -217,6 +220,7 @@ export default function Billing() {
       ? Math.max(0, Math.min(4, contagemDosMeses.lembrada("meses") ?? 4) - months.length)
       : 0;
 
+  const [ajusteAberto, setAjusteAberto] = useState(false);
   const save = useSaveBillingManual({ request: doCliente });
   const emit = useEmitBillingInvoice({ request: doCliente });
   const pay = usePayBillingInvoice({ request: doCliente });
@@ -495,6 +499,19 @@ export default function Billing() {
                     <FileText className="mr-1 size-4" aria-hidden="true" />{aberto ? "Ver prévia da fatura (PDF)" : "Ver fatura (PDF)"}
                   </Link>
                 </Button> : aberto ? <Button variant="outline" className="min-h-11" disabled>Ver prévia da fatura (PDF)</Button> : null}
+                {aberto && prepara && AJUSTE_MANUAL_LIBERADO && atual && cliente && <>
+                  <Button variant="outline" className="min-h-11" onClick={() => setAjusteAberto(true)}>Ajuste manual</Button>
+                  <AjusteManual
+                    aberto={ajusteAberto}
+                    ajustes={((data as { ajustes?: LinhaDeAjuste[] } | undefined)?.ajustes ?? [])}
+                    totalCents={Math.round(Number(data?.total ?? 0) * 100)}
+                    competencia={competencia}
+                    cliente={cliente}
+                    versao={revisao ?? undefined}
+                    aoFechar={() => setAjusteAberto(false)}
+                    aoSalvar={() => { void refetch(); }}
+                  />
+                </>}
                 {aberto && publica && <>
                   <Button disabled={!canEmit} className="min-h-11" onClick={() => revisao && canEmit && setConfirmacao({ escopo, versao: revisao })}>
                     <Send className="mr-1 size-4" aria-hidden="true" />Validar e publicar

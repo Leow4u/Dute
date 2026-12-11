@@ -23,6 +23,7 @@ import {
   AGENTE_AMBIENTES_LIBERADOS,
   COMERCIAL_AMBIENTES_LIBERADOS,
   EVENTOS_AMBIENTES_LIBERADOS,
+  AJUSTE_MANUAL_AMBIENTES_LIBERADOS,
   FINANCEIRO_AMBIENTES_LIBERADOS,
   MEMORIA_AMBIENTES_LIBERADOS,
   OMIE_AMBIENTES_LIBERADOS,
@@ -316,6 +317,14 @@ describe("o recebimento por caixa igual em todo lugar (recebimento com caixas, p
 
   it("a callable da chegada passa a liberação do ambiente ao domínio", () => {
     expect(read("functions/wms/src/index.ts")).toContain("{ boxReceivingEnabled: boxReceivingEnabled(PROJECT_ID) }");
+  });
+});
+
+describe("o ajuste manual da fatura igual em todo lugar", () => {
+  it("o app e a callable liberam só a homologação", () => {
+    const liberacao = read("functions/wms/src/domain/ajuste-manual.ts");
+    expect(tsList(liberacao, "AJUSTE_MANUAL_PROJECTS")).toEqual([...AJUSTE_MANUAL_AMBIENTES_LIBERADOS]);
+    expect([...AJUSTE_MANUAL_AMBIENTES_LIBERADOS]).toEqual(["dute-homolog"]);
   });
 });
 

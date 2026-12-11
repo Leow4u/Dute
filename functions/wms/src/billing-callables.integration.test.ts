@@ -39,6 +39,7 @@ type Linha = {
   qtde: number;
   valor_unit: number;
   total_cents: number;
+  item?: string;
   furniture_pallet_qty?: number | null;
 };
 
@@ -53,7 +54,7 @@ type Previa = {
   emission: { can_emit: boolean; available_from: string };
   custo_estoque: number;
   ad_valorem_rate: number;
-  grupos: Array<{ grupo: string; itens: Linha[] }>;
+  grupos: Array<{ grupo: string; total_cents: number; itens: Linha[] }>;
   total: number;
   total_cents: number;
   calculated_at: string | null;
@@ -1071,6 +1072,75 @@ describe("quem fatura", () => {
 
     assert.equal((await db.collection("billing_periods").get()).size, 0);
     assert.equal((await db.collection("client_invoices").get()).size, 0);
+  });
+});
+
+describe("o ajuste manual da fatura", () => {
+  const ajustar = async (adjustments: Array<{ id: string; description: string; cents: number }>, chave: string, uid = "fin") =>
+    chamar<{ ok: boolean; status: string; review_version: string; total_cents: number }>(
+      wms.saveBillingAdjustments, uid, await withVersion({ competencia: SETEMBRO, idempotency_key: chave, adjustments }, uid));
+
+  it("soma o desconto e o acréscimo no total, na prévia e na fatura emitida, e grava o evento", async () => {
+    await abrirSetembro();
+    const antes = await previa({ competencia: SETEMBRO });
+    const feito = await ajustar([
+      { id: "a1", description: "Crédito de outubro", cents: -1000 },
+      { id: "a2", description: "Reentrega do pedido 4821", cents: 250 },
+    ], "ajuste-1");
+    assert.equal(feito.total_cents, antes.total_cents - 750);
+
+    const depois = await previa({ competencia: SETEMBRO });
+    assert.equal(depois.total_cents, antes.total_cents - 750);
+    assert.notEqual(depois.review_version, antes.review_version);
+    const grupo = depois.grupos.find((g) => g.grupo === "ajustes");
+    assert.equal(grupo?.total_cents, -750);
+    assert.deepEqual(grupo?.itens.map((l) => [l.item, l.total_cents]), [["Crédito de outubro", -1000], ["Reentrega do pedido 4821", 250]]);
+    assert.deepEqual((depois as unknown as { ajustes: unknown[] }).ajustes.length, 2);
+
+    const evento = await db.collection("events").where("type", "==", "billing.adjustments_saved").get();
+    assert.equal(evento.size, 1);
+    assert.equal(evento.docs[0].get("payload.added").length, 2);
+
+    const emitida = await emitir({ competencia: SETEMBRO });
+    assert.equal(emitida.invoice.total_cents, antes.total_cents - 750);
+    const portal = await db.collection("client_invoices").doc(ID_BTG).get();
+    assert.equal(portal.get("total_cents"), antes.total_cents - 750);
+    const linhasDoPortal = (portal.get("lines") ?? []) as Array<{ item: string; total_cents: number }>;
+    assert.ok(linhasDoPortal.some((l) => l.item === "Crédito de outubro" && l.total_cents === -1000));
+  });
+
+  it("editar e remover trocam a lista inteira; a mesma chave não grava duas vezes", async () => {
+    await abrirSetembro();
+    const antes = await previa({ competencia: SETEMBRO });
+    await ajustar([{ id: "a1", description: "Crédito", cents: -500 }], "ajuste-2");
+    await ajustar([{ id: "a1", description: "Crédito corrigido", cents: -300 }], "ajuste-3");
+    assert.equal((await previa({ competencia: SETEMBRO })).total_cents, antes.total_cents - 300);
+    await ajustar([], "ajuste-4");
+    const limpo = await previa({ competencia: SETEMBRO });
+    assert.equal(limpo.total_cents, antes.total_cents);
+    assert.equal(limpo.grupos.some((g) => g.grupo === "ajustes"), false);
+    assert.equal(await contar("events", "type", "billing.adjustments_saved"), 3);
+  });
+
+  it("recusa o ajuste que deixa o total negativo, valor zero e a competência já emitida", async () => {
+    await abrirSetembro();
+    const total = (await previa({ competencia: SETEMBRO })).total_cents;
+    await recusa(ajustar([{ id: "a1", description: "Crédito enorme", cents: -(total + 1) }], "ajuste-5"), "failed-precondition", "NEGATIVE_TOTAL");
+    await assert.rejects(ajustar([{ id: "a1", description: "Nada", cents: 0 }], "ajuste-6"));
+    await recusa(ajustar([{ id: "a1", description: "Igual", cents: 1 }, { id: "a1", description: "Repetido", cents: 2 }], "ajuste-7"), "invalid-argument");
+    assert.equal(await contar("events", "type", "billing.adjustments_saved"), 0);
+
+    await emitir({ competencia: SETEMBRO });
+    await recusa(chamar(wms.saveBillingAdjustments, "fin", {
+      competencia: SETEMBRO, idempotency_key: "ajuste-8", adjustments: [{ id: "a1", description: "Tarde", cents: -100 }],
+    }), "failed-precondition", "PERIOD_NOT_OPEN");
+  });
+
+  it("só a administração e o financeiro gravam", async () => {
+    await abrirSetembro();
+    await recusa(chamar(wms.saveBillingAdjustments, "sup", {
+      competencia: SETEMBRO, idempotency_key: "ajuste-9", adjustments: [{ id: "a1", description: "Não", cents: -100 }],
+    }), "permission-denied");
   });
 });
 

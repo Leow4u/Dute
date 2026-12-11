@@ -77,6 +77,9 @@ import {
   isCompetenciaClosed,
   type BillingCalculationInput,
   type BillingManualQuantity,
+  type BillingManualAdjustment,
+  BILLING_ADJUSTMENT_LIMIT,
+  assertBillingTotalNotNegative,
   type BillingSourceEvidence,
   type BillingUsage,
   type LpuItem,
@@ -102,6 +105,7 @@ import { entradaDaPreviaDoMover, entradaDoMover, moveWarehouseBoxTransaction, pr
 import { BOX_RECOUNT_EVENT_TYPE, entradaDaRecontagem, recountWarehouseBoxTransaction } from "./domain/box-recount.js";
 import { completeCountRoundTransaction, entradaDaConclusao, entradaDoInicio, startCountRoundTransaction } from "./domain/count-rounds.js";
 import { CLIENT_NOTICE_AFTER_PUTAWAY } from "./domain/inbound-box-entry.js";
+import { adjustmentsFromStored, assertAjusteManualLiberado } from "./domain/ajuste-manual.js";
 import { loadFurnitureBillingMetrics, frozenFurnitureMetrics, furnitureInvoiceStockIds, furnitureBillingUnit, FURNITURE_SOURCES } from "./domain/furniture-billing.js";
 import {
   CLIENT_ACCESS_COLLECTION,
@@ -712,6 +716,20 @@ const BillingCompetenciaSchema = z.object({
 
 const BillingRevisionSchema = BillingCompetenciaSchema.extend({
   expected_review_version: z.string().max(128).optional(),
+});
+
+const SaveBillingAdjustmentsSchema = BillingRevisionSchema.extend({
+  idempotency_key: z.string().trim().min(1),
+  adjustments: z
+    .array(
+      z.object({
+        id: z.string().trim().min(1).max(64),
+        description: z.string().trim().min(1).max(160),
+        // Centavos com sinal: positivo cobra, negativo abate.
+        cents: z.number().int().refine((value) => value !== 0 && Math.abs(value) <= 100_000_000_00, "Informe um valor diferente de zero."),
+      }),
+    )
+    .max(BILLING_ADJUSTMENT_LIMIT),
 });
 
 const SaveBillingManualSchema = BillingRevisionSchema.extend({
@@ -3858,6 +3876,7 @@ async function loadBillingCalculation(
     priceList,
     // Old counts were pieces and can never be converted into pallet occupancy.
     manualQuantities: manualQuantities.filter((row) => !furniturePieces.has(String(row.price_list_id))),
+    manualAdjustments: adjustmentsFromStored(manualData.adjustments),
     reviewItems: (Array.isArray(manualData.review_items) ? manualData.review_items : [])
       .filter((row) => !furniturePieces.has(String(row.price_list_id))),
     excludedFurniturePieceIds: [...furniturePieces],
@@ -7558,10 +7577,12 @@ export const getBillingPreview = onCall(async (request) => {
           calculated_at: frozen.issued_at ?? period.emitido_em ?? null,
         };
       }
-      const { calculation, review } = billingReview(customerCode, await loadBillingCalculation(input.competencia, customerCode, transaction));
+      const loaded = await loadBillingCalculation(input.competencia, customerCode, transaction);
+      const { calculation, review } = billingReview(customerCode, loaded);
       return {
         ...common,
         ...review,
+        ajustes: loaded.manualAdjustments ?? [],
         custo_estoque: calculation.custo_estoque,
         ad_valorem_rate: calculation.ad_valorem_rate,
         grupos: calculation.grupos,
@@ -8285,6 +8306,131 @@ export const saveBillingManual = onCall(async (request) => {
           email: profile.email ?? null,
           role: profile.role,
         },
+        result,
+        created_at: FieldValue.serverTimestamp(),
+        completed_at: FieldValue.serverTimestamp(),
+      });
+      return result;
+    });
+  } catch (error) {
+    return billingError(error);
+  }
+});
+
+/**
+ * Ajuste manual da fatura: a lista inteira de linhas avulsas (cobrança extra,
+ * desconto ou crédito) da competência, só enquanto ela está aberta. Entra no
+ * total, na prévia, no PDF e na fatura publicada como o grupo "Ajustes"; as
+ * tarifas, o ad valorem e as outras linhas não mudam.
+ */
+export const saveBillingAdjustments = onCall(async (request) => {
+  const profile = await getProfile(request);
+  requireBillingWrite(profile);
+  assertAjusteManualLiberado(PROJECT_ID);
+  const input = SaveBillingAdjustmentsSchema.parse(request.data ?? {});
+  const customerCode = requireCustomerScope(profile, input.customer_code);
+  if (new Set(input.adjustments.map((row) => row.id)).size !== input.adjustments.length) {
+    throw new HttpsError("invalid-argument", "Há ajustes repetidos na lista.");
+  }
+  const operationId = `billing_adjustments_${stableHash({
+    actor: profile.uid,
+    customer: customerCode,
+    nonce: input.idempotency_key,
+  }).slice(0, 40)}`;
+  const operationRef = db.collection(collectionNames.operations).doc(operationId);
+  const inputHash = stableHash({
+    competencia: input.competencia,
+    adjustments: input.adjustments,
+    expected_review_version: input.expected_review_version,
+  });
+  const eventRef = db.collection(collectionNames.events).doc(`evt_${operationId}`);
+
+  try {
+    return await db.runTransaction(async (transaction) => {
+      const operationSnapshot = await transaction.get(operationRef);
+      if (operationSnapshot.exists) {
+        const operation = operationSnapshot.data() ?? {};
+        if (operation.input_hash !== inputHash) {
+          throw new HttpsError("already-exists", "A chave de idempotência já foi usada com outro conteúdo.");
+        }
+        return operation.result ?? { competencia: input.competencia, status: "aberto", ok: true };
+      }
+
+      const periodResolved = await resolveBillingDocument(db, collectionNames.periods, customerCode, input.competencia, transaction);
+      const manualResolved = await resolveBillingDocument(db, collectionNames.billingManual, customerCode, input.competencia, transaction);
+      const periodRef = periodResolved.ref;
+      const manualRef = manualResolved.ref;
+      const periodSnapshot = await transaction.get(periodRef);
+      if (periodSnapshot.exists && periodSnapshot.get("status") !== "aberto") {
+        throw new BillingDomainError("PERIOD_NOT_OPEN", `A competência ${input.competencia} não está aberta para edição.`);
+      }
+      const previous = await loadBillingCalculation(input.competencia, customerCode, transaction);
+      requireBillingRevision(input.expected_review_version, billingReview(customerCode, previous).review.review_version);
+
+      const next = billingReview(customerCode, { ...previous, manualAdjustments: input.adjustments });
+      assertBillingTotalNotNegative(next.calculation.total_cents);
+
+      if (!periodSnapshot.exists) {
+        transaction.create(periodRef, {
+          ...createOpenBillingPeriod(input.competencia, { now: new Date(), customerCode }),
+          created_by: profile.uid,
+          created_at: FieldValue.serverTimestamp(),
+          updated_at: FieldValue.serverTimestamp(),
+        });
+      } else {
+        transaction.update(periodRef, { updated_at: FieldValue.serverTimestamp() });
+      }
+      transaction.set(
+        manualRef,
+        {
+          competencia: input.competencia,
+          customer_code: customerCode,
+          adjustments: input.adjustments,
+          adjustments_updated_by: profile.uid,
+          adjustments_updated_at: FieldValue.serverTimestamp(),
+          updated_by: profile.uid,
+          updated_at: FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      );
+
+      const before = new Map((previous.manualAdjustments ?? []).map((row) => [row.id, row]));
+      const after = new Map(input.adjustments.map((row) => [row.id, row]));
+      const brief = (row: BillingManualAdjustment) => ({ id: row.id, description: row.description, cents: row.cents });
+      transaction.create(
+        eventRef,
+        billingAuditEvent(eventRef.id, {
+          type: "billing.adjustments_saved",
+          title: "Ajustes manuais da fatura salvos",
+          description: `Competência ${input.competencia}`,
+          competencia: input.competencia,
+          customerCode,
+          actor: profile,
+          payload: {
+            added: input.adjustments.filter((row) => !before.has(row.id)).map(brief),
+            changed: input.adjustments.filter((row) => {
+              const old = before.get(row.id);
+              return old && (old.cents !== row.cents || old.description !== row.description);
+            }).map(brief),
+            removed: [...before.values()].filter((row) => !after.has(row.id)).map(brief),
+            total_cents: next.calculation.total_cents,
+          },
+        }),
+      );
+      const result = {
+        competencia: input.competencia,
+        status: "aberto",
+        ok: true,
+        review_version: next.review.review_version,
+        total_cents: next.calculation.total_cents,
+      };
+      transaction.create(operationRef, {
+        id: operationId,
+        kind: "billing.adjustments",
+        target_id: input.competencia,
+        input_hash: inputHash,
+        status: "completed",
+        actor: { uid: profile.uid, email: profile.email ?? null, role: profile.role },
         result,
         created_at: FieldValue.serverTimestamp(),
         completed_at: FieldValue.serverTimestamp(),
