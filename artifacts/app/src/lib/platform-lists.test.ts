@@ -321,10 +321,10 @@ describe("o recebimento por caixa igual em todo lugar (recebimento com caixas, p
 });
 
 describe("o ajuste manual da fatura igual em todo lugar", () => {
-  it("o app e a callable liberam só a homologação", () => {
+  it("o app e a callable liberam a homologação e a produção", () => {
     const liberacao = read("functions/wms/src/domain/ajuste-manual.ts");
     expect(tsList(liberacao, "AJUSTE_MANUAL_PROJECTS")).toEqual([...AJUSTE_MANUAL_AMBIENTES_LIBERADOS]);
-    expect([...AJUSTE_MANUAL_AMBIENTES_LIBERADOS]).toEqual(["dute-homolog"]);
+    expect([...AJUSTE_MANUAL_AMBIENTES_LIBERADOS]).toEqual(["dute-homolog", "dute-prod"]);
   });
 });
 

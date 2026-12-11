@@ -7,11 +7,11 @@ import {
 
 /**
  * Liberação por ambiente do ajuste manual da fatura (linha avulsa de cobrança,
- * desconto ou crédito no Fechamento do mês). Só a homologação até o OK do
- * Leonardo para a produção. O teste platform-lists.test.ts confere o espelho
+ * desconto ou crédito no Fechamento do mês). Homologação e, com o OK do
+ * Leonardo em 11/12/2026, produção. O teste platform-lists.test.ts confere o espelho
  * desta lista no app (AJUSTE_MANUAL_AMBIENTES_LIBERADOS).
  */
-export const AJUSTE_MANUAL_PROJECTS = ["dute-homolog"];
+export const AJUSTE_MANUAL_PROJECTS = ["dute-homolog", "dute-prod"];
 
 export function ajusteManualLiberado(projectId: string | undefined): boolean {
   if (!projectId) return false;
