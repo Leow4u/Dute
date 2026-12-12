@@ -120,6 +120,9 @@ jobs:
       - name: Testes das ferramentas Python (tools/)
         working-directory: .
         run: python -m unittest discover -s tools -p "test_*.py" -v
+      - name: Testes do deploy em lotes (node --test)
+        working-directory: .
+        run: node --test tools/deploy-functions-em-lotes.test.mjs
       - name: Testes do padronizar-nomes (node --test)
         working-directory: .
         run: node --test "tools/padronizar-nomes/*.test.mjs"

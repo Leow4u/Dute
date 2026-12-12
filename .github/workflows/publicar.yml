@@ -230,40 +230,62 @@ jobs:
         continue-on-error: true
         run: gcloud services enable cloudscheduler.googleapis.com --project "${PROJECT_ID}"
 
-      # Sempre as codebases inteiras (todas as do firebase.json), nunca
-      # "firebase deploy --only functions:nome": foi deploy parcial que causou o
-      # incidente de 03/09/2026 (8 callables sem invoker, um mês sem ninguém
-      # perceber). "functions:<codebase>" seleciona a codebase toda; a conferência
-      # do invoker abaixo roda depois de todas.
+      # As codebases saem do firebase.json, uma por vez. "functions:<codebase>"
+      # publica a codebase inteira. A default (WMS) é a exceção: a codebase
+      # inteira estoura a cota de mutação por minuto da API do Cloud Functions
+      # (HTTP 429, "Per project mutation requests per minute per region"). Ela
+      # vai em lotes, com todas as functions exportadas pelo build, não um
+      # recorte escolhido à mão. O incidente de 03/09/2026 (8 callables sem
+      # invoker) foi deploy que deixou function de fora; aqui a lista é o
+      # export completo e a conferência do invoker abaixo roda depois de todas.
       #
-      # Uma codebase por vez, com pausa, e não tudo numa tacada: mexer em
-      # functions/wms atualiza as ~130 functions dele, e junto com as outras
-      # codebases a publicação de produção de 09/12/2026 chegou a 207 e bateu na
-      # cota de gravações da API do Cloud Functions ("Quota Exceeded", 29
-      # functions sem atualizar; a de 12/11/2026 tinha batido igual). Cada
-      # codebase repete até 3 vezes (o que já subiu é pulado como "sem mudança").
-      # A lista sai do firebase.json: codebase nova entra sozinha.
-      # Timeout de descoberta já subido de cara: na máquina do Leonardo precisou
-      # de 60-180s dependendo do dia (ver docs/deploy-functions-manual.md); o
-      # runner do CI é uma máquina desconhecida, sem alguém olhando pra tentar de
-      # novo com um valor maior. firebase.json fica na raiz do repo, de onde o
-      # firebase deploy precisa rodar, igual no roteiro manual.
+      # Sem --force. Function que existe no projeto e saiu do código não entra
+      # no --only, então a CLI não a apaga (no modo não interativo, se o plano
+      # pedisse exclusão, o deploy abortaria em vez de apagar). Apagar continua
+      # sendo `firebase functions:delete`, à mão.
+      #
+      # A default vai por último: cada function sobe uma instância de 1 vCPU
+      # para o teste de saúde, e as ociosas dela comem a cota de CPU do Cloud
+      # Run da região quando as outras codebases entram depois. As outras
+      # codebases repetem até 3 vezes (o que já subiu é pulado como "sem
+      # mudança"). Timeout de descoberta já subido de cara: na máquina do
+      # Leonardo precisou de 60-180s dependendo do dia (ver
+      # docs/deploy-functions-manual.md). firebase.json fica na raiz do repo.
+      #
+      # Este workflow é o da homologação e o da produção (ci.yml,
+      # publicar-producao). O lote da default vale para os dois.
       - name: Publicar as functions, uma codebase por vez
         env:
           FUNCTIONS_DISCOVERY_TIMEOUT: "180"
           PAUSA_ENTRE_CODEBASES: "120"
           PAUSA_ENTRE_TENTATIVAS: "180"
+          TAMANHO_DO_LOTE: "25"
+          PAUSA_ENTRE_LOTES: "80"
+          PAUSA_RETRY_COTA: "90"
+          TENTATIVAS_DO_LOTE: "3"
         run: |
           set -u
-          # A default (WMS, ~200 funções) vai por último: cada função sobe uma instância de
-          # 1 vCPU para o teste de saúde, e as ociosas dela comem a cota de CPU do Cloud Run
-          # da região quando as outras codebases entram depois.
           codebases=$(node -e "const c = require('./firebase.json').functions.map((f) => f.codebase); console.log([...c.filter((x) => x !== 'default'), ...c.filter((x) => x === 'default')].join(' '))")
           echo "Codebases: ${codebases}"
           primeira=1
           for codebase in ${codebases}; do
             if [ "${primeira}" = "0" ]; then sleep "${PAUSA_ENTRE_CODEBASES}"; fi
             primeira=0
+            if [ "${codebase}" = "default" ]; then
+              echo "::group::default, em lotes"
+              node tools/deploy-functions-em-lotes.mjs \
+                --codebase default \
+                --projeto "${PROJECT_ID}" \
+                --compilar functions/wms \
+                --entrada functions/wms/lib/index.js
+              status=$?
+              echo "::endgroup::"
+              if [ "${status}" != "0" ]; then
+                echo "::error::A codebase default não publicou."
+                exit 1
+              fi
+              continue
+            fi
             ok=0
             for tentativa in 1 2 3; do
               echo "::group::${codebase}, tentativa ${tentativa}"

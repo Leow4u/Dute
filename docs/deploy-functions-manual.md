@@ -365,12 +365,57 @@ no Console: IAM e administrador, Cotas, "Cloud Functions API").
 
 O job `Cloud Functions` agora publica **uma codebase por vez**
 (`firebase deploy --only functions:<codebase>`, a lista sai do `firebase.json`),
-com 45 s de pausa entre elas e até 3 tentativas por codebase (90 s entre as
-tentativas; o que já subiu é pulado como "sem mudança"). Continua sendo a
-codebase inteira, nunca função solta, e a conferência do invoker roda depois
-de todas. Se mesmo assim uma codebase não publicar, o job falha com o nome
-dela; "Re-run failed jobs" retoma sem refazer o que já subiu. O aumento da
-cota no Console é gratuito e é a correção da causa.
+com pausa entre elas e até 3 tentativas por codebase (o que já subiu é pulado
+como "sem mudança"). A conferência do invoker roda depois de todas. Se mesmo
+assim uma codebase não publicar, o job falha com o nome dela; "Re-run failed
+jobs" retoma sem refazer o que já subiu. A default deixou de caber inteira na
+cota; o passo seguinte parte ela em lotes.
+
+## 12/12/2026 — lotes na codebase default
+
+Na homologação, as execuções 48983240378 e 48842629783 publicaram comercial,
+operação, financeiro, núcleo, RH e Zap, e a codebase `default` (WMS,
+`functions/wms`) falhou sempre com HTTP 429: "Quota exceeded for quota metric
+'Per project mutation requests per minute per region'" em
+`cloudfunctions.googleapis.com`. O pedido de aumento da cota foi negado.
+
+O job continua uma codebase por vez, com a default por último. As outras
+codebases seguem inteiras (`firebase deploy --only functions:<codebase>`, 3
+tentativas, 120 s entre codebases e 180 s entre tentativas). A default é
+publicada por `tools/deploy-functions-em-lotes.mjs`:
+
+- A lista sai dos exports do build compilado (`functions/wms/lib/index.js`),
+  no mesmo critério do SDK: função com `__endpoint`, grupo aninhado inclusive.
+  O id publicado usa hífen (`grupo-nome`); o filtro usa ponto (`grupo.nome`).
+  Não usa `firebase functions:list`, para function nova no código entrar.
+- Lotes de `TAMANHO_DO_LOTE` (25), pausa de `PAUSA_ENTRE_LOTES` (80 s) entre
+  eles. O comando é `firebase deploy --only functions:default:a,functions:default:b,...
+  --project <projeto> --non-interactive`. Nunca `--force`.
+- Se o lote falha com 429 ou "Quota exceeded", espera `PAUSA_RETRY_COTA`
+  vezes o número da tentativa (90 s, depois 180 s, depois 270 s) e tenta de
+  novo só as functions que o log não marcou como concluídas. Se o log não
+  nomeia ninguém, repete o lote inteiro. No máximo `TENTATIVAS_DO_LOTE` (3).
+  Se ainda sobrar function, o job falha e não segue para o lote seguinte; o
+  que não chegou a começar entra na lista do erro.
+- Function que existe no projeto e saiu do código não entra na lista. O
+  deploy da codebase inteira, sem `--force` e em modo não interativo, aborta
+  em vez de apagar quando o plano pede exclusão. No lote, essa function fica
+  fora do `--only`: a CLI não a coloca no plano e não a apaga. Ela continua
+  publicada até alguém apagar à mão com `firebase functions:delete`.
+- Cada lote chamaria o predeploy, que recompilaria o WMS. Com
+  `DUTE_WMS_JA_COMPILADO=1` e `lib/index.js` já gerado por este script, o
+  predeploy da default não repete o tsc. Sem a variável, o predeploy compila
+  como antes. As outras codebases não usam esse atalho.
+
+A conferência do invoker (`tools/check_functions_invoker.ps1`) continua depois
+de todas as codebases. "Re-run failed jobs" retoma o que já subiu como "sem
+mudança".
+
+O `ci.yml` (`publicar-producao`) e o `homologacao.yml` chamam este mesmo
+`publicar.yml`. A próxima publicação de produção, no disparo manual com
+`publicar_producao`, usa os lotes na default. Não muda a conta de deploy, o
+IAM, os segredos nem as outras codebases. A publicação fica mais longa pela
+pausa entre os lotes.
 
 ## Deploy automático pelo GitHub Actions
 
@@ -384,10 +429,12 @@ rodando (ver "Ordem e fila" em `docs/deploy-manual.md`). Roda na homologação
 (`dute-homolog`) quando o CI do push na `main` fica verde, pelo
 `.github/workflows/homologacao.yml`,
 e na produção (`dute-prod`) só por disparo
-manual com `publicar_producao` marcado. Ele sempre publica o lote inteiro
-(`firebase deploy --only functions`, nunca `--only functions:nome`) e termina
-rodando `tools/check_functions_invoker.ps1 -ProjectId <projeto>` contra o projeto
-que acabou de publicar.
+manual com `publicar_producao` marcado. As codebases que não são a
+default publicam inteiras (`firebase deploy --only functions:<codebase>`). A
+default publica em lotes de functions nomeadas, porque a codebase inteira
+estoura a cota de mutação (seção acima). O comando não usa `--force`. O job
+termina rodando `tools/check_functions_invoker.ps1 -ProjectId <projeto>` contra
+o projeto que acabou de publicar.
 
 **Ele não autocorrige.** Se alguma callable ficar sem `allUsers`/
 `roles/run.invoker`, ou não publicar, o job termina vermelho e mostra o comando

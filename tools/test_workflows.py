@@ -190,7 +190,7 @@ class NoindexHomologTest(unittest.TestCase):
 
 
 class PublicacaoDasFunctionsTest(unittest.TestCase):
-    """Uma codebase por vez: o lote único bateu na cota da API do Cloud Functions."""
+    """Uma codebase por vez. A default vai em lotes: a codebase inteira estoura a cota de mutação."""
 
     def test_publica_uma_codebase_por_vez_com_a_lista_do_firebase_json(self) -> None:
         workflow = (WORKFLOWS / "publicar.yml").read_text(encoding="utf-8")
@@ -204,6 +204,31 @@ class PublicacaoDasFunctionsTest(unittest.TestCase):
         self.assertLess(
             workflow.index('--only "functions:${codebase}"'),
             workflow.index("check_functions_invoker.ps1"),
+        )
+
+    def test_a_default_sai_em_lotes_e_as_outras_codebases_inteiras(self) -> None:
+        workflow = (WORKFLOWS / "publicar.yml").read_text(encoding="utf-8")
+        self.assertIn('if [ "${codebase}" = "default" ]; then', workflow)
+        self.assertIn("tools/deploy-functions-em-lotes.mjs", workflow)
+        self.assertIn("--codebase default", workflow)
+        self.assertIn("--compilar functions/wms", workflow)
+        self.assertIn("--entrada functions/wms/lib/index.js", workflow)
+        self.assertIn('TAMANHO_DO_LOTE: "25"', workflow)
+        self.assertIn('PAUSA_ENTRE_LOTES: "80"', workflow)
+        self.assertIn('PAUSA_RETRY_COTA: "90"', workflow)
+        self.assertIn('TENTATIVAS_DO_LOTE: "3"', workflow)
+        self.assertLess(workflow.index("deploy-functions-em-lotes.mjs"), workflow.index("check_functions_invoker.ps1"))
+        deploys = [
+            linha
+            for linha in workflow.splitlines()
+            if "firebase deploy" in linha and not linha.lstrip().startswith("#")
+        ]
+        self.assertTrue(deploys)
+        self.assertTrue(all("--force" not in linha for linha in deploys))
+        # A conta do job de functions não muda.
+        self.assertIn(
+            "GCP_SERVICE_ACCOUNT: github-actions-functions@${{ inputs.project_id }}.iam.gserviceaccount.com",
+            workflow,
         )
 
 

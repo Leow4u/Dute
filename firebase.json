@@ -4,7 +4,7 @@
       "source": "functions/wms",
       "codebase": "default",
       "runtime": "nodejs22",
-      "predeploy": ["npm --prefix \"$RESOURCE_DIR\" run build"]
+      "predeploy": ["node \"$RESOURCE_DIR/../../tools/deploy-functions-em-lotes.mjs\" --predeploy \"$RESOURCE_DIR\""]
     },
     {
       "source": "functions/comercial",
