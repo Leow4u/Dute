@@ -16,6 +16,7 @@ import {
   type EmailDoAviso,
 } from "./avisos.js";
 import { emailDeEstoquePendente } from "./aviso-estoque-pendente.js";
+import { itensComMiniatura, urlsDeFotoDoEvento } from "./miniatura-do-estoque.js";
 import { modeloDeEstoque, modeloDeOs, origemDoAvisoDaOs, origemDoAvisoDeEstoque, restringirDestinatariosDeEstoque } from "./avisos-estoque.js";
 import { EVENTS_COLLECTION } from "./events.js";
 import { acessoDoCliente, type OperacaoProfile } from "./profile.js";
@@ -107,6 +108,7 @@ export async function gerarAvisos(
   db: Firestore,
   origem: string,
   agora: () => Date = () => new Date(),
+  miniatura?: (url: string, cliente: string) => Promise<string>,
 ): Promise<Pick<ResultadoDosAvisos, "iniciou" | "eventos" | "avisos" | "emails">> {
   const instante = agora();
   const cursor = await lerCursor(db, instante);
@@ -127,11 +129,23 @@ export async function gerarAvisos(
     const evento = eventoLido(snapshot.id, snapshot.data());
     const modelo = modeloDoEvento(evento);
     const alvo = modelo ? documentoDoModelo(modelo, evento) : null;
-    if (!modelo || !alvo || !evento.customer_code) continue;
-    const acesso = await cliente.acesso(evento.customer_code);
+    const codigoDoCliente = evento.customer_code;
+    if (!modelo || !alvo || !codigoDoCliente) continue;
+    const acesso = await cliente.acesso(codigoDoCliente);
     // O cliente arquivado ou "Sem portal" não recebe aviso, nem no sino nem por e-mail (pergunta 71).
     if (!acesso.portalAtivo || !clienteRecebeOModelo(modelo, acesso.modulos)) continue;
-    const contatos = await cliente.contatos(evento.customer_code);
+    const contatos = await cliente.contatos(codigoDoCliente);
+    // Fora da transação: ler e gravar a miniatura no Storage não pode ficar no meio dela.
+    const miniaturas = new Map<string, string>();
+    if (modelo === "estoque_disponivel" && miniatura) {
+      await Promise.all(urlsDeFotoDoEvento(evento.payload).map(async (url) => {
+        try {
+          miniaturas.set(url, await miniatura(url, codigoDoCliente));
+        } catch {
+          miniaturas.set(url, "");
+        }
+      }));
+    }
     const criou = await db.runTransaction(async (transaction) => {
       const avisoRef = db.collection(CLIENT_NOTIFICATIONS_COLLECTION).doc(idDoAviso(evento.id));
       const [existente, documento] = await Promise.all([
@@ -158,7 +172,10 @@ export async function gerarAvisos(
         escopo = { stock_id: id };
         destinatarios = await restringirDestinatariosDeEstoque(transaction, db, aviso.customer_code, id, destinatarios);
       }
-      const email = emailDoAviso(aviso, destinatarios, origem);
+      const paraOEmail = aviso.modelo === "estoque_disponivel"
+        ? { ...aviso, itens: itensComMiniatura(aviso.itens, miniaturas) }
+        : aviso;
+      const email = emailDoAviso(paraOEmail, destinatarios, origem);
       transaction.create(avisoRef, {
         id: avisoRef.id,
         ...aviso,
@@ -288,9 +305,16 @@ export function relatoDosDesistidos(desistidos: ResultadoDosAvisos["desistidos"]
 
 export async function runNotificationsFor(
   db: Firestore,
-  opcoes: { origem: string; remetente: string; enviar: EnviarEmail; agora?: () => Date },
+  opcoes: {
+    origem: string;
+    remetente: string;
+    enviar: EnviarEmail;
+    agora?: () => Date;
+    /** Sem isto, o e-mail de estoque sai no quadrado cinza: a URL crua não entra no HTML. */
+    miniatura?: (url: string, cliente: string) => Promise<string>;
+  },
 ): Promise<ResultadoDosAvisos> {
-  const gerados = await gerarAvisos(db, opcoes.origem, opcoes.agora);
+  const gerados = await gerarAvisos(db, opcoes.origem, opcoes.agora, opcoes.miniatura);
   const envio = await enviarFila(db, opcoes.enviar, opcoes.remetente, opcoes.origem);
   return { ...gerados, ...envio };
 }

@@ -137,10 +137,9 @@ function miniatura(foto: string): string {
   if (!foto) {
     return `<table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr><td width="48" height="48" bgcolor="#f5f5f3" style="width:48px;height:48px;background-color:#f5f5f3;border-radius:10px;font-size:48px;line-height:48px;">&nbsp;</td></tr></table>`;
   }
-  // Sem object-fit: o Gmail e o Outlook para Windows esticam a foto. Largura
-  // fixa e altura automática, no quadrado cinza de 48px. O código e o nome
-  // estão ao lado: a foto não repete o texto para o leitor de tela.
-  return `<table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr><td width="48" height="48" bgcolor="#f5f5f3" align="center" valign="middle" style="width:48px;height:48px;background-color:#f5f5f3;border-radius:10px;line-height:0;font-size:0;"><img src="${escapar(foto)}" width="48" alt="" style="display:block;width:48px;max-width:48px;height:auto;border:0;"></td></tr></table>`;
+  // A URL já é uma miniatura 96×96. 48×48 nos dois lados, sem object-fit.
+  // O código e o nome estão ao lado: a foto não repete o texto para o leitor de tela.
+  return `<table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr><td width="48" height="48" bgcolor="#f5f5f3" style="width:48px;height:48px;background-color:#f5f5f3;border-radius:10px;line-height:0;font-size:0;"><img src="${escapar(foto)}" width="48" height="48" alt="" style="display:block;width:48px;height:48px;border:0;"></td></tr></table>`;
 }
 
 function contextoHtml(dados: DadosDoEmailDeEstoque): string {

@@ -273,7 +273,8 @@ describe("o e-mail HTML de produtos disponíveis", () => {
     assert.deepEqual(aviso.itens?.[1]?.atributos, []);
     const html = emailDoAviso(aviso, ["contato@example.com"], "https://app.dutelog.com.br")!.html ?? "";
     assert.match(html, /src="https:\/\/firebasestorage\.googleapis\.com\/v0\/b\/demo-dute-operations\/o\/product-photos%2FDEMO-BTG%2Fpolo-p\.jpg\?alt=media&amp;token=demo"/);
-    assert.match(html, /width:48px;max-width:48px;height:auto;/);
+    assert.match(html, /width="48" height="48"/);
+    assert.match(html, /width:48px;height:48px;/);
     assert.doesNotMatch(html, /object-fit/);
     assert.match(html, /font-family:'Courier New',Courier,monospace;[^"]*word-break:break-all;overflow-wrap:anywhere;/);
     assert.match(html, /POLO &middot; Preto &middot; P/);
