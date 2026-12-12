@@ -142,15 +142,36 @@ function comCadastro(
   return completarItemDoAviso(storedArrivalItem(line, quantity), cadastros?.get(text(line.sku_code)));
 }
 
-/** O id do documento em `skus`, o mesmo de `safeDocId` da operação. */
+/** O id do documento em `skus`, o mesmo de `safeDocId` da operação. É global: o código, sem o cliente. */
 export function idDoDocumentoDoSku(sku: string): string {
   return sku.replace(/[^\w.-]/g, "_").slice(0, 900);
 }
 
 /**
- * Lê o cadastro de cada SKU antes da primeira escrita da transação. O
- * documento pelo código; se o id for outro, a consulta por `sku_code` e
- * `cod_btg`.
+ * O cadastro deste cliente. O documento no id do código só vale se for dele:
+ * outro cliente pode ocupar esse id. As listas já vêm das consultas filtradas
+ * por `customer_code`; a primeira que for deste cliente ganha, `sku_code`
+ * antes de `cod_btg`.
+ */
+export function escolherRegistroDoCadastro(
+  cliente: string,
+  direto: Record<string, unknown> | undefined,
+  porCodigo: readonly (Record<string, unknown> | undefined)[],
+  porBtg: readonly (Record<string, unknown> | undefined)[],
+): Record<string, unknown> | undefined {
+  if (cadastroDoAviso(direto, cliente)) return direto;
+  for (const registro of [...porCodigo, ...porBtg]) {
+    if (cadastroDoAviso(registro, cliente)) return registro;
+  }
+  return undefined;
+}
+
+/**
+ * Lê o cadastro de cada SKU antes da primeira escrita da transação.
+ * O id do documento é o código, compartilhado entre clientes. Se esse
+ * documento for de outro, as consultas por `sku_code` e `cod_btg` filtram
+ * `customer_code`, para o `limit(1)` não devolver o cartão alheio e esconder
+ * o deste cliente.
  */
 export async function lerCadastrosDoAviso(
   transaction: Transaction,
@@ -160,14 +181,20 @@ export async function lerCadastrosDoAviso(
 ): Promise<Map<string, CadastroDoAviso>> {
   const unicos = [...new Set(skus.map((sku) => text(sku)).filter(Boolean))];
   const colecao = db.collection("skus");
+  const doCliente = (sku: string, campo: "sku_code" | "cod_btg") =>
+    transaction.get(colecao.where("customer_code", "==", cliente).where(campo, "==", sku).limit(1));
   const registros = await Promise.all(unicos.map(async (sku) => {
-    const direto = await transaction.get(colecao.doc(idDoDocumentoDoSku(sku)));
-    if (direto.exists) return direto.data();
-    const porCodigo = await transaction.get(colecao.where("sku_code", "==", sku).limit(1));
-    const achado = porCodigo.docs[0]?.data();
-    if (achado) return achado;
-    const porBtg = await transaction.get(colecao.where("cod_btg", "==", sku).limit(1));
-    return porBtg.docs[0]?.data();
+    const [direto, porCodigo, porBtg] = await Promise.all([
+      transaction.get(colecao.doc(idDoDocumentoDoSku(sku))),
+      doCliente(sku, "sku_code"),
+      doCliente(sku, "cod_btg"),
+    ]);
+    return escolherRegistroDoCadastro(
+      cliente,
+      direto.exists ? direto.data() : undefined,
+      porCodigo.docs.map((doc) => doc.data()),
+      porBtg.docs.map((doc) => doc.data()),
+    );
   }));
   const mapa = new Map<string, CadastroDoAviso>();
   unicos.forEach((sku, indice) => {

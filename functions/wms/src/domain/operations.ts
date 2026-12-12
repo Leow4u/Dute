@@ -8811,6 +8811,7 @@ export async function advanceWarehouseTaskTransaction(
             readRows(transaction, db.collection(collections.putawayTasks).where("receipt_id", "==", receiptId)),
           ]);
           const linhasDaChegada = lines.map((line) => ({ ...line.data, id: line.id }));
+          // Ainda na leitura: a primeira escrita desta guarda é o saldo, logo abaixo.
           const cadastros = await lerCadastrosDoAviso(
             transaction,
             db,

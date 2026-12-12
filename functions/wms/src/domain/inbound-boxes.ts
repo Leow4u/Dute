@@ -1519,6 +1519,7 @@ export async function storeInboundBox(db: Firestore, raw: unknown, actor: Operat
     }
 
     // A última guarda da chegada fecha a chegada e avisa (decisão 20).
+    // O cadastro do SKU é lido aqui, com as outras leituras, antes da primeira escrita.
     const boxCount = Number(receipt.box_count) || 0;
     const storedAfter = (Number(receipt.boxes_stored) || 0) + 1;
     const lastPutaway = boxCount > 0 && storedAfter >= boxCount;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { cadastroDoAviso, itensDaChegadaPorCaixa, lineArrivalStored, type ArrivalLine } from "./arrival-stored.js";
+import { cadastroDoAviso, escolherRegistroDoCadastro, itensDaChegadaPorCaixa, lineArrivalStored, type ArrivalLine } from "./arrival-stored.js";
 
 const RECEIPT = { customer_code: "Cliente", status: "received", conference_mode: "per_line", receipt_number: "AVL-0012", invoice_number: "NF-22" };
 const LINE: ArrivalLine = { id: "linha-1", customer_code: "Cliente", sku_code: "CLI-1", client_item_code: "POLO", product_name: "Camiseta", size: "M", received_qty: 4, location_id: "RECEBIMENTO", line_number: 1, unit_cost: 90, box_code: "CX-000001" };
@@ -201,6 +201,32 @@ describe("a chegada por linha disponível para o cliente", () => {
     assert.equal(item?.category, undefined);
     assert.equal(item?.color, undefined);
     assert.equal(item?.size, undefined);
+  });
+
+  it("documento direto de outro cliente e o cadastro certo achado pela busca", () => {
+    const doOutro = "https://storage.googleapis.com/demo-dute-operations/product-photos/outro.jpg";
+    const doDemo = "https://firebasestorage.googleapis.com/v0/b/demo-dute-operations/o/product-photos%2FDEMO-BTG%2Fpolo.jpg?alt=media&token=demo";
+    const outro = {
+      customer_code: "OUTRO",
+      sku_code: "DEMO-000001",
+      cod_btg: "DEMO-000001",
+      primary_photo_url: doOutro,
+      category: "OUTRO",
+    };
+    const demo = {
+      customer_code: "DEMO-BTG",
+      sku_code: "DEMO-000001",
+      cod_btg: "DEMO-000001",
+      primary_photo_url: doDemo,
+      categoria: "POLO",
+      cor: "Preto",
+      tamanho: "P",
+    };
+    const escolhido = escolherRegistroDoCadastro("DEMO-BTG", outro, [demo], [outro]);
+    assert.equal(escolhido, demo);
+    assert.equal(cadastroDoAviso(escolhido, "DEMO-BTG")?.photo_url, doDemo);
+    assert.equal(escolherRegistroDoCadastro("DEMO-BTG", undefined, [], [demo]), demo);
+    assert.equal(escolherRegistroDoCadastro("DEMO-BTG", demo, [outro], []), demo);
   });
 
   it("o cadastro de outro cliente e o caminho gs:// não viram foto do aviso", () => {

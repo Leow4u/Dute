@@ -1240,6 +1240,59 @@ describe("a etiqueta impressa (recebimento com caixas, parte 6, decisão 29)", (
   });
 });
 
+describe("a última guarda da caixa e o aviso de estoque", () => {
+  it("completa a foto e os atributos com o cadastro do SKU", async () => {
+    const foto = "https://firebasestorage.googleapis.com/v0/b/demo-dute-operations/o/product-photos%2FDEMO-BTG%2Fpolo-p.jpg?alt=media&token=demo";
+    await db.collection("skus").doc("UNI-000001").update({
+      primary_photo_url: foto, categoria: "POLO", cor: "Preto", tamanho: "P",
+    });
+    const created = (await createInboundReceiptTransaction(db, {
+      customer_code: ALFA,
+      supplier: "Confecções Alfa",
+      invoice_number: "DEMO-002",
+      idempotency_key: key("demo-foto"),
+      conference_mode: "per_box",
+      items: (["XG", "GG"] as const).map((size, index) => ({
+        line_number: index + 1,
+        sku_code: `UNI-00000${index + 1}`,
+        client_item_code: `UNI.POLO.${size}`,
+        product_name: "Polo Masculino Piquet Preto",
+        product_registration: "existing" as const,
+        quantity: size === "XG" ? 2 : 1,
+        location_id: "RECEBIMENTO",
+      })),
+    }, operacao, { boxReceivingEnabled: true })) as Row;
+    const linhas = (await db.collection("inbound_items").where("receipt_id", "==", created.receipt_id).get()).docs
+      .sort((left, right) => Number(left.get("line_number")) - Number(right.get("line_number")));
+    const r: Receipt = {
+      id: String(created.receipt_id),
+      number: String(created.receipt_number),
+      customer: ALFA,
+      items: { XG: linhas[0]!.id, GG: linhas[1]!.id },
+    };
+    assert.equal(linhas[0]!.get("photo_urls"), undefined);
+    assert.equal(linhas[0]!.get("size"), undefined);
+    assert.equal(linhas[0]!.get("category"), undefined);
+    const code = await reservedBox(r, [["XG", 2], ["GG", 1]], "A-01");
+    await complete(r, { note: "Conferência DEMO sem diferença." });
+    const guardada = await store(r, code, "A-01");
+    assert.equal(guardada.putaway_status, "completed");
+    const [evento] = await events("inventory.arrival_stored");
+    const itens = evento!.payload.items as Row[];
+    const poloP = itens.find((item) => item.sku_code === "UNI-000001");
+    const poloM = itens.find((item) => item.sku_code === "UNI-000002");
+    assert.equal(poloP?.photo_url, foto);
+    assert.equal(poloP?.category, "POLO");
+    assert.equal(poloP?.color, "Preto");
+    assert.equal(poloP?.size, "P");
+    assert.equal(poloP?.quantity, 2);
+    assert.equal(poloM?.photo_url, undefined);
+    assert.equal(poloM?.size, undefined);
+    assert.equal(poloM?.category, undefined);
+    assert.equal(poloM?.quantity, 1);
+  });
+});
+
 describe("leitor de volumes e peças na doca", () => {
   it("registra primeiro o romaneio e incrementa uma peça por acionamento, mesmo com dois leitores e nova tentativa", async () => {
     const r = await receipt();

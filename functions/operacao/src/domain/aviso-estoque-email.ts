@@ -137,8 +137,10 @@ function miniatura(foto: string): string {
   if (!foto) {
     return `<table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr><td width="48" height="48" bgcolor="#f5f5f3" style="width:48px;height:48px;background-color:#f5f5f3;border-radius:10px;font-size:48px;line-height:48px;">&nbsp;</td></tr></table>`;
   }
-  // O código e o nome estão na mesma linha: a foto não repete o texto para o leitor de tela.
-  return `<img src="${escapar(foto)}" width="48" height="48" alt="" style="display:block;width:48px;height:48px;border:0;border-radius:10px;background-color:#f5f5f3;object-fit:cover;">`;
+  // Sem object-fit: o Gmail e o Outlook para Windows esticam a foto. Largura
+  // fixa e altura automática, no quadrado cinza de 48px. O código e o nome
+  // estão ao lado: a foto não repete o texto para o leitor de tela.
+  return `<table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr><td width="48" height="48" bgcolor="#f5f5f3" align="center" valign="middle" style="width:48px;height:48px;background-color:#f5f5f3;border-radius:10px;line-height:0;font-size:0;"><img src="${escapar(foto)}" width="48" alt="" style="display:block;width:48px;max-width:48px;height:auto;border:0;"></td></tr></table>`;
 }
 
 function contextoHtml(dados: DadosDoEmailDeEstoque): string {
@@ -217,7 +219,7 @@ function linhaDoItem(item: ItemDoEmailDeEstoque, ultimo: boolean, nota?: string)
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr>
 <td width="48" valign="top" style="width:48px;padding-right:14px;">${miniatura(foto)}</td>
 <td valign="top">
-<p style="margin:0 0 3px;font-family:'Courier New',Courier,monospace;font-size:14px;line-height:20px;font-weight:bold;color:#161616;">${escapar(item.codigo)}</p>
+<p style="margin:0 0 3px;font-family:'Courier New',Courier,monospace;font-size:14px;line-height:20px;font-weight:bold;color:#161616;word-break:break-all;overflow-wrap:anywhere;">${escapar(item.codigo)}</p>
 ${linhaDoNome(item)}
 ${pilula(selo.texto, selo.tom)}
 ${justificativaHtml(nota, "6px 0 0")}
