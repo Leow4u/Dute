@@ -1,4 +1,4 @@
-import { complementoDaChegada, itensDaChegadaPorCaixa } from "./arrival-stored.js";
+import { complementoDaChegada, itensDaChegadaPorCaixa, lerCadastrosDoAviso, type CadastroDoAviso } from "./arrival-stored.js";
 import { normalizeBarcode, scanCodeCandidates } from "./catalog-codes.js";
 import { stockIdOf } from "./customer-stocks.js";
 import { assertLegacyStockWritable } from "./furniture-legacy.js";
@@ -1519,14 +1519,22 @@ export async function storeInboundBox(db: Firestore, raw: unknown, actor: Operat
     }
 
     // A última guarda da chegada fecha a chegada e avisa (decisão 20).
+    // O cadastro do SKU é lido aqui, com as outras leituras, antes da primeira escrita.
     const boxCount = Number(receipt.box_count) || 0;
     const storedAfter = (Number(receipt.boxes_stored) || 0) + 1;
     const lastPutaway = boxCount > 0 && storedAfter >= boxCount;
     let inboundItems: Row[] = [];
     let request: DocumentSnapshot | undefined;
+    let cadastrosDoAviso = new Map<string, CadastroDoAviso>();
     if (lastPutaway) {
       inboundItems = (await transaction.get(db.collection(INBOUND_ITEMS_COLLECTION).where("receipt_id", "==", input.receipt_id))).docs
         .map((document) => document.data() ?? {});
+      cadastrosDoAviso = await lerCadastrosDoAviso(
+        transaction,
+        db,
+        owner,
+        inboundItems.map((item) => text(item.sku_code)),
+      );
       const requestId = text(receipt.customer_request_id);
       if (requestId) request = await transaction.get(db.collection(CUSTOMER_REQUESTS_COLLECTION).doc(requestId));
     }
@@ -1691,7 +1699,7 @@ export async function storeInboundBox(db: Firestore, raw: unknown, actor: Operat
 
     if (lastPutaway) {
       // O que chegou, sem valor, caixa nem posição: o aviso de produto novo (parte 8) parte daqui.
-      const items = itensDaChegadaPorCaixa(inboundItems);
+      const items = itensDaChegadaPorCaixa(inboundItems, cadastrosDoAviso);
       const disponiveis = items.filter((item) => item.quantity > 0);
       events.push(
         boxEvent(transaction, db, opRef.id, "arrival_stored", {

@@ -33,7 +33,8 @@ export type DadosDoEmailDeEstoque = {
 
 const FOTO_HTTPS = /^https:\/\/[^\s"'<>]{1,2000}$/i;
 const ORIGEM_HTTPS = /^https:\/\/[^\s"'<>]+$/i;
-const MOSTRADOS = 10;
+/** Quantos itens o e-mail lista. O que passar disso vira "E mais N produtos". */
+export const ITENS_MOSTRADOS_NO_EMAIL = 10;
 
 function formatar(valor: number): string {
   return valor.toLocaleString("pt-BR", { maximumSignificantDigits: 15 });
@@ -137,8 +138,9 @@ function miniatura(foto: string): string {
   if (!foto) {
     return `<table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr><td width="48" height="48" bgcolor="#f5f5f3" style="width:48px;height:48px;background-color:#f5f5f3;border-radius:10px;font-size:48px;line-height:48px;">&nbsp;</td></tr></table>`;
   }
-  // O código e o nome estão na mesma linha: a foto não repete o texto para o leitor de tela.
-  return `<img src="${escapar(foto)}" width="48" height="48" alt="" style="display:block;width:48px;height:48px;border:0;border-radius:10px;background-color:#f5f5f3;object-fit:cover;">`;
+  // A URL já é uma miniatura 96×96. 48×48 nos dois lados, sem object-fit.
+  // O código e o nome estão ao lado: a foto não repete o texto para o leitor de tela.
+  return `<table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr><td width="48" height="48" bgcolor="#f5f5f3" style="width:48px;height:48px;background-color:#f5f5f3;border-radius:10px;line-height:0;font-size:0;"><img src="${escapar(foto)}" width="48" height="48" alt="" style="display:block;width:48px;height:48px;border:0;border-radius:10px;"></td></tr></table>`;
 }
 
 function contextoHtml(dados: DadosDoEmailDeEstoque): string {
@@ -217,7 +219,7 @@ function linhaDoItem(item: ItemDoEmailDeEstoque, ultimo: boolean, nota?: string)
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr>
 <td width="48" valign="top" style="width:48px;padding-right:14px;">${miniatura(foto)}</td>
 <td valign="top">
-<p style="margin:0 0 3px;font-family:'Courier New',Courier,monospace;font-size:14px;line-height:20px;font-weight:bold;color:#161616;">${escapar(item.codigo)}</p>
+<p style="margin:0 0 3px;font-family:'Courier New',Courier,monospace;font-size:14px;line-height:20px;font-weight:bold;color:#161616;word-break:break-all;overflow-wrap:anywhere;">${escapar(item.codigo)}</p>
 ${linhaDoNome(item)}
 ${pilula(selo.texto, selo.tom)}
 ${justificativaHtml(nota, "6px 0 0")}
@@ -233,7 +235,7 @@ export function avisoEstoqueHtml(dados: DadosDoEmailDeEstoque, endereco: string)
   const logo = origem ? escapar(`${origem}/dutelog-logo.png`) : "";
   const { preheader } = textoDoEstoque(dados);
   const notas = justificativasDoEmail(dados.itens, dados.nota);
-  const visiveis = dados.itens.slice(0, MOSTRADOS);
+  const visiveis = dados.itens.slice(0, ITENS_MOSTRADOS_NO_EMAIL);
   const restantes = dados.itens.length - visiveis.length;
   const mais = restantes > 0
     ? `<p style="margin:16px 0 0;font-size:14px;line-height:22px;color:#515454;">E mais ${restantes} ${restantes === 1 ? "produto" : "produtos"}.</p>`

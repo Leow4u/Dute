@@ -27,6 +27,7 @@ import {
 import { assignMissingRequestNumbers } from "./request-numbers.js";
 import { catalogPriceId } from "./catalog-prices.js";
 import { openAreaPutaway } from "./area-putaway.js";
+import { lerCadastrosDoAviso } from "./arrival-stored.js";
 
 const PROJECT_ID = "demo-dute-operations";
 const actor: OperationalActor = {
@@ -4192,6 +4193,100 @@ describe("aviso de produtos disponíveis no recebimento por linha", () => {
     const receiving = await db.collection("stock_balances").where("location_id", "==", "RECEBIMENTO").get();
     assert.ok(receiving.docs.every((balance) => balance.get("qty_on_hand") === 0));
     await assertNotAnnounced(arrival.receiptId);
+  });
+
+  it("a guarda por linha completa a foto e os atributos com o cadastro do SKU", async () => {
+    await clearFirestore();
+    const cliente = "DEMO-BTG";
+    const foto = "https://firebasestorage.googleapis.com/v0/b/demo-dute-operations/o/product-photos%2FDEMO-BTG%2Fpolo-p.jpg?alt=media&token=demo";
+    await db.collection("customers").doc("DEMO_BTG").set({
+      code: cliente, customer_code: cliente, name: cliente, sku_prefix: "DEMO", status: "active",
+    });
+    await registerPosition("A-01", cliente);
+    await db.collection("skus").doc("DEMO-000001").set({
+      id: "DEMO-000001", customer_code: cliente, sku_code: "DEMO-000001", cod_btg: "DEMO-000001",
+      cod_cliente: "DEMO.POLO.P", cod_cliente_key: "DEMO.POLO.P", produto: "Polo Masculino Piquet Preto",
+      status: "active", primary_photo_url: foto, categoria: "POLO", cor: "Preto", tamanho: "P",
+    });
+    await db.collection("products").doc("DEMO.POLO.P").set({
+      id: "DEMO.POLO.P", customer_code: cliente, cod_cliente: "DEMO.POLO.P", cod_cliente_key: "DEMO.POLO.P",
+      produto: "Polo Masculino Piquet Preto", status: "active",
+    });
+    const created = await createInboundReceiptTransaction(db, {
+      customer_code: cliente,
+      supplier: "Fornecedor DEMO",
+      invoice_number: "DEMO-001",
+      idempotency_key: "chegada-demo-foto",
+      items: [{
+        line_number: 1,
+        sku_code: "DEMO-000001",
+        client_item_code: "DEMO.POLO.P",
+        product_name: "Polo Masculino Piquet Preto",
+        product_registration: "existing",
+        quantity: 4,
+        location_id: "RECEBIMENTO",
+      }],
+    }, actor);
+    const receiptId = String(created.receipt_id);
+    await advance(`receiving:${receiptId}`, "created");
+    const [item] = (await db.collection("inbound_items").where("receipt_id", "==", receiptId).get()).docs;
+    assert.equal(item!.get("photo_urls"), undefined);
+    assert.equal(item!.get("size"), undefined);
+    assert.equal(item!.get("category"), undefined);
+    await updateInboundReceiptConferenceTransaction(db, {
+      receipt_id: receiptId,
+      expected_status: "checking",
+      idempotency_key: "conferencia-demo-foto",
+      lines: [{ inbound_item_id: item!.id, received_qty: 4, location_id: "RECEBIMENTO" }],
+    }, actor);
+    await advanceWarehouseTaskTransaction(db, {
+      task_uid: `receiving:${receiptId}`,
+      expected_status: "checking",
+      note: "Conferência DEMO sem diferença.",
+      idempotency_key: "concluir-demo-foto",
+    }, actor);
+    const [tarefa] = (await db.collection("putaway_tasks").where("receipt_id", "==", receiptId).get()).docs;
+    await advance(`putaway:${tarefa!.id}`, "planned", {
+      source_location_id: "RECEBIMENTO",
+      destination_location_id: "A-01",
+      location_id: "A-01",
+      quantity: 4,
+    });
+    const [evento] = (await db.collection("events").where("type", "==", "inventory.arrival_stored").get()).docs;
+    assert.ok(evento);
+    assert.deepEqual(evento.get("payload.items"), [{
+      sku_code: "DEMO-000001",
+      client_item_code: "DEMO.POLO.P",
+      product_name: "Polo Masculino Piquet Preto",
+      size: "P",
+      category: "POLO",
+      color: "Preto",
+      photo_url: foto,
+      quantity: 4,
+      received_qty: 4,
+      expected_qty: 4,
+      difference_qty: 0,
+      conference_status: "ok",
+    }]);
+  });
+
+  it("a consulta do cadastro ignora o SKU de outro cliente no mesmo código", async () => {
+    await clearFirestore();
+    const foto = "https://firebasestorage.googleapis.com/v0/b/demo-dute-operations/o/product-photos%2FDEMO-BTG%2Fpolo-m.jpg?alt=media&token=demo";
+    const doOutro = "https://storage.googleapis.com/demo-dute-operations/product-photos/outro.jpg";
+    await db.collection("skus").doc("DEMO-000001").set({
+      id: "DEMO-000001", customer_code: "OUTRO", sku_code: "DEMO-000001", cod_btg: "DEMO-000001",
+      primary_photo_url: doOutro, category: "OUTRO", color: "Azul", size: "G",
+    });
+    await db.collection("skus").doc("demo_legado_polo").set({
+      id: "demo_legado_polo", customer_code: "DEMO-BTG", sku_code: "DEMO-000001", cod_btg: "DEMO-000001",
+      primary_photo_url: foto, categoria: "POLO", cor: "Preto", tamanho: "M",
+    });
+    const mapa = await db.runTransaction((transaction) => lerCadastrosDoAviso(transaction, db, "DEMO-BTG", ["DEMO-000001"]));
+    assert.equal(mapa.get("DEMO-000001")?.photo_url, foto);
+    assert.equal(mapa.get("DEMO-000001")?.size, "M");
+    assert.equal(mapa.get("DEMO-000001")?.color, "Preto");
+    assert.notEqual(mapa.get("DEMO-000001")?.photo_url, doOutro);
   });
 
   it("remanescente de guarda parcial tratado por guarda avulsa não comprova a conclusão da chegada", async () => {
