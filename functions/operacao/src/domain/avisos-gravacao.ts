@@ -16,7 +16,7 @@ import {
   type EmailDoAviso,
 } from "./avisos.js";
 import { emailDeEstoquePendente } from "./aviso-estoque-pendente.js";
-import { itensComMiniatura, urlsDeFotoDoEvento } from "./miniatura-do-estoque.js";
+import { itensComMiniatura, resolverMiniaturas, urlsDeFotoDoEvento } from "./miniatura-do-estoque.js";
 import { modeloDeEstoque, modeloDeOs, origemDoAvisoDaOs, origemDoAvisoDeEstoque, restringirDestinatariosDeEstoque } from "./avisos-estoque.js";
 import { EVENTS_COLLECTION } from "./events.js";
 import { acessoDoCliente, type OperacaoProfile } from "./profile.js";
@@ -138,13 +138,10 @@ export async function gerarAvisos(
     // Fora da transação: ler e gravar a miniatura no Storage não pode ficar no meio dela.
     const miniaturas = new Map<string, string>();
     if (modelo === "estoque_disponivel" && miniatura) {
-      await Promise.all(urlsDeFotoDoEvento(evento.payload).map(async (url) => {
-        try {
-          miniaturas.set(url, await miniatura(url, codigoDoCliente));
-        } catch {
-          miniaturas.set(url, "");
-        }
-      }));
+      // Só as fotos que o e-mail mostra, no máximo 10, duas de cada vez.
+      // A chegada inteira em paralelo estoura a função de 256 MiB.
+      const prontas = await resolverMiniaturas(urlsDeFotoDoEvento(evento.payload), (url) => miniatura(url, codigoDoCliente));
+      for (const [url, thumb] of prontas) miniaturas.set(url, thumb);
     }
     const criou = await db.runTransaction(async (transaction) => {
       const avisoRef = db.collection(CLIENT_NOTIFICATIONS_COLLECTION).doc(idDoAviso(evento.id));

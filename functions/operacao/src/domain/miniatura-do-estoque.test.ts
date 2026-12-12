@@ -4,13 +4,19 @@ import { describe, it } from "node:test";
 import sharp from "sharp";
 
 import {
+  baixarComPrazo,
   bytesDaMiniatura,
   caminhoDaFotoDoCliente,
+  caminhoDaMiniatura,
+  CONCORRENCIA_DAS_MINIATURAS,
   itensComMiniatura,
   LADO_DA_MINIATURA,
   miniaturaParaOEmail,
+  PRAZO_DO_DOWNLOAD_MS,
   recorteCentral,
+  resolverMiniaturas,
   tipoPelaAssinatura,
+  urlsDeFotoDoEvento,
   type ArquivosDaMiniatura,
   type ArquivoGuardado,
 } from "./miniatura-do-estoque.js";
@@ -85,6 +91,24 @@ describe("recorte quadrado", () => {
     await assert.rejects(() => bytesDaMiniatura(Buffer.from("não é imagem")));
     await assert.rejects(() => bytesDaMiniatura(Buffer.from([0xff, 0xd8, 0xff, 0x00])));
   });
+
+  it("a rotação EXIF entra antes do recorte", async () => {
+    const largura = 80;
+    const altura = 40;
+    const cru = Buffer.alloc(largura * altura * 3);
+    for (let y = 0; y < altura; y += 1) {
+      for (let x = 0; x < largura; x += 1) {
+        const i = (y * largura + x) * 3;
+        const vermelho = y < altura / 2;
+        cru[i] = vermelho ? 255 : 0;
+        cru[i + 2] = vermelho ? 0 : 255;
+      }
+    }
+    const pngExif = await sharp(cru, { raw: { width: largura, height: altura, channels: 3 } }).png().withMetadata({ orientation: 6 }).toBuffer();
+    const jpeg = await bytesDaMiniatura(pngExif);
+    const { data } = await sharp(jpeg).raw().toBuffer({ resolveWithObject: true });
+    assert.ok(data[2]! > 200 && data[0]! < 40, `o topo da foto em pé fica azul, veio ${data[0]},${data[1]},${data[2]}`);
+  });
 });
 
 describe("miniatura no e-mail", () => {
@@ -139,5 +163,163 @@ describe("miniatura no e-mail", () => {
       new Map([[origem, "https://firebasestorage.googleapis.com/v0/b/demo/o/thumbs%2Fa.jpg?alt=media&token=demo"]]),
     );
     assert.match(comThumb?.[0]?.foto_url ?? "", /thumbs/);
+  });
+
+  it("a geração do arquivo entra na chave: foto nova não reaproveita a antiga", async () => {
+    const arquivos = memoria();
+    const origem = "product-photos/DEMO-BTG/polo.png";
+    const foto = urlDaFoto(origem);
+    await arquivos.gravar(origem, await png(4, 4, () => [0, 180, 0]), "origem");
+    let versao = "1";
+    const comVersao: ArquivosDaMiniatura = {
+      versao: async (caminho) => (caminho === origem ? versao : null),
+      ler: (caminho) => arquivos.ler(caminho),
+      gravar: (caminho, bytes, token) => arquivos.gravar(caminho, bytes, token),
+    };
+    const primeira = await miniaturaParaOEmail({
+      url: foto, cliente: CLIENTE, bucket: BUCKET, arquivos: comVersao, novoToken: () => "token-1",
+    });
+    assert.equal(primeira.includes(encodeURIComponent(caminhoDaMiniatura(CLIENTE, origem, "1"))), true);
+    const segunda = await miniaturaParaOEmail({ url: foto, cliente: CLIENTE, bucket: BUCKET, arquivos: comVersao });
+    assert.equal(segunda, primeira);
+    versao = "2";
+    const terceira = await miniaturaParaOEmail({
+      url: foto, cliente: CLIENTE, bucket: BUCKET, arquivos: comVersao, novoToken: () => "token-2",
+    });
+    assert.notEqual(terceira, primeira);
+    assert.match(terceira, /token=token-2$/);
+  });
+
+  it("tempo esgotado no download vira quadrado cinza", async () => {
+    const foto = urlDaFoto("product-photos/DEMO-BTG/lenta.png");
+    const arquivos: ArquivosDaMiniatura = {
+      async ler() {
+        try {
+          await baixarComPrazo(
+            (signal) => new Promise((resolve, reject) => {
+              signal.addEventListener("abort", () => reject(new Error("tempo esgotado")), { once: true });
+            }),
+            20,
+          );
+          return { bytes: Buffer.alloc(0), contentType: "image/png", token: "t" };
+        } catch {
+          return null;
+        }
+      },
+      async gravar() {
+        throw new Error("não grava");
+      },
+    };
+    assert.equal(await miniaturaParaOEmail({ url: foto, cliente: CLIENTE, bucket: BUCKET, arquivos }), "");
+    await assert.rejects(
+      () => baixarComPrazo((signal) => new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(new Error("abortado")), { once: true });
+      }), 15),
+      /tempo esgotado/,
+    );
+    assert.equal(PRAZO_DO_DOWNLOAD_MS, 10_000);
+  });
+
+  it("sharp que não carrega deixa o quadrado cinza e não grava", async () => {
+    const arquivos = memoria();
+    const origem = "product-photos/DEMO-BTG/polo.png";
+    await arquivos.gravar(origem, await png(4, 4, () => [0, 180, 0]), "origem");
+    let gravou = false;
+    const vigia: ArquivosDaMiniatura = {
+      ler: (caminho) => arquivos.ler(caminho),
+      gravar: async (caminho, bytes, token) => {
+        gravou = true;
+        await arquivos.gravar(caminho, bytes, token);
+      },
+    };
+    const resultado = await miniaturaParaOEmail({
+      url: urlDaFoto(origem),
+      cliente: CLIENTE,
+      bucket: BUCKET,
+      arquivos: vigia,
+      carregarSharp: async () => {
+        throw new Error("binário ausente");
+      },
+    });
+    assert.equal(resultado, "");
+    assert.equal(gravou, false);
+    const semBinario = await miniaturaParaOEmail({
+      url: urlDaFoto(origem),
+      cliente: CLIENTE,
+      bucket: BUCKET,
+      arquivos: vigia,
+      carregarSharp: async () => null,
+    });
+    assert.equal(semBinario, "");
+    assert.equal(gravou, false);
+  });
+});
+
+describe("fotos que o e-mail mostra", () => {
+  it("mais de 10 itens gera só as 10 primeiras, duas de cada vez, na ordem", async () => {
+    const urls = Array.from({ length: 12 }, (_, indice) => urlDaFoto(`product-photos/DEMO-BTG/${indice}.png`));
+    const escolhidas = urlsDeFotoDoEvento({ items: urls.map((photo_url) => ({ photo_url })) });
+    assert.deepEqual(escolhidas, urls.slice(0, 10));
+    const comBuraco = urlsDeFotoDoEvento({
+      items: [
+        { photo_url: urls[0] },
+        { photo_url: "  " },
+        { photo_url: urls[0] },
+        { photo_url: "http://inseguro.example/foto.png" },
+        ...urls.slice(1, 11).map((photo_url) => ({ photo_url })),
+      ],
+    });
+    assert.deepEqual(comBuraco, [urls[0]!, ...urls.slice(1, 7)]);
+    assert.equal(comBuraco.includes(urls[7]!), false);
+
+    let emCurso = 0;
+    let pico = 0;
+    const ordem: string[] = [];
+    const liberar: Array<() => void> = [];
+    let seguir = false;
+    const feito = resolverMiniaturas(escolhidas, (url) => new Promise((resolve) => {
+      emCurso += 1;
+      pico = Math.max(pico, emCurso);
+      ordem.push(url);
+      const soltar = () => {
+        emCurso -= 1;
+        resolve(`thumb-${url}`);
+      };
+      if (seguir) soltar();
+      else liberar.push(soltar);
+    }));
+    assert.equal(ordem.length, CONCORRENCIA_DAS_MINIATURAS);
+    assert.deepEqual(ordem, escolhidas.slice(0, CONCORRENCIA_DAS_MINIATURAS));
+    liberar.shift()?.();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(ordem.length, CONCORRENCIA_DAS_MINIATURAS + 1);
+    assert.equal(ordem[CONCORRENCIA_DAS_MINIATURAS], escolhidas[CONCORRENCIA_DAS_MINIATURAS]);
+    seguir = true;
+    while (liberar.length > 0) liberar.shift()?.();
+    const prontas = await feito;
+    assert.equal(prontas.size, 10);
+    assert.equal(pico, CONCORRENCIA_DAS_MINIATURAS);
+    assert.equal(prontas.get(escolhidas[0]!)?.startsWith("thumb-"), true);
+
+    let picoAlto = 0;
+    let emCursoAlto = 0;
+    const segurando: Array<() => void> = [];
+    let seguirAlto = false;
+    const acima = resolverMiniaturas(escolhidas, (url) => new Promise((resolve) => {
+      emCursoAlto += 1;
+      picoAlto = Math.max(picoAlto, emCursoAlto);
+      const soltar = () => {
+        emCursoAlto -= 1;
+        resolve(url);
+      };
+      if (seguirAlto) soltar();
+      else segurando.push(soltar);
+    }), 9);
+    assert.equal(segurando.length, 3);
+    seguirAlto = true;
+    while (segurando.length > 0) segurando.shift()?.();
+    await acima;
+    assert.equal(picoAlto, 3);
   });
 });
