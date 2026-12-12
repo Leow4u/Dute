@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { itensDaChegadaPorCaixa, lineArrivalStored, type ArrivalLine } from "./arrival-stored.js";
+import { cadastroDoAviso, itensDaChegadaPorCaixa, lineArrivalStored, type ArrivalLine } from "./arrival-stored.js";
 
 const RECEIPT = { customer_code: "Cliente", status: "received", conference_mode: "per_line", receipt_number: "AVL-0012", invoice_number: "NF-22" };
 const LINE: ArrivalLine = { id: "linha-1", customer_code: "Cliente", sku_code: "CLI-1", client_item_code: "POLO", product_name: "Camiseta", size: "M", received_qty: 4, location_id: "RECEBIMENTO", line_number: 1, unit_cost: 90, box_code: "CX-000001" };
@@ -113,6 +113,118 @@ describe("a chegada por linha disponível para o cliente", () => {
     const semDetalhe = itensDaChegadaPorCaixa([{ ...zero, shortage: { reason: "falta" } }]);
     assert.equal(semDetalhe[0]?.justification, "Falta na carga");
     assert.equal(lineArrivalStored("chegada", RECEIPT, [zero], []), null, "só a falta total não anuncia produto disponível");
+  });
+
+  it("a foto da linha ganha da do SKU, e o SKU só preenche o que a linha não trouxe", () => {
+    const daLinha = "https://storage.googleapis.com/demo-dute-operations/product-photos/demo-linha.jpg";
+    const doSku = "https://firebasestorage.googleapis.com/v0/b/demo-dute-operations/o/product-photos%2FDEMO-BTG%2Fpolo.jpg?alt=media&token=demo";
+    const linha: ArrivalLine = {
+      ...LINE,
+      customer_code: "DEMO-BTG",
+      sku_code: "DEMO-000001",
+      client_item_code: "DEMO.POLO.P",
+      product_name: "Polo Masculino Piquet Preto",
+      size: "P",
+      category: "POLO",
+      photo_urls: [daLinha],
+      location_id: "A-01",
+    };
+    const cadastro = cadastroDoAviso({
+      customer_code: "DEMO-BTG",
+      primary_photo_url: doSku,
+      categoria: "CAMISA",
+      cor: "Preto",
+      tamanho: "M",
+    }, "DEMO-BTG");
+    const mapa = new Map([["DEMO-000001", cadastro!]]);
+    const item = lineArrivalStored("chegada", { ...RECEIPT, customer_code: "DEMO-BTG" }, [linha], [], mapa)?.items[0];
+    assert.equal(item?.photo_url, daLinha);
+    assert.equal(item?.category, "POLO");
+    assert.equal(item?.size, "P");
+    assert.equal(item?.color, "Preto");
+  });
+
+  it("sem foto na linha, usa a foto principal https do SKU e os atributos em português", () => {
+    const principal = "https://firebasestorage.googleapis.com/v0/b/demo-dute-operations/o/product-photos%2FDEMO-BTG%2Fpolo-m.jpg?alt=media&token=demo";
+    const outra = "https://storage.googleapis.com/demo-dute-operations/product-photos/demo-outra.jpg";
+    const linha: ArrivalLine = {
+      ...LINE,
+      customer_code: "DEMO-BTG",
+      sku_code: "DEMO-000002",
+      client_item_code: "DEMO.POLO.M",
+      product_name: "Polo Masculino Piquet Preto",
+      size: "",
+      location_id: "A-01",
+      photo_urls: ["gs://demo-dute-operations/product-photos/polo-m.jpg"],
+      primary_photo_url: "http://insegura.example/polo.jpg",
+    };
+    const cadastro = cadastroDoAviso({
+      customer_code: "DEMO-BTG",
+      primary_photo_url: principal,
+      photo_urls: [outra],
+      categoria: "POLO",
+      cor: "Preto",
+      tamanho: "M",
+    }, "DEMO-BTG");
+    const item = itensDaChegadaPorCaixa([linha], new Map([["DEMO-000002", cadastro!]]))[0];
+    assert.equal(item?.photo_url, principal);
+    assert.deepEqual(
+      { category: item?.category, color: item?.color, size: item?.size },
+      { category: "POLO", color: "Preto", size: "M" },
+    );
+    const daLista = cadastroDoAviso({
+      customer_code: "DEMO-BTG",
+      primary_photo_url: "gs://demo-dute-operations/product-photos/nao.jpg",
+      photo_urls: ["http://insegura.example/sku.jpg", outra],
+    }, "DEMO-BTG");
+    assert.equal(daLista?.photo_url, outra);
+  });
+
+  it("sem foto na linha nem no SKU, o item sai sem photo_url", () => {
+    const linha: ArrivalLine = {
+      ...LINE,
+      customer_code: "DEMO-BTG",
+      sku_code: "DEMO-000003",
+      client_item_code: "DEMO.POLO.G",
+      product_name: "Polo Masculino Piquet Preto",
+      size: "",
+      location_id: "A-01",
+    };
+    const semFoto = cadastroDoAviso({
+      customer_code: "DEMO-BTG",
+      photo_storage_paths: ["product-photos/DEMO-BTG/polo-g.jpg"],
+      primary_photo_url: "javascript:alert(1)",
+    }, "DEMO-BTG");
+    assert.equal(semFoto, undefined);
+    const item = itensDaChegadaPorCaixa([linha], new Map())[0];
+    assert.equal(item?.photo_url, undefined);
+    assert.equal(item?.category, undefined);
+    assert.equal(item?.color, undefined);
+    assert.equal(item?.size, undefined);
+  });
+
+  it("o cadastro de outro cliente e o caminho gs:// não viram foto do aviso", () => {
+    const foto = "https://storage.googleapis.com/demo-dute-operations/product-photos/demo-polo.jpg";
+    assert.equal(cadastroDoAviso({
+      customer_code: "OUTRO",
+      primary_photo_url: foto,
+      category: "POLO",
+      color: "Preto",
+      size: "M",
+    }, "DEMO-BTG"), undefined);
+    assert.deepEqual(cadastroDoAviso({
+      customer_code: "DEMO-BTG",
+      image_url: foto,
+      category: "POLO",
+    }, "DEMO-BTG"), { photo_url: foto, category: "POLO" });
+    assert.equal(cadastroDoAviso({
+      customer_code: "DEMO-BTG",
+      primary_photo_url: "gs://demo-dute-operations/product-photos/polo.jpg",
+    }, "DEMO-BTG"), undefined);
+    assert.equal(cadastroDoAviso({
+      primary_photo_url: foto,
+      category: "POLO",
+    }, "DEMO-BTG"), undefined, "cadastro sem cliente não entra");
   });
 
   it("a soma fracionada da guarda aceita só tolerância de ponto flutuante", () => {

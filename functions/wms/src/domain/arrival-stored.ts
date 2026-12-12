@@ -1,3 +1,5 @@
+import type { Firestore, Transaction } from "firebase-admin/firestore";
+
 import { areaDePassagem } from "./areas-de-passagem.js";
 
 type RecordData = Record<string, unknown>;
@@ -57,14 +59,122 @@ function shelf(value: unknown) {
   return Boolean(text(value)) && areaDePassagem(value) === null;
 }
 
-/** A primeira URL https de `photo_urls`, ou `primary_photo_url` quando a lista não tem nenhuma. */
+/**
+ * A primeira URL https de `photo_urls`, ou `primary_photo_url` quando a lista
+ * não tem nenhuma. `photo_url` e `image_url` entram por último: são nomes
+ * antigos do cadastro. http, data, javascript e gs:// ficam de fora.
+ */
 export function fotoHttpsDaLinha(line: Record<string, unknown>): string {
   const lista = Array.isArray(line.photo_urls) ? line.photo_urls : [];
-  for (const candidato of [...lista, line.primary_photo_url]) {
+  for (const candidato of [...lista, line.primary_photo_url, line.photo_url, line.image_url]) {
     const url = text(candidato);
     if (FOTO_HTTPS.test(url)) return url;
   }
   return "";
+}
+
+/**
+ * A foto que o e-mail pode abrir: a principal do cadastro, depois a lista.
+ * O token da URL do Firebase não expira; URL assinada de upload (15 min) não
+ * entra aqui porque o cadastro já guarda a URL com token.
+ */
+export function fotoHttpsDoCadastro(registro: Record<string, unknown>): string {
+  const lista = Array.isArray(registro.photo_urls) ? registro.photo_urls : [];
+  for (const candidato of [registro.primary_photo_url, ...lista, registro.photo_url, registro.image_url]) {
+    const url = text(candidato);
+    if (FOTO_HTTPS.test(url)) return url;
+  }
+  return "";
+}
+
+function atributo(registro: Record<string, unknown> | undefined, ...chaves: string[]): string {
+  if (!registro) return "";
+  for (const chave of chaves) {
+    const valor = text(registro[chave]);
+    if (valor) return valor;
+  }
+  return "";
+}
+
+/** O que o aviso usa do SKU quando a linha da chegada veio vazia. Outro cliente não entra. */
+export type CadastroDoAviso = {
+  category?: string;
+  color?: string;
+  size?: string;
+  photo_url?: string;
+};
+
+export function cadastroDoAviso(registro: Record<string, unknown> | undefined, cliente: string): CadastroDoAviso | undefined {
+  if (!registro) return undefined;
+  const dono = text(registro.customer_code);
+  // Sem dono, o documento não serve: o aviso não pega foto de outro cliente.
+  if (!dono || dono !== cliente) return undefined;
+  const category = atributo(registro, "category", "categoria");
+  const color = atributo(registro, "color", "cor");
+  const size = atributo(registro, "size", "tamanho");
+  const photo = fotoHttpsDoCadastro(registro);
+  if (!category && !color && !size && !photo) return undefined;
+  return {
+    ...(category ? { category } : {}),
+    ...(color ? { color } : {}),
+    ...(size ? { size } : {}),
+    ...(photo ? { photo_url: photo } : {}),
+  };
+}
+
+/** A linha ganha: o cadastro só preenche o que ela não trouxe. */
+export function completarItemDoAviso(item: StoredArrivalItem, cadastro: CadastroDoAviso | undefined): StoredArrivalItem {
+  if (!cadastro) return item;
+  return {
+    ...item,
+    ...(item.category || !cadastro.category ? {} : { category: cadastro.category }),
+    ...(item.color || !cadastro.color ? {} : { color: cadastro.color }),
+    ...(item.size || !cadastro.size ? {} : { size: cadastro.size }),
+    ...(item.photo_url || !cadastro.photo_url ? {} : { photo_url: cadastro.photo_url }),
+  };
+}
+
+function comCadastro(
+  line: Record<string, unknown>,
+  quantity: number,
+  cadastros?: ReadonlyMap<string, CadastroDoAviso>,
+): StoredArrivalItem {
+  return completarItemDoAviso(storedArrivalItem(line, quantity), cadastros?.get(text(line.sku_code)));
+}
+
+/** O id do documento em `skus`, o mesmo de `safeDocId` da operação. */
+export function idDoDocumentoDoSku(sku: string): string {
+  return sku.replace(/[^\w.-]/g, "_").slice(0, 900);
+}
+
+/**
+ * Lê o cadastro de cada SKU antes da primeira escrita da transação. O
+ * documento pelo código; se o id for outro, a consulta por `sku_code` e
+ * `cod_btg`.
+ */
+export async function lerCadastrosDoAviso(
+  transaction: Transaction,
+  db: Firestore,
+  cliente: string,
+  skus: readonly string[],
+): Promise<Map<string, CadastroDoAviso>> {
+  const unicos = [...new Set(skus.map((sku) => text(sku)).filter(Boolean))];
+  const colecao = db.collection("skus");
+  const registros = await Promise.all(unicos.map(async (sku) => {
+    const direto = await transaction.get(colecao.doc(idDoDocumentoDoSku(sku)));
+    if (direto.exists) return direto.data();
+    const porCodigo = await transaction.get(colecao.where("sku_code", "==", sku).limit(1));
+    const achado = porCodigo.docs[0]?.data();
+    if (achado) return achado;
+    const porBtg = await transaction.get(colecao.where("cod_btg", "==", sku).limit(1));
+    return porBtg.docs[0]?.data();
+  }));
+  const mapa = new Map<string, CadastroDoAviso>();
+  unicos.forEach((sku, indice) => {
+    const cadastro = cadastroDoAviso(registros[indice], cliente);
+    if (cadastro) mapa.set(sku, cadastro);
+  });
+  return mapa;
 }
 
 /** Nota da linha: a conferência por linha, ou o detalhe da falta por caixa. Sem isso, o e-mail usa a nota do recebimento. */
@@ -91,8 +201,9 @@ export function linhaEntraNoAviso(line: Record<string, unknown>): boolean {
 /** O item do evento, igual na guarda por linha e na guarda por caixa. Sem valor, caixa ou posição. */
 export function storedArrivalItem(line: Record<string, unknown>, quantity: number): StoredArrivalItem {
   const foto = fotoHttpsDaLinha(line);
-  const categoria = text(line.category);
-  const cor = text(line.color);
+  const categoria = atributo(line, "category", "categoria");
+  const cor = atributo(line, "color", "cor");
+  const tamanho = atributo(line, "size", "tamanho");
   const expected = numero(line.expected_qty);
   const difference = numero(line.difference_qty) ?? (expected != null ? quantity - expected : null);
   const status = conferencia(line.conference_status)
@@ -102,7 +213,7 @@ export function storedArrivalItem(line: Record<string, unknown>, quantity: numbe
     sku_code: text(line.sku_code),
     ...(text(line.client_item_code) ? { client_item_code: text(line.client_item_code) } : {}),
     ...(text(line.product_name) ? { product_name: text(line.product_name) } : {}),
-    ...(text(line.size) ? { size: text(line.size) } : {}),
+    ...(tamanho ? { size: tamanho } : {}),
     ...(categoria ? { category: categoria } : {}),
     ...(cor ? { color: cor } : {}),
     ...(foto ? { photo_url: foto } : {}),
@@ -136,11 +247,14 @@ export function complementoDaChegada(receipt: Record<string, unknown>, items: re
 }
 
 /** Itens do aviso, na ordem da linha, inclusive a falta total. A guarda por caixa publica esta lista. */
-export function itensDaChegadaPorCaixa(linhas: readonly Record<string, unknown>[]): StoredArrivalItem[] {
+export function itensDaChegadaPorCaixa(
+  linhas: readonly Record<string, unknown>[],
+  cadastros?: ReadonlyMap<string, CadastroDoAviso>,
+): StoredArrivalItem[] {
   return linhas
     .filter(linhaEntraNoAviso)
     .sort((left, right) => (Number(left.line_number) || 0) - (Number(right.line_number) || 0))
-    .map((item) => storedArrivalItem(item, Number(item.received_qty) || 0));
+    .map((item) => comCadastro(item, Number(item.received_qty) || 0, cadastros));
 }
 
 /**
@@ -153,6 +267,7 @@ export function lineArrivalStored(
   receipt: RecordData,
   lines: readonly ArrivalLine[],
   putaways: readonly RecordData[],
+  cadastros?: ReadonlyMap<string, CadastroDoAviso>,
 ): StoredArrivalPayload | null {
   const customer = text(receipt.customer_code);
   if (!customer || receipt.status !== "received" || receipt.conference_mode === "per_box") return null;
@@ -166,7 +281,7 @@ export function lineArrivalStored(
     const sku = text(line.sku_code);
     if (!sku || (text(line.customer_code) && text(line.customer_code) !== customer)) return null;
     if (faltaTotal) {
-      items.push(storedArrivalItem(line, quantity));
+      items.push(comCadastro(line, quantity, cadastros));
       continue;
     }
     if (!shelf(line.location_id)) {
@@ -182,7 +297,7 @@ export function lineArrivalStored(
       }, 0);
       if (!(stored > 0) || quantity - stored > Number.EPSILON * (Math.abs(stored) + quantity) * 8) return null;
     }
-    items.push(storedArrivalItem(line, quantity));
+    items.push(comCadastro(line, quantity, cadastros));
   }
   if (!items.some((item) => item.quantity > 0)) return null;
   return {

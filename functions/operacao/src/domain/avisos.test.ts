@@ -245,6 +245,43 @@ describe("o e-mail HTML de produtos disponíveis", () => {
     assert.equal(aviso!.itens?.[2]?.foto_url, undefined);
   });
 
+  it("DEMO: um item com foto e atributos e outro no quadrado cinza", () => {
+    const foto = "https://firebasestorage.googleapis.com/v0/b/demo-dute-operations/o/product-photos%2FDEMO-BTG%2Fpolo-p.jpg?alt=media&token=demo";
+    const aviso = avisoDe([
+      item("DEMO.POLO.P", {
+        sku_code: "DEMO-000001",
+        product_name: "Polo Masculino Piquet Preto",
+        category: "POLO",
+        color: "Preto",
+        size: "P",
+        quantity: 12,
+        photo_url: foto,
+      }),
+      item("DEMO.POLO.M", {
+        sku_code: "DEMO-000002",
+        product_name: "Polo Masculino Piquet Preto",
+        category: "",
+        color: "",
+        size: "",
+        quantity: 8,
+        photo_url: "",
+      }),
+    ], { receipt_number: "AVL-DEMO01", invoice_number: "DEMO-001" })!;
+    assert.equal(aviso.itens?.[0]?.foto_url, foto);
+    assert.deepEqual(aviso.itens?.[0]?.atributos, ["POLO", "Preto", "P"]);
+    assert.equal(aviso.itens?.[1]?.foto_url, undefined);
+    assert.deepEqual(aviso.itens?.[1]?.atributos, []);
+    const html = emailDoAviso(aviso, ["contato@example.com"], "https://app.dutelog.com.br")!.html ?? "";
+    assert.match(html, /src="https:\/\/firebasestorage\.googleapis\.com\/v0\/b\/demo-dute-operations\/o\/product-photos%2FDEMO-BTG%2Fpolo-p\.jpg\?alt=media&amp;token=demo"/);
+    assert.match(html, /POLO &middot; Preto &middot; P/);
+    assert.match(html, /color:#5f6368;/);
+    assert.match(html, /bgcolor="#f5f5f3"/);
+    assert.equal(html.match(/<img\b/g)?.length, 2, "logo e a foto do polo P");
+    assert.match(html, /DEMO\.POLO\.M/);
+    assert.match(html, /12 recebidas/);
+    assert.match(html, /8 recebidas/);
+  });
+
   it("sem foto mostra o quadrado cinza e não uma imagem", () => {
     const aviso = avisoDe([item("TESTE.0087.001.U", { product_name: "TESTE Boné", photo_url: "", quantity: 60 })])!;
     const html = emailDoAviso(aviso, ["contato@example.com"], "https://app.dutelog.com.br")!.html ?? "";

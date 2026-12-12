@@ -21,7 +21,7 @@ import { prepareLegacyEventConversion } from "./event-reservation-migration.js";
 import { abreAvisoNaCaixaAntiga } from "./caixa-do-agente.js";
 import { erroQuantidadeDeEnvio, hojeNoPortal, problemaDaChegadaDoAviso, quantidadeDeEnvioValida } from "../api/shared/aviso-de-envio.js";
 import { receivedSummary } from "./client-shipments.js";
-import { lineArrivalStored, type StoredArrivalPayload } from "./arrival-stored.js";
+import { lerCadastrosDoAviso, lineArrivalStored, type CadastroDoAviso, type StoredArrivalPayload } from "./arrival-stored.js";
 import { conferirSeparacao, type LinhaSeparada } from "./short-pick.js";
 import {
   LOCAL_DO_CANCELADO,
@@ -7955,6 +7955,8 @@ export async function advanceWarehouseTaskTransaction(
     }
 
     let inboundItems: Row[] = [];
+    // Foto e atributos do SKU, lidos antes da escrita, para a linha da chegada que nasceu vazia.
+    let cadastrosDoAvisoDaChegada = new Map<string, CadastroDoAviso>();
     let pickLines: Row[] = [];
     let pickingConfirmationsById = new Map<
       string,
@@ -8191,6 +8193,12 @@ export async function advanceWarehouseTaskTransaction(
           ),
         );
       }
+      cadastrosDoAvisoDaChegada = await lerCadastrosDoAviso(
+        transaction,
+        db,
+        customerCode,
+        [...receivingCatalogSkus.keys()],
+      );
     }
 
     if (type === "picking" && targetStatus === "completed") {
@@ -8802,14 +8810,22 @@ export async function advanceWarehouseTaskTransaction(
             readRows(transaction, db.collection(collections.inboundItems).where("receipt_id", "==", receiptId)),
             readRows(transaction, db.collection(collections.putawayTasks).where("receipt_id", "==", receiptId)),
           ]);
+          const linhasDaChegada = lines.map((line) => ({ ...line.data, id: line.id }));
+          const cadastros = await lerCadastrosDoAviso(
+            transaction,
+            db,
+            customerCode,
+            lines.map((line) => text(line.data.sku_code)),
+          );
           const payload = lineArrivalStored(
             receiptId,
             receipt,
-            lines.map((line) => ({ ...line.data, id: line.id })),
+            linhasDaChegada,
             putaways.map((row) => row.id === id ? {
               ...row.data, status: "completed", quantity,
               source_location_id: sourceLocationId, destination_location_id: destinationLocationId,
             } : row.data),
+            cadastros,
           );
           if (payload) storedArrival = { ref: receiptRef, payload };
         }
@@ -9302,6 +9318,7 @@ export async function advanceWarehouseTaskTransaction(
           { ...task, status: "received", operation_note: text(input.note) || text(task.operation_note) },
           inboundItems.map((row) => ({ ...row.data, id: row.id, location_id: receivingLocationOf(row) })),
           [],
+          cadastrosDoAvisoDaChegada,
         );
         if (payload) storedArrival = { ref: taskRef, payload };
         else if (receivedQty > 0) taskUpdate.putaway_status = "pending";
