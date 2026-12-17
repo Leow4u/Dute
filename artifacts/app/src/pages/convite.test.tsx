@@ -4,164 +4,174 @@ import { describe, expect, it, vi } from "vitest";
 import { violacoesDeAcessibilidade } from "@/test/acessibilidade";
 import { textosForaDaLista } from "@/test/textos";
 
-// Sem o Firebase de verdade: a capa mostra o aviso de configuração só quando falta.
 vi.mock("@/lib/firebase", () => ({ firebaseConfigError: null, firebaseAuth: null, firebaseApp: null, firestore: null }));
 
-import type { ConviteLido } from "@/lib/convite";
+import type { ConviteEncerrado, ConviteLido } from "@/lib/convite";
 
 import { ConviteView, type AcaoDoConviteComEspera, type AcoesDoConvite, type TelaDoConvite } from "./convite";
 
 const CONVITE: ConviteLido = {
   token: "3f9c2a7be1d04c58a6f1e2d3c4b5a69788aa",
-  email: "ana.ribeiro@itau.com.br",
-  nome: "Ana Ribeiro",
+  email: "maria.exemplo@demo-btg.com.br",
+  nome: "Maria Exemplo",
   role: "cliente",
-  cliente: "Itaú Unibanco",
+  cliente: "DEMO-BTG",
+};
+
+const ENCERRADO: ConviteEncerrado = {
+  token: CONVITE.token,
+  email: CONVITE.email,
+  cliente: "DEMO-BTG",
+  status: "expired",
+  expires_at: "2026-12-15T21:10:00.000Z",
 };
 
 const NADA = () => undefined;
 const ACOES: AcoesDoConvite = {
   lerDeNovo: NADA,
-  nome: NADA,
   senha: NADA,
-  aceitar: NADA,
-  jaConfirmei: NADA,
-  reenviar: NADA,
-  sair: NADA,
-  jaTenhoConta: NADA,
-  voltarAoLogin: NADA,
+  confirmacao: NADA,
+  mostrar: NADA,
+  mostrarConfirmacao: NADA,
+  salvar: NADA,
+  email: NADA,
+  confirmarEmail: NADA,
+  pedir: NADA,
+  enviarLink: NADA,
   sairDaOutraConta: NADA,
+  voltarAoLogin: NADA,
   voltarAoSistema: NADA,
+  ir: NADA,
 };
 
 function render(estado: TelaDoConvite, extra: { erro?: string | null; ocupado?: boolean | AcaoDoConviteComEspera } = {}) {
-  return renderToStaticMarkup(
-    <ConviteView estado={estado} nome="Ana Ribeiro" senha="" erro={extra.erro ?? null} ocupado={extra.ocupado ?? false} acoes={ACOES} />,
-  );
+  return renderToStaticMarkup(<ConviteView estado={estado} erro={extra.erro ?? null} ocupado={extra.ocupado ?? false} acoes={ACOES} />);
 }
 
 const RODAPE = /^© \d{4} Dutelog Soluções Logísticas$/;
+const REGRAS = ["SUA SENHA PRECISA TER", "Pelo menos 8 caracteres", "Pelo menos 1 letra maiúscula", "Pelo menos 1 número", "As duas senhas conferem"];
 
-describe("aceitar convite com o e-mail confirmado (pergunta 68)", () => {
-  it("passo 1: o nome, o e-mail do convite só para ler, o perfil com o cliente e a senha", () => {
-    const html = render({ tela: "formulario", convite: CONVITE });
-    expect(html).toContain("Aceitar convite");
-    expect(html).toMatch(/<input[^>]*id="convite-email"[^>]*readOnly=""|<input[^>]*readOnly=""[^>]*id="convite-email"/);
-    expect(html).toContain('value="ana.ribeiro@itau.com.br"');
-    expect(html).toContain("Perfil do convite: Cliente · Itaú Unibanco");
-    expect(html).toMatch(/<input[^>]*type="password"/);
-    expect(html).toMatch(/<button[^>]*type="submit"[^>]*data-estado="repouso"[^>]*>.*?data-atual="">Aceitar convite</);
-    expect(
-      textosForaDaLista(html, [
-        "Aceitar convite",
-        "Crie sua senha para acessar",
-        "Nome",
-        "E-mail",
-        "Perfil do convite: Cliente · Itaú Unibanco",
-        "Senha",
-        // O BotaoDeAcao tem as camadas escondidas: o gerúndio e o Conferir (carregamento v2, parte 13h).
-        "Aceitando…",
-        "Conferir",
-        "Já tenho conta",
-        RODAPE,
-      ]),
-    ).toEqual([]);
+describe("definir senha pelo link mágico", () => {
+  it("saúda pelo primeiro nome, mostra o perfil e as regras da senha", () => {
+    const html = render({
+      tela: "senha",
+      convite: CONVITE,
+      senha: "Exemplo2026",
+      confirmacao: "Exemplo2026",
+      mostrar: false,
+      mostrarConfirmacao: false,
+      tentativa: false,
+    });
+    expect(html).toContain("Bem-vindo(a), Maria");
+    expect(html).toContain("E-mail verificado pelo convite");
+    expect(html).toContain("Cliente · DEMO-BTG");
+    expect(html).toContain("Salvar senha e entrar");
+    expect(html).toContain('type="password"');
+    expect(textosForaDaLista(html, [
+      "Bem-vindo(a), Maria",
+      "Falta só criar sua senha. Seu e-mail já foi confirmado pelo próprio convite.",
+      "Maria",
+      "maria.exemplo@demo-btg.com.br",
+      "Cliente · DEMO-BTG",
+      "E-mail verificado pelo convite",
+      "Criar senha",
+      "Confirmar senha",
+      "Mostrar criar senha",
+      "Mostrar confirmar senha",
+      ...REGRAS,
+      "✓",
+      "Salvar senha e entrar",
+      "Salvando…",
+      "Conferir",
+      RODAPE,
+    ])).toEqual([]);
   });
 
-  it("passo 2: o link enviado para o e-mail, Já confirmei, Reenviar e-mail e Sair", () => {
-    const html = render({ tela: "confirmar", convite: CONVITE, reenviado: false, enviado: true });
-    expect(html).toContain("Confirme seu e-mail");
-    expect(html).not.toContain("Link reenviado.");
-    expect(
-      textosForaDaLista(html, [
-        "Confirme seu e-mail",
-        "Enviamos um link para",
-        "ana.ribeiro@itau.com.br",
-        ".",
-        "Já confirmei",
-        "Conferindo…",
-        "Reenviar e-mail",
-        "Reenviando…",
-        "Conferir",
-        "Sair",
-        RODAPE,
-      ]),
-    ).toEqual([]);
-
-    const reenviado = render({ tela: "confirmar", convite: CONVITE, reenviado: true, enviado: true });
-    expect(reenviado).toMatch(/<p role="status"[^>]*>Link reenviado\.<\/p>/);
-
-    const semConfirmar = render({ tela: "confirmar", convite: CONVITE, reenviado: false, enviado: true }, { erro: "Seu e-mail ainda não foi confirmado. Abra o link que enviamos." });
-    expect(semConfirmar).toContain('role="alert"');
-    expect(semConfirmar).toContain("Seu e-mail ainda não foi confirmado. Abra o link que enviamos.");
+  it("marca em vermelho a regra que falta e as senhas diferentes", () => {
+    const html = render({
+      tela: "senha",
+      convite: CONVITE,
+      senha: "Exemplodemo",
+      confirmacao: "outra",
+      mostrar: true,
+      mostrarConfirmacao: false,
+      tentativa: true,
+    });
+    expect(html).toContain("As senhas não conferem");
+    expect(html).toContain("✕");
+    expect(html).toContain("O botão libera quando todos os itens ficarem verdes.");
+    expect(html).toContain("Ocultar criar senha");
   });
 
-  it("envio ainda não confirmado mantém reenvio sem afirmar que enviou", () => {
-    const html = render({ tela: "confirmar", convite: CONVITE, reenviado: false, enviado: false }, { erro: "Não foi possível enviar o e-mail de confirmação." });
-    expect(html).toContain("Confirme o endereço");
-    expect(html).not.toContain("Enviamos um link");
-    expect(html).toContain("Reenviar e-mail");
-    expect(html).toContain('role="alert"');
-    expect(textosForaDaLista(html, ["Confirme seu e-mail", "Confirme o endereço", "ana.ribeiro@itau.com.br", ".", "Não foi possível enviar o e-mail de confirmação.", "Já confirmei", "Conferindo…", "Reenviar e-mail", "Reenviando…", "Conferir", "Sair", RODAPE])).toEqual([]);
+  it("sucesso leva ao portal do cliente", () => {
+    const html = render({ tela: "sucesso", convite: CONVITE });
+    expect(html).toContain("Tudo pronto, Maria!");
+    expect(html).toContain("Ir para o portal DEMO-BTG");
+    expect(html).toContain("Levando você ao portal em 3 segundos…");
+    expect(html).toContain("Criada agora");
+    expect(html).toContain("Pelo convite");
   });
 
-  it("passo 3: e-mail confirmado, o perfil e Entrar, um link que recarrega o app", () => {
-    const html = render({ tela: "confirmado", convite: CONVITE });
-    expect(html).toMatch(/<a[^>]*href="\/"[^>]*>Entrar<\/a>/);
-    expect(textosForaDaLista(html, ["E-mail confirmado", "Cliente · Itaú Unibanco", "Entrar", RODAPE])).toEqual([]);
+  it("sucesso da equipe leva a Pedidos", () => {
+    const html = render({ tela: "sucesso", convite: { ...CONVITE, role: "wms", cliente: null, nome: "Rafael" } });
+    expect(html).toContain("Ir para Pedidos");
+    expect(html).toContain("Levando você a Pedidos em 3 segundos…");
   });
 
-  it("o convite da equipe mostra o papel, sem cliente", () => {
-    const html = render({ tela: "formulario", convite: { ...CONVITE, role: "interno", cliente: null, email: "rafa@dutelog.com.br" } });
-    expect(html).toContain("Perfil do convite: Coordenação");
+  it("convite vencido pede outro, sem abrir a senha", () => {
+    const html = render({ tela: "encerrado", convite: ENCERRADO, pedido: false });
+    expect(html).toContain("Este convite expirou ou já foi usado");
+    expect(html).toContain("Pedir novo convite");
+    expect(html).toContain("Vencido em");
+    expect(html).toContain("maria.exemplo@demo-btg.com.br");
+    expect(html).not.toContain("Criar senha");
   });
 
-  it("sem convite, a conta de outra pessoa e a leitura do convite", () => {
-    expect(textosForaDaLista(render({ tela: "sem_convite", motivo: "invalido" }), ["Convite necessário", "Convite inválido ou não encontrado.", "Voltar para login", RODAPE])).toEqual([]);
-    expect(render({ tela: "sem_convite", motivo: "sem_link" })).toContain("Este cadastro só funciona por link de convite.");
-    expect(
-      textosForaDaLista(render({ tela: "outra_conta", email: "joao@dutelog.com.br" }), [
-        "Você já está conectado",
-        "joao@dutelog.com.br",
-        "Sair e continuar com o convite",
-        "Saindo…",
-        "Conferir",
-        "Voltar ao sistema",
-        RODAPE,
-      ]),
-    ).toEqual([]);
-    // Lendo o convite, nada antes de 300 ms (a CarregandoNaRegiao), e nunca "Conferindo seu convite..." de três pontos.
+  it("outro aparelho pede o e-mail antes da senha", () => {
+    const html = render({ tela: "confirmar_email", convite: CONVITE, email: "" });
+    expect(html).toContain("Confirme seu e-mail para continuar");
+    expect(html).toContain("Continuar para criar senha");
+    expect(html).toContain("Você não vai receber outro e-mail.");
+    expect(html).not.toContain("Já confirmei");
+  });
+
+  it("o código do Firebase gasto oferece outro link do mesmo convite", () => {
+    const html = render({ tela: "link_gasto", convite: CONVITE, enviado: false });
+    expect(html).toContain("Este link de acesso já não abre");
+    expect(html).toContain("Enviar novo link de acesso");
+    expect(html).toContain("O convite continua válido");
+    expect(html).not.toContain("Pedir novo convite");
+  });
+
+  it("sem o link mágico, manda abrir o botão do e-mail", () => {
+    expect(render({ tela: "sem_magico", convite: CONVITE })).toContain("Abra o link do e-mail");
+  });
+
+  it("outra conta pede para sair antes de entrar com o convite", () => {
+    const html = render({ tela: "outra_conta", email: "admin@dutelog.com.br" });
+    expect(html).toContain("Você já está conectado");
+    expect(html).toContain("Sair e continuar com o convite");
+    expect(html).toContain("admin@dutelog.com.br");
+  });
+
+  it("a leitura ainda não mostra o convite", () => {
     const lendo = render({ tela: "carregando" });
-    expect(textosForaDaLista(lendo, ["Validando convite", RODAPE])).toEqual([]);
     expect(lendo).toContain("data-carregando-na-regiao");
-    expect(lendo).not.toContain('role="status"');
+    expect(textosForaDaLista(lendo, ["Validando convite", RODAPE])).toEqual([]);
   });
 
-  it("ocupado, o botão diz o que está fazendo e não aceita outro clique, sem desabilitar (carregamento v2, parte 13h)", () => {
-    const aceitando = render({ tela: "formulario", convite: CONVITE }, { ocupado: "aceitar" });
-    expect(aceitando).toMatch(/<button[^>]*type="submit"[^>]*data-estado="andamento"[^>]*aria-disabled="true"/);
-    expect(aceitando).not.toMatch(/<button[^>]*\sdisabled=""/);
-    expect(aceitando).toContain("Aceitando…");
-    // A ação em andamento diz o gerúndio; a outra espera travada, sem dizer o que não está fazendo.
-    const reenviando = render({ tela: "confirmar", convite: CONVITE, reenviado: false, enviado: true }, { ocupado: "reenviar" });
-    const estados = [...reenviando.matchAll(/<button[^>]*data-estado="(\w+)"[^>]*aria-disabled="true"[^>]*>.*?data-atual="">([^<]+)</g)].map((m) => `${m[2]}:${m[1]}`);
-    expect(estados).toEqual(["Já confirmei:repouso", "Reenviar e-mail:andamento"]);
-    expect(reenviando).not.toMatch(/<button[^>]*\sdisabled=""/);
-    expect(render({ tela: "outra_conta", email: "joao@dutelog.com.br" }, { ocupado: "sairDaOutraConta" })).toMatch(/data-estado="andamento"[^>]*aria-disabled="true"[^>]*>.*Saindo…/);
-  });
-
-  it("passa no axe (WCAG 2.1 A e AA) em cada passo", async () => {
+  it("passa no axe nas telas do fluxo", async () => {
     const telas: TelaDoConvite[] = [
-      { tela: "formulario", convite: CONVITE },
-      { tela: "confirmar", convite: CONVITE, reenviado: true, enviado: true },
-      { tela: "confirmar", convite: CONVITE, reenviado: false, enviado: false },
-      { tela: "confirmado", convite: CONVITE },
-      { tela: "sem_convite", motivo: "invalido" },
-      { tela: "outra_conta", email: "joao@dutelog.com.br" },
+      { tela: "senha", convite: CONVITE, senha: "", confirmacao: "", mostrar: false, mostrarConfirmacao: false, tentativa: false },
+      { tela: "sucesso", convite: CONVITE },
+      { tela: "encerrado", convite: ENCERRADO, pedido: false },
+      { tela: "confirmar_email", convite: CONVITE, email: "maria.exemplo@demo-btg.com.br" },
+      { tela: "link_gasto", convite: CONVITE, enviado: false },
+      { tela: "outra_conta", email: "admin@dutelog.com.br" },
       { tela: "carregando" },
     ];
     for (const estado of telas) {
-      expect(await violacoesDeAcessibilidade(render(estado, { erro: estado.tela === "formulario" ? "Use uma senha com pelo menos 6 caracteres." : null }))).toEqual([]);
+      expect(await violacoesDeAcessibilidade(render(estado)), estado.tela).toEqual([]);
     }
   });
 });

@@ -81,5 +81,6 @@ export function usePessoas({ convites = true }: { convites?: boolean } = {}) {
     falhaNaReleitura,
     tentando: leituras.some((leitura) => leitura.isFetching),
     refresh,
+    invites: invites.data ?? [],
   };
 }

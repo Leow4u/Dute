@@ -657,7 +657,7 @@ describe("o envio pelo Resend", () => {
 describe("template do convite", () => {
   it("destaca o aceite, mantém link alternativo e escapa dados da pessoa", () => {
     const html = conviteHtml({ nome: '<Maria & Ana>', email: 'maria@example.com', link: 'https://app.dutelog.com.br/convite?invite=teste' });
-    assert.match(html, /Aceitar convite/);
+    assert.match(html, /Acessar e definir minha senha/);
     assert.match(html, /&lt;Maria &amp; Ana&gt;/);
     assert.ok(!html.includes('<Maria & Ana>'));
     assert.match(html, /maria@example.com/);

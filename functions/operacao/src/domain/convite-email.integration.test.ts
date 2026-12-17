@@ -34,7 +34,8 @@ beforeEach(async () => {
   });
 });
 
-const rodar = (enviar: EnviarEmail, origem = ORIGEM) => runNotificationsFor(db, { origem, remetente: REMETENTE_DOS_AVISOS, enviar });
+const gerarLink = async (_email: string, url: string) => `${url}&mode=signIn&oobCode=teste`;
+const rodar = (enviar: EnviarEmail, origem = ORIGEM) => runNotificationsFor(db, { origem, remetente: REMETENTE_DOS_AVISOS, enviar, gerarLink });
 const email = async () => (await db.collection("email_outbox").doc(MAIL_ID).get()).data()!;
 const convite = async () => (await db.collection("invites").doc(TOKEN).get()).data()!;
 
@@ -49,11 +50,15 @@ describe("o e-mail do convite de acesso", () => {
     assert.deepEqual(enviados[0]!.to, ["maria@cliente.com.br"]);
     assert.equal(enviados[0]!.id, MAIL_ID);
     assert.equal(enviados[0]!.from, REMETENTE_DOS_AVISOS);
-    assert.match(enviados[0]!.text, new RegExp(`https://app\\.dutelog\\.com\\.br/convite\\?invite=${TOKEN}`));
-    assert.match(enviados[0]!.text, /defin.*senha/i);
+    assert.match(enviados[0]!.text, new RegExp(`https://app\\.dutelog\\.com\\.br/convite\\?invite=${TOKEN}&mode=signIn&oobCode=teste`));
+    assert.match(enviados[0]!.text, /72 horas/);
+    assert.match(enviados[0]!.text, /uso único/);
+    assert.doesNotMatch(enviados[0]!.text, /confirme seu endereço|outro e-mail de confirmação/i);
     assert.ok(enviados[0]!.html, "o HTML chega ao envio junto com a alternativa em texto");
-    assert.match(enviados[0]!.html, /Aceitar convite/);
-    assert.ok(enviados[0]!.html.includes(`href="${ORIGEM}/convite?invite=${TOKEN}"`));
+    assert.match(enviados[0]!.html, /Acessar e definir minha senha/);
+    assert.match(enviados[0]!.html, /72 horas e de uso único/);
+    assert.doesNotMatch(enviados[0]!.html, /Aceitar convite|confirmar seu e-mail|Já confirmei/);
+    assert.ok(enviados[0]!.html.includes(`href="${ORIGEM}/convite?invite=${TOKEN}&amp;mode=signIn&amp;oobCode=teste"`));
     assert.match(enviados[0]!.html, /<img src="https:\/\/app\.dutelog\.com\.br\/dutelog-logo\.png"/);
     assert.ok(!enviados[0]!.subject.includes(TOKEN));
     assert.equal((await email()).status, "sent");
@@ -72,8 +77,8 @@ describe("o e-mail do convite de acesso", () => {
     await db.collection("invites").doc(TOKEN).update({ email: "maria@dutelog.com.br", email_status: "pending" });
     await db.collection("email_outbox").doc(MAIL_ID).update({ status: "pending" });
     await rodar(async (dados) => {
-      assert.ok(dados.text.includes(`${ENDERECO_DO_APP["dute-homolog"]}/convite?invite=${TOKEN}`));
-      assert.ok(dados.html?.includes(`href="${ENDERECO_DO_APP["dute-homolog"]}/convite?invite=${TOKEN}"`));
+      assert.ok(dados.text.includes(`${ENDERECO_DO_APP["dute-homolog"]}/convite?invite=${TOKEN}&mode=signIn&oobCode=teste`));
+      assert.ok(dados.html?.includes(`href="${ENDERECO_DO_APP["dute-homolog"]}/convite?invite=${TOKEN}&amp;mode=signIn&amp;oobCode=teste"`));
       return { status: "sent" };
     }, ENDERECO_DO_APP["dute-homolog"]!);
     assert.equal((await convite()).email_status, "sent");

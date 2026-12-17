@@ -417,7 +417,7 @@ describe("Pessoas e acessos, a tela", () => {
   it("duas abas: a equipe com a situação; os clientes num índice que leva à página de cada um; sem legenda e sem violação de acessibilidade", async () => {
     await abrirPessoas();
     await esperar(() => container!.textContent!.includes("Ana ativa"), "a equipe");
-    expect([...document.querySelectorAll('[role="tab"]')].map((item) => item.textContent)).toEqual(["Equipe Dutelog3", "Clientes2"]);
+    expect([...document.querySelectorAll('[role="tab"]')].map((item) => item.textContent)).toEqual(["Equipe Dutelog3", "Clientes2", "Convites pendentes2"]);
     const equipe = linhas("Equipe Dutelog");
     expect(equipe).toHaveLength(3);
     expect(equipe.join(" | ")).toContain("Leonardovocê");

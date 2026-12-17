@@ -6,6 +6,7 @@ import { Link } from "wouter";
 import { QuadroDoCliente } from "@/components/clientes/partes";
 import { DialogosDasPessoas, useAcoesDasPessoas } from "@/components/pessoas/acoes";
 import { ConviteDialog, pedidoDeEquipe, pedidoDePortal, type ClienteDoConvite, type PedidoDeConvite } from "@/components/pessoas/convite";
+import { convitesNaAba, ConvitesPendentes } from "@/components/pessoas/convites-pendentes";
 import { usePessoas } from "@/components/pessoas/dados";
 import { ListaDePessoas } from "@/components/pessoas/lista";
 import { ContagemDaAba, FiltroDeSituacao, PilhaDeAvatares } from "@/components/pessoas/partes";
@@ -51,7 +52,7 @@ import {
  * do portal com o cliente escolhido.
  */
 
-type Aba = "equipe" | "clientes";
+type Aba = "equipe" | "clientes" | "convites";
 
 const VAZIO_DA_SITUACAO: Record<Situacao, string> = {
   todos: "Ninguém na equipe",
@@ -256,7 +257,7 @@ export default function Users() {
           )}
         </section>
       ) : (
-        <Tabs value={aba} onValueChange={(value) => setAba(value === "clientes" ? "clientes" : "equipe")}>
+        <Tabs value={aba} onValueChange={(value) => setAba(value === "clientes" || value === "convites" ? value : "equipe")}>
           <TabsList aria-label="Pessoas">
             <TabsTrigger value="equipe" className="text-base">
               Equipe Dutelog
@@ -265,6 +266,10 @@ export default function Users() {
             <TabsTrigger value="clientes" className="text-base">
               Clientes
               <ContagemDaAba>{indice.length}</ContagemDaAba>
+            </TabsTrigger>
+            <TabsTrigger value="convites" className="text-base">
+              Convites pendentes
+              <ContagemDaAba>{convitesNaAba(pessoas.invites).length}</ContagemDaAba>
             </TabsTrigger>
           </TabsList>
           <TabsContent value="equipe" className="mt-5 flex flex-col gap-4">
@@ -306,6 +311,9 @@ export default function Users() {
             ) : (
               <Vazio>Nenhum cliente com portal</Vazio>
             )}
+          </TabsContent>
+          <TabsContent value="convites" className="mt-5">
+            <ConvitesPendentes invites={pessoas.invites} nomes={nomes} acoes={acoes} />
           </TabsContent>
         </Tabs>
       )}

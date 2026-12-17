@@ -15,9 +15,13 @@ export type Invite = {
   email: string;
   role: ProfileRole;
   customer_code?: string;
-  status: "pending" | "used" | "revoked";
+  status: "pending" | "used" | "revoked" | "replaced";
   email_status?: "pending" | "sent" | "audit" | "failed" | "cancelled";
   email_requested_at?: { toDate?: () => Date; seconds?: number } | string;
+  expires_at?: { toDate?: () => Date; seconds?: number } | string;
+  renewal_requested?: boolean;
+  renewal_requested_at?: { toDate?: () => Date; seconds?: number } | string;
+  replaced_by?: string;
   reinvite_user_id?: string;
   login_preparation_pending?: boolean;
 };
