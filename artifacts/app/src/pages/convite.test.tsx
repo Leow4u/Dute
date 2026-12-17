@@ -37,6 +37,7 @@ const ACOES: AcoesDoConvite = {
   email: NADA,
   confirmarEmail: NADA,
   pedir: NADA,
+  enviarLink: NADA,
   sairDaOutraConta: NADA,
   voltarAoLogin: NADA,
   voltarAoSistema: NADA,
@@ -134,6 +135,14 @@ describe("definir senha pelo link mágico", () => {
     expect(html).not.toContain("Já confirmei");
   });
 
+  it("o código do Firebase gasto oferece outro link do mesmo convite", () => {
+    const html = render({ tela: "link_gasto", convite: CONVITE, enviado: false });
+    expect(html).toContain("Este link de acesso já não abre");
+    expect(html).toContain("Enviar novo link de acesso");
+    expect(html).toContain("O convite continua válido");
+    expect(html).not.toContain("Pedir novo convite");
+  });
+
   it("sem o link mágico, manda abrir o botão do e-mail", () => {
     expect(render({ tela: "sem_magico", convite: CONVITE })).toContain("Abra o link do e-mail");
   });
@@ -157,6 +166,7 @@ describe("definir senha pelo link mágico", () => {
       { tela: "sucesso", convite: CONVITE },
       { tela: "encerrado", convite: ENCERRADO, pedido: false },
       { tela: "confirmar_email", convite: CONVITE, email: "maria.exemplo@demo-btg.com.br" },
+      { tela: "link_gasto", convite: CONVITE, enviado: false },
       { tela: "outra_conta", email: "admin@dutelog.com.br" },
       { tela: "carregando" },
     ];

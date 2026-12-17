@@ -6,7 +6,7 @@ import { getFirestore, type Firestore } from "firebase-admin/firestore";
 
 import { inviteEventReference } from "./customer-invite.js";
 import { LEGACY_CUSTOMER_CODE } from "./customer-scope.js";
-import { acceptInviteFor, lookupInviteFor, requestInviteRenewalFor } from "./invite-acceptance.js";
+import { acceptInviteFor, lookupInviteFor, requestInviteRenewalFor, sendInviteAccessLinkFor } from "./invite-acceptance.js";
 
 const PROJECT_ID = "demo-dute-operations";
 let db: Firestore;
@@ -356,5 +356,47 @@ describe("pedido de novo convite", () => {
     assert.deepEqual(await requestInviteRenewalFor(db, { token: TOKEN }, () => new Date("2026-10-26T18:00:00.000Z")), { ok: true });
     assert.equal((await db.collection("invites").doc(novo).get()).get("renewal_requested"), true);
     assert.equal((await db.collection("invites").doc(TOKEN).get()).get("renewal_requested"), undefined);
+  });
+});
+
+describe("novo link de acesso do mesmo convite", () => {
+  const agora = () => new Date("2026-12-16T12:00:00.000Z");
+
+  it("enfileira outro e-mail sem girar o token nem marcar o convite como usado", async () => {
+    await cliente();
+    await convite({ expires_at: new Date("2026-12-19T12:00:00.000Z"), email_delivery_id: "mail_antigo", email_status: "sent" });
+    assert.deepEqual(await sendInviteAccessLinkFor(db, { token: TOKEN }, agora), { ok: true });
+    const conviteLido = (await db.collection("invites").doc(TOKEN).get()).data() ?? {};
+    assert.equal(conviteLido.status, "pending");
+    assert.notEqual(conviteLido.email_delivery_id, "mail_antigo");
+    assert.equal(conviteLido.email_status, "pending");
+    const fila = await db.collection("email_outbox").where("invite_id", "==", TOKEN).get();
+    assert.equal(fila.size, 1);
+    assert.equal(fila.docs[0]!.id, conviteLido.email_delivery_id);
+    assert.equal(fila.docs[0]!.get("kind"), "access_invite");
+    assert.equal(JSON.stringify(fila.docs[0]!.data()).includes("oobCode"), false);
+  });
+
+  it("segura o minuto, a hora e o convite que já não vale", async () => {
+    await cliente();
+    await convite({
+      expires_at: new Date("2026-12-19T12:00:00.000Z"),
+      access_link_requests: ["2026-12-16T11:59:30.000Z"],
+    });
+    await assert.rejects(sendInviteAccessLinkFor(db, { token: TOKEN }, agora), /minuto/);
+    await convite({
+      expires_at: new Date("2026-12-19T12:00:00.000Z"),
+      access_link_requests: [
+        "2026-12-16T11:10:00.000Z",
+        "2026-12-16T11:20:00.000Z",
+        "2026-12-16T11:30:00.000Z",
+        "2026-12-16T11:40:00.000Z",
+        "2026-12-16T11:50:00.000Z",
+      ],
+    });
+    await assert.rejects(sendInviteAccessLinkFor(db, { token: TOKEN }, agora), /hora/);
+    await convite({ expires_at: new Date("2026-12-01T00:00:00.000Z") });
+    await assert.rejects(sendInviteAccessLinkFor(db, { token: TOKEN }, agora), /não vale mais/);
+    assert.equal((await db.collection("email_outbox").get()).size, 0);
   });
 });

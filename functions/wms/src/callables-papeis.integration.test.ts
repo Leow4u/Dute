@@ -243,6 +243,7 @@ const MATRIZ: Record<string, Linha> = {
   // Pública: o token do convite é a credencial (callables-auth.integration.test.ts).
   lookupInvite: { passam: TODOS },
   requestInviteRenewal: { passam: TODOS },
+  sendInviteAccessLink: { passam: TODOS },
   manageCatalogPhotos: { passam: ARMAZEM, recusa: SO_ARMAZEM },
   markInboundBoxShortage: { passam: ARMAZEM, recusa: SO_ARMAZEM },
   moveOpeningInventoryLine: { passam: ARMAZEM, recusa: SO_ARMAZEM },

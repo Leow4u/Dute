@@ -31,7 +31,7 @@ import { setGlobalOptions } from "firebase-functions/v2";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { genkit, tool, z } from "genkit";
 import { vertexAI } from "@genkit-ai/google-genai";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import {
   advanceWarehouseTaskTransaction,
@@ -123,7 +123,7 @@ import {
 } from "./domain/customer-profile.js";
 import { assertClientRoleCustomer, assertInviteCustomerAllowed, inviteEventReference } from "./domain/customer-invite.js";
 import { prazoDoConvite } from "./domain/convite-prazo.js";
-import { acceptInviteFor, lookupInviteFor, opcoesDeAuthDoConvite, requestInviteRenewalFor } from "./domain/invite-acceptance.js";
+import { acceptInviteFor, lookupInviteFor, opcoesDeAuthDoConvite, requestInviteRenewalFor, sendInviteAccessLinkFor } from "./domain/invite-acceptance.js";
 import { interpretarCancelamento } from "./domain/order-cancel.js";
 import {
   PLATFORM_ROLES,
@@ -3332,6 +3332,9 @@ export const acceptInvite = onCall(async (request) => acceptInviteFor(db, reques
 // Quem tem o link vencido pede outro, sem login. O token é a credencial.
 export const requestInviteRenewal = onCall(async (request) => requestInviteRenewalFor(db, request.data));
 
+// O código do Firebase do link pode vencer antes das 72 h. Sem login: o token é a credencial.
+export const sendInviteAccessLink = onCall(async (request) => sendInviteAccessLinkFor(db, request.data));
+
 const chatWithAgentDuteFlow = ai.defineFlow(
   {
     name: "chatWithAgentDute",
@@ -5298,10 +5301,11 @@ export const mutateManagedEntity = onCall(async (request) => {
     const recoveringLogin = input.resource === "invites" && input.action === "update" && before.login_preparation_pending === true && before.email_status === "pending";
     const queueInviteEmail = input.resource === "invites" && ["create", "update"].includes(input.action) && !recoveringLogin;
     // Reenviar gira o token: o link anterior deixa de abrir na hora. O id novo
-    // sai da operação, para a repetição da mesma chave não criar outro convite.
+    // é aleatório. Não deriva da operação, porque o id dela vai para `events`,
+    // que a equipe do armazém lê. A repetição da mesma chave devolve o recibo.
     let inviteToken = documentId;
     if (input.resource === "invites" && input.action === "update" && queueInviteEmail) {
-      inviteToken = createHash("sha256").update(`reenvio:${operationId}`).digest("hex");
+      inviteToken = randomBytes(32).toString("hex");
     }
     if (queueInviteEmail) {
       await assertInviteCustomerAllowed(transaction, db, { ...before, ...payload });
@@ -5352,12 +5356,16 @@ export const mutateManagedEntity = onCall(async (request) => {
       ? { ...(payload as Record<string, unknown>), sku_prefix: FieldValue.delete() }
       : payload;
     if (input.resource === "invites" && input.action === "update" && inviteToken !== documentId) {
-      transaction.create(targetRef.parent.doc(inviteToken), {
+      const novoConvite: Record<string, unknown> = {
         ...before,
         ...(gravacao as Record<string, unknown>),
         id: inviteToken,
         status: "pending",
-      });
+      };
+      delete novoConvite.renewal_requested;
+      delete novoConvite.renewal_requested_at;
+      delete novoConvite.access_link_requests;
+      transaction.create(targetRef.parent.doc(inviteToken), novoConvite);
       transaction.update(targetRef, {
         status: "replaced",
         replaced_by: inviteToken,

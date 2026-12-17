@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { before, describe, it } from "node:test";
 
 import { getFirestore } from "firebase-admin/firestore";
+
+import { inviteEventReference } from "./domain/customer-invite.js";
 
 /**
  * O evento da mudança de acesso em Pessoas e acessos e no cadastro do
@@ -113,7 +116,12 @@ describe("o e-mail do convite", () => {
 
   it("reenvia após falha com outra chave, preserva o convite e repete sem duplicar", async () => {
     const db = getFirestore();
-    await db.collection("invites").doc(token).update({ email_status: "failed", email_requested_at: new Date(0) });
+    await db.collection("invites").doc(token).update({
+      email_status: "failed",
+      email_requested_at: new Date(0),
+      renewal_requested: true,
+      renewal_requested_at: "2026-12-01T00:00:00.000Z",
+    });
     const reenvio = { resource: "invites", action: "update", id: token, data: {}, idempotency_key: "reenvio-apos-falha" };
     const primeiro = await comoOwner(reenvio) as { id: string };
     const repetido = await comoOwner(reenvio) as { id: string };
@@ -129,6 +137,17 @@ describe("o e-mail do convite", () => {
     assert.equal(novo.get("customer_code"), "BTG Pactual");
     const prazo = novo.get("expires_at")?.toDate?.() as Date | undefined;
     assert.ok(prazo && prazo.getTime() > Date.now() + 71 * 60 * 60 * 1000);
+    assert.equal(novo.get("renewal_requested"), undefined);
+    assert.equal(novo.get("renewal_requested_at"), undefined);
+    const referencia = inviteEventReference(primeiro.id);
+    const eventos = await db.collection("events").where("entity_id", "==", referencia).get();
+    assert.equal(eventos.size, 1);
+    const evento = eventos.docs[0]!.data();
+    assert.equal(JSON.stringify(evento).includes(primeiro.id), false);
+    const operationId = (evento.payload as { operation_id?: string }).operation_id ?? "";
+    assert.notEqual(primeiro.id, createHash("sha256").update(`reenvio:${operationId}`).digest("hex"));
+    const recibo = await db.collection("managed_operations").doc(operationId).get();
+    assert.equal(recibo.get("result")?.id, primeiro.id);
     const fila = await db.collection("email_outbox").where("invite_id", "==", primeiro.id).get();
     assert.equal(fila.size, 1);
     assert.equal((await db.collection("email_outbox").where("invite_id", "==", token).get()).size, 1);

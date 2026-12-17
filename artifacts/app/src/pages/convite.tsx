@@ -1,4 +1,4 @@
-import { isSignInWithEmailLink, signInWithEmailLink, signOut, updatePassword, type User } from "firebase/auth";
+import { isSignInWithEmailLink, signInWithEmailAndPassword, signInWithEmailLink, signOut } from "firebase/auth";
 import { httpsCallable } from "firebase/functions";
 import { Check, Clock, Eye, EyeOff, Mail } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -42,10 +42,11 @@ export type TelaDoConvite =
   | { tela: "outra_conta"; email: string }
   | { tela: "confirmar_email"; convite: ConviteLido; email: string }
   | { tela: "sem_magico"; convite: ConviteLido }
+  | { tela: "link_gasto"; convite: ConviteLido; enviado: boolean }
   | { tela: "senha"; convite: ConviteLido; senha: string; confirmacao: string; mostrar: boolean; mostrarConfirmacao: boolean; tentativa: boolean }
   | { tela: "sucesso"; convite: ConviteLido };
 
-export type AcaoDoConviteComEspera = "salvar" | "confirmarEmail" | "pedir" | "sairDaOutraConta";
+export type AcaoDoConviteComEspera = "salvar" | "confirmarEmail" | "pedir" | "sairDaOutraConta" | "enviarLink";
 
 export type AcoesDoConvite = {
   lerDeNovo: () => void;
@@ -57,6 +58,7 @@ export type AcoesDoConvite = {
   email: (valor: string) => void;
   confirmarEmail: () => void;
   pedir: () => void;
+  enviarLink: () => void;
   sairDaOutraConta: () => void;
   voltarAoLogin: () => void;
   voltarAoSistema: () => void;
@@ -301,6 +303,37 @@ export function ConviteView({
     );
   }
 
+  if (estado.tela === "link_gasto") {
+    return (
+      <AuthShell
+        title="Este link de acesso já não abre"
+        subtitle="Ele expirou ou já foi aberto. O convite continua válido por até 72 horas."
+        fonteOutfit
+      >
+        <TrocaDeTela key="link_gasto">
+          <div className="space-y-4">
+            <p className="text-sm">Peça outro link para o mesmo e-mail. O convite não muda.</p>
+            <p className="break-all text-sm font-semibold">{estado.convite.email}</p>
+            <Erro erro={erro} />
+            {estado.enviado ? (
+              <p role="status" className="text-sm font-semibold">Enviamos um novo link para {estado.convite.email}. Abra o e-mail mais recente.</p>
+            ) : (
+              <BotaoDeAcao
+                type="button"
+                className="w-full"
+                estado={emAndamento("enviarLink")}
+                rotulo="Enviar novo link de acesso"
+                andamento="Enviando…"
+                bloqueado={travado && emAndamento("enviarLink") === "repouso"}
+                onClick={acoes.enviarLink}
+              />
+            )}
+          </div>
+        </TrocaDeTela>
+      </AuthShell>
+    );
+  }
+
   if (estado.tela === "sem_magico") {
     return (
       <AuthShell title="Abra o link do e-mail" subtitle="Este endereço não traz o link de acesso. Use o botão do e-mail para entrar e definir a senha." fonteOutfit>
@@ -441,10 +474,22 @@ async function aceitarNoServidor(token: string, nome: string, senha: string): Pr
   return data ?? {};
 }
 
+function linkDeAcessoGasto(erro: unknown): boolean {
+  const codigo = (erro as { code?: unknown } | null)?.code;
+  return codigo === "auth/invalid-action-code" || codigo === "auth/expired-action-code";
+}
+
 async function pedirNovo(token: string): Promise<void> {
   if (!firebaseApp) throw new Error("Firebase não configurado.");
   const pedir = httpsCallable<{ token: string }, { ok?: boolean }>(functionsDoApp(firebaseApp), "requestInviteRenewal");
   const { data } = await pedir({ token });
+  if (data?.ok !== true) throw new Error("Resposta inválida.");
+}
+
+async function enviarLinkDeAcesso(token: string): Promise<void> {
+  if (!firebaseApp) throw new Error("Firebase não configurado.");
+  const enviar = httpsCallable<{ token: string }, { ok?: boolean }>(functionsDoApp(firebaseApp), "sendInviteAccessLink");
+  const { data } = await enviar({ token });
   if (data?.ok !== true) throw new Error("Resposta inválida.");
 }
 
@@ -455,7 +500,7 @@ export default function ConvitePage() {
   const { user, firebaseUser, isLoaded } = useAppUser();
   const [token] = useState(() => new URLSearchParams(window.location.search).get("invite")?.trim() ?? "");
   const [leitura, setLeitura] = useState<Leitura>(token ? "carregando" : "sem_link");
-  const [passo, setPasso] = useState<"auto" | "confirmar" | "senha" | "sucesso" | "sem_magico" | "entrando">("auto");
+  const [passo, setPasso] = useState<"auto" | "confirmar" | "senha" | "sucesso" | "sem_magico" | "entrando" | "link_gasto">("auto");
   const [senha, setSenha] = useState("");
   const [confirmacao, setConfirmacao] = useState("");
   const [mostrar, setMostrar] = useState(false);
@@ -465,6 +510,7 @@ export default function ConvitePage() {
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<AcaoDoConviteComEspera | false>(false);
   const [pedido, setPedido] = useState(false);
+  const [linkEnviado, setLinkEnviado] = useState(false);
   const [leituraPedida, setLeituraPedida] = useState(0);
   const emAndamento = useRef(false);
 
@@ -524,6 +570,11 @@ export default function ConvitePage() {
     void entrarComLink(convite.email)
       .then(() => setPasso("senha"))
       .catch((falha) => {
+        if (linkDeAcessoGasto(falha)) {
+          setErro(null);
+          setPasso("link_gasto");
+          return;
+        }
         setErro(mensagemDoConvite(falha));
         setPasso("confirmar");
       })
@@ -553,14 +604,15 @@ export default function ConvitePage() {
     }
   }
 
-  async function salvarSenha(usuario: User) {
-    if (!convite || !senhaPronta(senha, confirmacao)) {
+  async function salvarSenha() {
+    if (!convite || !firebaseAuth || !senhaPronta(senha, confirmacao)) {
       setTentativa(true);
       return;
     }
-    await updatePassword(usuario, senha);
-    await usuario.getIdToken(true);
+    const usuario = firebaseAuth.currentUser;
+    if (!usuario) return;
     await aceitarNoServidor(convite.token, nomeDoAceite("", usuario.displayName, convite), senha);
+    await signInWithEmailAndPassword(firebaseAuth, convite.email, senha);
     setPasso("sucesso");
   }
 
@@ -577,7 +629,7 @@ export default function ConvitePage() {
         setTentativa(true);
         return;
       }
-      void executar("salvar", () => salvarSenha(usuario));
+      void executar("salvar", () => salvarSenha());
     },
     email: setEmailDigitado,
     confirmarEmail: () =>
@@ -585,8 +637,22 @@ export default function ConvitePage() {
         if (!convite) return;
         const digitado = emailDigitado.trim().toLowerCase();
         if (digitado !== convite.email) throw Object.assign(new Error("Este não é o e-mail do convite."), { code: "functions/invalid-argument" });
-        await entrarComLink(digitado);
+        try {
+          await entrarComLink(digitado);
+        } catch (falha) {
+          if (linkDeAcessoGasto(falha)) {
+            setPasso("link_gasto");
+            return;
+          }
+          throw falha;
+        }
         setPasso("senha");
+      }),
+    enviarLink: () =>
+      void executar("enviarLink", async () => {
+        if (!convite) return;
+        await enviarLinkDeAcesso(convite.token);
+        setLinkEnviado(true);
       }),
     pedir: () =>
       void executar("pedir", async () => {
@@ -625,7 +691,9 @@ export default function ConvitePage() {
                     ? { tela: "confirmar_email", convite, email: emailDigitado }
                     : passo === "sem_magico"
                       ? { tela: "sem_magico", convite }
-                      : { tela: "carregando" };
+                      : passo === "link_gasto"
+                        ? { tela: "link_gasto", convite, enviado: linkEnviado }
+                        : { tela: "carregando" };
 
   return <ConviteView estado={estado} erro={erro} ocupado={ocupado} acoes={acoes} />;
 }

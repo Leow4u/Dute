@@ -1,8 +1,10 @@
+import { randomBytes } from "node:crypto";
+
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/https";
 import { z } from "genkit";
 
-import { contaAnteriorAoConvite, conviteVencido, instanteDoConvite, INTERVALO_DO_PEDIDO_MS } from "./convite-prazo.js";
+import { contaAnteriorAoConvite, conviteVencido, decisaoDoNovoLink, instanteDoConvite, INTERVALO_DO_PEDIDO_MS } from "./convite-prazo.js";
 import { CUSTOMERS_COLLECTION, customerCodeProblem } from "./customer-profile.js";
 import { assertInviteCustomerAllowed, inviteEventReference } from "./customer-invite.js";
 import { LEGACY_CUSTOMER_CODE } from "./customer-scope.js";
@@ -322,6 +324,59 @@ export async function requestInviteRenewalFor(db: Firestore, dados: unknown, ago
     transaction.update(alvo.ref, {
       renewal_requested: true,
       renewal_requested_at: momento.toISOString(),
+      updated_at: FieldValue.serverTimestamp(),
+    });
+  });
+  return { ok: true };
+}
+
+/**
+ * O código do Firebase do link mágico dura poucas horas e um scanner pode
+ * gastá-lo. O convite segue válido por 72 h: esta chamada, sem login, enfileira
+ * outro e-mail com um código novo para o mesmo token. O envio passa pela fila
+ * de sempre (na homologação, só sai para @dutelog.com.br). No máximo 1 por
+ * minuto e 5 por hora, no próprio convite.
+ */
+export async function sendInviteAccessLinkFor(db: Firestore, dados: unknown, agora: () => Date = () => new Date()): Promise<{ ok: true }> {
+  const lido = ProcurarConvite.safeParse(dados ?? {});
+  if (!lido.success) throw new HttpsError("not-found", "Convite inválido ou não encontrado.");
+  const token = lido.data.token;
+  const ref = db.collection(INVITES_COLLECTION).doc(token);
+  const momento = agora();
+  await db.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists) throw new HttpsError("not-found", "Convite inválido ou não encontrado.");
+    const convite = snapshot.data() ?? {};
+    if (texto(convite.status) !== "pending" || conviteVencido(convite.expires_at, momento)) {
+      throw new HttpsError("failed-precondition", "Este convite não vale mais. Peça um novo convite.");
+    }
+    const decisao = decisaoDoNovoLink(Array.isArray(convite.access_link_requests) ? convite.access_link_requests : [], momento);
+    if (decisao === "aguarde_minuto") throw new HttpsError("resource-exhausted", "Aguarde um minuto antes de pedir outro link.");
+    if (decisao === "aguarde_hora") throw new HttpsError("resource-exhausted", "Muitos links pedidos nesta hora. Aguarde um pouco.");
+    await assertInviteCustomerAllowed(transaction, db, convite);
+    const recentes = (Array.isArray(convite.access_link_requests) ? convite.access_link_requests : [])
+      .map((pedido) => instanteDoConvite(pedido))
+      .filter((data): data is Date => data !== null && momento.getTime() - data.getTime() < 60 * 60 * 1000)
+      .map((data) => data.toISOString());
+    const emailId = `mail_${inviteEventReference(token)}_${randomBytes(4).toString("hex")}`;
+    transaction.update(ref, {
+      email_status: "pending",
+      email_delivery_id: emailId,
+      email_requested_at: FieldValue.serverTimestamp(),
+      access_link_requests: [...recentes, momento.toISOString()],
+      updated_at: FieldValue.serverTimestamp(),
+    });
+    transaction.create(db.collection("email_outbox").doc(emailId), {
+      id: emailId,
+      kind: "access_invite",
+      invite_id: token,
+      customer_code: texto(convite.customer_code) || "Dutelog",
+      status: "pending",
+      tentativas: 0,
+      erro: null,
+      enviado_em: null,
+      provider_id: null,
+      created_at: FieldValue.serverTimestamp(),
       updated_at: FieldValue.serverTimestamp(),
     });
   });

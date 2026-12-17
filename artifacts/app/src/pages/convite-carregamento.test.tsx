@@ -133,7 +133,7 @@ describe("a troca de tela do convite", () => {
   const NADA = () => undefined;
   const ACOES: AcoesDoConvite = {
     lerDeNovo: NADA, senha: NADA, confirmacao: NADA, mostrar: NADA, mostrarConfirmacao: NADA, salvar: NADA,
-    email: NADA, confirmarEmail: NADA, pedir: NADA, sairDaOutraConta: NADA, voltarAoLogin: NADA, voltarAoSistema: NADA, ir: NADA,
+    email: NADA, confirmarEmail: NADA, pedir: NADA, enviarLink: NADA, sairDaOutraConta: NADA, voltarAoLogin: NADA, voltarAoSistema: NADA, ir: NADA,
   };
   const tela = (estado: TelaDoConvite) => <ConviteView estado={estado} erro={null} ocupado={false} acoes={ACOES} />;
 

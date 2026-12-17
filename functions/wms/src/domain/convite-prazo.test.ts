@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { contaAnteriorAoConvite, conviteVencido, prazoDoConvite, VALIDADE_DO_CONVITE_MS } from "./convite-prazo.js";
+import { contaAnteriorAoConvite, conviteVencido, decisaoDoNovoLink, prazoDoConvite, VALIDADE_DO_CONVITE_MS } from "./convite-prazo.js";
 import { senhaDoConviteValida } from "./senha-do-convite.js";
 
 const AGORA = new Date("2026-12-16T15:00:00.000Z");
@@ -32,6 +32,23 @@ describe("conta existente antes do convite", () => {
     assert.equal(contaAnteriorAoConvite("2026-12-16T14:00:00.000Z", "2026-12-16T12:00:00.000Z"), false);
     assert.equal(contaAnteriorAoConvite("nao-e-data", "2026-12-16T12:00:00.000Z"), false);
     assert.equal(contaAnteriorAoConvite("2026-12-01T00:00:00.000Z", undefined), false);
+  });
+});
+
+describe("novo link de acesso do mesmo convite", () => {
+  const agora = new Date("2026-12-16T12:00:00.000Z");
+  const ha = (ms: number) => new Date(agora.getTime() - ms).toISOString();
+
+  it("libera o primeiro, segura o minuto e o quinto da hora", () => {
+    assert.equal(decisaoDoNovoLink([], agora), "enviar");
+    assert.equal(decisaoDoNovoLink([ha(2 * 60 * 1000)], agora), "enviar");
+    assert.equal(decisaoDoNovoLink([ha(30 * 1000)], agora), "aguarde_minuto");
+    assert.equal(decisaoDoNovoLink([ha(50 * 60 * 1000), ha(40 * 60 * 1000), ha(30 * 60 * 1000), ha(20 * 60 * 1000)], agora), "enviar");
+    assert.equal(
+      decisaoDoNovoLink([ha(50 * 60 * 1000), ha(40 * 60 * 1000), ha(30 * 60 * 1000), ha(20 * 60 * 1000), ha(10 * 60 * 1000)], agora),
+      "aguarde_hora",
+    );
+    assert.equal(decisaoDoNovoLink([ha(2 * 60 * 60 * 1000), ha(90 * 60 * 1000)], agora), "enviar");
   });
 });
 

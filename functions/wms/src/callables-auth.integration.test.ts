@@ -26,7 +26,7 @@ type Callable = {
 };
 
 /** As que respondem sem login. lookupInvite: o token do convite é a credencial. */
-const PUBLICAS = ["lookupInvite", "requestInviteRenewal"];
+const PUBLICAS = ["lookupInvite", "requestInviteRenewal", "sendInviteAccessLink"];
 
 /** As que pedem o login, mas não o perfil. acceptInvite: quem aceita o convite ainda não tem perfil (pergunta 68). */
 const SO_LOGIN = ["acceptInvite"];

@@ -13,15 +13,16 @@ const mocks = vi.hoisted(() => ({
   callable: vi.fn(),
   location: vi.fn(),
   entrarComLink: vi.fn(),
-  definirSenha: vi.fn(),
+  entrarComSenha: vi.fn(),
   sair: vi.fn(),
   ehLink: vi.fn(),
+  novoLink: vi.fn(),
 }));
 
 vi.mock("firebase/auth", () => ({
   isSignInWithEmailLink: mocks.ehLink,
   signInWithEmailLink: mocks.entrarComLink,
-  updatePassword: mocks.definirSenha,
+  signInWithEmailAndPassword: mocks.entrarComSenha,
   signOut: mocks.sair,
 }));
 vi.mock("firebase/functions", () => ({ httpsCallable: mocks.callable }));
@@ -69,12 +70,14 @@ beforeEach(() => {
     mocks.auth.currentUser = { email: "maria@demo.test", emailVerified: true, getIdToken: vi.fn().mockResolvedValue("t") };
     mocks.sessionUser = mocks.auth.currentUser;
   });
-  mocks.definirSenha.mockResolvedValue(undefined);
+  mocks.entrarComSenha.mockResolvedValue({ user: { email: "maria@demo.test" } });
+  mocks.novoLink.mockResolvedValue({ data: { ok: true } });
   mocks.sair.mockResolvedValue(undefined);
   mocks.callable.mockImplementation((_functions, name) => {
     if (name === "lookupInvite") return mocks.lookup;
     if (name === "acceptInvite") return mocks.aceitar;
     if (name === "requestInviteRenewal") return mocks.pedir;
+    if (name === "sendInviteAccessLink") return mocks.novoLink;
     throw new Error(`Callable inesperada: ${name}`);
   });
   window.history.replaceState({}, "", `/convite?invite=${TOKEN}&mode=signIn&oobCode=teste`);
@@ -123,8 +126,9 @@ describe("link mágico do convite", () => {
       preencher("convite-confirmacao", "Exemplo2026");
     });
     await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
-    expect(mocks.definirSenha).toHaveBeenCalledWith(expect.objectContaining({ email: "maria@demo.test" }), "Exemplo2026");
     expect(mocks.aceitar).toHaveBeenCalledWith({ token: TOKEN, nome: "Maria Exemplo", senha: "Exemplo2026" });
+    expect(mocks.entrarComSenha).toHaveBeenCalledWith(mocks.auth, "maria@demo.test", "Exemplo2026");
+    expect(mocks.aceitar.mock.invocationCallOrder[0]).toBeLessThan(mocks.entrarComSenha.mock.invocationCallOrder[0] ?? 0);
     expect(container.textContent).toContain("Tudo pronto, Maria!");
     expect(container.textContent).toContain("Ir para o portal DEMO-BTG");
   });
@@ -140,6 +144,21 @@ describe("link mágico do convite", () => {
     expect(mocks.pedir).toHaveBeenCalledWith({ token: TOKEN });
     expect(container.textContent).toContain("Avisamos a Dutelog.");
   });
+
+  it.each(["auth/expired-action-code", "auth/invalid-action-code"])(
+    "código %s, com o convite ainda válido, pede outro link do mesmo acesso",
+    async (codigo) => {
+    mocks.entrarComLink.mockRejectedValue(Object.assign(new Error("gasto"), { code: codigo }));
+    localStorage.setItem("dute.emailDoConvite", "maria@demo.test");
+    await montar();
+    expect(container.textContent).toContain("Este link de acesso já não abre");
+    expect(container.textContent).toContain("Enviar novo link de acesso");
+    expect(container.textContent).not.toContain("Pedir novo convite");
+    await clicar("Enviar novo link de acesso");
+    expect(mocks.novoLink).toHaveBeenCalledWith({ token: TOKEN });
+    expect(container.textContent).toContain("Enviamos um novo link para maria@demo.test");
+    },
+  );
 
   it("outra conta pede para sair antes do link", async () => {
     mocks.perfil = { primaryEmailAddress: { emailAddress: "admin@dutelog.com.br" } };

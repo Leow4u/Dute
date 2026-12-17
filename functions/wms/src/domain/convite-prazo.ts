@@ -9,6 +9,24 @@ export const VALIDADE_DO_CONVITE_MS = 72 * 60 * 60 * 1000;
 /** Um pedido de novo convite por este intervalo, no mesmo documento. */
 export const INTERVALO_DO_PEDIDO_MS = 15 * 60 * 1000;
 
+/** Novo link de acesso do mesmo convite: no máximo 1 por minuto e 5 por hora. */
+export const INTERVALO_DO_LINK_MS = 60 * 1000;
+export const LIMITE_DE_LINKS_POR_HORA = 5;
+const HORA_MS = 60 * 60 * 1000;
+
+export type DecisaoDoNovoLink = "enviar" | "aguarde_minuto" | "aguarde_hora";
+
+/** Os pedidos da última hora. O mais recente dentro de 1 minuto trava; o quinto da hora também. */
+export function decisaoDoNovoLink(pedidos: readonly unknown[], agora: Date): DecisaoDoNovoLink {
+  const recentes = pedidos
+    .map((pedido) => instanteDoConvite(pedido))
+    .filter((data): data is Date => data !== null && agora.getTime() - data.getTime() < HORA_MS && data.getTime() <= agora.getTime());
+  const ultimo = recentes.reduce((max, data) => Math.max(max, data.getTime()), 0);
+  if (ultimo && agora.getTime() - ultimo < INTERVALO_DO_LINK_MS) return "aguarde_minuto";
+  if (recentes.length >= LIMITE_DE_LINKS_POR_HORA) return "aguarde_hora";
+  return "enviar";
+}
+
 export function prazoDoConvite(agora: Date): Date {
   return new Date(agora.getTime() + VALIDADE_DO_CONVITE_MS);
 }
