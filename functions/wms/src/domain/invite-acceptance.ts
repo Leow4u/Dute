@@ -2,11 +2,13 @@ import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/https";
 import { z } from "genkit";
 
+import { contaAnteriorAoConvite, conviteVencido, instanteDoConvite, INTERVALO_DO_PEDIDO_MS } from "./convite-prazo.js";
 import { CUSTOMERS_COLLECTION, customerCodeProblem } from "./customer-profile.js";
 import { assertInviteCustomerAllowed, inviteEventReference } from "./customer-invite.js";
 import { LEGACY_CUSTOMER_CODE } from "./customer-scope.js";
 import { createEvent } from "./operations.js";
 import { isPlatformRole, type PlatformRole } from "./platform-roles.js";
+import { MENSAGEM_DA_SENHA, senhaDoConviteValida } from "./senha-do-convite.js";
 
 /**
  * O convite pelo link (Pessoas e acessos), do lado do servidor.
@@ -39,6 +41,7 @@ const AceitarConvite = z
   .object({
     token: TOKEN,
     nome: z.string().trim().min(1, "Informe seu nome.").max(120, "Use até 120 caracteres no nome."),
+    senha: z.string().refine(senhaDoConviteValida, MENSAGEM_DA_SENHA),
   })
   .strict();
 
@@ -70,6 +73,8 @@ export function clienteDoConvite(convite: Record<string, unknown>, role: Platfor
   return texto(convite.customer_code) || (role === "cliente" ? LEGACY_CUSTOMER_CODE : INTERNAL_CUSTOMER_CODE);
 }
 
+export type SituacaoDoConvite = "pending" | "expired" | "used" | "revoked";
+
 export type ConviteProcurado = {
   email: string;
   nome?: string;
@@ -77,7 +82,10 @@ export type ConviteProcurado = {
   customer_code?: string;
   /** O nome do cliente, no convite de cliente. */
   customer_name?: string;
-  status: "pending";
+  status: SituacaoDoConvite;
+  /** ISO, quando o convite tem prazo. */
+  expires_at?: string;
+  renewal_requested?: boolean;
 };
 
 /** O nome do cadastro do cliente pelo código; a BTG antiga pode não ter cadastro. */
@@ -91,24 +99,32 @@ async function nomeDoCliente(db: Firestore, codigo: string): Promise<string | un
   return texto(cadastro?.name) || texto(cadastro?.nome) || texto(cadastro?.legal_name) || (codigo === LEGACY_CUSTOMER_CODE ? codigo : undefined);
 }
 
-export async function lookupInviteFor(db: Firestore, dados: unknown): Promise<ConviteProcurado> {
+function situacaoDoConvite(convite: Record<string, unknown>, agora: Date): SituacaoDoConvite {
+  const status = texto(convite.status);
+  if (status === "used") return "used";
+  if (status === "pending") return conviteVencido(convite.expires_at, agora) ? "expired" : "pending";
+  return "revoked";
+}
+
+export async function lookupInviteFor(db: Firestore, dados: unknown, agora: () => Date = () => new Date()): Promise<ConviteProcurado> {
   const lido = ProcurarConvite.safeParse(dados ?? {});
   if (!lido.success) throw new HttpsError("not-found", "Convite inválido ou não encontrado.");
   const snapshot = await db.collection(INVITES_COLLECTION).doc(lido.data.token).get();
-  if (!snapshot.exists || snapshot.data()?.status !== "pending") {
-    throw new HttpsError("not-found", "Convite inválido ou não encontrado.");
-  }
+  if (!snapshot.exists) throw new HttpsError("not-found", "Convite inválido ou não encontrado.");
   const convite = snapshot.data() ?? {};
   const role = texto(convite.role);
   const codigo = texto(convite.customer_code);
   const nomeDoClienteDoConvite = role === "cliente" ? await nomeDoCliente(db, codigo || LEGACY_CUSTOMER_CODE) : undefined;
+  const prazo = instanteDoConvite(convite.expires_at);
   return {
     email: texto(convite.email).toLowerCase(),
     ...(texto(convite.nome) ? { nome: texto(convite.nome) } : {}),
     role,
     ...(codigo ? { customer_code: codigo } : {}),
     ...(nomeDoClienteDoConvite ? { customer_name: nomeDoClienteDoConvite } : {}),
-    status: "pending",
+    status: situacaoDoConvite(convite, agora()),
+    ...(prazo ? { expires_at: prazo.toISOString() } : {}),
+    ...(convite.renewal_requested === true ? { renewal_requested: true } : {}),
   };
 }
 
@@ -116,19 +132,84 @@ export type ResultadoDoAceite = { ok: true; role: PlatformRole; customer_code: s
 
 type Login = { uid: string; token: Record<string, unknown> } | undefined;
 
-export async function acceptInviteFor(db: Firestore, auth: Login, dados: unknown, agora: () => Date = () => new Date()): Promise<ResultadoDoAceite> {
+export type ContaDoConvite = { creationTime: string };
+
+/** A conta do Auth e a gravação da senha, ligadas na callable. Os testes passam as suas. */
+export type OpcoesDoAceite = {
+  lerConta?: (uid: string) => Promise<ContaDoConvite | null>;
+  definirSenha?: (uid: string, senha: string) => Promise<void>;
+};
+
+export function opcoesDeAuthDoConvite(auth: {
+  getUser(uid: string): Promise<{ metadata: { creationTime?: string } }>;
+  updateUser(uid: string, dados: { password: string }): Promise<unknown>;
+}): OpcoesDoAceite {
+  return {
+    lerConta: async (uid) => {
+      try {
+        const conta = await auth.getUser(uid);
+        return { creationTime: conta.metadata.creationTime ?? "" };
+      } catch (error) {
+        if ((error as { code?: string }).code === "auth/user-not-found") return null;
+        throw new HttpsError("unavailable", "Não foi possível confirmar a conta. Tente de novo.");
+      }
+    },
+    definirSenha: async (uid, senha) => {
+      try {
+        await auth.updateUser(uid, { password: senha });
+      } catch (error) {
+        if ((error as { code?: string }).code === "auth/weak-password") throw new HttpsError("invalid-argument", MENSAGEM_DA_SENHA);
+        throw new HttpsError("unavailable", "Não foi possível salvar a senha. Tente de novo.");
+      }
+    },
+  };
+}
+
+export async function acceptInviteFor(
+  db: Firestore,
+  auth: Login,
+  dados: unknown,
+  agora: () => Date = () => new Date(),
+  opcoes: OpcoesDoAceite = {},
+): Promise<ResultadoDoAceite> {
   if (!auth?.uid) throw new HttpsError("unauthenticated", "Faça login para continuar.");
-  const lido = AceitarConvite.safeParse(dados ?? {});
-  if (!lido.success) invalido(lido.error);
   const email = texto(auth.token.email).toLowerCase();
   if (!email) throw new HttpsError("failed-precondition", "A conta não tem e-mail.");
   // A pergunta 68: quem tem o link não entra só por saber o e-mail; o e-mail tem de ser dele.
   if (auth.token.email_verified !== true) {
     throw new HttpsError("failed-precondition", "Confirme seu e-mail antes de aceitar o convite.");
   }
-  const { token, nome } = lido.data;
+  const lido = AceitarConvite.safeParse(dados ?? {});
+  if (!lido.success) invalido(lido.error);
+  const { token, nome, senha } = lido.data;
   const conviteRef = db.collection(INVITES_COLLECTION).doc(token);
   const perfilRef = db.collection(USERS_COLLECTION).doc(auth.uid);
+  const previa = await conviteRef.get();
+  if (!previa.exists) throw new HttpsError("not-found", "Convite inválido ou não encontrado.");
+  const convitePrevio = previa.data() ?? {};
+  const repetido = texto(convitePrevio.status) === "used" && convitePrevio.used_by === auth.uid;
+  if (!repetido) {
+    if (texto(convitePrevio.email).toLowerCase() !== email) {
+      throw new HttpsError("permission-denied", "Este convite é de outro e-mail.");
+    }
+    if (texto(convitePrevio.status) === "used") throw new HttpsError("failed-precondition", "Este convite já foi usado.");
+    if (texto(convitePrevio.status) !== "pending") throw new HttpsError("failed-precondition", "Este convite não vale mais.");
+    if (conviteVencido(convitePrevio.expires_at, agora())) {
+      throw new HttpsError("failed-precondition", "Este convite expirou. Peça um novo convite.");
+    }
+    const vinculo = typeof convitePrevio.reinvite_user_id === "string" ? convitePrevio.reinvite_user_id : "";
+    if (vinculo && vinculo !== auth.uid) {
+      throw new HttpsError("failed-precondition", "Este convite é de outra conta.");
+    }
+    if (!vinculo && opcoes.lerConta) {
+      const conta = await opcoes.lerConta(auth.uid);
+      if (!conta) throw new HttpsError("failed-precondition", "Não foi possível confirmar a conta deste convite.");
+      if (contaAnteriorAoConvite(conta.creationTime, convitePrevio.created_at)) {
+        throw new HttpsError("failed-precondition", "Já existe uma conta com este e-mail. Peça à Dutelog um convite para essa conta.");
+      }
+    }
+    if (opcoes.definirSenha) await opcoes.definirSenha(auth.uid, senha);
+  }
 
   return db.runTransaction(async (transaction) => {
     const [conviteSnap, perfilSnap] = await Promise.all([transaction.get(conviteRef), transaction.get(perfilRef)]);
@@ -147,6 +228,9 @@ export async function acceptInviteFor(db: Firestore, auth: Login, dados: unknown
     }
     if (texto(convite.status) === "used") throw new HttpsError("failed-precondition", "Este convite já foi usado.");
     if (texto(convite.status) !== "pending") throw new HttpsError("failed-precondition", "Este convite não vale mais.");
+    if (conviteVencido(convite.expires_at, agora())) {
+      throw new HttpsError("failed-precondition", "Este convite expirou. Peça um novo convite.");
+    }
     const perfil = perfilSnap.data() ?? {};
     const reconvite = perfilSnap.exists && perfil.access_disabled === true &&
       convite.reinvite_user_id === auth.uid && perfil.pending_invite_id === token &&
@@ -206,4 +290,40 @@ export async function acceptInviteFor(db: Firestore, auth: Login, dados: unknown
     );
     return { ok: true, role, customer_code: customerCode };
   });
+}
+
+/**
+ * Quem tem o link vencido, usado ou cancelado pede outro. Sem login: o token
+ * é a credencial. Não cria convite e não manda e-mail; grava o pedido no
+ * documento para a lista de quem administra. Um pedido a cada quarto de hora.
+ */
+export async function requestInviteRenewalFor(db: Firestore, dados: unknown, agora: () => Date = () => new Date()): Promise<{ ok: true }> {
+  const lido = ProcurarConvite.safeParse(dados ?? {});
+  if (!lido.success) throw new HttpsError("not-found", "Convite inválido ou não encontrado.");
+  const ref = db.collection(INVITES_COLLECTION).doc(lido.data.token);
+  const momento = agora();
+  await db.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists) throw new HttpsError("not-found", "Convite inválido ou não encontrado.");
+    let alvo = snapshot;
+    const substituido = texto(snapshot.get("replaced_by"));
+    if (texto(snapshot.get("status")) === "replaced" && /^[0-9a-f]{32,128}$/.test(substituido)) {
+      const atual = await transaction.get(db.collection(INVITES_COLLECTION).doc(substituido));
+      if (atual.exists) alvo = atual;
+    }
+    const convite = alvo.data() ?? {};
+    if (texto(convite.status) === "pending" && !conviteVencido(convite.expires_at, momento)) {
+      throw new HttpsError("failed-precondition", "Este convite ainda vale. Use o link do e-mail.");
+    }
+    const pedido = instanteDoConvite(convite.renewal_requested_at);
+    if (pedido && momento.getTime() - pedido.getTime() < INTERVALO_DO_PEDIDO_MS) {
+      throw new HttpsError("resource-exhausted", "Já avisamos a Dutelog. Aguarde um pouco antes de pedir de novo.");
+    }
+    transaction.update(alvo.ref, {
+      renewal_requested: true,
+      renewal_requested_at: momento.toISOString(),
+      updated_at: FieldValue.serverTimestamp(),
+    });
+  });
+  return { ok: true };
 }

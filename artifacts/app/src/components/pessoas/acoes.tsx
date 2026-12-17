@@ -116,7 +116,7 @@ export function useAcoesDasPessoas({ refresh, onConvidarDeNovo }: { refresh: () 
       resendAttempts.current.delete(token);
       setResending(null);
       await refresh();
-      toast({ title: "Reenvio agendado", description: "O convite será enviado por e-mail em alguns minutos." });
+      toast({ title: "Reenvio agendado", description: "O link anterior não abre mais. O e-mail novo, válido por 72 horas, sai em alguns minutos." });
     },
     onError: failure("Convite não reenviado"),
   });
@@ -397,7 +397,7 @@ export function DialogosDasPessoas({ acoes }: { acoes: AcoesDasPessoas }) {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Reenviar convite?</DialogTitle>
-            <DialogDescription>{resending?.name} receberá outro e-mail para aceitar o convite.</DialogDescription>
+            <DialogDescription>O link anterior deixa de valer na hora. {resending?.name} recebe um e-mail novo, válido por 72 horas.</DialogDescription>
           </DialogHeader>
           <div className="rounded-lg bg-muted p-4">
             <p className="font-bold">{resending?.name}</p>

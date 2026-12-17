@@ -17,10 +17,13 @@ export function AuthShell({
   title,
   subtitle,
   children,
+  fonteOutfit = false,
 }: {
   title: string;
   subtitle?: string;
   children: React.ReactNode;
+  /** A capa do convite usa Outfit, como a identidade aprovada. */
+  fonteOutfit?: boolean;
 }) {
   // Só a marca (símbolo) no formulário: o wordmark completo já vive na
   // imagem do painel, e repeti-lo aqui seria marca dupla.
@@ -29,7 +32,10 @@ export function AuthShell({
   const year = new Date().getFullYear();
 
   return (
-    <div className="auth-cover relative grid min-h-[100dvh] overflow-auto overscroll-contain lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+    <div
+      className="auth-cover relative grid min-h-[100dvh] overflow-auto overscroll-contain lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]"
+      data-fonte={fonteOutfit ? "outfit" : undefined}
+    >
       {/* Coluna do formulário */}
       <div className="relative flex min-h-[100dvh] flex-col px-6 py-7 sm:px-12 lg:min-h-0">
         <div

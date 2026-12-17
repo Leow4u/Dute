@@ -99,6 +99,8 @@ describe("o e-mail do convite", () => {
     assert.equal(fila.docs[0]!.get("status"), "pending");
     assert.equal(convite.get("email_status"), "pending");
     assert.equal(convite.get("email_delivery_id"), fila.docs[0]!.id);
+    const prazo = convite.get("expires_at")?.toDate?.() as Date | undefined;
+    assert.ok(prazo && prazo.getTime() > Date.now() + 71 * 60 * 60 * 1000, "o convite nasce com 72 horas");
     assert.equal(fila.docs[0]!.id.includes(token), false);
     const events = await db.collection("events").where("type", "==", "invites.create").get();
     assert.equal(JSON.stringify(events.docs.map((row) => row.data())).includes(token), false);
@@ -113,16 +115,25 @@ describe("o e-mail do convite", () => {
     const db = getFirestore();
     await db.collection("invites").doc(token).update({ email_status: "failed", email_requested_at: new Date(0) });
     const reenvio = { resource: "invites", action: "update", id: token, data: {}, idempotency_key: "reenvio-apos-falha" };
-    await comoOwner(reenvio);
-    await comoOwner(reenvio);
-    const convite = await db.collection("invites").doc(token).get();
-    const fila = await db.collection("email_outbox").where("invite_id", "==", token).get();
-    assert.equal(fila.size, 2);
-    assert.equal(convite.get("email_status"), "pending");
-    assert.equal(convite.get("email"), "cliente@exemplo.test");
-    assert.equal(convite.get("role"), "cliente");
-    assert.equal(convite.get("customer_code"), "BTG Pactual");
-    assert.equal(convite.get("status"), "pending");
+    const primeiro = await comoOwner(reenvio) as { id: string };
+    const repetido = await comoOwner(reenvio) as { id: string };
+    assert.equal(primeiro.id, repetido.id);
+    assert.notEqual(primeiro.id, token);
+    const antigo = await db.collection("invites").doc(token).get();
+    assert.equal(antigo.get("status"), "replaced");
+    assert.equal(antigo.get("replaced_by"), primeiro.id);
+    const novo = await db.collection("invites").doc(primeiro.id).get();
+    assert.equal(novo.get("status"), "pending");
+    assert.equal(novo.get("email"), "cliente@exemplo.test");
+    assert.equal(novo.get("role"), "cliente");
+    assert.equal(novo.get("customer_code"), "BTG Pactual");
+    const prazo = novo.get("expires_at")?.toDate?.() as Date | undefined;
+    assert.ok(prazo && prazo.getTime() > Date.now() + 71 * 60 * 60 * 1000);
+    const fila = await db.collection("email_outbox").where("invite_id", "==", primeiro.id).get();
+    assert.equal(fila.size, 1);
+    assert.equal((await db.collection("email_outbox").where("invite_id", "==", token).get()).size, 1);
+    // O restante da suíte cria outro convite deste e-mail: o link novo não pode continuar pendente.
+    await db.collection("invites").doc(primeiro.id).update({ status: "revoked" });
   });
 
   it("recusa reenvio revogado, sem permissão e criação inválida sem agendar e-mail", async () => {
@@ -273,7 +284,7 @@ describe("reconvite completo pelo servidor", () => {
     assert.equal((await ref.get()).get("access_disabled"), true);
     assert.equal((await ref.get()).get("directory_hidden"), true);
     assert.equal((await getFirestore().collection("invites").doc(token).get()).get("reinvite_user_id"), uid);
-    await acceptInviteFor(getFirestore(), { uid, token: { email, email_verified: true } }, { token, nome: "Reconvidada" });
+    await acceptInviteFor(getFirestore(), { uid, token: { email, email_verified: true } }, { token, nome: "Reconvidada", senha: "Exemplo2026" });
     const profile = (await ref.get()).data()!;
     assert.equal(profile.access_disabled, false);
     assert.equal(profile.directory_hidden, false);

@@ -66,7 +66,7 @@ describe("as mensagens da tela do convite", () => {
     expect(mensagemDoConvite(erro("auth/invalid-credential"))).toBe(
       "Este e-mail já tem conta, e a senha não confere. Use a senha dela, ou Esqueci minha senha no login.",
     );
-    expect(mensagemDoConvite(erro("auth/weak-password"))).toBe("Use uma senha com pelo menos 6 caracteres.");
+    expect(mensagemDoConvite(erro("auth/weak-password"))).toBe("A senha precisa ter 8 caracteres, uma maiúscula e um número.");
     expect(mensagemDoConvite(erro("auth/too-many-requests"))).toBe("Muitas tentativas. Espere alguns minutos e tente de novo.");
     expect(mensagemDoConvite(erro("auth/network-request-failed"))).toBe("Sem conexão. Confira a internet e tente de novo.");
   });

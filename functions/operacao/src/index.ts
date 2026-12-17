@@ -300,12 +300,16 @@ export const runNotifications = onSchedule({ schedule: "every 5 minutes", timeZo
   if (!origem) return;
   const chave = process.env.RESEND_API_KEY?.trim();
   const { enviarPeloResend, enviarSoAuditoria, runNotificationsFor, soParaADutelog, relatoDosDesistidos } = await import("./domain/avisos-gravacao.js");
+  const { linkMagicoDoConvite } = await import("./domain/convite-email.js");
+  const { getAuth } = await import("firebase-admin/auth");
   const { getStorage } = await import("firebase-admin/storage");
   const { miniaturasDoBucket } = await import("./domain/miniatura-do-estoque.js");
   const pelaApi = chave ? enviarPeloResend(chave) : enviarSoAuditoria;
   const enviar = emailParaQualquerContato(PROJECT_ID) ? pelaApi : soParaADutelog(pelaApi);
+  const auth = getAuth();
   const resultado = await runNotificationsFor(await bancoDaOperacao(), {
     origem, remetente: REMETENTE_DOS_AVISOS, enviar, miniatura: miniaturasDoBucket(getStorage().bucket()),
+    gerarLink: (email, url) => linkMagicoDoConvite(auth, email, url),
   });
   console.info("runNotifications", { ...resultado, desistidos: resultado.desistidos.length });
   // A falha definitiva vai para o log de erro, que o painel do sistema mostra.

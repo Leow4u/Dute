@@ -32,6 +32,48 @@ export function conviteLido(token: string, dados: unknown): ConviteLido | null {
   return { token, email, nome: texto(registro.nome), role, cliente: texto(registro.customer_name) || null };
 }
 
+export type SituacaoEncerrada = "expired" | "used" | "revoked";
+
+export type ConviteEncerrado = {
+  token: string;
+  email: string;
+  cliente: string | null;
+  status: SituacaoEncerrada;
+  expires_at: string | null;
+};
+
+/** Convite que o link não abre mais: vencido, usado ou cancelado. */
+export function conviteEncerrado(token: string, dados: unknown): ConviteEncerrado | null {
+  const registro = dados && typeof dados === "object" ? (dados as Record<string, unknown>) : {};
+  const email = texto(registro.email).toLowerCase();
+  const status = texto(registro.status);
+  if (!token || !email || (status !== "expired" && status !== "used" && status !== "revoked")) return null;
+  return {
+    token,
+    email,
+    cliente: texto(registro.customer_name) || texto(registro.customer_code) || null,
+    status,
+    expires_at: texto(registro.expires_at) || null,
+  };
+}
+
+/** O primeiro nome da saudação. Sem nome, o começo do e-mail. */
+export function primeiroNome(nome: string, email: string): string {
+  const base = texto(nome) || email.split("@")[0] || "";
+  const parte = base.split(/\s+/)[0] ?? "";
+  if (!parte) return "";
+  return parte.charAt(0).toLocaleUpperCase("pt-BR") + parte.slice(1);
+}
+
+/** Para onde a pessoa entra depois da senha. */
+export function destinoDoConvite(convite: Pick<ConviteLido, "role" | "cliente">): { href: string; rotulo: string; levando: string } {
+  if (convite.role === "cliente") {
+    const nome = convite.cliente ?? "do cliente";
+    return { href: "/portal", rotulo: `Ir para o portal ${nome}`, levando: "Levando você ao portal em 3 segundos…" };
+  }
+  return { href: "/pedidos", rotulo: "Ir para Pedidos", levando: "Levando você a Pedidos em 3 segundos…" };
+}
+
 /** "Cliente · Itaú Unibanco", ou o perfil da equipe ("Coordenação"). */
 export function perfilDoConvite(convite: Pick<ConviteLido, "role" | "cliente">): string {
   const perfil = roleLabel(convite.role);
@@ -67,7 +109,7 @@ export function mensagemDoConvite(erro: unknown): string {
     case "auth/invalid-login-credentials":
       return "Este e-mail já tem conta, e a senha não confere. Use a senha dela, ou Esqueci minha senha no login.";
     case "auth/weak-password":
-      return "Use uma senha com pelo menos 6 caracteres.";
+      return "A senha precisa ter 8 caracteres, uma maiúscula e um número.";
     case "auth/too-many-requests":
       return "Muitas tentativas. Espere alguns minutos e tente de novo.";
     case "auth/network-request-failed":

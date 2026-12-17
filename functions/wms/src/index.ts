@@ -15,6 +15,7 @@ import { applicationDefault, initializeApp } from "firebase-admin/app";
 import {
   getFirestore,
   FieldValue,
+  Timestamp,
   type Transaction,
   type DocumentData,
 } from "firebase-admin/firestore";
@@ -121,7 +122,8 @@ import {
   readContractedModules,
 } from "./domain/customer-profile.js";
 import { assertClientRoleCustomer, assertInviteCustomerAllowed, inviteEventReference } from "./domain/customer-invite.js";
-import { acceptInviteFor, lookupInviteFor } from "./domain/invite-acceptance.js";
+import { prazoDoConvite } from "./domain/convite-prazo.js";
+import { acceptInviteFor, lookupInviteFor, opcoesDeAuthDoConvite, requestInviteRenewalFor } from "./domain/invite-acceptance.js";
 import { interpretarCancelamento } from "./domain/order-cancel.js";
 import {
   PLATFORM_ROLES,
@@ -3325,7 +3327,10 @@ export const lookupInvite = onCall(async (request) => lookupInviteFor(db, reques
 
 // O aceite do convite (pergunta 68) pede o login com o e-mail confirmado, mas
 // não o perfil: quem aceita ainda não tem (domain/invite-acceptance.ts).
-export const acceptInvite = onCall(async (request) => acceptInviteFor(db, request.auth, request.data));
+export const acceptInvite = onCall(async (request) => acceptInviteFor(db, request.auth, request.data, () => new Date(), opcoesDeAuthDoConvite(getAuth())));
+
+// Quem tem o link vencido pede outro, sem login. O token é a credencial.
+export const requestInviteRenewal = onCall(async (request) => requestInviteRenewalFor(db, request.data));
 
 const chatWithAgentDuteFlow = ai.defineFlow(
   {
@@ -5051,6 +5056,7 @@ function managedWritePayload(
     status: "pending",
     created_by: profile.uid,
     created_at: FieldValue.serverTimestamp(),
+    expires_at: Timestamp.fromDate(prazoDoConvite(new Date())),
   };
 }
 
@@ -5291,12 +5297,19 @@ export const mutateManagedEntity = onCall(async (request) => {
     // Convite de cliente: cadastro achado pelo código, cliente com sigla.
     const recoveringLogin = input.resource === "invites" && input.action === "update" && before.login_preparation_pending === true && before.email_status === "pending";
     const queueInviteEmail = input.resource === "invites" && ["create", "update"].includes(input.action) && !recoveringLogin;
+    // Reenviar gira o token: o link anterior deixa de abrir na hora. O id novo
+    // sai da operação, para a repetição da mesma chave não criar outro convite.
+    let inviteToken = documentId;
+    if (input.resource === "invites" && input.action === "update" && queueInviteEmail) {
+      inviteToken = createHash("sha256").update(`reenvio:${operationId}`).digest("hex");
+    }
     if (queueInviteEmail) {
       await assertInviteCustomerAllowed(transaction, db, { ...before, ...payload });
       Object.assign(payload, {
         email_status: "pending",
-        email_delivery_id: `mail_${inviteEventReference(documentId)}_${operationId}`,
+        email_delivery_id: `mail_${inviteEventReference(inviteToken)}_${operationId}`,
         email_requested_at: FieldValue.serverTimestamp(),
+        ...(input.action === "update" ? { expires_at: Timestamp.fromDate(prazoDoConvite(new Date())) } : {}),
       });
     }
     // Todas as leituras do reconvite vêm antes das escritas. O vínculo só
@@ -5338,7 +5351,26 @@ export const mutateManagedEntity = onCall(async (request) => {
     const gravacao = limparSigla
       ? { ...(payload as Record<string, unknown>), sku_prefix: FieldValue.delete() }
       : payload;
-    if (input.action === "create") {
+    if (input.resource === "invites" && input.action === "update" && inviteToken !== documentId) {
+      transaction.create(targetRef.parent.doc(inviteToken), {
+        ...before,
+        ...(gravacao as Record<string, unknown>),
+        id: inviteToken,
+        status: "pending",
+      });
+      transaction.update(targetRef, {
+        status: "replaced",
+        replaced_by: inviteToken,
+        replaced_at: FieldValue.serverTimestamp(),
+        updated_at: FieldValue.serverTimestamp(),
+      });
+      if (typeof before.reinvite_user_id === "string") {
+        transaction.update(db.collection("users").doc(before.reinvite_user_id), {
+          pending_invite_id: inviteToken,
+          updated_at: FieldValue.serverTimestamp(),
+        });
+      }
+    } else if (input.action === "create") {
       transaction.create(targetRef, gravacao);
     } else {
       transaction.set(targetRef, gravacao, { merge: true });
@@ -5351,7 +5383,7 @@ export const mutateManagedEntity = onCall(async (request) => {
       transaction.create(db.collection("email_outbox").doc(emailId), {
         id: emailId,
         kind: "access_invite",
-        invite_id: documentId,
+        invite_id: inviteToken,
         customer_code: String((payload as Record<string, unknown>).customer_code ?? before.customer_code ?? "Dutelog"),
         status: "pending",
         tentativas: 0,
@@ -5503,7 +5535,7 @@ export const mutateManagedEntity = onCall(async (request) => {
       }
     }
 
-    const publicId = publicManagedId(input.resource, documentId);
+    const publicId = publicManagedId(input.resource, input.resource === "invites" ? inviteToken : documentId);
     const eventCustomerCode =
       input.resource === "customers"
         ? String(publicId)
@@ -5555,7 +5587,7 @@ export const mutateManagedEntity = onCall(async (request) => {
     // equipe do armazém lê, leva só a referência dele.
     const eventEntityId =
       input.resource === "invites"
-        ? inviteEventReference(documentId)
+        ? inviteEventReference(inviteToken)
         : String(publicId);
     transaction.create(eventRef, {
       id: eventRef.id,
@@ -5612,7 +5644,7 @@ export const mutateManagedEntity = onCall(async (request) => {
   });
   // Também nas repetições do recibo: uma falha anterior no Auth pode ser retomada.
   if (input.resource === "invites" && ["create", "update"].includes(input.action)) {
-    await enableReinvitedLoginFor(db, getAuth(), documentId, profile);
+    await enableReinvitedLoginFor(db, getAuth(), typeof result.id === "string" ? result.id : documentId, profile);
   }
   return result;
 });

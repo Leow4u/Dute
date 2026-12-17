@@ -20,7 +20,7 @@ import { itensComMiniatura, resolverMiniaturas, urlsDeFotoDoEvento } from "./min
 import { modeloDeEstoque, modeloDeOs, origemDoAvisoDaOs, origemDoAvisoDeEstoque, restringirDestinatariosDeEstoque } from "./avisos-estoque.js";
 import { EVENTS_COLLECTION } from "./events.js";
 import { acessoDoCliente, type OperacaoProfile } from "./profile.js";
-import { ACCESS_INVITE_EMAIL_KIND, emailDoConvitePendente, registrarEmailDoConvite } from "./convite-email.js";
+import { ACCESS_INVITE_EMAIL_KIND, emailDoConvitePendente, registrarEmailDoConvite, type GerarLinkDoConvite } from "./convite-email.js";
 
 /**
  * A rotina dos avisos (parte 4.6a): a cada poucos minutos, lê os eventos
@@ -221,6 +221,7 @@ export async function enviarFila(
   enviar: EnviarEmail,
   remetente: string,
   origem?: string,
+  gerarLink?: GerarLinkDoConvite,
 ): Promise<Pick<ResultadoDosAvisos, "enviados" | "auditados" | "falhas" | "desistidos">> {
   const pendentes = await db.collection(EMAIL_OUTBOX_COLLECTION).where("status", "==", "pending").limit(LOTE_DE_EMAILS).get();
   let enviados = 0;
@@ -240,7 +241,7 @@ export async function enviarFila(
       }
       let corpo: EmailDoAviso | null;
       if (convite) {
-        corpo = await emailDoConvitePendente(db, doc.id, dados.invite_id, origem);
+        corpo = await emailDoConvitePendente(db, doc.id, dados.invite_id, origem, gerarLink);
       } else if (modeloDeEstoque(dados.modelo) || modeloDeOs(dados.modelo)) {
         corpo = await emailDeEstoquePendente(db, doc.ref);
       } else {
@@ -309,10 +310,12 @@ export async function runNotificationsFor(
     agora?: () => Date;
     /** Sem isto, o e-mail de estoque sai no quadrado cinza: a URL crua não entra no HTML. */
     miniatura?: (url: string, cliente: string) => Promise<string>;
+    /** O link mágico do convite. Sem isto, o e-mail leva só o endereço do convite. */
+    gerarLink?: GerarLinkDoConvite;
   },
 ): Promise<ResultadoDosAvisos> {
   const gerados = await gerarAvisos(db, opcoes.origem, opcoes.agora, opcoes.miniatura);
-  const envio = await enviarFila(db, opcoes.enviar, opcoes.remetente, opcoes.origem);
+  const envio = await enviarFila(db, opcoes.enviar, opcoes.remetente, opcoes.origem, opcoes.gerarLink);
   return { ...gerados, ...envio };
 }
 

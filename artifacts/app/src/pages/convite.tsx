@@ -1,13 +1,6 @@
-import {
-  createUserWithEmailAndPassword,
-  reload,
-  signInWithEmailAndPassword,
-  signOut,
-  updateProfile,
-  type User,
-} from "firebase/auth";
+import { isSignInWithEmailLink, signInWithEmailLink, signOut, updatePassword, type User } from "firebase/auth";
 import { httpsCallable } from "firebase/functions";
-import { Check, Mail } from "lucide-react";
+import { Check, Clock, Eye, EyeOff, Mail } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "wouter";
 
@@ -20,60 +13,56 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAppUser } from "@/lib/auth";
 import {
-  MENSAGENS_DO_CONVITE,
+  conviteEncerrado,
   conviteLido,
+  destinoDoConvite,
   mensagemDoConvite,
-  mensagemDoEnvioDeConfirmacao,
   nomeDoAceite,
   perfilDoConvite,
+  primeiroNome,
+  type ConviteEncerrado,
   type ConviteLido,
 } from "@/lib/convite";
 import { firebaseApp, firebaseAuth, firebaseConfigError } from "@/lib/firebase";
 import { functionsDoApp } from "@/lib/firebase-functions";
 import { lugarPadraoDoFoco, segurarOFocoQueSai } from "@/lib/foco-de-volta";
+import { REGRAS_DA_SENHA, regrasDaSenha, senhaPronta } from "@/lib/senha-do-convite";
 
-const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
+const CHAVE_EMAIL = "dute.emailDoConvite";
 
 /**
- * Aceitar convite (pergunta 68, canvas "Telas das decisões de 26/10", item 9):
- * a pessoa cria a senha, confirma o e-mail pelo link que chega na caixa dela
- * e só então entra, com o perfil do convite. O aceite é do servidor
- * (`acceptInvite`); enquanto o e-mail não é confirmado, o convite continua
- * valendo, e "Reenviar e-mail" manda o link de novo.
+ * Convite por link mágico: o e-mail abre esta tela já com o endereço
+ * confirmado. A pessoa só cria a senha. O aceite é do servidor.
  */
 
 export type TelaDoConvite =
   | { tela: "carregando" }
-  | { tela: "sem_convite"; motivo: "sem_link" | "invalido" }
+  | { tela: "invalido"; motivo: "sem_link" | "desconhecido" }
+  | { tela: "encerrado"; convite: ConviteEncerrado; pedido: boolean }
   | { tela: "outra_conta"; email: string }
-  | { tela: "formulario"; convite: ConviteLido }
-  | { tela: "confirmar"; convite: ConviteLido; reenviado: boolean; enviado: boolean }
-  | { tela: "confirmado"; convite: ConviteLido };
+  | { tela: "confirmar_email"; convite: ConviteLido; email: string }
+  | { tela: "sem_magico"; convite: ConviteLido }
+  | { tela: "senha"; convite: ConviteLido; senha: string; confirmacao: string; mostrar: boolean; mostrarConfirmacao: boolean; tentativa: boolean }
+  | { tela: "sucesso"; convite: ConviteLido };
 
-/** A ação com espera em andamento: o botão dela diz o gerúndio, e os outros esperam travados. */
-export type AcaoDoConviteComEspera = "aceitar" | "jaConfirmei" | "reenviar" | "sair" | "sairDaOutraConta";
+export type AcaoDoConviteComEspera = "salvar" | "confirmarEmail" | "pedir" | "sairDaOutraConta";
 
 export type AcoesDoConvite = {
-  /** Lê o convite de novo: o "Tentar de novo" da demora e da desistência da leitura. */
   lerDeNovo: () => void;
-  nome: (valor: string) => void;
   senha: (valor: string) => void;
-  aceitar: () => void;
-  jaConfirmei: () => void;
-  reenviar: () => void;
-  sair: () => void;
-  jaTenhoConta: () => void;
-  voltarAoLogin: () => void;
+  confirmacao: (valor: string) => void;
+  mostrar: () => void;
+  mostrarConfirmacao: () => void;
+  salvar: () => void;
+  email: (valor: string) => void;
+  confirmarEmail: () => void;
+  pedir: () => void;
   sairDaOutraConta: () => void;
+  voltarAoLogin: () => void;
   voltarAoSistema: () => void;
+  ir: () => void;
 };
 
-/**
- * Cada tela do convite: quando ela dá lugar à seguinte (o "Já confirmei" que
- * confirmou, o "Aceitar convite" que pede a confirmação, o "Sair e continuar"
- * que volta ao formulário), o foco que estava nela vai ao título da capa, que
- * fica, e nunca ao `body` (WCAG 2.4.3; revisão da parte 13h).
- */
 function TrocaDeTela({ children }: { children: ReactNode }) {
   const raiz = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -93,54 +82,101 @@ function Erro({ erro }: { erro: string | null }) {
   ) : null;
 }
 
+function situacaoEncerrada(convite: ConviteEncerrado): string {
+  if (convite.status === "used") return "Já foi usado";
+  if (convite.status === "revoked") return "Cancelado";
+  if (!convite.expires_at) return "Vencido";
+  const data = new Date(convite.expires_at);
+  if (Number.isNaN(data.getTime())) return "Vencido";
+  const partes = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).formatToParts(data);
+  const ler = (tipo: Intl.DateTimeFormatPartTypes) => partes.find((parte) => parte.type === tipo)?.value ?? "";
+  return `Vencido em ${ler("day")}/${ler("month")}, ${ler("hour")}:${ler("minute")}`;
+}
+
+function CampoSenha({
+  id,
+  rotulo,
+  valor,
+  mostrar,
+  onValor,
+  onMostrar,
+}: {
+  id: string;
+  rotulo: string;
+  valor: string;
+  mostrar: boolean;
+  onValor: (valor: string) => void;
+  onMostrar: () => void;
+}) {
+  return (
+    <div className="space-y-2">
+      <Label htmlFor={id}>{rotulo}</Label>
+      <div className="relative">
+        <Input
+          id={id}
+          type={mostrar ? "text" : "password"}
+          autoComplete="new-password"
+          value={valor}
+          onChange={(event) => onValor(event.target.value)}
+          className="pr-11"
+        />
+        <button
+          type="button"
+          className="auth-olho absolute right-3 top-1/2 -translate-y-1/2"
+          aria-label={mostrar ? `Ocultar ${rotulo.toLowerCase()}` : `Mostrar ${rotulo.toLowerCase()}`}
+          onClick={onMostrar}
+        >
+          {mostrar ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function ConviteView({
   estado,
-  nome,
-  senha,
   erro,
   ocupado,
   acoes,
 }: {
   estado: TelaDoConvite;
-  nome: string;
-  senha: string;
   erro: string | null;
-  /** A ação em andamento (ou `true`, qualquer uma): ocupado não é desabilitado, o botão dela diz o gerúndio. */
   ocupado: boolean | AcaoDoConviteComEspera;
   acoes: AcoesDoConvite;
 }) {
-  // Carregamento v2 (parte 13h): o botão da ação em andamento é o BotaoDeAcao, com o gerúndio aos 300 ms, aria-busy e
-  // aria-disabled, e o foco fica nele; os outros esperam travados (aria-disabled), nunca disabled.
   const emAndamento = (acao: AcaoDoConviteComEspera) => (ocupado === true || ocupado === acao ? "andamento" : "repouso");
   const travado = Boolean(ocupado);
-  // O e-mail de confirmação indo: o reenvio, ou o envio que segue o "Aceitar convite" na tela de confirmar.
-  const enviando = ocupado === "reenviar" || ocupado === "aceitar";
+
   if (estado.tela === "carregando") {
-    // A espera tem forma e lugar: nada antes de 300 ms; depois, a caixa e o gerúndio, ditos pelo Anunciador.
     return (
-      <AuthShell title="Validando convite">
+      <AuthShell title="Validando convite" fonteOutfit>
         <TrocaDeTela key="carregando">
-          {/* Com a saída da seção 3: aos 10 s, "Tentar de novo"; aos 70 s, "Sem resposta do servidor.". */}
           <CarregandoNaRegiao rotulo="Conferindo seu convite…" onTentar={acoes.lerDeNovo} className="justify-center" />
         </TrocaDeTela>
       </AuthShell>
     );
   }
 
-  if (estado.tela === "sem_convite") {
+  if (estado.tela === "invalido") {
     return (
-      <AuthShell title="Convite necessário">
-        <TrocaDeTela key="sem_convite">
-        <div className="space-y-4">
-          <Alert variant="destructive">
-            <AlertDescription>
-              {estado.motivo === "sem_link" ? "Este cadastro só funciona por link de convite." : "Convite inválido ou não encontrado."}
-            </AlertDescription>
-          </Alert>
-          <Button type="button" variant="outline" className="w-full" onClick={acoes.voltarAoLogin}>
-            Voltar para login
-          </Button>
-        </div>
+      <AuthShell title="Convite necessário" fonteOutfit>
+        <TrocaDeTela key="invalido">
+          <div className="space-y-4">
+            <Alert variant="destructive">
+              <AlertDescription>
+                {estado.motivo === "sem_link" ? "Este cadastro só funciona por link de convite." : "Convite inválido ou não encontrado."}
+              </AlertDescription>
+            </Alert>
+            <Button type="button" variant="outline" className="w-full" onClick={acoes.voltarAoLogin}>
+              Voltar para login
+            </Button>
+          </div>
         </TrocaDeTela>
       </AuthShell>
     );
@@ -148,195 +184,306 @@ export function ConviteView({
 
   if (estado.tela === "outra_conta") {
     return (
-      <AuthShell title="Você já está conectado">
+      <AuthShell title="Você já está conectado" subtitle="Saia desta conta para abrir o convite sem misturar os acessos." fonteOutfit>
         <TrocaDeTela key="outra_conta">
-        <div className="space-y-4">
-          <p className="break-all font-semibold">{estado.email}</p>
-          <Erro erro={erro} />
-          <BotaoDeAcao
-            className="w-full"
-            estado={emAndamento("sairDaOutraConta")}
-            rotulo="Sair e continuar com o convite"
-            andamento="Saindo…"
-            onClick={acoes.sairDaOutraConta}
-          />
-          <Button type="button" variant="outline" className="w-full" onClick={acoes.voltarAoSistema}>
-            Voltar ao sistema
-          </Button>
-        </div>
+          <div className="space-y-4">
+            <p className="break-all font-semibold">{estado.email}</p>
+            <Erro erro={erro} />
+            <BotaoDeAcao
+              className="w-full"
+              estado={emAndamento("sairDaOutraConta")}
+              rotulo="Sair e continuar com o convite"
+              andamento="Saindo…"
+              onClick={acoes.sairDaOutraConta}
+            />
+            <Button type="button" variant="outline" className="w-full" onClick={acoes.voltarAoSistema}>
+              Voltar ao sistema
+            </Button>
+          </div>
         </TrocaDeTela>
       </AuthShell>
     );
   }
 
-  if (estado.tela === "confirmar") {
+  if (estado.tela === "encerrado") {
+    const { convite } = estado;
     return (
-      <AuthShell title="Confirme seu e-mail">
-        <TrocaDeTela key="confirmar">
-        <div className="space-y-4">
-          <span aria-hidden className="inline-flex h-14 w-14 items-center justify-center rounded-xl bg-info-soft text-info-soft-foreground">
-            <Mail className="h-7 w-7" />
-          </span>
-          <p className="font-semibold">
-            {estado.enviado ? "Enviamos um link para " : "Confirme o endereço "}<strong className="break-all">{estado.convite.email}</strong>.
-          </p>
-          {estado.reenviado ? (
-            <p role="status" className="font-semibold text-success-soft-foreground">
-              {MENSAGENS_DO_CONVITE.reenviado}
+      <AuthShell title="Este convite expirou ou já foi usado" subtitle="Por segurança, os links de convite valem por 72 horas e podem ser usados apenas uma vez." fonteOutfit>
+        <TrocaDeTela key="encerrado">
+          <div className="space-y-4">
+            <span aria-hidden className="inline-flex size-11 items-center justify-center rounded-lg bg-warning-soft text-warning-soft-foreground">
+              <Clock className="size-5" />
+            </span>
+            <dl className="space-y-2 text-sm">
+              <div className="flex items-baseline justify-between gap-4">
+                <dt className="text-[var(--auth-muted)]">Convite para</dt>
+                <dd className="break-all text-right font-semibold">{convite.email}</dd>
+              </div>
+              {convite.cliente ? (
+                <div className="flex items-baseline justify-between gap-4">
+                  <dt className="text-[var(--auth-muted)]">Cliente</dt>
+                  <dd className="text-right font-semibold">{convite.cliente}</dd>
+                </div>
+              ) : null}
+              <div className="flex items-baseline justify-between gap-4">
+                <dt className="text-[var(--auth-muted)]">Situação</dt>
+                <dd className="text-right font-semibold text-warning-soft-foreground">{situacaoEncerrada(convite)}</dd>
+              </div>
+            </dl>
+            <Erro erro={erro} />
+            {estado.pedido ? (
+              <p role="status" className="text-sm font-semibold">Avisamos a Dutelog. O novo link sai quando alguém da equipe reenviar.</p>
+            ) : (
+              <BotaoDeAcao
+                type="button"
+                className="w-full"
+                estado={emAndamento("pedir")}
+                rotulo="Pedir novo convite"
+                andamento="Pedindo…"
+                bloqueado={travado && emAndamento("pedir") === "repouso"}
+                onClick={acoes.pedir}
+              />
+            )}
+            <p className="text-sm text-[var(--auth-muted)]">
+              Avisaremos o administrador da Dutelog para enviar um novo link para {convite.email}.
             </p>
-          ) : null}
-          <Erro erro={erro} />
-          <BotaoDeAcao
-            className="w-full"
-            estado={emAndamento("jaConfirmei")}
-            rotulo="Já confirmei"
-            andamento="Conferindo…"
-            bloqueado={travado && emAndamento("jaConfirmei") === "repouso"}
-            onClick={acoes.jaConfirmei}
-          />
-          {/* O envio que segue o "Aceitar convite" (a conta criada, o e-mail ainda indo) é a espera deste botão:
-              "Enviando…", e o reenvio, "Reenviando…" (revisão da parte 13h). */}
-          <BotaoDeAcao
-            variant="outline"
-            className="w-full"
-            estado={enviando ? "andamento" : "repouso"}
-            rotulo="Reenviar e-mail"
-            andamento={ocupado === "aceitar" ? "Enviando…" : "Reenviando…"}
-            bloqueado={travado && !enviando}
-            onClick={acoes.reenviar}
-          />
-          <button type="button" className="w-full text-sm font-medium text-primary-texto hover:underline" onClick={acoes.sair}>
-            Sair
-          </button>
-        </div>
+            <button type="button" className="w-full text-sm font-medium text-[var(--auth-accent)] hover:underline" onClick={acoes.voltarAoLogin}>
+              Já tenho conta? Ir para o login
+            </button>
+          </div>
         </TrocaDeTela>
       </AuthShell>
     );
   }
 
-  if (estado.tela === "confirmado") {
+  if (estado.tela === "confirmar_email") {
     return (
-      <AuthShell title="E-mail confirmado" subtitle={perfilDoConvite(estado.convite)}>
-        <TrocaDeTela key="confirmado">
-        <div className="space-y-4">
-          <span aria-hidden className="inline-flex h-14 w-14 items-center justify-center rounded-xl bg-success-soft text-success-soft-foreground">
-            <Check className="h-7 w-7" />
-          </span>
-          {/* Uma carga nova do app: a porta lê o perfil que o aceite criou. */}
-          <Button asChild className="w-full">
-            <a href={`${basePath}/`}>Entrar</a>
-          </Button>
-        </div>
+      <AuthShell
+        title="Confirme seu e-mail para continuar"
+        subtitle="Você abriu o convite em outro aparelho ou navegador. Digite o e-mail que recebeu o convite para validar seu acesso."
+        fonteOutfit
+      >
+        <TrocaDeTela key="confirmar_email">
+          <form
+            className="space-y-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              acoes.confirmarEmail();
+            }}
+          >
+            <span aria-hidden className="inline-flex size-11 items-center justify-center rounded-lg bg-info-soft text-info-soft-foreground">
+              <Mail className="size-5" />
+            </span>
+            <div className="space-y-2">
+              <Label htmlFor="convite-confirmar-email">E-mail do convite</Label>
+              <Input
+                id="convite-confirmar-email"
+                type="email"
+                autoComplete="email"
+                value={estado.email}
+                onChange={(event) => acoes.email(event.target.value)}
+                required
+              />
+            </div>
+            <Erro erro={erro} />
+            <BotaoDeAcao
+              type="submit"
+              className="w-full"
+              estado={emAndamento("confirmarEmail")}
+              rotulo="Continuar para criar senha"
+              andamento="Entrando…"
+              bloqueado={Boolean(firebaseConfigError)}
+            />
+            <p className="text-sm text-[var(--auth-muted)]">Só quem tem o link e sabe o e-mail do convite segue adiante. Você não vai receber outro e-mail.</p>
+          </form>
+        </TrocaDeTela>
+      </AuthShell>
+    );
+  }
+
+  if (estado.tela === "sem_magico") {
+    return (
+      <AuthShell title="Abra o link do e-mail" subtitle="Este endereço não traz o link de acesso. Use o botão do e-mail para entrar e definir a senha." fonteOutfit>
+        <TrocaDeTela key="sem_magico">
+          <div className="space-y-4">
+            <p className="break-all text-sm font-semibold">{estado.convite.email}</p>
+            <Button type="button" variant="outline" className="w-full" onClick={acoes.voltarAoLogin}>
+              Voltar para login
+            </Button>
+          </div>
+        </TrocaDeTela>
+      </AuthShell>
+    );
+  }
+
+  if (estado.tela === "sucesso") {
+    const destino = destinoDoConvite(estado.convite);
+    return (
+      <AuthShell title={`Tudo pronto, ${primeiroNome(estado.convite.nome, estado.convite.email)}!`} subtitle="Sua senha foi criada e seu acesso já está ativo." fonteOutfit>
+        <TrocaDeTela key="sucesso">
+          <div className="space-y-4">
+            <span aria-hidden className="inline-flex size-11 items-center justify-center rounded-lg bg-success-soft text-success-soft-foreground">
+              <Check className="size-5" />
+            </span>
+            <dl className="space-y-2 text-sm">
+              <div className="flex items-baseline justify-between gap-4">
+                <dt className="text-[var(--auth-muted)]">E-mail</dt>
+                <dd className="break-all text-right font-semibold">{estado.convite.email}</dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-4">
+                <dt className="text-[var(--auth-muted)]">Perfil</dt>
+                <dd className="text-right font-semibold">{perfilDoConvite(estado.convite)}</dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-4">
+                <dt className="text-[var(--auth-muted)]">Senha</dt>
+                <dd className="text-right font-semibold text-emerald-400">Criada agora</dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-4">
+                <dt className="text-[var(--auth-muted)]">E-mail confirmado</dt>
+                <dd className="text-right font-semibold text-emerald-400">Pelo convite</dd>
+              </div>
+            </dl>
+            <BotaoDeAcao type="button" className="w-full" estado="repouso" rotulo={destino.rotulo} andamento="Entrando…" onClick={acoes.ir} />
+            <p className="text-center text-sm text-[var(--auth-muted)]">{destino.levando}</p>
+          </div>
         </TrocaDeTela>
       </AuthShell>
     );
   }
 
   const { convite } = estado;
+  const regras = regrasDaSenha(estado.senha, estado.confirmacao);
+  const pronto = senhaPronta(estado.senha, estado.confirmacao);
+  const nome = primeiroNome(convite.nome, convite.email);
   return (
-    <AuthShell title="Aceitar convite" subtitle="Crie sua senha para acessar">
-      <TrocaDeTela key="formulario">
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          acoes.aceitar();
-        }}
-        className="space-y-4"
-      >
-        <div className="space-y-2">
-          <Label htmlFor="convite-nome">Nome</Label>
-          <Input
-            id="convite-nome"
-            autoComplete="name"
-            value={nome}
-            onChange={(event) => acoes.nome(event.target.value)}
-            maxLength={120}
-            required
+    <AuthShell title={`Bem-vindo(a), ${nome}`} subtitle="Falta só criar sua senha. Seu e-mail já foi confirmado pelo próprio convite." fonteOutfit>
+      <TrocaDeTela key="senha">
+        <form
+          className="space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            acoes.salvar();
+          }}
+        >
+          <div className="space-y-1">
+            <p className="font-semibold">{nome}</p>
+            <p className="break-all text-sm text-[var(--auth-muted)]">{convite.email}</p>
+            <p className="text-sm font-semibold">{perfilDoConvite(convite)}</p>
+            <p className="text-sm font-semibold text-emerald-400">E-mail verificado pelo convite</p>
+          </div>
+          <CampoSenha id="convite-senha" rotulo="Criar senha" valor={estado.senha} mostrar={estado.mostrar} onValor={acoes.senha} onMostrar={acoes.mostrar} />
+          <CampoSenha
+            id="convite-confirmacao"
+            rotulo="Confirmar senha"
+            valor={estado.confirmacao}
+            mostrar={estado.mostrarConfirmacao}
+            onValor={acoes.confirmacao}
+            onMostrar={acoes.mostrarConfirmacao}
           />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="convite-email">E-mail</Label>
-          <Input id="convite-email" type="email" autoComplete="email" value={convite.email} readOnly />
-        </div>
-        <p className="font-semibold">{`Perfil do convite: ${perfilDoConvite(convite)}`}</p>
-        <div className="space-y-2">
-          <Label htmlFor="convite-senha">Senha</Label>
-          <Input
-            id="convite-senha"
-            type="password"
-            autoComplete="new-password"
-            minLength={6}
-            value={senha}
-            onChange={(event) => acoes.senha(event.target.value)}
-            required
+          {!regras.confirma && estado.confirmacao ? <p className="text-sm font-semibold text-destructive">As senhas não conferem</p> : null}
+          <div>
+            <p className="text-xs font-semibold tracking-wide text-[var(--auth-muted)]">SUA SENHA PRECISA TER</p>
+            <ul className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
+              {REGRAS_DA_SENHA.map((regra) => {
+                const ok = regras[regra.id];
+                const falha = !ok && (estado.tentativa || estado.senha.length > 0 || estado.confirmacao.length > 0);
+                return (
+                  <li key={regra.id} className={ok ? "text-emerald-400" : falha ? "text-destructive" : "text-[var(--auth-muted)]"}>
+                    <span aria-hidden>{ok ? "✓" : falha ? "✕" : "○"} </span>
+                    {regra.texto}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+          <Erro erro={erro} />
+          <BotaoDeAcao
+            type="submit"
+            className="w-full"
+            estado={emAndamento("salvar")}
+            rotulo="Salvar senha e entrar"
+            andamento="Salvando…"
+            bloqueado={!pronto || Boolean(firebaseConfigError) || (travado && emAndamento("salvar") === "repouso")}
           />
-        </div>
-        <Erro erro={erro} />
-        <BotaoDeAcao
-          type="submit"
-          className="w-full"
-          estado={emAndamento("aceitar")}
-          rotulo="Aceitar convite"
-          andamento="Aceitando…"
-          bloqueado={Boolean(firebaseConfigError)}
-        />
-      </form>
-      <button type="button" className="mt-4 w-full text-sm font-medium text-primary-texto hover:underline" onClick={acoes.jaTenhoConta}>
-        Já tenho conta
-      </button>
+          {!pronto ? <p className="text-center text-sm text-[var(--auth-muted)]">O botão libera quando todos os itens ficarem verdes.</p> : null}
+        </form>
       </TrocaDeTela>
     </AuthShell>
   );
 }
 
-async function lerConvite(token: string): Promise<ConviteLido | null> {
+function lerGuardado(): string {
+  try {
+    return localStorage.getItem(CHAVE_EMAIL)?.trim().toLowerCase() ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function guardarEmail(email: string) {
+  try {
+    localStorage.setItem(CHAVE_EMAIL, email);
+  } catch {
+    // Aba privada: a pessoa confirma o e-mail de novo se a página recarregar.
+  }
+}
+
+async function lerConvite(token: string): Promise<unknown> {
   if (!firebaseApp) return null;
   const procurar = httpsCallable<{ token: string }, unknown>(functionsDoApp(firebaseApp), "lookupInvite");
-  return conviteLido(token, (await procurar({ token })).data);
+  return (await procurar({ token })).data;
 }
 
-async function aceitarNoServidor(token: string, nome: string): Promise<void> {
+async function aceitarNoServidor(token: string, nome: string, senha: string): Promise<{ role?: string }> {
   if (!firebaseApp) throw new Error("Firebase não configurado.");
-  const aceitar = httpsCallable<{ token: string; nome: string }, unknown>(functionsDoApp(firebaseApp), "acceptInvite");
-  await aceitar({ token, nome });
+  const aceitar = httpsCallable<{ token: string; nome: string; senha: string }, { role?: string }>(functionsDoApp(firebaseApp), "acceptInvite");
+  const { data } = await aceitar({ token, nome, senha });
+  return data ?? {};
 }
 
-type ResultadoDoEnvio = { ok: true; status: "sent" | "already_verified" };
-
-async function enviarConfirmacao(token: string): Promise<ResultadoDoEnvio> {
+async function pedirNovo(token: string): Promise<void> {
   if (!firebaseApp) throw new Error("Firebase não configurado.");
-  const enviar = httpsCallable<{ token: string }, ResultadoDoEnvio>(functionsDoApp(firebaseApp), "sendInviteEmailVerification");
-  const { data } = await enviar({ token });
-  if (data?.ok !== true || !["sent", "already_verified"].includes(data.status)) throw new Error("Resposta de envio inválida.");
-  return data;
+  const pedir = httpsCallable<{ token: string }, { ok?: boolean }>(functionsDoApp(firebaseApp), "requestInviteRenewal");
+  const { data } = await pedir({ token });
+  if (data?.ok !== true) throw new Error("Resposta inválida.");
 }
+
+type Leitura = "carregando" | "sem_link" | "invalido" | { tipo: "aberto"; convite: ConviteLido } | { tipo: "encerrado"; convite: ConviteEncerrado };
 
 export default function ConvitePage() {
   const [, setLocation] = useLocation();
   const { user, firebaseUser, isLoaded } = useAppUser();
   const [token] = useState(() => new URLSearchParams(window.location.search).get("invite")?.trim() ?? "");
-  const [leitura, setLeitura] = useState<"carregando" | "sem_link" | "invalido" | ConviteLido>(token ? "carregando" : "sem_link");
-  const [passo, setPasso] = useState<"formulario" | "confirmar" | "confirmado">("formulario");
-  const [nome, setNome] = useState("");
+  const [leitura, setLeitura] = useState<Leitura>(token ? "carregando" : "sem_link");
+  const [passo, setPasso] = useState<"auto" | "confirmar" | "senha" | "sucesso" | "sem_magico" | "entrando">("auto");
   const [senha, setSenha] = useState("");
+  const [confirmacao, setConfirmacao] = useState("");
+  const [mostrar, setMostrar] = useState(false);
+  const [mostrarConfirmacao, setMostrarConfirmacao] = useState(false);
+  const [tentativa, setTentativa] = useState(false);
+  const [emailDigitado, setEmailDigitado] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<AcaoDoConviteComEspera | false>(false);
-  const [reenviado, setReenviado] = useState(false);
-  const [enviado, setEnviado] = useState(false);
-  // A leitura do convite que a pessoa pediu de novo (o "Tentar de novo" da demora): a anterior é deixada de lado.
+  const [pedido, setPedido] = useState(false);
   const [leituraPedida, setLeituraPedida] = useState(0);
-  // O "Aceitar convite" cria a conta, e a conta nova muda a sessão no meio dele.
   const emAndamento = useRef(false);
-  const convite = typeof leitura === "object" ? leitura : null;
+
+  const convite = leitura && typeof leitura === "object" && leitura.tipo === "aberto" ? leitura.convite : null;
+  const encerrado = leitura && typeof leitura === "object" && leitura.tipo === "encerrado" ? leitura.convite : null;
 
   useEffect(() => {
     if (!token) return;
     let ativo = true;
     lerConvite(token)
-      .then((lido) => {
+      .then((dados) => {
         if (!ativo) return;
-        setLeitura(lido ?? "invalido");
-        if (lido) setNome((atual) => atual || lido.nome);
+        const aberto = conviteLido(token, dados);
+        if (aberto) {
+          setLeitura({ tipo: "aberto", convite: aberto });
+          return;
+        }
+        const fechado = conviteEncerrado(token, dados);
+        setLeitura(fechado ? { tipo: "encerrado", convite: fechado } : "invalido");
       })
       .catch(() => {
         if (ativo) setLeitura("invalido");
@@ -346,48 +493,51 @@ export default function ConvitePage() {
     };
   }, [token, leituraPedida]);
 
-  async function aceitarConfirmado(usuario: User) {
-    if (!convite) return;
-    // O token novo leva o e-mail confirmado ao servidor.
-    await usuario.getIdToken(true);
-    await aceitarNoServidor(convite.token, nomeDoAceite(nome, usuario.displayName, convite));
-    setPasso("confirmado");
+  const emailDaSessao = (user?.primaryEmailAddress.emailAddress ?? firebaseUser?.email ?? "").toLowerCase();
+  const outraConta = Boolean(convite && emailDaSessao && emailDaSessao !== convite.email);
+
+  async function entrarComLink(email: string) {
+    if (!firebaseAuth) throw new Error("Firebase não configurado.");
+    await signInWithEmailLink(firebaseAuth, email, window.location.href);
+    guardarEmail(email);
+    const usuario = firebaseAuth.currentUser;
+    if (usuario) await usuario.getIdToken(true);
   }
 
-  async function solicitarConfirmacao(usuario: User, reenvio = false) {
-    if (!convite) return;
-    // A conta já existe mesmo se o provedor falhar. Mantém o reenvio disponível.
-    setPasso("confirmar");
-    setEnviado(false);
-    setReenviado(false);
-    let resultado: ResultadoDoEnvio;
-    try {
-      resultado = await enviarConfirmacao(convite.token);
-    } catch (falha) {
-      setErro(mensagemDoEnvioDeConfirmacao(falha));
+  useEffect(() => {
+    if (!convite || !isLoaded || passo !== "auto" || emAndamento.current || outraConta) return;
+    if (firebaseUser?.emailVerified && firebaseUser.email?.toLowerCase() === convite.email) {
+      setPasso("senha");
       return;
     }
-    if (resultado.status === "already_verified") {
-      await reload(usuario);
-      if (usuario.emailVerified) await aceitarConfirmado(usuario);
-      else setErro(MENSAGENS_DO_CONVITE.semConfirmacao);
+    if (!firebaseAuth || !isSignInWithEmailLink(firebaseAuth, window.location.href)) {
+      setPasso("sem_magico");
       return;
     }
-    setEnviado(true);
-    setReenviado(reenvio);
-  }
+    const guardado = lerGuardado();
+    if (guardado !== convite.email) {
+      setPasso("confirmar");
+      return;
+    }
+    emAndamento.current = true;
+    setPasso("entrando");
+    void entrarComLink(convite.email)
+      .then(() => setPasso("senha"))
+      .catch((falha) => {
+        setErro(mensagemDoConvite(falha));
+        setPasso("confirmar");
+      })
+      .finally(() => {
+        emAndamento.current = false;
+      });
+  }, [convite, firebaseUser, isLoaded, outraConta, passo]);
 
-  /** Com a conta do convite na janela: aceita se o e-mail já está confirmado, ou pede a confirmação. */
-  async function seguir(usuario: User, enviar: boolean) {
-    if (!convite) return;
-    await reload(usuario);
-    if (usuario.emailVerified) {
-      await aceitarConfirmado(usuario);
-      return;
-    }
-    setPasso("confirmar");
-    if (enviar) await solicitarConfirmacao(usuario);
-  }
+  useEffect(() => {
+    if (passo !== "sucesso" || !convite) return;
+    const destino = destinoDoConvite(convite).href;
+    const id = window.setTimeout(() => setLocation(destino), 3000);
+    return () => window.clearTimeout(id);
+  }, [convite, passo, setLocation]);
 
   async function executar(qual: AcaoDoConviteComEspera, acao: () => Promise<void>) {
     emAndamento.current = true;
@@ -403,81 +553,79 @@ export default function ConvitePage() {
     }
   }
 
-  // Voltou pelo link do e-mail, ou recarregou a página: segue de onde parou, sem mandar outro e-mail.
-  const contaDoConvite = firebaseUser && convite && !user && (firebaseUser.email ?? "").toLowerCase() === convite.email ? firebaseUser : null;
-  useEffect(() => {
-    if (!contaDoConvite || passo !== "formulario" || emAndamento.current) return;
-    void executar("aceitar", () => seguir(contaDoConvite, false));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [contaDoConvite, passo]);
+  async function salvarSenha(usuario: User) {
+    if (!convite || !senhaPronta(senha, confirmacao)) {
+      setTentativa(true);
+      return;
+    }
+    await updatePassword(usuario, senha);
+    await usuario.getIdToken(true);
+    await aceitarNoServidor(convite.token, nomeDoAceite("", usuario.displayName, convite), senha);
+    setPasso("sucesso");
+  }
 
   const acoes: AcoesDoConvite = {
     lerDeNovo: () => setLeituraPedida((atual) => atual + 1),
-    nome: setNome,
     senha: setSenha,
-    aceitar: () =>
-      void executar("aceitar", async () => {
-        if (!firebaseAuth || !convite) return;
-        let usuario: User;
-        try {
-          usuario = (await createUserWithEmailAndPassword(firebaseAuth, convite.email, senha)).user;
-          await updateProfile(usuario, { displayName: nomeDoAceite(nome, null, convite) });
-        } catch (falha) {
-          if ((falha as { code?: unknown }).code !== "auth/email-already-in-use") throw falha;
-          usuario = (await signInWithEmailAndPassword(firebaseAuth, convite.email, senha)).user;
-        }
-        await seguir(usuario, true);
+    confirmacao: setConfirmacao,
+    mostrar: () => setMostrar((atual) => !atual),
+    mostrarConfirmacao: () => setMostrarConfirmacao((atual) => !atual),
+    salvar: () => {
+      const usuario = firebaseAuth?.currentUser;
+      if (!usuario || !convite) return;
+      if (!senhaPronta(senha, confirmacao)) {
+        setTentativa(true);
+        return;
+      }
+      void executar("salvar", () => salvarSenha(usuario));
+    },
+    email: setEmailDigitado,
+    confirmarEmail: () =>
+      void executar("confirmarEmail", async () => {
+        if (!convite) return;
+        const digitado = emailDigitado.trim().toLowerCase();
+        if (digitado !== convite.email) throw Object.assign(new Error("Este não é o e-mail do convite."), { code: "functions/invalid-argument" });
+        await entrarComLink(digitado);
+        setPasso("senha");
       }),
-    jaConfirmei: () =>
-      void executar("jaConfirmei", async () => {
-        const usuario = firebaseAuth?.currentUser;
-        if (!usuario) {
-          setPasso("formulario");
-          return;
-        }
-        await reload(usuario);
-        if (!usuario.emailVerified) {
-          setErro(MENSAGENS_DO_CONVITE.semConfirmacao);
-          return;
-        }
-        await aceitarConfirmado(usuario);
+    pedir: () =>
+      void executar("pedir", async () => {
+        if (!encerrado) return;
+        await pedirNovo(encerrado.token);
+        setPedido(true);
       }),
-    reenviar: () =>
-      void executar("reenviar", async () => {
-        const usuario = firebaseAuth?.currentUser;
-        if (!usuario || !convite) return;
-        await solicitarConfirmacao(usuario, true);
-      }),
-    sair: () =>
-      void executar("sair", async () => {
-        if (firebaseAuth) await signOut(firebaseAuth);
-        setSenha("");
-        setEnviado(false);
-        setReenviado(false);
-        setPasso("formulario");
-      }),
-    jaTenhoConta: () => setLocation("/sign-in"),
-    voltarAoLogin: () => setLocation("/sign-in"),
     sairDaOutraConta: () =>
       void executar("sairDaOutraConta", async () => {
         if (firebaseAuth) await signOut(firebaseAuth);
+        setPasso("auto");
       }),
+    voltarAoLogin: () => setLocation("/sign-in"),
     voltarAoSistema: () => setLocation("/"),
+    ir: () => {
+      if (convite) setLocation(destinoDoConvite(convite).href);
+    },
   };
 
   const estado: TelaDoConvite =
-    // O aceite feito vale mais que a sessão: a conta nova pode já ter o perfil.
-    passo === "confirmado" && convite
-      ? { tela: "confirmado", convite }
-      : isLoaded && user
-        ? { tela: "outra_conta", email: user.primaryEmailAddress.emailAddress }
-        : leitura === "carregando"
-          ? { tela: "carregando" }
-          : leitura === "sem_link" || leitura === "invalido"
-            ? { tela: "sem_convite", motivo: leitura }
-            : passo === "confirmar"
-              ? { tela: "confirmar", convite: leitura, reenviado, enviado }
-              : { tela: "formulario", convite: leitura };
+    !isLoaded || leitura === "carregando" || passo === "entrando"
+      ? { tela: "carregando" }
+      : leitura === "sem_link" || leitura === "invalido"
+        ? { tela: "invalido", motivo: leitura === "sem_link" ? "sem_link" : "desconhecido" }
+        : encerrado
+          ? { tela: "encerrado", convite: encerrado, pedido }
+          : !convite
+            ? { tela: "invalido", motivo: "desconhecido" }
+            : outraConta
+              ? { tela: "outra_conta", email: emailDaSessao }
+              : passo === "sucesso"
+                ? { tela: "sucesso", convite }
+                : passo === "senha"
+                  ? { tela: "senha", convite, senha, confirmacao, mostrar, mostrarConfirmacao, tentativa }
+                  : passo === "confirmar"
+                    ? { tela: "confirmar_email", convite, email: emailDigitado }
+                    : passo === "sem_magico"
+                      ? { tela: "sem_magico", convite }
+                      : { tela: "carregando" };
 
-  return <ConviteView estado={estado} nome={nome} senha={senha} erro={erro} ocupado={ocupado} acoes={acoes} />;
+  return <ConviteView estado={estado} erro={erro} ocupado={ocupado} acoes={acoes} />;
 }

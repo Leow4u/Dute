@@ -4,6 +4,42 @@ import { ENDERECO_DO_APP, type EmailDoAviso } from "./avisos.js";
 import { isPlatformRole } from "./platform-roles.js";
 import { conviteHtml } from "./convite-email-template.js";
 
+/** O link mágico do Firebase. A URL de continuação já traz o token do convite. */
+export type GerarLinkDoConvite = (email: string, continuar: string) => Promise<string>;
+
+const PERFIL_DO_CONVITE: Record<string, string> = {
+  owner: "Administração",
+  admin: "Administração",
+  interno: "Coordenação",
+  wms: "Operação WMS",
+  campo: "Campo",
+  comercial: "Comercial",
+  financeiro: "Financeiro",
+  rh: "RH",
+  suporte: "Suporte",
+  painel: "Painel",
+  cliente: "Cliente",
+};
+
+export function perfilDoEmail(role: unknown, customerCode: unknown): string {
+  const papel = typeof role === "string" ? PERFIL_DO_CONVITE[role] ?? "" : "";
+  if (role === "cliente") {
+    const codigo = texto(customerCode);
+    return codigo ? `Cliente · ${codigo}` : "Cliente";
+  }
+  return papel;
+}
+
+/**
+ * O link que o Firebase devolve precisa ser https e carregar o token do
+ * convite. Qualquer outra forma cancela o envio em vez de mandar um endereço
+ * que não confirma o e-mail.
+ */
+export function linkMagicoConfiavel(link: string, token: string): boolean {
+  if (!link.startsWith("https://") || link.includes(" ") || link.includes('"') || link.includes("'")) return false;
+  return link.includes(token);
+}
+
 /** A criação do convite no WMS põe só a referência na fila privada de e-mail. */
 export const ACCESS_INVITE_EMAIL_KIND = "access_invite";
 const TOKEN = /^[0-9a-f]{32,128}$/;
@@ -42,6 +78,7 @@ export async function emailDoConvitePendente(
   emailId: string,
   token: unknown,
   origem: string | undefined,
+  gerarLink?: GerarLinkDoConvite,
 ): Promise<EmailDoAviso | null> {
   if (typeof token !== "string" || !TOKEN.test(token)) return null;
   const endereco = origem?.replace(/\/+$/, "");
@@ -52,20 +89,36 @@ export async function emailDoConvitePendente(
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || !isPlatformRole(convite.role)) return null;
   if (!(await clienteDoConviteDisponivel(db, convite))) return null;
   const nome = texto(convite.nome).replace(/[\r\n]/g, " ").slice(0, 120);
+  const continuar = `${endereco}/convite?invite=${encodeURIComponent(token)}`;
+  const perfil = perfilDoEmail(convite.role, convite.customer_code);
+  let link = continuar;
+  if (gerarLink) {
+    link = await gerarLink(email, continuar);
+    if (!linkMagicoConfiavel(link, token)) return null;
+  }
   return {
     to: [email],
     subject: "Seu convite para o Dute App · Dutelog",
-    html: conviteHtml({ nome, email, link: `${endereco}/convite?invite=${encodeURIComponent(token)}` }),
+    html: conviteHtml({ nome, email, link, perfil }),
     text: [
       nome ? `Olá, ${nome}.` : "Olá.",
-      "", "Você recebeu um convite para acessar o Dute App.",
-      "", "Para aceitar o convite e definir sua senha, abra:",
-      `${endereco}/convite?invite=${encodeURIComponent(token)}`,
-      "", `Use o e-mail ${email} e confirme seu endereço para concluir o cadastro.`,
+      "", "Seu acesso ao Dute App está pronto.",
+      "", "Para entrar e definir sua senha, abra:",
+      link,
+      "", "Este link é válido por 72 horas e de uso único.",
+      "Ao abrir, seu e-mail fica confirmado e você só cria a senha. Não vamos pedir para confirmar outro e-mail.",
       "", "Se você não esperava este convite, pode ignorar esta mensagem.",
       "", "Dutelog Soluções Logísticas",
     ].join("\n"),
   };
+}
+
+export async function linkMagicoDoConvite(
+  auth: { generateSignInWithEmailLink(email: string, ajustes: { url: string; handleCodeInApp: boolean }): Promise<string> },
+  email: string,
+  continuar: string,
+): Promise<string> {
+  return auth.generateSignInWithEmailLink(email, { url: continuar, handleCodeInApp: true });
 }
 
 /** Um envio antigo nunca substitui a situação de um reenvio mais recente. */

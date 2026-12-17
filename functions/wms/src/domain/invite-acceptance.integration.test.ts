@@ -6,7 +6,7 @@ import { getFirestore, type Firestore } from "firebase-admin/firestore";
 
 import { inviteEventReference } from "./customer-invite.js";
 import { LEGACY_CUSTOMER_CODE } from "./customer-scope.js";
-import { acceptInviteFor, lookupInviteFor } from "./invite-acceptance.js";
+import { acceptInviteFor, lookupInviteFor, requestInviteRenewalFor } from "./invite-acceptance.js";
 
 const PROJECT_ID = "demo-dute-operations";
 let db: Firestore;
@@ -14,6 +14,8 @@ let app: ReturnType<typeof initializeApp>;
 
 const TOKEN = "0123456789abcdef0123456789abcdef";
 const AGORA = () => new Date("2026-10-26T12:00:00.000Z");
+const SENHA = "Exemplo2026";
+const PRAZO = "2099-01-01T00:00:00.000Z";
 
 /** A conta da Ana, com o e-mail do convite confirmado. */
 const ANA = { uid: "u-ana", token: { email: "Ana@Cliente.com.br", email_verified: true } };
@@ -25,8 +27,14 @@ async function convite(dados: Record<string, unknown>, token = TOKEN) {
     role: "cliente",
     customer_code: "ITAU",
     status: "pending",
+    created_at: new Date("2026-10-26T11:00:00.000Z"),
+    expires_at: new Date(PRAZO),
     ...dados,
   });
+}
+
+function aceitar(auth: Parameters<typeof acceptInviteFor>[1], dados: Record<string, unknown>, agora?: () => Date) {
+  return acceptInviteFor(db, auth, { senha: SENHA, ...dados }, agora);
 }
 
 async function cliente(dados: Record<string, unknown> = {}) {
@@ -65,7 +73,7 @@ describe("o aceite do convite pelo servidor (pergunta 68)", () => {
     await cliente();
     await convite({});
 
-    const resultado = await acceptInviteFor(db, ANA, { token: TOKEN, nome: "  Ana Souza " }, AGORA);
+    const resultado = await aceitar( ANA, { token: TOKEN, nome: "  Ana Souza " }, AGORA);
     assert.deepEqual(resultado, { ok: true, role: "cliente", customer_code: "ITAU" });
 
     const perfil = (await db.collection("users").doc("u-ana").get()).data() ?? {};
@@ -95,7 +103,7 @@ describe("o aceite do convite pelo servidor (pergunta 68)", () => {
     assert.deepEqual(evento.actor, { uid: "u-ana", email: "ana@cliente.com.br", name: "Ana Souza", role: "cliente", customer_code: "ITAU" });
     assert.equal(JSON.stringify(evento).includes(TOKEN), false);
 
-    const repetido = await acceptInviteFor(db, ANA, { token: TOKEN, nome: "Ana Souza" }, AGORA);
+    const repetido = await aceitar( ANA, { token: TOKEN, nome: "Ana Souza" }, AGORA);
     assert.deepEqual(repetido, { ok: true, role: "cliente", customer_code: "ITAU", replayed: true });
     assert.equal((await eventosDe("u-ana")).length, 1);
   });
@@ -104,14 +112,14 @@ describe("o aceite do convite pelo servidor (pergunta 68)", () => {
     await cliente();
     await convite({});
     await assert.rejects(
-      acceptInviteFor(db, { uid: "u-ana", token: { email: "ana@cliente.com.br", email_verified: false } }, { token: TOKEN, nome: "Ana" }, AGORA),
+      aceitar( { uid: "u-ana", token: { email: "ana@cliente.com.br", email_verified: false } }, { token: TOKEN, nome: "Ana" }, AGORA),
       { code: "failed-precondition", message: "Confirme seu e-mail antes de aceitar o convite." },
     );
-    await assert.rejects(acceptInviteFor(db, { uid: "u-ana", token: { email_verified: true } }, { token: TOKEN, nome: "Ana" }, AGORA), {
+    await assert.rejects(aceitar( { uid: "u-ana", token: { email_verified: true } }, { token: TOKEN, nome: "Ana" }, AGORA), {
       code: "failed-precondition",
       message: "A conta não tem e-mail.",
     });
-    await assert.rejects(acceptInviteFor(db, undefined, { token: TOKEN, nome: "Ana" }, AGORA), {
+    await assert.rejects(aceitar( undefined, { token: TOKEN, nome: "Ana" }, AGORA), {
       code: "unauthenticated",
       message: "Faça login para continuar.",
     });
@@ -122,7 +130,7 @@ describe("o aceite do convite pelo servidor (pergunta 68)", () => {
     await cliente();
     await convite({});
     await assert.rejects(
-      acceptInviteFor(db, { uid: "u-bia", token: { email: "bia@cliente.com.br", email_verified: true } }, { token: TOKEN, nome: "Bia" }, AGORA),
+      aceitar( { uid: "u-bia", token: { email: "bia@cliente.com.br", email_verified: true } }, { token: TOKEN, nome: "Bia" }, AGORA),
       { code: "permission-denied", message: "Este convite é de outro e-mail." },
     );
     await nadaGravado("u-bia");
@@ -131,18 +139,18 @@ describe("o aceite do convite pelo servidor (pergunta 68)", () => {
   it("o convite usado por outra conta, o revogado e o que não existe não valem", async () => {
     await cliente();
     await convite({ status: "used", used_by: "u-outra" });
-    await assert.rejects(acceptInviteFor(db, ANA, { token: TOKEN, nome: "Ana" }, AGORA), {
+    await assert.rejects(aceitar( ANA, { token: TOKEN, nome: "Ana" }, AGORA), {
       code: "failed-precondition",
       message: "Este convite já foi usado.",
     });
 
     await convite({ status: "revoked" });
-    await assert.rejects(acceptInviteFor(db, ANA, { token: TOKEN, nome: "Ana" }, AGORA), {
+    await assert.rejects(aceitar( ANA, { token: TOKEN, nome: "Ana" }, AGORA), {
       code: "failed-precondition",
       message: "Este convite não vale mais.",
     });
 
-    await assert.rejects(acceptInviteFor(db, ANA, { token: "fedcba9876543210fedcba9876543210", nome: "Ana" }, AGORA), {
+    await assert.rejects(aceitar( ANA, { token: "fedcba9876543210fedcba9876543210", nome: "Ana" }, AGORA), {
       code: "not-found",
       message: "Convite inválido ou não encontrado.",
     });
@@ -154,7 +162,7 @@ describe("o aceite do convite pelo servidor (pergunta 68)", () => {
     await cliente();
     await convite({});
     await db.collection("users").doc("u-ana").set({ nome: "Ana", email: "ana@cliente.com.br", role: "wms", customer_code: "Dutelog" });
-    await assert.rejects(acceptInviteFor(db, ANA, { token: TOKEN, nome: "Ana" }, AGORA), {
+    await assert.rejects(aceitar( ANA, { token: TOKEN, nome: "Ana" }, AGORA), {
       code: "failed-precondition",
       message: "Esta conta já tem acesso. Para mudar o perfil, fale com quem administra os acessos.",
     });
@@ -165,12 +173,12 @@ describe("o aceite do convite pelo servidor (pergunta 68)", () => {
   it("o cliente sem portal ou arquivado não recebe a pessoa (pergunta 69)", async () => {
     await convite({});
     await cliente({ portal_status: "inactive" });
-    await assert.rejects(acceptInviteFor(db, ANA, { token: TOKEN, nome: "Ana" }, AGORA), {
+    await assert.rejects(aceitar( ANA, { token: TOKEN, nome: "Ana" }, AGORA), {
       code: "failed-precondition",
       message: "O cliente ITAU está sem portal.",
     });
     await cliente({ status: "archived" });
-    await assert.rejects(acceptInviteFor(db, ANA, { token: TOKEN, nome: "Ana" }, AGORA), {
+    await assert.rejects(aceitar( ANA, { token: TOKEN, nome: "Ana" }, AGORA), {
       code: "failed-precondition",
       message: "O cliente ITAU está arquivado.",
     });
@@ -179,12 +187,12 @@ describe("o aceite do convite pelo servidor (pergunta 68)", () => {
 
   it("sem o cliente no convite: a BTG para o cliente antigo e a Dutelog para a equipe", async () => {
     await convite({ customer_code: null });
-    const doCliente = await acceptInviteFor(db, ANA, { token: TOKEN, nome: "Ana" }, AGORA);
+    const doCliente = await aceitar( ANA, { token: TOKEN, nome: "Ana" }, AGORA);
     assert.equal(doCliente.customer_code, LEGACY_CUSTOMER_CODE);
 
     const outro = "abcdefabcdefabcdefabcdefabcdefab";
     await convite({ email: "rafa@dutelog.com.br", role: "wms", customer_code: "" }, outro);
-    const daEquipe = await acceptInviteFor(db, { uid: "u-rafa", token: { email: "rafa@dutelog.com.br", email_verified: true } }, { token: outro, nome: "Rafael" }, AGORA);
+    const daEquipe = await aceitar( { uid: "u-rafa", token: { email: "rafa@dutelog.com.br", email_verified: true } }, { token: outro, nome: "Rafael" }, AGORA);
     assert.deepEqual(daEquipe, { ok: true, role: "wms", customer_code: "Dutelog" });
     const [evento] = await eventosDe("u-rafa");
     assert.equal(evento.description, "Rafael ativou acesso como operação WMS.");
@@ -193,13 +201,13 @@ describe("o aceite do convite pelo servidor (pergunta 68)", () => {
   it("o pedido leva só o token e o nome", async () => {
     await cliente();
     await convite({});
-    await assert.rejects(acceptInviteFor(db, ANA, { token: "curto", nome: "Ana" }, AGORA), {
+    await assert.rejects(aceitar( ANA, { token: "curto", nome: "Ana" }, AGORA), {
       code: "invalid-argument",
       message: "Convite inválido ou não encontrado.",
     });
-    await assert.rejects(acceptInviteFor(db, ANA, { token: TOKEN, nome: "   " }, AGORA), { code: "invalid-argument", message: "Informe seu nome." });
+    await assert.rejects(aceitar( ANA, { token: TOKEN, nome: "   " }, AGORA), { code: "invalid-argument", message: "Informe seu nome." });
     // O perfil vem do convite, nunca do pedido.
-    await assert.rejects(acceptInviteFor(db, ANA, { token: TOKEN, nome: "Ana", role: "owner" }, AGORA), { code: "invalid-argument" });
+    await assert.rejects(aceitar( ANA, { token: TOKEN, nome: "Ana", role: "owner" }, AGORA), { code: "invalid-argument" });
     await nadaGravado("u-ana");
   });
 });
@@ -208,26 +216,28 @@ describe("a consulta do convite pelo link", () => {
   it("dá o e-mail, o perfil e o nome do cliente, e nada do convite usado", async () => {
     await cliente();
     await convite({ email: " Ana@Cliente.com.br " });
-    assert.deepEqual(await lookupInviteFor(db, { token: TOKEN }), {
+    assert.deepEqual(await lookupInviteFor(db, { token: TOKEN }, AGORA), {
       email: "ana@cliente.com.br",
       nome: "Ana",
       role: "cliente",
       customer_code: "ITAU",
       customer_name: "Itaú Unibanco",
       status: "pending",
+      expires_at: PRAZO,
     });
 
     const daEquipe = "abcdefabcdefabcdefabcdefabcdefab";
     await convite({ email: "rafa@dutelog.com.br", nome: "", role: "wms", customer_code: "Dutelog" }, daEquipe);
-    assert.deepEqual(await lookupInviteFor(db, { token: daEquipe }), {
+    assert.deepEqual(await lookupInviteFor(db, { token: daEquipe }, AGORA), {
       email: "rafa@dutelog.com.br",
       role: "wms",
       customer_code: "Dutelog",
       status: "pending",
+      expires_at: PRAZO,
     });
 
     await convite({ status: "used", used_by: "u-ana" });
-    await assert.rejects(lookupInviteFor(db, { token: TOKEN }), { code: "not-found", message: "Convite inválido ou não encontrado." });
+    assert.equal((await lookupInviteFor(db, { token: TOKEN }, AGORA)).status, "used");
     await assert.rejects(lookupInviteFor(db, { token: "../users/u-ana" }), { code: "not-found", message: "Convite inválido ou não encontrado." });
   });
 });
@@ -241,7 +251,7 @@ describe("aceitar novamente preservando identidade e histórico", () => {
       access_disabled: true, directory_hidden: true, pending_invite_id: TOKEN,
       created_at: "data-original", access_change_reason: "Saiu da empresa",
     });
-    await acceptInviteFor(db, ANA, { token: TOKEN, nome: "Ana Souza" }, AGORA);
+    await aceitar( ANA, { token: TOKEN, nome: "Ana Souza" }, AGORA);
     const profile = (await db.collection("users").doc("u-ana").get()).data()!;
     assert.equal(profile.access_disabled, false);
     assert.equal(profile.directory_hidden, false);
@@ -250,22 +260,101 @@ describe("aceitar novamente preservando identidade e histórico", () => {
     assert.equal(profile.role, "cliente");
     assert.equal(profile.customer_code, "ITAU");
     assert.equal((await eventosDe("u-ana")).length, 1);
-    const again = await acceptInviteFor(db, ANA, { token: TOKEN, nome: "Ana Souza" }, AGORA);
+    const again = await aceitar( ANA, { token: TOKEN, nome: "Ana Souza" }, AGORA);
     assert.equal(again.replayed, true);
   });
   it("não restaura por convite antigo, sem vínculo, cancelado ou para outro e-mail", async () => {
     await cliente();
     await convite({ reinvite_user_id: "u-ana" });
     await db.collection("users").doc("u-ana").set({ email: "ana@cliente.com.br", role: "wms", access_disabled: true, pending_invite_id: "mais-recente" });
-    await assert.rejects(acceptInviteFor(db, ANA, { token: TOKEN, nome: "Ana" }), /convite|acesso/);
+    await assert.rejects(aceitar( ANA, { token: TOKEN, nome: "Ana" }), /convite|acesso/);
     await db.collection("users").doc("u-ana").update({ pending_invite_id: TOKEN });
     await convite({});
-    await assert.rejects(acceptInviteFor(db, ANA, { token: TOKEN, nome: "Ana" }), /convite|acesso/);
+    await assert.rejects(aceitar( ANA, { token: TOKEN, nome: "Ana" }), /convite|acesso/);
     await convite({ reinvite_user_id: "u-ana", status: "revoked" });
-    await assert.rejects(acceptInviteFor(db, ANA, { token: TOKEN, nome: "Ana" }), /não vale mais/);
+    await assert.rejects(aceitar( ANA, { token: TOKEN, nome: "Ana" }), /não vale mais/);
     await convite({ reinvite_user_id: "u-ana" });
-    await assert.rejects(acceptInviteFor(db, { uid: "u-ana", token: { email: "outra@cliente.com.br", email_verified: true } }, { token: TOKEN, nome: "Ana" }), /outro e-mail/);
+    await assert.rejects(aceitar( { uid: "u-ana", token: { email: "outra@cliente.com.br", email_verified: true } }, { token: TOKEN, nome: "Ana" }), /outro e-mail/);
     assert.equal((await db.collection("users").doc("u-ana").get()).get("access_disabled"), true);
     assert.equal((await eventosDe("u-ana")).length, 0);
+  });
+});
+
+describe("prazo, uso único e conta anterior", () => {
+  it("não aceita convite vencido nem o legado sem expires_at", async () => {
+    await cliente();
+    await convite({ expires_at: new Date("2026-10-26T11:00:00.000Z") });
+    await assert.rejects(aceitar(ANA, { token: TOKEN, nome: "Ana" }, AGORA), /expirou/);
+    assert.equal((await lookupInviteFor(db, { token: TOKEN }, AGORA)).status, "expired");
+    await convite({ expires_at: null });
+    await assert.rejects(aceitar(ANA, { token: TOKEN, nome: "Ana" }, AGORA), /expirou/);
+    assert.equal((await db.collection("invites").doc(TOKEN).get()).get("status"), "pending");
+  });
+
+  it("o segundo aceite de outra conta não reabre o convite usado", async () => {
+    await cliente();
+    await convite({});
+    await aceitar(ANA, { token: TOKEN, nome: "Ana" }, AGORA);
+    await assert.rejects(
+      aceitar({ uid: "u-bia", token: { email: "ana@cliente.com.br", email_verified: true } }, { token: TOKEN, nome: "Bia" }, AGORA),
+      /já foi usado/,
+    );
+    assert.equal((await db.collection("users").doc("u-bia").get()).exists, false);
+  });
+
+  it("não entrega o acesso a uma conta criada antes do convite, fora do reconvite", async () => {
+    await cliente();
+    await convite({ created_at: new Date("2026-10-26T11:00:00.000Z") });
+    const lerConta = async () => ({ creationTime: "2026-01-01T00:00:00.000Z" });
+    await assert.rejects(
+      acceptInviteFor(db, ANA, { token: TOKEN, nome: "Ana", senha: SENHA }, AGORA, { lerConta }),
+      /Já existe uma conta/,
+    );
+    assert.equal((await db.collection("invites").doc(TOKEN).get()).get("status"), "pending");
+    await aceitar(ANA, { token: TOKEN, nome: "Ana" }, AGORA);
+    assert.equal((await db.collection("invites").doc(TOKEN).get()).get("status"), "used");
+  });
+
+  it("o reconvite da mesma conta antiga segue", async () => {
+    await cliente();
+    await convite({ reinvite_user_id: "u-ana", created_at: new Date("2026-10-26T11:00:00.000Z") });
+    await db.collection("users").doc("u-ana").set({
+      nome: "Ana", email: "ana@cliente.com.br", role: "cliente", customer_code: "ITAU",
+      access_disabled: true, pending_invite_id: TOKEN,
+    });
+    const lerConta = async () => ({ creationTime: "2020-01-01T00:00:00.000Z" });
+    const resultado = await acceptInviteFor(db, ANA, { token: TOKEN, nome: "Ana", senha: SENHA }, AGORA, { lerConta });
+    assert.equal(resultado.role, "cliente");
+  });
+
+  it("recusa senha fora da política antes de gravar", async () => {
+    await cliente();
+    await convite({});
+    await assert.rejects(acceptInviteFor(db, ANA, { token: TOKEN, nome: "Ana", senha: "fraca" }, AGORA), /8 caracteres/);
+    assert.equal((await db.collection("users").doc("u-ana").get()).exists, false);
+  });
+});
+
+describe("pedido de novo convite", () => {
+  it("grava o pedido no convite vencido e segura a repetição", async () => {
+    await convite({ expires_at: new Date("2026-10-01T00:00:00.000Z") });
+    const agora = () => new Date("2026-10-26T12:00:00.000Z");
+    assert.deepEqual(await requestInviteRenewalFor(db, { token: TOKEN }, agora), { ok: true });
+    const conviteLido = (await db.collection("invites").doc(TOKEN).get()).data() ?? {};
+    assert.equal(conviteLido.renewal_requested, true);
+    assert.equal(conviteLido.renewal_requested_at, "2026-10-26T12:00:00.000Z");
+    await assert.rejects(requestInviteRenewalFor(db, { token: TOKEN }, agora), { code: "resource-exhausted" });
+    await assert.rejects(requestInviteRenewalFor(db, { token: "nao-existe-token-xx" }, agora), { code: "not-found" });
+  });
+
+  it("não marca pedido em convite que ainda vale, e o token antigo substituído avisa o convite novo", async () => {
+    await convite({});
+    await assert.rejects(requestInviteRenewalFor(db, { token: TOKEN }, AGORA), /ainda vale/);
+    const novo = "abcdefabcdefabcdefabcdefabcdef12";
+    await convite({ expires_at: new Date("2026-10-01T00:00:00.000Z") }, novo);
+    await db.collection("invites").doc(TOKEN).update({ status: "replaced", replaced_by: novo });
+    assert.deepEqual(await requestInviteRenewalFor(db, { token: TOKEN }, () => new Date("2026-10-26T18:00:00.000Z")), { ok: true });
+    assert.equal((await db.collection("invites").doc(novo).get()).get("renewal_requested"), true);
+    assert.equal((await db.collection("invites").doc(TOKEN).get()).get("renewal_requested"), undefined);
   });
 });
