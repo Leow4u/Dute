@@ -7,6 +7,14 @@ import { z } from "genkit";
 
 import { areaDePassagem } from "./areas-de-passagem.js";
 import { BOX_STATUS_STORED, ajustesDaCaixa, retiradoDaCaixa } from "./box-balance.js";
+import {
+  avisoDaReservaQueAcompanha,
+  fatiarReservas,
+  quantidadeDaReserva,
+  quantidadeReservadaAMigrar,
+  separacaoJaComecou,
+  somaDasReservas,
+} from "./box-move-reservas.js";
 import { entradaDaCaixa, nomeDe, nomeDoItem, type NomeDoItem } from "./box-recount.js";
 import { publishedMoneyDeletes } from "./catalog-prices.js";
 import { caixaDaRodada, lerRodadaAberta, prateleiraNoAlcance, type CaixaDaRodada, type RodadaLida } from "./count-rounds.js";
@@ -147,7 +155,7 @@ export const RECUSAS_DO_MOVER = {
   reservadoNaOrigem: (item: string, origem: string, pedido: string) =>
     recusa(
       "BOX_MOVE_RESERVED",
-      `${item} está reservado em ${origem}${pedido ? ` para o pedido ${pedido}` : ""}: mova a caixa depois da entrega.`,
+      `${item} está reservado em ${origem}${pedido ? ` para o pedido ${pedido}` : ""}: a separação já começou; mova a caixa depois da entrega.`,
       { order_number: pedido || null },
     ),
   reservadoNoDestino: (item: string, destino: string, pedido: string) =>
@@ -206,6 +214,10 @@ const OPENING_LINES_COLLECTION = "opening_inventory_lines";
 const OPENING_SESSIONS_COLLECTION = "opening_inventory_sessions";
 const STOCK_BALANCES_COLLECTION = "stock_balances";
 const STOCK_RESERVATIONS_COLLECTION = "stock_reservations";
+const ORDER_ITEMS_COLLECTION = "order_items";
+const PICK_LINES_COLLECTION = "pick_lines";
+const PICK_TASKS_COLLECTION = "pick_tasks";
+const CUSTOMER_REQUESTS_COLLECTION = "customer_requests";
 const EVENT_SOURCE = "functions_wms";
 
 type Data = Record<string, unknown>;
@@ -302,9 +314,263 @@ async function lerCaixa(transaction: Transaction, db: Firestore, customerCode: s
 async function pedidoDaReserva(transaction: Transaction, db: Firestore, customerCode: string, skuCode: string, locationId: string): Promise<string> {
   const reservas = db.collection(STOCK_RESERVATIONS_COLLECTION).where("customer_code", "==", customerCode).where("sku_code", "==", skuCode).where("location_id", "==", locationId);
   const [reservada] = await readRows(transaction, reservas.where("status", "==", "reserved").limit(1));
-  if (reservada) return text(reservada.data.order_number);
+  if (reservada) return text(reservada.data.order_number) || text(reservada.data.request_number);
   const [separada] = await readRows(transaction, reservas.where("status", "==", "picked").limit(1));
-  return separada ? text(separada.data.order_number) : "";
+  return separada ? text(separada.data.order_number) || text(separada.data.request_number) : "";
+}
+
+type ReservaLida = Row & { qty: number };
+
+type AvaliacaoDaReserva = {
+  bloqueio: RecusaDoMover | null;
+  reservas: ReservaLida[];
+  migrar: number;
+  aviso: string | null;
+};
+
+function linhaSeparada(data: Data | undefined): boolean {
+  return Boolean(data?.separated_at) && number(data?.separated_qty) > 0;
+}
+
+async function reservasDoItemNaPrateleira(
+  transaction: Transaction,
+  db: Firestore,
+  customerCode: string,
+  skuCode: string,
+  locationId: string,
+): Promise<ReservaLida[]> {
+  const rows = await readRows(
+    transaction,
+    db.collection(STOCK_RESERVATIONS_COLLECTION).where("customer_code", "==", customerCode).where("sku_code", "==", skuCode).where("location_id", "==", locationId),
+  );
+  return rows
+    .filter((row) => ["reserved", "picked"].includes(text(row.data.status).toLowerCase()))
+    .map((row) => ({ ...row, qty: quantidadeDaReserva(row.data) }))
+    .filter((row) => row.qty > 0);
+}
+
+async function estadoDaSeparacao(transaction: Transaction, db: Firestore, reserva: ReservaLida): Promise<{ comecou: boolean; pedido: string }> {
+  const orderId = text(reserva.data.order_id);
+  const requestId = text(reserva.data.customer_request_id);
+  const pedido = text(reserva.data.order_number) || text(reserva.data.request_number);
+  let pickTaskStatus: string | null = null;
+  let linhaComSeparacao = false;
+  let requestStatus: string | null = null;
+  let numeroDoPedido = pedido;
+
+  if (orderId) {
+    const tarefas = await readRows(transaction, db.collection(PICK_TASKS_COLLECTION).where("order_id", "==", orderId));
+    const tarefa = tarefas[0];
+    pickTaskStatus = tarefa ? text(tarefa.data.status) : null;
+    if (!numeroDoPedido && tarefa) numeroDoPedido = text(tarefa.data.order_number);
+    const linhas = await readRows(transaction, db.collection(PICK_LINES_COLLECTION).where("order_id", "==", orderId));
+    linhaComSeparacao = linhas.some(
+      (linha) => text(linha.data.sku_code) === text(reserva.data.sku_code) && text(linha.data.location_id) === text(reserva.data.location_id) && linhaSeparada(linha.data),
+    );
+  }
+  if (requestId) {
+    const request = await transaction.get(db.collection(CUSTOMER_REQUESTS_COLLECTION).doc(requestId));
+    if (request.exists) {
+      requestStatus = text(request.get("status"));
+      if (!numeroDoPedido) numeroDoPedido = text(request.get("request_number"));
+    }
+  }
+
+  return {
+    comecou: separacaoJaComecou({
+      reservationStatus: text(reserva.data.status),
+      pickTaskStatus,
+      linhaSeparada: linhaComSeparacao,
+      requestStatus,
+      temOrderId: Boolean(orderId),
+    }),
+    pedido: numeroDoPedido,
+  };
+}
+
+/**
+ * A reserva do item na origem: bloqueia se a separação já começou ou se o
+ * saldo reservado não fecha com as reservas; senão, diz quanto migra com a
+ * caixa e o aviso da prévia.
+ */
+async function avaliarReservaNaOrigem(
+  transaction: Transaction,
+  db: Firestore,
+  input: { customerCode: string; skuCode: string; origem: string; nome: string; naOrigem: number; reservado: number; saiDaCaixa: number },
+): Promise<AvaliacaoDaReserva> {
+  if (input.reservado <= 0) return { bloqueio: null, reservas: [], migrar: 0, aviso: null };
+  const reservas = await reservasDoItemNaPrateleira(transaction, db, input.customerCode, input.skuCode, input.origem);
+  const reservadas = reservas.filter((reserva) => text(reserva.data.status).toLowerCase() === "reserved");
+  if (!reservas.length || somaDasReservas(reservadas) !== input.reservado) {
+    const pedido = reservas[0] ? (await estadoDaSeparacao(transaction, db, reservas[0])).pedido : await pedidoDaReserva(transaction, db, input.customerCode, input.skuCode, input.origem);
+    return { bloqueio: RECUSAS_DO_MOVER.reservadoNaOrigem(input.nome, input.origem, pedido), reservas, migrar: 0, aviso: null };
+  }
+  for (const reserva of reservas) {
+    const estado = await estadoDaSeparacao(transaction, db, reserva);
+    if (estado.comecou) {
+      return { bloqueio: RECUSAS_DO_MOVER.reservadoNaOrigem(input.nome, input.origem, estado.pedido), reservas, migrar: 0, aviso: null };
+    }
+  }
+  const migrar = quantidadeReservadaAMigrar(input.naOrigem, input.reservado, input.saiDaCaixa);
+  if (migrar > input.saiDaCaixa) {
+    return { bloqueio: RECUSAS_DO_MOVER.reservadoNaOrigem(input.nome, input.origem, text(reservas[0]?.data.order_number)), reservas, migrar: 0, aviso: null };
+  }
+  const pedidos = [...new Set(reservadas.map((reserva) => text(reserva.data.order_number) || text(reserva.data.request_number)).filter(Boolean))];
+  const aviso = migrar > 0 ? avisoDaReservaQueAcompanha(input.nome, input.origem, migrar, pedidos.length === 1 ? pedidos[0]! : "", migrar < input.reservado) : null;
+  return { bloqueio: null, reservas: reservadas, migrar, aviso };
+}
+
+function comQuantidadeDaReserva(data: Data, qty: number): Data {
+  const next: Data = { reserved_qty: qty };
+  if (data.allocated_qty !== undefined) next.allocated_qty = qty;
+  if (data.requested_qty !== undefined) next.requested_qty = qty;
+  if (data.quantity !== undefined) next.quantity = qty;
+  return next;
+}
+
+function comQuantidadeDoItem(data: Data, qty: number): Data {
+  const next: Data = {};
+  if (data.allocated_qty !== undefined) next.allocated_qty = qty;
+  if (data.requested_qty !== undefined) next.requested_qty = qty;
+  return next;
+}
+
+async function proximoNumeroDaLinha(transaction: Transaction, db: Firestore, orderId: string): Promise<number> {
+  const [reservas, itens, linhas] = await Promise.all([
+    readRows(transaction, db.collection(STOCK_RESERVATIONS_COLLECTION).where("order_id", "==", orderId)),
+    readRows(transaction, db.collection(ORDER_ITEMS_COLLECTION).where("order_id", "==", orderId)),
+    readRows(transaction, db.collection(PICK_LINES_COLLECTION).where("order_id", "==", orderId)),
+  ]);
+  return Math.max(0, ...[...reservas, ...itens, ...linhas].map((row) => number(row.data.line_number))) + 1;
+}
+
+async function linhaDoPedido(
+  transaction: Transaction,
+  db: Firestore,
+  colecao: string,
+  orderId: string,
+  reserva: ReservaLida,
+): Promise<Row | undefined> {
+  const linhas = await readRows(transaction, db.collection(colecao).where("order_id", "==", orderId));
+  const sku = text(reserva.data.sku_code);
+  const local = text(reserva.data.location_id);
+  const numero = number(reserva.data.line_number);
+  return (
+    linhas.find((linha) => number(linha.data.line_number) === numero && text(linha.data.sku_code) === sku && text(linha.data.location_id) === local) ??
+    linhas.find((linha) => text(linha.data.sku_code) === sku && text(linha.data.location_id) === local && quantidadeDaReserva(linha.data) === reserva.qty)
+  );
+}
+
+type PassoDaMigracao = {
+  reserva: ReservaLida;
+  fica: number;
+  vai: number;
+  item?: Row;
+  linha?: Row;
+  tarefa?: Row;
+  lineNumber: number;
+};
+
+/** Lê o que a migração vai gravar: ainda na fase de leitura da transação. */
+async function planejarMigracaoDasReservas(
+  transaction: Transaction,
+  db: Firestore,
+  reservas: ReservaLida[],
+  migrar: number,
+): Promise<PassoDaMigracao[]> {
+  if (migrar <= 0) return [];
+  const fatias = fatiarReservas(
+    reservas.map((reserva) => ({ id: reserva.id, qty: reserva.qty })),
+    migrar,
+  );
+  const porId = new Map(reservas.map((reserva) => [reserva.id, reserva]));
+  const proximos = new Map<string, number>();
+  const passos: PassoDaMigracao[] = [];
+  for (const fatia of fatias) {
+    if (fatia.vai <= 0) continue;
+    const reserva = porId.get(fatia.id)!;
+    const orderId = text(reserva.data.order_id);
+    const item = orderId ? await linhaDoPedido(transaction, db, ORDER_ITEMS_COLLECTION, orderId, reserva) : undefined;
+    const linha = orderId ? await linhaDoPedido(transaction, db, PICK_LINES_COLLECTION, orderId, reserva) : undefined;
+    const tarefas = orderId ? await readRows(transaction, db.collection(PICK_TASKS_COLLECTION).where("order_id", "==", orderId)) : [];
+    let lineNumber = number(reserva.data.line_number);
+    if (fatia.fica > 0) {
+      if (orderId) {
+        const atual = proximos.get(orderId) ?? (await proximoNumeroDaLinha(transaction, db, orderId));
+        lineNumber = atual;
+        proximos.set(orderId, atual + 1);
+      } else {
+        lineNumber = Math.max(lineNumber, 0) + 1;
+      }
+    }
+    passos.push({ reserva, fica: fatia.fica, vai: fatia.vai, item, linha, tarefa: tarefas[0], lineNumber });
+  }
+  return passos;
+}
+
+function gravarMigracaoDasReservas(transaction: Transaction, db: Firestore, passos: readonly PassoDaMigracao[], destino: string, moveId: string) {
+  for (const passo of passos) {
+    const { reserva, fica, vai, item, linha, tarefa, lineNumber } = passo;
+    if (fica === 0) {
+      transaction.update(reserva.ref, { location_id: destino, last_box_move_id: moveId, updated_at: FieldValue.serverTimestamp() });
+      if (item) transaction.update(item.ref, { location_id: destino, last_box_move_id: moveId, updated_at: FieldValue.serverTimestamp() });
+      if (linha) transaction.update(linha.ref, { location_id: destino, last_box_move_id: moveId, updated_at: FieldValue.serverTimestamp() });
+      continue;
+    }
+    transaction.update(reserva.ref, { ...comQuantidadeDaReserva(reserva.data, fica), last_box_move_id: moveId, updated_at: FieldValue.serverTimestamp() });
+    if (item) transaction.update(item.ref, { ...comQuantidadeDoItem(item.data, fica), last_box_move_id: moveId, updated_at: FieldValue.serverTimestamp() });
+    if (linha) transaction.update(linha.ref, { qty_to_pick: fica, last_box_move_id: moveId, updated_at: FieldValue.serverTimestamp() });
+
+    const orderId = text(reserva.data.order_id);
+    const sufixo = String(lineNumber).padStart(2, "0");
+    const reservaNova = db.collection(STOCK_RESERVATIONS_COLLECTION).doc(`${reserva.id}_mv_${sufixo}`);
+    transaction.create(reservaNova, {
+      ...reserva.data,
+      ...comQuantidadeDaReserva(reserva.data, vai),
+      id: reservaNova.id,
+      location_id: destino,
+      line_number: lineNumber,
+      last_box_move_id: moveId,
+      created_at: FieldValue.serverTimestamp(),
+      updated_at: FieldValue.serverTimestamp(),
+    });
+    if (item && orderId) {
+      const itemNovo = db.collection(ORDER_ITEMS_COLLECTION).doc(`oit_${orderId.replace(/[^\w.-]/g, "_")}_${sufixo}`);
+      transaction.create(itemNovo, {
+        ...item.data,
+        ...comQuantidadeDoItem(item.data, vai),
+        allocated_qty: vai,
+        requested_qty: vai,
+        id: itemNovo.id,
+        location_id: destino,
+        line_number: lineNumber,
+        last_box_move_id: moveId,
+        created_at: FieldValue.serverTimestamp(),
+        updated_at: FieldValue.serverTimestamp(),
+      });
+    }
+    if (linha && orderId) {
+      const linhaNova = db.collection(PICK_LINES_COLLECTION).doc(`pli_${orderId.replace(/[^\w.-]/g, "_")}_${sufixo}`);
+      const resto = { ...linha.data };
+      delete resto.separated_qty;
+      delete resto.separated_at;
+      delete resto.separated_by;
+      delete resto.separated_boxes;
+      delete resto.separated_volumes;
+      transaction.create(linhaNova, {
+        ...resto,
+        id: linhaNova.id,
+        location_id: destino,
+        line_number: lineNumber,
+        qty_to_pick: vai,
+        qty_picked: 0,
+        last_box_move_id: moveId,
+        created_at: FieldValue.serverTimestamp(),
+        updated_at: FieldValue.serverTimestamp(),
+      });
+      if (tarefa) transaction.update(tarefa.ref, { total_lines: FieldValue.increment(1), updated_at: FieldValue.serverTimestamp() });
+    }
+  }
 }
 
 // ----------------------------------------------------------------- o mover
@@ -413,7 +679,16 @@ export async function moveWarehouseBoxTransaction(db: Firestore, input: EntradaD
     if (!encaixe) recusar(RECUSAS_DO_MOVER.naoCabe(boxCode, destino));
 
     // O saldo de cada item nas duas prateleiras, a reserva e o que a prateleira tem.
-    const planos: Array<{ item: ItemMovido; origemRow: Row; destinoRow: Row | undefined; antesNaOrigem: number; antesNoDestino: number }> = [];
+    const planos: Array<{
+      item: ItemMovido;
+      origemRow: Row;
+      destinoRow: Row | undefined;
+      antesNaOrigem: number;
+      antesNoDestino: number;
+      reservadoNaOrigem: number;
+      reservadoNoDestino: number;
+      migracao: PassoDaMigracao[];
+    }> = [];
     for (const item of caixa.itens) {
       const saldos = await readRows(transaction, skuBalancesQuery(db, customerCode, item.sku_code));
       if (saldos.some((row) => stockIdOf(row.data) !== stockId)) {
@@ -426,15 +701,33 @@ export async function moveWarehouseBoxTransaction(db: Firestore, input: EntradaD
       const nome = nomeDoItem(item, item.sku_code);
       const origemRow = naOrigem[0];
       const destinoRow = noDestinoDoItem[0];
-      if (origemRow && number(origemRow.data.qty_reserved) > 0) {
-        recusar(RECUSAS_DO_MOVER.reservadoNaOrigem(nome, origem, await pedidoDaReserva(transaction, db, customerCode, item.sku_code, origem)));
-      }
+      const antesNaOrigem = number(origemRow?.data.qty_on_hand);
+      if (!origemRow || antesNaOrigem < item.qty) recusar(RECUSAS_DO_MOVER.prateleiraComMenos(origem, antesNaOrigem, nome, boxCode, item.qty));
+      const reservadoNaOrigem = number(origemRow.data.qty_reserved);
+      const reserva = await avaliarReservaNaOrigem(transaction, db, {
+        customerCode,
+        skuCode: item.sku_code,
+        origem,
+        nome,
+        naOrigem: antesNaOrigem,
+        reservado: reservadoNaOrigem,
+        saiDaCaixa: item.qty,
+      });
+      if (reserva.bloqueio) recusar(reserva.bloqueio);
       if (destinoRow && number(destinoRow.data.qty_reserved) > 0) {
         recusar(RECUSAS_DO_MOVER.reservadoNoDestino(nome, destino, await pedidoDaReserva(transaction, db, customerCode, item.sku_code, destino)));
       }
-      const antesNaOrigem = number(origemRow?.data.qty_on_hand);
-      if (!origemRow || antesNaOrigem < item.qty) recusar(RECUSAS_DO_MOVER.prateleiraComMenos(origem, antesNaOrigem, nome, boxCode, item.qty));
-      planos.push({ item, origemRow, destinoRow, antesNaOrigem, antesNoDestino: number(destinoRow?.data.qty_on_hand) });
+      const migracao = await planejarMigracaoDasReservas(transaction, db, reserva.reservas, reserva.migrar);
+      planos.push({
+        item,
+        origemRow,
+        destinoRow,
+        antesNaOrigem,
+        antesNoDestino: number(destinoRow?.data.qty_on_hand),
+        reservadoNaOrigem,
+        reservadoNoDestino: number(destinoRow?.data.qty_reserved),
+        migracao,
+      });
     }
 
     // ------------------------------------------------------------ escritas
@@ -474,22 +767,26 @@ export async function moveWarehouseBoxTransaction(db: Firestore, input: EntradaD
     const origemDaCaixa = box.origin && typeof box.origin === "object" ? (box.origin as Data) : {};
     const sessaoDaCaixa = text(origemDaCaixa.kind) === "opening_inventory" ? text(origemDaCaixa.session_id) : "";
     const movementIds: string[] = [];
-    for (const { item, origemRow, destinoRow, antesNaOrigem, antesNoDestino } of planos) {
+    for (const { item, origemRow, destinoRow, antesNaOrigem, antesNoDestino, reservadoNaOrigem, reservadoNoDestino, migracao } of planos) {
       const identidade = {
         client_item_code: text(origemRow.data.client_item_code) || item.client_item_code,
         product_name: text(origemRow.data.product_name) || item.product_name || item.sku_code,
         size: text(origemRow.data.size) || item.size,
       };
+      const migrar = migracao.reduce((soma, passo) => soma + passo.vai, 0);
       const depoisNaOrigem = antesNaOrigem - item.qty;
+      const reservadoDepoisNaOrigem = reservadoNaOrigem - migrar;
       transaction.update(origemRow.ref, {
         qty_on_hand: depoisNaOrigem,
-        qty_available: depoisNaOrigem - number(origemRow.data.qty_reserved),
+        qty_reserved: reservadoDepoisNaOrigem,
+        qty_available: depoisNaOrigem - reservadoDepoisNaOrigem,
         status: depoisNaOrigem > 0 ? "available" : "empty",
         source: BOX_MOVE_SOURCE,
         updated_at: FieldValue.serverTimestamp(),
         ...publishedMoneyDeletes(),
       });
       const depoisNoDestino = antesNoDestino + item.qty;
+      const reservadoDepoisNoDestino = reservadoNoDestino + migrar;
       const noDestinoPayload = clean({
         customer_code: customerCode,
         stock_id: stockId,
@@ -498,12 +795,13 @@ export async function moveWarehouseBoxTransaction(db: Firestore, input: EntradaD
         ...identidade,
         location_id: destino,
         qty_on_hand: depoisNoDestino,
-        qty_reserved: number(destinoRow?.data.qty_reserved),
-        qty_available: depoisNoDestino - number(destinoRow?.data.qty_reserved),
+        qty_reserved: reservadoDepoisNoDestino,
+        qty_available: depoisNoDestino - reservadoDepoisNoDestino,
         status: "available",
         source: BOX_MOVE_SOURCE,
         updated_at: FieldValue.serverTimestamp(),
       });
+      gravarMigracaoDasReservas(transaction, db, migracao, destino, moveId);
       if (destinoRow) {
         transaction.update(destinoRow.ref, { ...noDestinoPayload, ...publishedMoneyDeletes() });
       } else {
@@ -595,6 +893,9 @@ export async function moveWarehouseBoxTransaction(db: Firestore, input: EntradaD
             suggestion: input.suggestion ? { position: sugerida, alternatives: input.suggestion.alternatives.map(chave), followed: seguiu } : undefined,
             placement: encaixe,
             movement_ids: movementIds,
+            reserved_migrated: planos
+              .filter((plano) => plano.migracao.length)
+              .map((plano) => ({ sku_code: plano.item.sku_code, quantity: plano.migracao.reduce((soma, passo) => soma + passo.vai, 0) })),
           }),
         },
         actor,
@@ -655,6 +956,8 @@ export type PreviaDoMover = {
   box: CaixaDaPrevia;
   /** A recusa que já se sabe, com o código e a frase do mover; null quando a caixa pode sair. */
   bloqueio: { code: string; message: string } | null;
+  /** Quando a caixa pode sair e a reserva acompanha: a frase da prévia. */
+  aviso: string | null;
   /** Na ordem do mover: a primeira é a sugestão; a segunda e a terceira, as alternativas. Vazia com o bloqueio. */
   prateleiras: DestinoDoMover[];
   nao_cabem: string[];
@@ -687,7 +990,7 @@ function caixaDaPrevia(boxCode: string, caixa: CaixaLida): CaixaDaPrevia {
 /**
  * O que a página do mover mostra antes de mover (só lê): a caixa, a recusa
  * que já se sabe (na ordem: não guardada, abertura em andamento, caixa com
- * outra em cima, item reservado na origem, origem na contagem aberta), a
+ * outra em cima, item reservado na origem com separação já iniciada, origem na contagem aberta), a
  * sugestão e a lista das prateleiras na ordem do mover (destinosDoMover), e
  * as que ficam de fora: as que não cabem, as com reserva de algum item da
  * caixa (decisão 5) e as da contagem aberta. As frases são as do mover.
@@ -709,7 +1012,7 @@ export async function previewBoxMoveTransaction(db: Firestore, input: EntradaDaP
       readRows(transaction, db.collection(WAREHOUSE_BOXES_COLLECTION).where("support_box_code", "==", boxCode)),
     ]);
     const previa = caixaDaPrevia(boxCode, caixa);
-    const semLista = { prateleiras: [], nao_cabem: [], com_reserva: [], em_contagem: [], rejected: null };
+    const semLista = { aviso: null, prateleiras: [], nao_cabem: [], com_reserva: [], em_contagem: [], rejected: null };
     const bloqueada = (recusaDoMover: RecusaDoMover): PreviaDoMover => ({ ok: true, box: previa, bloqueio: { code: recusaDoMover.code, message: recusaDoMover.message }, ...semLista });
 
     if (text(box.status) !== BOX_STATUS_STORED) return bloqueada(RECUSAS_DO_MOVER.caixaNaoGuardada(boxCode));
@@ -723,10 +1026,21 @@ export async function previewBoxMoveTransaction(db: Firestore, input: EntradaDaP
       const local = text(row.data.location_id);
       reservados.set(local, new Set([...(reservados.get(local) ?? []), chave(row.data.sku_code)]));
     }
-    const itemReservadoNaOrigem = caixa.itens.find((item) => reservados.get(origem)?.has(item.sku_code));
-    if (itemReservadoNaOrigem) {
-      const pedido = await pedidoDaReserva(transaction, db, customerCode, itemReservadoNaOrigem.sku_code, origem);
-      return bloqueada(RECUSAS_DO_MOVER.reservadoNaOrigem(nomeDoItem(itemReservadoNaOrigem, itemReservadoNaOrigem.sku_code), origem, pedido));
+    const avisos: string[] = [];
+    for (const item of caixa.itens) {
+      if (!reservados.get(origem)?.has(item.sku_code)) continue;
+      const saldoNaOrigem = saldos.find((row) => stockIdOf(row.data) === stockId && chave(row.data.sku_code) === item.sku_code && text(row.data.location_id) === origem);
+      const reserva = await avaliarReservaNaOrigem(transaction, db, {
+        customerCode,
+        skuCode: item.sku_code,
+        origem,
+        nome: nomeDoItem(item, item.sku_code),
+        naOrigem: number(saldoNaOrigem?.data.qty_on_hand),
+        reservado: number(saldoNaOrigem?.data.qty_reserved),
+        saiDaCaixa: item.qty,
+      });
+      if (reserva.bloqueio) return bloqueada(reserva.bloqueio);
+      if (reserva.aviso) avisos.push(reserva.aviso);
     }
     const caixasDaRodada = caixas.filter((row) => stockIdOf(row.data) === stockId).map((row) => caixaDaRodada(row.id, row.data));
     if (rodada && prateleirasNaContagem(rodada, caixasDaRodada, { box_code: boxCode, origem, destino: origem }).origem) {
@@ -757,6 +1071,7 @@ export async function previewBoxMoveTransaction(db: Firestore, input: EntradaDaP
       ok: true,
       box: previa,
       bloqueio: null,
+      aviso: avisos.length ? avisos.join(" ") : null,
       prateleiras: destinos.prateleiras,
       nao_cabem: destinos.nao_cabem,
       com_reserva: comReserva,

@@ -158,6 +158,7 @@ function Conteudo(props: PropsDoMover) {
       {estado.fase === "pronta" && estado.previa.bloqueio ? <Recusa mensagem={estado.previa.bloqueio.message} /> : null}
       {estado.fase === "pronta" && !estado.previa.bloqueio ? (
         <>
+          {estado.previa.aviso ? <Aviso mensagem={estado.previa.aviso} /> : null}
           {props.recusa ? <Recusa mensagem={props.recusa} /> : null}
           <PainelMover previa={estado.previa} {...props} />
         </>
@@ -234,6 +235,14 @@ function CartaoDaCaixa({ box, local }: { box: CaixaDaPrevia; local: string }) {
 function Recusa({ mensagem }: { mensagem: string }) {
   return (
     <section role="alert" className="rounded-lg border border-amber-soft-border bg-amber-soft p-5 text-amber-soft-foreground">
+      <p className="text-sm font-bold">{mensagem}</p>
+    </section>
+  );
+}
+
+function Aviso({ mensagem }: { mensagem: string }) {
+  return (
+    <section role="status" className="rounded-lg border border-amber-soft-border bg-amber-soft p-5 text-amber-soft-foreground">
       <p className="text-sm font-bold">{mensagem}</p>
     </section>
   );

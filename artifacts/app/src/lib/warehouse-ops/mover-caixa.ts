@@ -49,6 +49,8 @@ export type PreviaDoMover = {
   box: CaixaDaPrevia;
   /** A recusa que já se sabe, com a frase do servidor; null quando a caixa pode sair. */
   bloqueio: { code: string; message: string } | null;
+  /** Quando a caixa pode sair e a reserva acompanha; null sem isso. */
+  aviso: string | null;
   /** Na ordem do mover: a primeira é a sugestão; a segunda e a terceira, as alternativas. */
   prateleiras: DestinoDoMover[];
   nao_cabem: string[];

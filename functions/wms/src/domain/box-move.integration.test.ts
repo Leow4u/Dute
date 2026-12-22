@@ -185,6 +185,84 @@ async function movimentosDoMover() {
   return (await todos("movements")).filter((movimento) => movimento.source === BOX_MOVE_SOURCE);
 }
 
+type FaseDaReserva = "aguardando" | "aprovado" | "separando" | "separado";
+
+/** Reserva o polo M em A-01 no estágio pedido: solicitação, pedido planned, separação ou já separado. */
+async function reservarPoloM(input: { qty: number; pedido: string; fase: FaseDaReserva; local?: string; sku?: string; reservaId?: string; extraNaPrateleira?: number }) {
+  const local = input.local ?? "A-01";
+  const sku = input.sku ?? POLO_M;
+  const reservaId = input.reservaId ?? "res_1";
+  const requestId = `creq_${reservaId}`;
+  const orderId = `ord_${requestId}`;
+  const pickTaskId = `pick_${orderId}`;
+  const saldoId = `bal_${sku}_${local}`;
+  const saldoAtual = (await db.collection("stock_balances").doc(saldoId).get()).data() ?? {};
+  const onHand = Number(saldoAtual.qty_on_hand ?? 0) + (input.extraNaPrateleira ?? 0);
+  await db.collection("stock_balances").doc(saldoId).update({ qty_on_hand: onHand, qty_reserved: input.qty, qty_available: onHand - input.qty });
+  await db.collection("customer_requests").doc(requestId).set({
+    id: requestId,
+    customer_code: BTG,
+    request_number: input.pedido,
+    status: input.fase === "aguardando" ? "open" : "approved",
+    type: "retirada",
+  });
+  const reserva: Record<string, unknown> = {
+    id: reservaId,
+    customer_code: BTG,
+    sku_code: sku,
+    location_id: local,
+    status: input.fase === "separado" ? "picked" : "reserved",
+    reserved_qty: input.qty,
+    allocated_qty: input.qty,
+    requested_qty: input.qty,
+    customer_request_id: requestId,
+    request_number: input.pedido,
+    line_number: 1,
+    product_name: "Polo Masculino Piquet Preto",
+    size: sku === POLO_G ? "G" : "M",
+  };
+  if (input.fase !== "aguardando") {
+    Object.assign(reserva, { order_id: orderId, order_number: input.pedido });
+    await db.collection("orders").doc(orderId).set({ id: orderId, customer_code: BTG, order_number: input.pedido, status: "PENDENTE", customer_request_id: requestId });
+    await db.collection("pick_tasks").doc(pickTaskId).set({
+      id: pickTaskId,
+      customer_code: BTG,
+      order_id: orderId,
+      order_number: input.pedido,
+      status: input.fase === "aprovado" ? "planned" : input.fase === "separando" ? "in_progress" : "completed",
+      total_lines: 1,
+    });
+    await db.collection("order_items").doc(`oit_${orderId}_01`).set({
+      id: `oit_${orderId}_01`,
+      customer_code: BTG,
+      order_id: orderId,
+      order_number: input.pedido,
+      sku_code: sku,
+      location_id: local,
+      line_number: 1,
+      allocated_qty: input.qty,
+      requested_qty: input.qty,
+      status: "open",
+    });
+    await db.collection("pick_lines").doc(`pli_${orderId}_01`).set({
+      id: `pli_${orderId}_01`,
+      customer_code: BTG,
+      pick_task_id: pickTaskId,
+      order_id: orderId,
+      order_number: input.pedido,
+      sku_code: sku,
+      location_id: local,
+      line_number: 1,
+      qty_to_pick: input.qty,
+      qty_picked: 0,
+      status: "open",
+      ...(input.fase === "separando" ? { separated_at: "2026-12-22T12:00:00.000Z", separated_qty: input.qty } : {}),
+    });
+  }
+  await db.collection("stock_reservations").doc(reservaId).set(reserva);
+  return { requestId, orderId, pickTaskId, reservaId };
+}
+
 describe("Mover caixa: a caixa, os saldos, o razão e as linhas da abertura numa transação", () => {
   it("move uma caixa do INSTITUCIONAL durante a abertura do STORE e preserva a origem no razão e no destino", async () => {
     const id = "institucional";
@@ -451,10 +529,9 @@ describe("as recusas do mover", () => {
     await nadaMudou();
   });
 
-  it("o item reservado na origem e no destino", async () => {
-    await db.collection("stock_balances").doc(`bal_${POLO_M}_A-01`).update({ qty_reserved: 2, qty_available: 10 });
-    await db.collection("stock_reservations").doc("res_1").set({ customer_code: BTG, sku_code: POLO_M, location_id: "A-01", status: "reserved", order_number: "PED-0042", quantity: 2 });
-    await recusaCom("BOX_MOVE_RESERVED", mover({ to_location_id: "C-02" }), "Polo Masculino Piquet Preto · M está reservado em A-01 para o pedido PED-0042: mova a caixa depois da entrega.");
+  it("o item reservado na origem com separação iniciada e no destino", async () => {
+    await reservarPoloM({ qty: 2, pedido: "PED-0042", fase: "separando" });
+    await recusaCom("BOX_MOVE_RESERVED", mover({ to_location_id: "C-02" }), "Polo Masculino Piquet Preto · M está reservado em A-01 para o pedido PED-0042: a separação já começou; mova a caixa depois da entrega.");
 
     await db.collection("stock_balances").doc(`bal_${POLO_M}_A-01`).update({ qty_reserved: 0, qty_available: 12 });
     await db.collection("stock_balances").doc(`bal_${POLO_M}_B-09`).update({ qty_reserved: 3, qty_available: 7 });
@@ -571,13 +648,12 @@ describe("a prévia do mover", () => {
     assert.deepEqual([resultado.com_reserva, resultado.em_contagem, resultado.nao_cabem, resultado.rejected], [["B-10"], [], [], null]);
   });
 
-  it("a reserva na origem bloqueia com a frase do mover", async () => {
-    await db.collection("stock_balances").doc(`bal_${POLO_M}_A-01`).update({ qty_reserved: 2, qty_available: 10 });
-    await db.collection("stock_reservations").doc("res_1").set({ customer_code: BTG, sku_code: POLO_M, location_id: "A-01", status: "reserved", order_number: "PED-0042", quantity: 2 });
+  it("a reserva na origem com separação iniciada bloqueia com a frase do mover", async () => {
+    await reservarPoloM({ qty: 2, pedido: "PED-0042", fase: "separando" });
     const resultado = await previa();
     const erro = await recusa(mover({ to_location_id: "C-02" }));
     assert.deepEqual(resultado.bloqueio, { code: "BOX_MOVE_RESERVED", message: erro.message });
-    assert.equal(erro.message, "Polo Masculino Piquet Preto · M está reservado em A-01 para o pedido PED-0042: mova a caixa depois da entrega.");
+    assert.equal(erro.message, "Polo Masculino Piquet Preto · M está reservado em A-01 para o pedido PED-0042: a separação já começou; mova a caixa depois da entrega.");
     assert.deepEqual([resultado.prateleiras, resultado.com_reserva, resultado.em_contagem, resultado.nao_cabem], [[], [], [], []]);
   });
 
@@ -608,6 +684,102 @@ describe("a prévia do mover", () => {
     await db.collection("warehouse_boxes").doc("CX-000500").set({ code: "CX-000500", customer_code: "Itaú", status: "stored", location_id: "Z-01", ...MEDIDAS });
     assert.equal((await recusa(previa("CX-000500"))).code, "permission-denied");
     assert.equal(codigoDa(await recusa(previa("CX-000999"))), "BOX_MOVE_BOX_NOT_FOUND");
+  });
+});
+
+describe("a reserva antes da separação acompanha a caixa", () => {
+  const previa = () => previewBoxMoveTransaction(db, entradaDaPreviaDoMover({ customer_code: BTG, box_code: "CX-000121" }));
+
+  it("a solicitação aguardando aprovação move e leva a reserva", async () => {
+    await reservarPoloM({ qty: 2, pedido: "SOL-0003", fase: "aguardando" });
+    const antes = await previa();
+    assert.equal(antes.bloqueio, null);
+    assert.equal(antes.aviso, "A reserva de Polo Masculino Piquet Preto · M (2 un.) em A-01 para o pedido SOL-0003 acompanha a caixa.");
+    await mover({ to_location_id: "C-02" });
+    assert.deepEqual([(await saldo(POLO_M, "A-01"))[0]!.qty_on_hand, (await saldo(POLO_M, "A-01"))[0]!.qty_reserved, (await saldo(POLO_M, "A-01"))[0]!.qty_available], [0, 0, 0]);
+    assert.deepEqual([(await saldo(POLO_M, "C-02"))[0]!.qty_on_hand, (await saldo(POLO_M, "C-02"))[0]!.qty_reserved, (await saldo(POLO_M, "C-02"))[0]!.qty_available], [12, 2, 10]);
+    assert.equal((await db.collection("stock_reservations").doc("res_1").get()).get("location_id"), "C-02");
+    const portal = (await db.collection("client_inventory").doc(clientScopedInventoryId(BTG, POLO_M)).get()).data()!;
+    assert.deepEqual([portal.qty_on_hand, portal.qty_available], [22, 22]);
+  });
+
+  it("o pedido aprovado ainda planned move e atualiza item e linha", async () => {
+    const ids = await reservarPoloM({ qty: 2, pedido: "PED-0003", fase: "aprovado" });
+    assert.equal((await previa()).bloqueio, null);
+    await mover({ to_location_id: "C-02" });
+    assert.equal((await db.collection("stock_reservations").doc("res_1").get()).get("location_id"), "C-02");
+    assert.equal((await db.collection("order_items").doc(`oit_${ids.orderId}_01`).get()).get("location_id"), "C-02");
+    assert.equal((await db.collection("pick_lines").doc(`pli_${ids.orderId}_01`).get()).get("location_id"), "C-02");
+    assert.deepEqual([(await saldo(POLO_M, "C-02"))[0]!.qty_reserved, (await saldo(POLO_M, "A-01"))[0]!.qty_reserved], [2, 0]);
+  });
+
+  it("duas caixas na origem: só migra o excesso e parte a reserva", async () => {
+    await caixaDaAbertura("CX-000199", "A-01", "2026-10-23T13:00:00.000Z", [[POLO_M, 8]]);
+    const ids = await reservarPoloM({ qty: 15, pedido: "PED-0015", fase: "aprovado", extraNaPrateleira: 8 });
+    await mover({ to_location_id: "C-02" });
+    assert.deepEqual([(await saldo(POLO_M, "A-01"))[0]!.qty_on_hand, (await saldo(POLO_M, "A-01"))[0]!.qty_reserved], [8, 8]);
+    assert.deepEqual([(await saldo(POLO_M, "C-02"))[0]!.qty_on_hand, (await saldo(POLO_M, "C-02"))[0]!.qty_reserved], [12, 7]);
+    const reservas = (await todos("stock_reservations")).filter((row) => row.sku_code === POLO_M);
+    assert.deepEqual(
+      reservas.map((row) => [row.location_id, row.reserved_qty]).sort(),
+      [
+        ["A-01", 8],
+        ["C-02", 7],
+      ],
+    );
+    const itens = (await todos("order_items")).filter((row) => row.order_id === ids.orderId);
+    assert.equal(itens.length, 2);
+    assert.deepEqual(
+      itens.map((row) => [row.location_id, row.allocated_qty, row.line_number]).sort(),
+      [
+        ["A-01", 8, 1],
+        ["C-02", 7, 2],
+      ],
+    );
+    const linhas = (await todos("pick_lines")).filter((row) => row.order_id === ids.orderId);
+    assert.equal(linhas.length, 2);
+    assert.equal((await db.collection("pick_tasks").doc(ids.pickTaskId).get()).get("total_lines"), 2);
+  });
+
+  it("o que fica na origem cobre a reserva: a reserva não muda de prateleira", async () => {
+    await caixaDaAbertura("CX-000199", "A-01", "2026-10-23T13:00:00.000Z", [[POLO_M, 8]]);
+    await reservarPoloM({ qty: 5, pedido: "PED-0005", fase: "aprovado", extraNaPrateleira: 8 });
+    assert.equal((await previa()).aviso, null);
+    await mover({ to_location_id: "C-02" });
+    assert.equal((await db.collection("stock_reservations").doc("res_1").get()).get("location_id"), "A-01");
+    assert.deepEqual([(await saldo(POLO_M, "A-01"))[0]!.qty_reserved, (await saldo(POLO_M, "C-02"))[0]?.qty_reserved ?? 0], [5, 0]);
+  });
+
+  it("dois pedidos: o planned migra; o que já separa bloqueia", async () => {
+    await reservarPoloM({ qty: 2, pedido: "PED-0100", fase: "aprovado", reservaId: "res_planned" });
+    await db.collection("stock_balances").doc(`bal_${POLO_M}_A-01`).update({ qty_reserved: 5, qty_available: 7 });
+    await reservarPoloM({ qty: 3, pedido: "PED-0101", fase: "separando", reservaId: "res_sep" });
+    await db.collection("stock_balances").doc(`bal_${POLO_M}_A-01`).update({ qty_reserved: 5, qty_available: 7 });
+    const erro = await recusa(mover({ to_location_id: "C-02" }));
+    assert.equal(codigoDa(erro), "BOX_MOVE_RESERVED");
+    assert.match(erro.message, /a separação já começou; mova a caixa depois da entrega\.$/);
+    assert.equal((await caixa("CX-000121")).location_id, "A-01");
+  });
+
+  it("caixa com dois SKUs: só o reservado planned acompanha", async () => {
+    await reservarPoloM({ qty: 2, pedido: "PED-0008", fase: "aprovado" });
+    await mover({ to_location_id: "C-02" });
+    assert.deepEqual([(await saldo(POLO_G, "C-02"))[0]!.qty_on_hand, (await saldo(POLO_G, "C-02"))[0]!.qty_reserved], [8, 0]);
+    assert.equal((await saldo(POLO_M, "C-02"))[0]!.qty_reserved, 2);
+  });
+
+  it("separado esperando entrega continua bloqueado", async () => {
+    await reservarPoloM({ qty: 2, pedido: "PED-0044", fase: "separado" });
+    assert.equal(codigoDa(await recusa(mover({ to_location_id: "C-02" }))), "BOX_MOVE_RESERVED");
+    assert.equal((await caixa("CX-000121")).location_id, "A-01");
+  });
+
+  it("o destino com reserva continua fora, mesmo com a origem livre para migrar", async () => {
+    await reservarPoloM({ qty: 2, pedido: "PED-0003", fase: "aprovado" });
+    await db.collection("stock_balances").doc(`bal_${POLO_M}_B-09`).update({ qty_reserved: 1, qty_available: 9 });
+    assert.equal(codigoDa(await recusa(mover({ to_location_id: "B-09" }))), "BOX_MOVE_DESTINATION_RESERVED");
+    assert.equal((await caixa("CX-000121")).location_id, "A-01");
+    assert.equal((await previa()).com_reserva.includes("B-09"), true);
   });
 });
 

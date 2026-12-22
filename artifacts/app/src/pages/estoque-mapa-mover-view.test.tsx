@@ -66,6 +66,7 @@ const PREVIA: PreviaDoMover = {
     gross_weight_kg: 10,
   },
   bloqueio: null,
+  aviso: null,
   prateleiras: [
     destino("B-09", 1, 1.42, 2, "Já tem Polo Masculino Piquet Preto · M e ainda cabe."),
     destino("B-10", 1, 0.62, 4, "Já tem Polo Masculino Piquet Preto · M e ainda cabe.", { ...DE_PE, support_box_code: "CX-000150", base_height_m: 0.35 }),
@@ -212,10 +213,14 @@ describe("Mover caixa", () => {
   });
 
   it("o bloqueio da prévia e a recusa do servidor ficam no lugar do Mover para", async () => {
-    const reservada = "Polo Masculino Piquet Preto · M está reservado em A-01 para o pedido PED-0042: mova a caixa depois da entrega.";
+    const reservada = "Polo Masculino Piquet Preto · M está reservado em A-01 para o pedido PED-0042: a separação já começou; mova a caixa depois da entrega.";
     const html = tela({ fase: "pronta", previa: { ...PREVIA, bloqueio: { code: "BOX_MOVE_RESERVED", message: reservada }, prateleiras: [], nao_cabem: [], com_reserva: [] } });
     expect(foraDaLista(html, [...CABECALHO, ...CARTAO, reservada])).toEqual([]);
     expect(await violacoesDeAcessibilidade(html)).toEqual([]);
+    const acompanha = "A reserva de Polo Masculino Piquet Preto · M (2 un.) em A-01 para o pedido PED-0042 acompanha a caixa.";
+    const comAviso = tela({ fase: "pronta", previa: { ...PREVIA, aviso: acompanha } });
+    expect(foraDaLista(comAviso, [...CABECALHO, ...CARTAO, ...PAINEL, "B-09", "Já tem Polo Masculino Piquet Preto · M e ainda cabe.", "1,42 m livres · 2 caixas", "Frente 40 × profundidade 60 × altura 35 cm", "mesmo produto", "alternativas B-10 · C-02", "Mover para B-09", acompanha])).toEqual([]);
+    expect(await violacoesDeAcessibilidade(comAviso)).toEqual([]);
     const recusada = "Polo Masculino Piquet Preto · M está reservado em B-09 para o pedido PED-0043: escolha outra prateleira ou mova depois da entrega.";
     const depois = tela({ fase: "pronta", previa: PREVIA }, { recusa: recusada });
     expect(depois).toContain(recusada);

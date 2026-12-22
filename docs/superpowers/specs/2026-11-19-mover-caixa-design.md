@@ -210,7 +210,7 @@ Cada uma com o código no `details`, como a recontagem:
 | O destino não está em Posições, é área de passagem, é a mesma prateleira, está em verificação ou bloqueado, ou é de outra zona | `BOX_MOVE_SHELF_NOT_FOUND`, `BOX_MOVE_NOT_A_SHELF`, `BOX_MOVE_SAME_SHELF`, `BOX_MOVE_SHELF_UNAVAILABLE`, `BOX_MOVE_OTHER_ZONE` |
 | A caixa não cabe no destino pelo encaixe estrito | `BOX_MOVE_DOES_NOT_FIT` |
 | Outra caixa está em cima desta | `BOX_MOVE_SUPPORTS_ANOTHER` |
-| Algum item da caixa tem reserva na origem (o pedido aprovado, em separação ou separado esperando a entrega) | `BOX_MOVE_RESERVED` |
+| Algum item da caixa tem reserva na origem de pedido que já começou a separar (in_progress, linha separada, picked) | `BOX_MOVE_RESERVED` |
 | Algum item da caixa tem reserva no destino (decisão 5) | `BOX_MOVE_DESTINATION_RESERVED` |
 | A origem ou o destino está na contagem aberta | `BOX_MOVE_COUNT_ROUND_OPEN` |
 | A abertura do cliente está em andamento | `BOX_MOVE_OPENING_OPEN` |
