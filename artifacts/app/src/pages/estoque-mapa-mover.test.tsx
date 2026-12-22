@@ -61,6 +61,7 @@ const PREVIA = {
     gross_weight_kg: 10,
   },
   bloqueio: null,
+  aviso: null,
   prateleiras: [
     { code: "B-09", tier: 1, reason: "Já tem Polo Masculino Piquet Preto · M e ainda cabe.", free_front_m: 1.42, box_count: 2, sequence: 9, placement: DE_PE },
     {

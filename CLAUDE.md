@@ -396,7 +396,10 @@ documentação de produto e operação está em `docs/`.
   prateleira numa transação, com o saldo das duas prateleiras, o razão
   (`functions_box_move`, fora da cobrança) e as linhas da abertura dela;
   sugerem o mesmo produto e depois a mais vazia (`destinosDoMover`, sem mudar
-  a guarda); recusam reserva na origem ou no destino, prateleira em contagem
+  a guarda); recusam reserva no destino e, na origem, só a reserva de pedido
+  que já começou a separar (a solicitação aberta e o pedido planned levam a
+  reserva junto, partindo-a se a origem ainda cobre parte); recusam também
+  prateleira em contagem
   aberta e caixa com outra em cima; a ENTRADA leva o dia FIFO da caixa e a
   origem (`fifo_from_location_id`), e a caixa movida pede etiqueta nova.
   Desenho em `docs/superpowers/specs/2026-11-19-mover-caixa-design.md`. A

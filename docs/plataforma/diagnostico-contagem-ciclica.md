@@ -1235,7 +1235,8 @@ Leonardo em 17/11/2026**, com a segunda contagem fora do sistema.
    `warehouse.box_moved` e o recibo. Recusa a caixa que não está guardada ou
    saiu de onde a tela viu, o destino fora de Posições, de passagem, igual,
    bloqueado, de outra zona ou sem espaço, a caixa com outra em cima, o item
-   reservado na origem ou no destino, a prateleira da contagem aberta (a
+   reservado no destino e, na origem, o de pedido que já começou a separar
+   (antes disso a reserva acompanha a caixa), a prateleira da contagem aberta (a
    origem como está, o destino como ficaria: com a recontagem geral de 17/11
    aberta, nenhuma caixa da BTG se move), a abertura em andamento, a
    prateleira com menos que a caixa e o saldo duplicado. A caixa movida entra
